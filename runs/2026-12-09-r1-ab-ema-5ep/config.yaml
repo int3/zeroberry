@@ -1,0 +1,65 @@
+train:
+  run_id: 2026-12-09-r1-ab-ema-5ep
+  gen: 3
+  rung: 1
+  parent_run: 2026-12-09-r1-gen3-full-slide
+  shard_paths:
+  - artifacts/selfplay_data/gen0/gen0_w0_0000.npz
+  - artifacts/selfplay_data/gen0/gen0_w0_0001.npz
+  - artifacts/selfplay_data/gen0/gen0_w0_0002.npz
+  - artifacts/selfplay_data/gen0/gen0_w0_0003.npz
+  - artifacts/selfplay_data/gen0/gen0_w1_0000.npz
+  - artifacts/selfplay_data/gen0/gen0_w1_0001.npz
+  - artifacts/selfplay_data/gen0/gen0_w1_0002.npz
+  - artifacts/selfplay_data/gen0/gen0_w1_0003.npz
+  - artifacts/selfplay_data/gen1_clean/gen1_w1_0000.npz
+  - artifacts/selfplay_data/gen1_clean/gen1_w1_0001.npz
+  - artifacts/selfplay_data/gen1_clean/gen1_w1_0002.npz
+  - artifacts/selfplay_data/gen2_topk/gen2_w0_0000.npz
+  - artifacts/selfplay_data/gen2_topk/gen2_w0_0001.npz
+  - artifacts/selfplay_data/gen2_topk/gen2_w0_0002.npz
+  init_checkpoint: null
+  max_samples: null
+  batch_size: 1024
+  epochs: 5.0
+  max_steps: null
+  lr: 0.0006
+  min_lr: 1.0e-05
+  warmup_frac: 0.05
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  spread_weight: 1.0
+  spread_beta: 2.0
+  ema_decay: 0.998
+  use_bf16: true
+  use_compile: true
+  seed: 3101
+  log_every: 50
+  eval_every: 3125
+  eval_val_pairs: 500
+  eval_batch_size: 512
+  eval_num_threads: 20
+  rank_mode: hybrid
+  use_wandb: true
+  wandb_tags:
+  - rung1
+  device: cuda
+model:
+  d_model: 192
+  n_heads: 6
+  n_layers: 4
+  d_ff: 576
+  d_sq_proj: 64
+  d_leave_static: 128
+  d_leave_ctx: 32
+  d_q_hidden: 256
+  dropout: 0.0
+  residual_spread: true
+derived:
+  num_parameters: 1777636
+  num_samples: 3200000
+  steps_per_epoch: 3125
+  total_steps: 15625
+  warmup_steps: 781
+  eval_every: 3125
+  git_sha: 08a51ee

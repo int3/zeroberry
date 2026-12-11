@@ -1,0 +1,499 @@
+"""CSR batched move-selection policy wrapping ZeroBerryQNet (with GPU-side argmax/Gumbel & random tie-breaking)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+from zeroberry.env import CSRMovesView, ObsView, GameContext
+from zeroberry.models.qnet import (
+    ModelConfig,
+    ZeroBerryQNet,
+    compute_rank_score,
+    compute_rank_score_from_wp,
+    encode_bonus_types,
+    get_transpose_sq_perm,
+)
+
+
+class NeuralQPolicy:
+    """Batched CSR policy calling `ZeroBerryQNet` once per board and scoring all legal moves.
+
+    Strictly zero-prior: ignores move ordering, never reads KLV/equity diagnostics, and breaks
+    near-ties uniformly at random so move list order cannot leak any bias.
+    """
+
+    def __init__(
+        self,
+        model: ZeroBerryQNet,
+        device: str | torch.device = "cuda",
+        use_bf16: bool = True,
+        temperature: float = 0.0,
+        wp_margin: float = 0.0,
+        top_k: int = 0,
+        top_k_prob: float = 0.0,
+        rank_mode: str = "wp",
+        hybrid_bag_threshold: int = 7,
+        tta_transpose: bool = False,
+        epsilon: float = 0.0,
+        exchange_boost: float = 0.0,
+        random_opening_plies: int = 0,
+        tie_tol: float = 1e-6,
+        seed: int = 0,
+        chunk_size: int = 32768,
+        compile_model: bool = False,
+    ) -> None:
+        if rank_mode not in ("wp", "spread", "hybrid"):
+            raise ValueError(f"Unknown rank_mode {rank_mode!r}; expected 'wp', 'spread', or 'hybrid'")
+        self.device = torch.device(device)
+        self.model = model.to(self.device).eval()
+        self.use_bf16 = bool(use_bf16 and self.device.type == "cuda")
+        self.temperature = float(temperature)
+        self.wp_margin = float(wp_margin)
+        self.top_k = int(top_k)
+        self.top_k_prob = float(top_k_prob)
+        self.rank_mode = str(rank_mode)
+        self.hybrid_bag_threshold = int(hybrid_bag_threshold)
+        self.tta_transpose = bool(tta_transpose)
+        self._sq_perm = get_transpose_sq_perm(self.device)
+        if self.tta_transpose and not torch.equal(
+            self.model.bonus_types[self._sq_perm], self.model.bonus_types
+        ):
+            raise ValueError("tta_transpose=True requires a main-diagonal symmetric bonus layout")
+        self.epsilon = float(epsilon)
+        self.exchange_boost = float(exchange_boost)
+        self.random_opening_plies = int(random_opening_plies)
+        self.tie_tol = float(tie_tol)
+        self.chunk_size = int(chunk_size)
+        self.rng = np.random.default_rng(seed)
+        self._torch_gen = torch.Generator(device=self.device)
+        self._torch_gen.manual_seed(int(seed) + 12345)
+
+        if compile_model and self.device.type == "cuda":
+            self._encode_fn = torch.compile(self.model.encode_board_with_perim)
+            self._score_chunk_fn = torch.compile(self.model._score_moves_chunk)
+        else:
+            self._encode_fn = self.model.encode_board_with_perim
+            self._score_chunk_fn = self.model._score_moves_chunk
+
+    @classmethod
+    def from_checkpoint(
+        cls,
+        ckpt_path: str | Path,
+        ctx: GameContext | None = None,
+        device: str | torch.device = "cuda",
+        **kwargs: Any,
+    ) -> NeuralQPolicy:
+        payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
+        cfg = ModelConfig.from_dict(payload["model_config"])
+        bonus_types = (
+            encode_bonus_types(ctx.letter_mult, ctx.word_mult) if ctx is not None else None
+        )
+        tile_counts = ctx.tile_counts if ctx is not None else None
+        tile_scores = ctx.tile_scores if ctx is not None else None
+        model = ZeroBerryQNet(
+            config=cfg,
+            bonus_types=bonus_types,
+            tile_counts=tile_counts,
+            tile_scores=tile_scores,
+        )
+        model.load_state_dict(payload["model_state_dict"])
+        return cls(model=model, device=device, **kwargs)
+
+    def _score_csr_tensors(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        live_envs: np.ndarray,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray | None]:
+        """Run encode-once trunk + CSR Q-head on GPU for `live_envs`.
+
+        Returns `(rank_t, wp_t, sp_pts_t, compact_env_idx_t, valid_move_mask_np_or_None)`.
+        """
+        rank_t, wp_t, sp_pts_t, _, ei_compact, valid_mask = self._score_csr_tensors_with_probs(
+            obs, csr, live_envs
+        )
+        return rank_t, wp_t, sp_pts_t, ei_compact, valid_mask
+
+    def _score_csr_tensors_with_probs(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        live_envs: np.ndarray,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray | None]:
+        """Like `_score_csr_tensors`, also returning FP32 `[N_sel, 3]` calibrated WDL probs."""
+        b_all = int(obs.board_tiles.shape[0])
+        compact_map = np.full((b_all,), -1, dtype=np.int32)
+        compact_map[live_envs] = np.arange(live_envs.size, dtype=np.int32)
+
+        env_idx_compact = compact_map[csr.move_env_idx]
+        valid_move_mask = env_idx_compact >= 0
+        all_valid = bool(np.all(valid_move_mask))
+
+        def _t(arr: np.ndarray) -> torch.Tensor:
+            return torch.from_numpy(np.ascontiguousarray(arr)).to(self.device, non_blocking=True)
+
+        cs_i32 = obs.cross_sets[live_envs].astype(np.int32, copy=False)
+        cur_lead_t = _t((obs.my_score[live_envs] - obs.opp_score[live_envs]).astype(np.float32))
+
+        bt_t = _t(obs.board_tiles[live_envs]).reshape(live_envs.size, 225)
+        bb_t = _t(obs.board_is_blank[live_envs]).reshape(live_envs.size, 225)
+        cs_t = _t(cs_i32).reshape(live_envs.size, 225, 2)
+        csc_t = _t(obs.cross_scores[live_envs]).reshape(live_envs.size, 225, 2)
+        anc_t = _t(obs.anchors[live_envs]).reshape(live_envs.size, 225, 2)
+        rack_t = _t(obs.my_rack[live_envs])
+        unseen_t = _t(obs.unseen_counts[live_envs])
+        sc_t = _t(obs.scalars[live_envs, :6])
+
+        if all_valid:
+            ei = _t(env_idx_compact)
+            mt = _t(csr.move_type)
+            rw = _t(csr.row)
+            cl = _t(csr.col)
+            dr = _t(csr.dir)
+            tl = _t(csr.tiles_length)
+            tp = _t(csr.tiles_played)
+            ti = _t(csr.tiles)
+            tb = _t(csr.tile_is_blank)
+            sc = _t(csr.score)
+            lv = _t(csr.leave_counts)
+            bg = _t(csr.is_bingo)
+        else:
+            sel = valid_move_mask
+            ei = _t(env_idx_compact[sel])
+            mt = _t(csr.move_type[sel])
+            rw = _t(csr.row[sel])
+            cl = _t(csr.col[sel])
+            dr = _t(csr.dir[sel])
+            tl = _t(csr.tiles_length[sel])
+            tp = _t(csr.tiles_played[sel])
+            ti = _t(csr.tiles[sel])
+            tb = _t(csr.tile_is_blank[sel])
+            sc = _t(csr.score[sel])
+            lv = _t(csr.leave_counts[sel])
+            bg = _t(csr.is_bingo[sel])
+
+        n_sel = int(ei.shape[0])
+        if n_sel == 0:
+            empty = torch.empty((0,), device=self.device, dtype=torch.float32)
+            empty3 = torch.empty((0, 3), device=self.device, dtype=torch.float32)
+            return empty, empty, empty, empty3, ei.long(), (None if all_valid else valid_move_mask)
+
+        def _eval_orientation(
+            b_tiles: torch.Tensor,
+            b_blank: torch.Tensor,
+            b_cs: torch.Tensor,
+            b_csc: torch.Tensor,
+            b_anc: torch.Tensor,
+            m_row: torch.Tensor,
+            m_col: torch.Tensor,
+            m_dir: torch.Tensor,
+        ) -> tuple[torch.Tensor, torch.Tensor]:
+            with torch.amp.autocast(
+                device_type=self.device.type,
+                dtype=torch.bfloat16,
+                enabled=self.use_bf16,
+            ):
+                cls_h, sq_q, tile_ctx, sq_perim, board_empty = self._encode_fn(
+                    board_tiles=b_tiles,
+                    board_is_blank=b_blank,
+                    cross_sets=b_cs,
+                    cross_scores=b_csc,
+                    anchors=b_anc,
+                    my_rack=rack_t,
+                    unseen_counts=unseen_t,
+                    scalars=sc_t,
+                )
+                if n_sel <= self.chunk_size:
+                    return self._score_chunk_fn(
+                        cls_h, sq_q, tile_ctx, ei, mt, m_row, m_col, m_dir, tl, tp, ti, tb, sc, lv, bg,
+                        cur_lead=cur_lead_t,
+                        sq_perim=sq_perim,
+                        board_empty=board_empty,
+                    )
+                w_chunks: list[torch.Tensor] = []
+                s_chunks: list[torch.Tensor] = []
+                for s in range(0, n_sel, self.chunk_size):
+                    e = min(s + self.chunk_size, n_sel)
+                    wc, sc_c = self._score_chunk_fn(
+                        cls_h, sq_q, tile_ctx,
+                        ei[s:e], mt[s:e], m_row[s:e], m_col[s:e], m_dir[s:e],
+                        tl[s:e], tp[s:e], ti[s:e], tb[s:e], sc[s:e], lv[s:e], bg[s:e],
+                        cur_lead=cur_lead_t,
+                        sq_perim=sq_perim,
+                        board_empty=board_empty,
+                    )
+                    w_chunks.append(wc)
+                    s_chunks.append(sc_c)
+                return torch.cat(w_chunks, dim=0), torch.cat(s_chunks, dim=0)
+
+        wdl_logits, spread_pred = _eval_orientation(bt_t, bb_t, cs_t, csc_t, anc_t, rw, cl, dr)
+        probs = torch.softmax(wdl_logits.float(), dim=-1)
+        sp_norm_t = spread_pred.float()
+
+        if self.tta_transpose:
+            perm = self._sq_perm
+            is_place = mt == 0
+            rw_t = torch.where(is_place, cl, rw)
+            cl_t = torch.where(is_place, rw, cl)
+            dr_t = torch.where(is_place, 1 - dr, dr)
+            wdl_logits_t, spread_pred_t = _eval_orientation(
+                bt_t[:, perm],
+                bb_t[:, perm],
+                cs_t[:, perm].flip(-1),
+                csc_t[:, perm].flip(-1),
+                anc_t[:, perm].flip(-1),
+                rw_t,
+                cl_t,
+                dr_t,
+            )
+            probs = 0.5 * (probs + torch.softmax(wdl_logits_t.float(), dim=-1))
+            sp_norm_t = 0.5 * (sp_norm_t + spread_pred_t.float())
+
+        wp_t = probs[:, 2] + 0.5 * probs[:, 1]
+        rank_t = compute_rank_score_from_wp(wp_t, sp_norm_t)
+        sp_pts_t = sp_norm_t * 100.0
+        return rank_t, wp_t, sp_pts_t, probs, ei.long(), (None if all_valid else valid_move_mask)
+
+    @torch.inference_mode()
+    def best_move_values(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        live_mask: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return `(best_actions [B], best_wdl_probs [B, 3], best_spread_pts [B])` for `live_mask`."""
+        b_all = len(live_mask)
+        actions = np.full((b_all,), -1, dtype=np.int32)
+        wdl_out = np.zeros((b_all, 3), dtype=np.float32)
+        sp_out = np.zeros((b_all,), dtype=np.float32)
+
+        live_envs = np.flatnonzero(live_mask)
+        if live_envs.size == 0:
+            return actions, wdl_out, sp_out
+
+        rank_t, _, sp_pts_t, probs_t, ei_compact, valid_mask = self._score_csr_tensors_with_probs(
+            obs, csr, live_envs
+        )
+        n_sel = int(ei_compact.shape[0])
+        if n_sel == 0:
+            return actions, wdl_out, sp_out
+
+        k_envs = int(live_envs.size)
+        if self.rank_mode == "spread":
+            base_score = sp_pts_t
+        elif self.rank_mode == "hybrid":
+            bag_gt = torch.from_numpy((obs.bag_size[live_envs] > self.hybrid_bag_threshold)).to(self.device)
+            base_score = torch.where(bag_gt[ei_compact], sp_pts_t, rank_t)
+        else:
+            base_score = rank_t
+
+        jitter = (
+            torch.rand((n_sel,), generator=self._torch_gen, device=self.device, dtype=torch.float32)
+            * self.tie_tol
+        )
+        key = base_score + jitter
+        max_key = torch.full((k_envs,), -1e30, device=self.device, dtype=torch.float32)
+        max_key.scatter_reduce_(0, ei_compact, key, reduce="amax", include_self=True)
+
+        is_best = key >= max_key[ei_compact]
+        flat_pos = torch.arange(n_sel, device=self.device, dtype=torch.int64)
+        cand_pos = torch.where(is_best, flat_pos, torch.full_like(flat_pos, n_sel))
+        best_sel_pos = torch.full((k_envs,), n_sel, device=self.device, dtype=torch.int64)
+        best_sel_pos.scatter_reduce_(0, ei_compact, cand_pos, reduce="amin", include_self=True)
+
+        # Gather best WDL probs and spread_pts on GPU before copying compact [K_envs] arrays
+        safe_pos = best_sel_pos.clamp(max=n_sel - 1)
+        has_move = (best_sel_pos < n_sel).cpu().numpy()
+        best_wdl_np = probs_t[safe_pos].cpu().numpy()
+        best_sp_np = sp_pts_t[safe_pos].cpu().numpy()
+        best_sel_np = best_sel_pos.cpu().numpy()
+
+        offsets = csr.move_offsets
+        if valid_mask is None:
+            for ci, env_i in enumerate(live_envs):
+                if has_move[ci]:
+                    actions[env_i] = int(best_sel_np[ci] - offsets[env_i])
+                    wdl_out[env_i] = best_wdl_np[ci]
+                    sp_out[env_i] = best_sp_np[ci]
+        else:
+            valid_flat = np.flatnonzero(valid_mask)
+            for ci, env_i in enumerate(live_envs):
+                if has_move[ci]:
+                    actions[env_i] = int(valid_flat[best_sel_np[ci]] - offsets[env_i])
+                    wdl_out[env_i] = best_wdl_np[ci]
+                    sp_out[env_i] = best_sp_np[ci]
+        return actions, wdl_out, sp_out
+
+    @torch.inference_mode()
+    def score_all_moves(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        live_mask: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Evaluate `Q(s, a)` for all packed CSR moves in live envs (CPU float32 arrays)."""
+        total = int(csr.total_moves)
+        if total == 0:
+            empty = np.empty((0,), dtype=np.float32)
+            return empty, empty, empty
+
+        live_envs = np.flatnonzero(live_mask)
+        if live_envs.size == 0:
+            empty = np.zeros((total,), dtype=np.float32)
+            return empty, empty, empty
+
+        rank_t, wp_t, sp_pts_t, _, valid_mask = self._score_csr_tensors(obs, csr, live_envs)
+        if valid_mask is None:
+            return rank_t.cpu().numpy(), wp_t.cpu().numpy(), sp_pts_t.cpu().numpy()
+
+        rank_full = np.full((total,), -1e9, dtype=np.float32)
+        wp_full = np.zeros((total,), dtype=np.float32)
+        sp_full = np.zeros((total,), dtype=np.float32)
+        rank_full[valid_mask] = rank_t.cpu().numpy()
+        wp_full[valid_mask] = wp_t.cpu().numpy()
+        sp_full[valid_mask] = sp_pts_t.cpu().numpy()
+        return rank_full, wp_full, sp_full
+
+    @torch.inference_mode()
+    def __call__(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        live_mask: np.ndarray,
+    ) -> np.ndarray:
+        """Select a local move index in `[0, num_moves[b])` for each live env `b` (GPU argmax)."""
+        b_all = len(live_mask)
+        actions = np.full((b_all,), -1, dtype=np.int32)
+        live_envs = np.flatnonzero(live_mask)
+        if live_envs.size == 0:
+            return actions
+
+        offsets = csr.move_offsets
+        turns = obs.turn_number
+
+        # Decide random exploration vs neural scoring
+        rand_envs_mask = np.zeros((b_all,), dtype=bool)
+        if self.random_opening_plies > 0:
+            rand_envs_mask[live_envs] |= turns[live_envs] < self.random_opening_plies
+        if self.epsilon > 0.0:
+            rand_envs_mask[live_envs] |= self.rng.random(live_envs.size) < self.epsilon
+
+        # Handle exploratory envs on CPU (tiny subset)
+        rand_envs = np.flatnonzero(rand_envs_mask)
+        for env_i in rand_envs:
+            lo = int(offsets[env_i])
+            hi = int(offsets[env_i + 1])
+            n = hi - lo
+            if n <= 0:
+                continue
+            if self.exchange_boost > 0.0 and self.rng.random() < self.exchange_boost:
+                exch = np.flatnonzero(csr.move_type[lo:hi] == 1)
+                if exch.size > 0:
+                    actions[env_i] = int(self.rng.choice(exch))
+                    continue
+            actions[env_i] = int(self.rng.integers(0, n))
+
+        # Neural scoring + GPU-side CSR argmax / Gumbel-max (avoids copying T floats to CPU)
+        neural_envs = np.flatnonzero(live_mask.astype(bool) & (~rand_envs_mask))
+        if neural_envs.size == 0:
+            return actions
+
+        rank_t, wp_t, sp_pts_t, ei_compact, valid_mask = self._score_csr_tensors(obs, csr, neural_envs)
+        n_sel = int(ei_compact.shape[0])
+        if n_sel == 0:
+            return actions
+
+        k_envs = int(neural_envs.size)
+
+        # Build primary ranking score per move according to rank_mode
+        if self.rank_mode == "spread":
+            base_score = sp_pts_t
+        elif self.rank_mode == "hybrid":
+            bag_gt = torch.from_numpy((obs.bag_size[neural_envs] > self.hybrid_bag_threshold)).to(self.device)
+            base_score = torch.where(bag_gt[ei_compact], sp_pts_t, rank_t)
+        else:
+            base_score = rank_t
+
+        if self.temperature > 0.0:
+            # Exact Boltzmann sampling over expected win prob wp via Gumbel-Max trick on GPU.
+            # When wp_margin > 0, restrict softmax support to moves within wp_margin of the
+            # per-env best wp so 500+ suboptimal moves cannot drown out top plays via tail entropy.
+            u = torch.rand((n_sel,), generator=self._torch_gen, device=self.device, dtype=torch.float32)
+            gumbel = -torch.log(-torch.log(u.clamp(1e-7, 1.0 - 1e-7)))
+            key = wp_t / self.temperature + gumbel
+            if self.wp_margin > 0.0:
+                max_wp = torch.full((k_envs,), -1e30, device=self.device, dtype=torch.float32)
+                max_wp.scatter_reduce_(0, ei_compact, wp_t, reduce="amax", include_self=True)
+                eligible = wp_t >= (max_wp[ei_compact] - self.wp_margin)
+                key = torch.where(eligible, key, torch.full_like(key, -1e29))
+        else:
+            # Random tie-breaking within tie_tol via uniform jitter on GPU
+            jitter = (
+                torch.rand((n_sel,), generator=self._torch_gen, device=self.device, dtype=torch.float32)
+                * self.tie_tol
+            )
+            key = base_score + jitter
+
+        # Compute per-env maximum key and pick its flat index on GPU
+        max_key = torch.full((k_envs,), -1e30, device=self.device, dtype=torch.float32)
+        max_key.scatter_reduce_(0, ei_compact, key, reduce="amax", include_self=True)
+
+        is_best = key >= max_key[ei_compact]
+        flat_pos = torch.arange(n_sel, device=self.device, dtype=torch.int64)
+        cand_pos = torch.where(is_best, flat_pos, torch.full_like(flat_pos, n_sel))
+        best_sel_pos = torch.full((k_envs,), n_sel, device=self.device, dtype=torch.int64)
+        best_sel_pos.scatter_reduce_(0, ei_compact, cand_pos, reduce="amin", include_self=True)
+
+        best_sel_np = best_sel_pos.cpu().numpy()
+        if valid_mask is None:
+            actions[neural_envs] = (best_sel_np - offsets[neural_envs]).astype(np.int32)
+        else:
+            valid_flat_indices = np.flatnonzero(valid_mask)
+            chosen_flat = valid_flat_indices[best_sel_np]
+            actions[neural_envs] = (chosen_flat - offsets[neural_envs]).astype(np.int32)
+
+        # Optional Top-K counterfactual exploration: on top_k_prob of neural turns, sample
+        # uniformly among the top-K moves by base_score so Q learns tight near-tie boundaries.
+        if self.top_k > 1 and self.top_k_prob > 0.0:
+            tk_draws = self.rng.random(k_envs) < self.top_k_prob
+            tk_compact_ids = np.flatnonzero(tk_draws)
+            if tk_compact_ids.size > 0:
+                scores_cpu = base_score.cpu().numpy()
+                if valid_mask is None:
+                    for c_id in tk_compact_ids:
+                        env_i = int(neural_envs[c_id])
+                        lo = int(offsets[env_i])
+                        hi = int(offsets[env_i + 1])
+                        n = hi - lo
+                        if n <= 1:
+                            continue
+                        k_eff = min(self.top_k, n)
+                        seg = scores_cpu[lo:hi]
+                        top_local = np.argpartition(seg, n - k_eff)[n - k_eff :]
+                        actions[env_i] = int(self.rng.choice(top_local))
+                else:
+                    # Map compact scores back to full CSR indices for masked batches
+                    valid_flat = np.flatnonzero(valid_mask)
+                    # Build compact offsets via bincount
+                    counts_c = np.bincount(
+                        ei_compact.cpu().numpy(), minlength=k_envs
+                    )
+                    c_offs = np.zeros((k_envs + 1,), dtype=np.int64)
+                    np.cumsum(counts_c, out=c_offs[1:])
+                    for c_id in tk_compact_ids:
+                        env_i = int(neural_envs[c_id])
+                        c_lo = int(c_offs[c_id])
+                        c_hi = int(c_offs[c_id + 1])
+                        n = c_hi - c_lo
+                        if n <= 1:
+                            continue
+                        k_eff = min(self.top_k, n)
+                        seg = scores_cpu[c_lo:c_hi]
+                        top_c = np.argpartition(seg, n - k_eff)[n - k_eff :]
+                        pick_c = int(self.rng.choice(top_c))
+                        actions[env_i] = int(valid_flat[c_lo + pick_c] - offsets[env_i])
+        return actions

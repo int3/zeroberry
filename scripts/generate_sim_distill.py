@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Generate zero-prior 2-ply CRN multi-move distillation shards on GPU+C."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from zeroberry.crn_sim import CRN2PlyEvaluator
+from zeroberry.distill import generate_sim_distill_data
+from zeroberry.env import GameContext
+from zeroberry.eval import train_seed_for
+from zeroberry.models.policy import NeuralQPolicy
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Generate 2-ply CRN multi-move distillation shards.")
+    p.add_argument("--checkpoint", required=True, help="Zero-prior Q checkpoint for 2-ply CRN.")
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--gen", type=int, required=True)
+    p.add_argument("--worker", type=int, default=0)
+    p.add_argument("--states", type=int, default=100_000, help="Target labeled states.")
+    p.add_argument("--top-k", type=int, default=8)
+    p.add_argument("--num-worlds", type=int, default=8)
+    p.add_argument("--sim-batch-size", type=int, default=1024)
+    p.add_argument("--parent-batch-size", type=int, default=64)
+    p.add_argument("--num-threads", type=int, default=20)
+    p.add_argument("--shard-size", type=int, default=50_000)
+    p.add_argument("--rank-mode", choices=["wp", "spread", "hybrid"], default="hybrid")
+    p.add_argument("--hybrid-bag-threshold", type=int, default=21)
+    p.add_argument("--actor-top-k", type=int, default=4)
+    p.add_argument("--actor-top-k-prob", type=float, default=0.20)
+    p.add_argument("--actor-eps", type=float, default=0.02)
+    p.add_argument("--actor-exch-boost", type=float, default=0.35)
+    p.add_argument("--actor-open-plies", type=int, default=1)
+    p.add_argument("--p-midgame", type=float, default=0.25)
+    p.add_argument("--p-endgame", type=float, default=0.75)
+    p.add_argument("--endgame-bag-thresh", type=int, default=10)
+    p.add_argument("--endgame-4ply-bag-thresh", type=int, default=-1, help="Extend CRN rollouts to 4 plies whenever root bag_size <= this threshold (e.g. 7).")
+    p.add_argument("--preserve-opp-leave", action="store_true", help="Offline self-play only: preserve opponent's real kept leave during CRN resampling (only resample random refill + bag).")
+    p.add_argument("--log-every", type=int, default=5_000)
+    p.add_argument("--device", default="cuda")
+    p.add_argument("--no-bf16", action="store_true")
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    seed = train_seed_for(args.gen, args.worker)
+    with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
+        # Clean greedy evaluator policy for inside the 2-ply CRN rollouts
+        sim_pol = NeuralQPolicy.from_checkpoint(
+            args.checkpoint,
+            ctx=ctx,
+            device=args.device,
+            use_bf16=not args.no_bf16,
+            rank_mode=args.rank_mode,
+            hybrid_bag_threshold=args.hybrid_bag_threshold,
+            seed=seed + 11,
+        )
+        # Mildly exploratory actor policy sharing the same GPU model for diverse state visitation
+        actor_pol = NeuralQPolicy(
+            model=sim_pol.model,
+            device=args.device,
+            use_bf16=not args.no_bf16,
+            rank_mode=args.rank_mode,
+            hybrid_bag_threshold=args.hybrid_bag_threshold,
+            top_k=args.actor_top_k,
+            top_k_prob=args.actor_top_k_prob,
+            epsilon=args.actor_eps,
+            exchange_boost=args.actor_exch_boost,
+            random_opening_plies=args.actor_open_plies,
+            seed=seed + 29,
+        )
+        with CRN2PlyEvaluator(
+            ctx=ctx,
+            policy=sim_pol,
+            top_k=args.top_k,
+            num_worlds=args.num_worlds,
+            sim_batch_size=args.sim_batch_size,
+            num_threads=args.num_threads,
+            seed=seed + 47,
+            include_greedy_and_exch=True,
+            endgame_4ply_bag_thresh=args.endgame_4ply_bag_thresh,
+            preserve_opp_leave=args.preserve_opp_leave,
+        ) as crn_eval:
+            summary = generate_sim_distill_data(
+                ctx=ctx,
+                actor_policy=actor_pol,
+                crn_eval=crn_eval,
+                out_dir=Path(args.out_dir),
+                target_states=args.states,
+                gen=args.gen,
+                worker=args.worker,
+                parent_batch_size=args.parent_batch_size,
+                num_threads=args.num_threads,
+                shard_size=args.shard_size,
+                p_sample_midgame=args.p_midgame,
+                p_sample_endgame=args.p_endgame,
+                endgame_bag_thresh=args.endgame_bag_thresh,
+                log_every_states=args.log_every,
+            )
+    print(
+        f"Done: {summary.num_states:,} states ({summary.states_per_sec:.1f} states/s, "
+        f"bag<=7={summary.frac_bag_le7*100:.1f}%, bag==0={summary.frac_bag_eq0*100:.1f}%, "
+        f"top1_flip={summary.top1_changed_rate*100:.1f}%, avg_gain={summary.mean_top1_gain_pts:+.2f} pts) "
+        f"in {summary.elapsed_sec/60:.1f} min -> {len(summary.shard_paths)} shards.",
+        flush=True,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

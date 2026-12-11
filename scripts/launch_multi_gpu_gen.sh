@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Launch N parallel zero-prior CRN distillation data-generation workers across N GPUs
+# (e.g. 8xH100 node). Each worker uses a strictly disjoint seed via train_seed_for(gen, worker).
+#
+# Usage:
+#   NUM_GPUS=8 GEN=20 STATES_PER_GPU=250000 CKPT=artifacts/checkpoints/.../ckpt_best.pt \
+#     OUT_DIR=artifacts/selfplay_data/sim_distill_h100_gen1 ./scripts/launch_multi_gpu_gen.sh
+set -euo pipefail
+
+NUM_GPUS="${NUM_GPUS:-$(nvidia-smi -L | wc -l)}"
+GEN="${GEN:?Set GEN (disjoint training generation index)}"
+STATES_PER_GPU="${STATES_PER_GPU:-250000}"
+CKPT="${CKPT:?Set CKPT (path to zero-prior checkpoint)}"
+OUT_DIR="${OUT_DIR:?Set OUT_DIR (output shard directory)}"
+TOP_K="${TOP_K:-6}"
+NUM_WORLDS="${NUM_WORLDS:-16}"
+SIM_BATCH="${SIM_BATCH:-2048}"
+PARENT_BATCH="${PARENT_BATCH:-128}"
+ENDGAME_4PLY="${ENDGAME_4PLY:-7}"
+PRESERVE_OPP_LEAVE="${PRESERVE_OPP_LEAVE:-0}"
+PYTHON="${PYTHON:-.venv/bin/python}"
+
+TOTAL_CPUS="$(nproc)"
+THREADS_PER_GPU="${THREADS_PER_GPU:-$(( TOTAL_CPUS / NUM_GPUS ))}"
+if [ "$THREADS_PER_GPU" -lt 2 ]; then
+  THREADS_PER_GPU=2
+fi
+
+mkdir -p "$OUT_DIR" "artifacts/tmp"
+echo "[multi_gpu_gen] Launching ${NUM_GPUS} workers x ${STATES_PER_GPU} states (total $((NUM_GPUS * STATES_PER_GPU)))"
+echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} 4ply<=bag${ENDGAME_4PLY} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/gpu=${THREADS_PER_GPU}"
+
+EXTRA_FLAGS=()
+if [ "$PRESERVE_OPP_LEAVE" = "1" ]; then
+  EXTRA_FLAGS+=(--preserve-opp-leave)
+fi
+
+PIDS=()
+for ((w = 0; w < NUM_GPUS; w++)); do
+  LOG="artifacts/tmp/gen_g${GEN}_w${w}.log"
+  CUDA_VISIBLE_DEVICES="$w" \
+  OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  "$PYTHON" scripts/generate_sim_distill.py \
+    --checkpoint "$CKPT" \
+    --out-dir "$OUT_DIR" \
+    --gen "$GEN" --worker "$w" \
+    --states "$STATES_PER_GPU" \
+    --top-k "$TOP_K" --num-worlds "$NUM_WORLDS" \
+    --sim-batch-size "$SIM_BATCH" --parent-batch-size "$PARENT_BATCH" \
+    --num-threads "$THREADS_PER_GPU" \
+    --shard-size 50000 \
+    --rank-mode hybrid --hybrid-bag-threshold 21 \
+    --endgame-4ply-bag-thresh "$ENDGAME_4PLY" \
+    ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
+    --log-every 10000 \
+    > "$LOG" 2>&1 &
+  PIDS+=($!)
+  echo "  worker $w (GPU $w) -> PID ${PIDS[-1]} (log: $LOG)"
+done
+
+FAIL=0
+for ((w = 0; w < NUM_GPUS; w++)); do
+  if ! wait "${PIDS[$w]}"; then
+    echo "[ERROR] worker $w (PID ${PIDS[$w]}) failed! Tail of artifacts/tmp/gen_g${GEN}_w${w}.log:"
+    tail -n 20 "artifacts/tmp/gen_g${GEN}_w${w}.log" || true
+    FAIL=1
+  else
+    echo "[OK] worker $w finished."
+  fi
+done
+exit "$FAIL"

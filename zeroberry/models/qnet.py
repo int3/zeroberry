@@ -1,0 +1,1069 @@
+"""Encode-once Pre-LN Transformer + CSR all-moves Q(s, a) network (strictly zero-prior)."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from zeroberry._lib import ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES
+
+# Standard English crossword letter distribution & point values (fallback when ctx not passed)
+DEFAULT_TILE_COUNTS = np.array(
+    [2, 9, 2, 2, 4, 12, 2, 3, 2, 9, 1, 1, 4, 2, 6, 8, 2, 1, 6, 4, 6, 4, 2, 2, 1, 2, 1],
+    dtype=np.uint8,
+)
+DEFAULT_TILE_SCORES = np.array(
+    [0, 1, 3, 3, 2, 1, 4, 2, 4, 1, 8, 5, 1, 3, 1, 1, 3, 10, 1, 1, 1, 1, 4, 4, 8, 4, 10],
+    dtype=np.int32,
+)
+
+# Bonus type encoding: 0=normal, 1=DL, 2=TL, 3=DW, 4=TW
+def encode_bonus_types(letter_mult: np.ndarray, word_mult: np.ndarray) -> np.ndarray:
+    lm = np.asarray(letter_mult, dtype=np.uint8).reshape(BOARD_SQUARES)
+    wm = np.asarray(word_mult, dtype=np.uint8).reshape(BOARD_SQUARES)
+    out = np.zeros((BOARD_SQUARES,), dtype=np.int64)
+    out[lm == 2] = 1
+    out[lm == 3] = 2
+    out[wm == 2] = 3
+    out[wm == 3] = 4
+    return out
+
+
+def default_bonus_types() -> np.ndarray:
+    """Standard 15x15 crossword bonus layout (0=normal, 1=DL, 2=TL, 3=DW, 4=TW)."""
+    grid = np.zeros((BOARD_DIM, BOARD_DIM), dtype=np.int64)
+    tw = [(0, 0), (0, 7), (0, 14), (7, 0), (7, 14), (14, 0), (14, 7), (14, 14)]
+    dw = [
+        (1, 1), (2, 2), (3, 3), (4, 4), (7, 7),
+        (1, 13), (2, 12), (3, 11), (4, 10),
+        (13, 1), (12, 2), (11, 3), (10, 4),
+        (13, 13), (12, 12), (11, 11), (10, 10),
+    ]
+    tl = [
+        (1, 5), (1, 9), (5, 1), (5, 5), (5, 9), (5, 13),
+        (9, 1), (9, 5), (9, 9), (9, 13), (13, 5), (13, 9),
+    ]
+    dl = [
+        (0, 3), (0, 11), (2, 6), (2, 8), (3, 0), (3, 7), (3, 14),
+        (6, 2), (6, 6), (6, 8), (6, 12), (7, 3), (7, 11),
+        (8, 2), (8, 6), (8, 8), (8, 12), (11, 0), (11, 7), (11, 14),
+        (12, 6), (12, 8), (14, 3), (14, 11),
+    ]
+    for r, c in dl:
+        grid[r, c] = 1
+    for r, c in tl:
+        grid[r, c] = 2
+    for r, c in dw:
+        grid[r, c] = 3
+    for r, c in tw:
+        grid[r, c] = 4
+    return grid.reshape(BOARD_SQUARES)
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    d_model: int = 192
+    n_heads: int = 6
+    n_layers: int = 4
+    d_ff: int = 576
+    d_sq_proj: int = 64
+    d_leave_static: int = 128
+    d_leave_ctx: int = 32
+    d_q_hidden: int = 256
+    dropout: float = 0.0
+    residual_spread: bool = False
+    use_spatial_aux: bool = False
+    use_opp_reply_aux: bool = False
+    use_move_perimeter: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ModelConfig:
+        return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
+
+
+class _PreLNTransformerBlock(nn.Module):
+    def __init__(self, d_model: int, n_heads: int, d_ff: int, dropout: float = 0.0) -> None:
+        super().__init__()
+        assert d_model % n_heads == 0
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.head_dim = d_model // n_heads
+        self.dropout = float(dropout)
+
+        self.ln1 = nn.LayerNorm(d_model)
+        self.qkv = nn.Linear(d_model, 3 * d_model)
+        self.proj = nn.Linear(d_model, d_model)
+
+        self.ln2 = nn.LayerNorm(d_model)
+        self.fc1 = nn.Linear(d_model, d_ff)
+        self.fc2 = nn.Linear(d_ff, d_model)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        b, s, d = x.shape
+        h = self.ln1(x)
+        qkv = self.qkv(h).view(b, s, 3, self.n_heads, self.head_dim)
+        q, k, v = qkv.unbind(dim=2)
+        q = q.transpose(1, 2)  # [B, H, S, Dh]
+        k = k.transpose(1, 2)
+        v = v.transpose(1, 2)
+        attn = F.scaled_dot_product_attention(
+            q, k, v, dropout_p=self.dropout if self.training else 0.0
+        )
+        attn = attn.transpose(1, 2).contiguous().view(b, s, d)
+        x = x + self.proj(attn)
+
+        h2 = self.ln2(x)
+        x = x + self.fc2(F.gelu(self.fc1(h2)))
+        return x
+
+
+class ZeroBerryQNet(nn.Module):
+    """Encode-once Pre-LN Transformer trunk + permutation-invariant CSR all-moves Q(s, a) head.
+
+    Strictly zero-prior: consumes only public pre-move board/rack/unseen/scalar observations
+    and legal-move geometry/score/leave arrays. Never consumes KLV values, static equity,
+    or move list indices.
+    """
+
+    NUM_TOKENS = 1 + BOARD_SQUARES + ALPHABET_SIZE  # 253
+
+    def __init__(
+        self,
+        config: ModelConfig | None = None,
+        bonus_types: np.ndarray | None = None,
+        tile_counts: np.ndarray | None = None,
+        tile_scores: np.ndarray | None = None,
+    ) -> None:
+        super().__init__()
+        self.config = config or ModelConfig()
+        c = self.config
+        d = c.d_model
+
+        bt = default_bonus_types() if bonus_types is None else np.asarray(bonus_types, dtype=np.int64).reshape(BOARD_SQUARES)
+        tc = DEFAULT_TILE_COUNTS if tile_counts is None else np.asarray(tile_counts, dtype=np.uint8).reshape(ALPHABET_SIZE)
+        ts = DEFAULT_TILE_SCORES if tile_scores is None else np.asarray(tile_scores, dtype=np.int32).reshape(ALPHABET_SIZE)
+
+        self.register_buffer("bonus_types", torch.from_numpy(bt.copy()), persistent=True)
+        self.register_buffer(
+            "tile_init_counts",
+            torch.from_numpy(tc.astype(np.float32)),
+            persistent=True,
+        )
+        self.register_buffer(
+            "tile_scores_norm",
+            torch.from_numpy(ts.astype(np.float32) / 10.0),
+            persistent=True,
+        )
+        rows = torch.arange(BOARD_DIM, dtype=torch.long).repeat_interleave(BOARD_DIM)
+        cols = torch.arange(BOARD_DIM, dtype=torch.long).repeat(BOARD_DIM)
+        self.register_buffer("sq_rows", rows, persistent=False)
+        self.register_buffer("sq_cols", cols, persistent=False)
+        self.register_buffer("bit_shifts", torch.arange(ALPHABET_SIZE, dtype=torch.int32), persistent=False)
+        self.register_buffer("move_k", torch.arange(15, dtype=torch.long), persistent=False)
+
+        # --- Token embeddings ---
+        # 1) CLS / global game-state token
+        self.cls_base = nn.Parameter(torch.randn(1, 1, d) * 0.02)
+        self.scalar_proj = nn.Linear(10, d)
+
+        # 2) Board square tokens (225)
+        self.board_tile_emb = nn.Embedding(ALPHABET_SIZE, d)
+        self.bonus_emb = nn.Embedding(5, d)
+        self.row_emb = nn.Embedding(BOARD_DIM, d)
+        self.col_emb = nn.Embedding(BOARD_DIM, d)
+        self.sq_pos_emb = nn.Parameter(torch.randn(1, BOARD_SQUARES, d) * 0.02)
+        # Per-square features: is_blank(1) + occupied(1) + anchors(2) + cross_scores(2) +
+        # cross_sets H(27) + cross_sets V(27) + cross_sets popcounts(2) = 62
+        self.sq_feat_proj = nn.Linear(62, d)
+
+        # 3) Tile-type rack/unseen tokens (27)
+        self.tile_token_emb = nn.Parameter(torch.randn(1, ALPHABET_SIZE, d) * 0.02)
+        # Per-tile features: rack/7, rack>0, rack>=2, unseen/init, unseen/12, score/10, init/12 = 7
+        self.tile_stat_proj = nn.Linear(7, d)
+
+        # --- Transformer trunk ---
+        self.blocks = nn.ModuleList(
+            [_PreLNTransformerBlock(d, c.n_heads, c.d_ff, c.dropout) for _ in range(c.n_layers)]
+        )
+        self.trunk_ln = nn.LayerNorm(d)
+
+        # --- Encode-once projections for Q(s, a) head ---
+        self.sq_q_proj = nn.Linear(d, c.d_sq_proj)
+        self.placed_tile_emb = nn.Embedding(ALPHABET_SIZE, c.d_sq_proj)
+        self.placed_blank_emb = nn.Embedding(2, c.d_sq_proj)
+        if c.use_move_perimeter:
+            self.sq_perim_proj: nn.Linear | None = nn.Linear(d, c.d_sq_proj)
+            self.perim_tile_emb: nn.Embedding | None = nn.Embedding(ALPHABET_SIZE, c.d_sq_proj)
+        else:
+            self.sq_perim_proj = None
+            self.perim_tile_emb = None
+        self.tile_ctx_proj = nn.Linear(d, c.d_leave_ctx)
+        self.leave_static_proj = nn.Linear(ALPHABET_SIZE, c.d_leave_static)
+
+        # Factored first Q-MLP layer: cls_out is projected ONCE per board, move-specific
+        # features are projected per move and summed (algebraically identical to concat->Linear).
+        self.q_cls_fc1 = nn.Linear(d, c.d_q_hidden, bias=False)
+        perim_dim = (2 * c.d_sq_proj) if c.use_move_perimeter else 0
+        q_move_in_dim = 2 * c.d_sq_proj + perim_dim + c.d_leave_static + c.d_leave_ctx + 9
+        self.q_move_fc1 = nn.Linear(q_move_in_dim, c.d_q_hidden)
+        self.q_ln1 = nn.LayerNorm(c.d_q_hidden)
+        self.q_fc2 = nn.Linear(c.d_q_hidden, c.d_q_hidden)
+        self.q_ln2 = nn.LayerNorm(c.d_q_hidden)
+
+        self.wdl_head = nn.Linear(c.d_q_hidden, 3)  # [loss, draw, win]
+        self.spread_head = nn.Linear(c.d_q_hidden, 1)  # normalized spread / 100.0
+        # Move-conditioned opponent immediate reply score aux head (normalized opp_reply_score / 50.0)
+        self.opp_reply_score_head: nn.Linear | None = (
+            nn.Linear(c.d_q_hidden, 1) if c.use_opp_reply_aux else None
+        )
+
+        # Rung 2: 4 per-square spatial auxiliary heads attached directly to pre-move trunk's
+        # 225 square tokens: [my_placed, opp_reply, my_placed|win, opp_reply|opp_win].
+        self.spatial_aux_head: nn.Linear | None = (
+            nn.Linear(d, 4) if c.use_spatial_aux else None
+        )
+
+        self._init_weights()
+
+    def _init_weights(self) -> None:
+        for m in self.modules():
+            if isinstance(m, nn.Linear):
+                nn.init.xavier_uniform_(m.weight)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
+            elif isinstance(m, nn.Embedding):
+                nn.init.normal_(m.weight, mean=0.0, std=0.02)
+        # Mild initial output scale for stable early training
+        nn.init.zeros_(self.wdl_head.bias)
+        nn.init.zeros_(self.spread_head.bias)
+        if self.opp_reply_score_head is not None:
+            # Mean opponent reply score is ~32 pts -> 32/50 = 0.64
+            nn.init.constant_(self.opp_reply_score_head.bias, 0.64)
+        if self.spatial_aux_head is not None:
+            # Initialize bias near logit(0.025) ≈ -3.66 for sparse 225-square placement masks
+            nn.init.constant_(self.spatial_aux_head.bias, -3.5)
+
+    @property
+    def num_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters())
+
+    def encode_trunk(
+        self,
+        board_tiles: torch.Tensor,      # [B, 225] uint8/long
+        board_is_blank: torch.Tensor,   # [B, 225] uint8/float
+        cross_sets: torch.Tensor,       # [B, 225, 2] int32/int64 (bits 0..26)
+        cross_scores: torch.Tensor,     # [B, 225, 2] int16/int32/float
+        anchors: torch.Tensor,          # [B, 225, 2] uint8/float
+        my_rack: torch.Tensor,          # [B, 27] uint8/float
+        unseen_counts: torch.Tensor,    # [B, 27] uint8/float
+        scalars: torch.Tensor,          # [B, >=6] int16/int32/float
+    ) -> torch.Tensor:
+        """Run the Pre-LN Transformer trunk once, returning `[B, 253, d_model]` token embeddings."""
+        b = board_tiles.shape[0]
+        dtype = self.cls_base.dtype
+
+        bt = board_tiles.reshape(b, BOARD_SQUARES).long()
+        bb = board_is_blank.reshape(b, BOARD_SQUARES).to(dtype)
+        cs = cross_sets.reshape(b, BOARD_SQUARES, 2).to(torch.int32)
+        csc = cross_scores.reshape(b, BOARD_SQUARES, 2).to(dtype) / 30.0
+        anc = anchors.reshape(b, BOARD_SQUARES, 2).to(dtype)
+        rack_f = my_rack.reshape(b, ALPHABET_SIZE).to(dtype)
+        unseen_f = unseen_counts.reshape(b, ALPHABET_SIZE).to(dtype)
+        sc = scalars[:, :6].to(dtype)
+
+        # 1) CLS / global scalar token [B, 1, d]
+        my_score = sc[:, 0]
+        opp_score = sc[:, 1]
+        bag_size = sc[:, 2]
+        opp_rack_size = sc[:, 3]
+        consec_zero = sc[:, 4]
+        turn_num = sc[:, 5]
+        my_rack_total = rack_f.sum(dim=-1)
+
+        global_feats = torch.stack(
+            [
+                my_score / 400.0,
+                opp_score / 400.0,
+                (my_score - opp_score) / 100.0,
+                bag_size / 86.0,
+                (bag_size == 0).to(dtype),
+                (bag_size >= 7).to(dtype),
+                opp_rack_size / 7.0,
+                my_rack_total / 7.0,
+                consec_zero / 6.0,
+                turn_num / 30.0,
+            ],
+            dim=-1,
+        )  # [B, 10]
+        cls_tok = self.cls_base.expand(b, -1, -1) + self.scalar_proj(global_feats).unsqueeze(1)
+
+        # 2) Board tokens [B, 225, d]
+        cs_bits = ((cs.unsqueeze(-1) >> self.bit_shifts) & 1).to(dtype)  # [B, 225, 2, 27]
+        cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0  # [B, 225, 2]
+        cs_bits_flat = cs_bits.reshape(b, BOARD_SQUARES, 54)
+        occupied = (bt > 0).to(dtype)
+        sq_feats = torch.cat(
+            [
+                bb.unsqueeze(-1),
+                occupied.unsqueeze(-1),
+                anc,
+                csc,
+                cs_bits_flat,
+                cs_pop,
+            ],
+            dim=-1,
+        )  # [B, 225, 62]
+        board_tok = (
+            self.board_tile_emb(bt)
+            + self.bonus_emb(self.bonus_types).unsqueeze(0)
+            + self.row_emb(self.sq_rows).unsqueeze(0)
+            + self.col_emb(self.sq_cols).unsqueeze(0)
+            + self.sq_pos_emb
+            + self.sq_feat_proj(sq_feats)
+        )
+
+        # 3) Tile-type tokens [B, 27, d]
+        init_c = self.tile_init_counts.to(dtype).unsqueeze(0).expand(b, -1)
+        t_score = self.tile_scores_norm.to(dtype).unsqueeze(0).expand(b, -1)
+        tile_stats = torch.stack(
+            [
+                rack_f / 7.0,
+                (rack_f > 0).to(dtype),
+                (rack_f >= 2).to(dtype),
+                unseen_f / init_c.clamp(min=1.0),
+                unseen_f / 12.0,
+                t_score,
+                init_c / 12.0,
+            ],
+            dim=-1,
+        )  # [B, 27, 7]
+        tile_tok = self.tile_token_emb.expand(b, -1, -1) + self.tile_stat_proj(tile_stats)
+
+        x = torch.cat([cls_tok, board_tok, tile_tok], dim=1)  # [B, 253, d]
+        for blk in self.blocks:
+            x = blk(x)
+        return self.trunk_ln(x)
+
+    def encode_board(
+        self,
+        board_tiles: torch.Tensor,      # [B, 225] uint8/long
+        board_is_blank: torch.Tensor,   # [B, 225] uint8/float
+        cross_sets: torch.Tensor,       # [B, 225, 2] int32/int64 (bits 0..26)
+        cross_scores: torch.Tensor,     # [B, 225, 2] int16/int32/float
+        anchors: torch.Tensor,          # [B, 225, 2] uint8/float
+        my_rack: torch.Tensor,          # [B, 27] uint8/float
+        unseen_counts: torch.Tensor,    # [B, 27] uint8/float
+        scalars: torch.Tensor,          # [B, >=6] int16/int32/float
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Encode B board observations ONCE through the Transformer trunk.
+
+        Returns:
+            cls_h:    [B, d_q_hidden]
+            sq_q:     [B, 225, d_sq_proj]   (pre-projected square features for move gather)
+            tile_ctx: [B, 27, d_leave_ctx]  (pre-projected contextual tile features for leave)
+        """
+        x = self.encode_trunk(
+            board_tiles=board_tiles,
+            board_is_blank=board_is_blank,
+            cross_sets=cross_sets,
+            cross_scores=cross_scores,
+            anchors=anchors,
+            my_rack=my_rack,
+            unseen_counts=unseen_counts,
+            scalars=scalars,
+        )
+        cls_h = self.q_cls_fc1(x[:, 0, :])
+        sq_q = self.sq_q_proj(x[:, 1 : 1 + BOARD_SQUARES, :])
+        tile_ctx = self.tile_ctx_proj(x[:, 1 + BOARD_SQUARES :, :])
+        return cls_h, sq_q, tile_ctx
+
+    def encode_board_with_perim(
+        self,
+        board_tiles: torch.Tensor,
+        board_is_blank: torch.Tensor,
+        cross_sets: torch.Tensor,
+        cross_scores: torch.Tensor,
+        anchors: torch.Tensor,
+        my_rack: torch.Tensor,
+        unseen_counts: torch.Tensor,
+        scalars: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+        """Encode B boards once, also returning `(sq_perim, board_empty)` when `use_move_perimeter=True`."""
+        x = self.encode_trunk(
+            board_tiles=board_tiles,
+            board_is_blank=board_is_blank,
+            cross_sets=cross_sets,
+            cross_scores=cross_scores,
+            anchors=anchors,
+            my_rack=my_rack,
+            unseen_counts=unseen_counts,
+            scalars=scalars,
+        )
+        sq_tok = x[:, 1 : 1 + BOARD_SQUARES, :]
+        cls_h = self.q_cls_fc1(x[:, 0, :])
+        sq_q = self.sq_q_proj(sq_tok)
+        tile_ctx = self.tile_ctx_proj(x[:, 1 + BOARD_SQUARES :, :])
+        if self.sq_perim_proj is not None:
+            sq_perim = self.sq_perim_proj(sq_tok)
+            board_empty = board_tiles.reshape(board_tiles.shape[0], BOARD_SQUARES) == 0
+        else:
+            sq_perim = None
+            board_empty = None
+        return cls_h, sq_q, tile_ctx, sq_perim, board_empty
+
+    def spatial_aux_logits(self, trunk_x: torch.Tensor) -> torch.Tensor:
+        """Compute FP32 `[B, 225, 4]` spatial auxiliary logits from pre-move trunk tokens."""
+        if self.spatial_aux_head is None:
+            raise RuntimeError("spatial_aux_head is disabled (use_spatial_aux=False)")
+        sq_tokens = trunk_x[:, 1 : 1 + BOARD_SQUARES, :]
+        with torch.amp.autocast(device_type=sq_tokens.device.type, enabled=False):
+            return self.spatial_aux_head(sq_tokens.float())
+
+    def score_moves_csr(
+        self,
+        cls_out: torch.Tensor,        # [B, d_model]
+        sq_q: torch.Tensor,           # [B, 225, d_sq_proj]
+        tile_ctx: torch.Tensor,       # [B, 27, d_leave_ctx]
+        move_env_idx: torch.Tensor,   # [T] long
+        move_type: torch.Tensor,      # [T] uint8/long
+        row: torch.Tensor,            # [T] uint8/long
+        col: torch.Tensor,            # [T] uint8/long
+        dir_: torch.Tensor,           # [T] uint8/long
+        tiles_length: torch.Tensor,   # [T] uint8/long
+        tiles_played: torch.Tensor,   # [T] uint8/long
+        tiles: torch.Tensor,          # [T, 15] uint8/long
+        tile_is_blank: torch.Tensor,  # [T, 15] uint8/long
+        score: torch.Tensor,          # [T] int16/int32/float
+        leave_counts: torch.Tensor,   # [T, 27] uint8/float
+        is_bingo: torch.Tensor,       # [T] uint8/float
+        cur_lead: torch.Tensor | None = None,  # [B] float (my_score - opp_score)
+        chunk_size: int = 16384,
+        sq_perim: torch.Tensor | None = None,
+        board_empty: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Score T moves in CSR layout, returning `(wdl_logits [T, 3], spread_pred [T])`.
+
+        Purely per-move (zero cross-move interaction) -> exact permutation invariance over
+        move ordering. Chunks large CSR batches during inference to bound peak memory.
+        """
+        total = int(move_env_idx.shape[0])
+        if total == 0:
+            empty_w = cls_out.new_empty((0, 3))
+            empty_s = cls_out.new_empty((0,))
+            return empty_w, empty_s
+
+        if total <= chunk_size or self.training:
+            return self._score_moves_chunk(
+                cls_out,
+                sq_q,
+                tile_ctx,
+                move_env_idx,
+                move_type,
+                row,
+                col,
+                dir_,
+                tiles_length,
+                tiles_played,
+                tiles,
+                tile_is_blank,
+                score,
+                leave_counts,
+                is_bingo,
+                cur_lead=cur_lead,
+                sq_perim=sq_perim,
+                board_empty=board_empty,
+            )
+
+        wdl_chunks: list[torch.Tensor] = []
+        sp_chunks: list[torch.Tensor] = []
+        for s in range(0, total, chunk_size):
+            e = min(s + chunk_size, total)
+            w, sp = self._score_moves_chunk(
+                cls_out,
+                sq_q,
+                tile_ctx,
+                move_env_idx[s:e],
+                move_type[s:e],
+                row[s:e],
+                col[s:e],
+                dir_[s:e],
+                tiles_length[s:e],
+                tiles_played[s:e],
+                tiles[s:e],
+                tile_is_blank[s:e],
+                score[s:e],
+                leave_counts[s:e],
+                is_bingo[s:e],
+                cur_lead=cur_lead,
+                sq_perim=sq_perim,
+                board_empty=board_empty,
+            )
+            wdl_chunks.append(w)
+            sp_chunks.append(sp)
+        return torch.cat(wdl_chunks, dim=0), torch.cat(sp_chunks, dim=0)
+
+    def _score_moves_chunk(
+        self,
+        cls_out: torch.Tensor,
+        sq_q: torch.Tensor,
+        tile_ctx: torch.Tensor,
+        move_env_idx: torch.Tensor,
+        move_type: torch.Tensor,
+        row: torch.Tensor,
+        col: torch.Tensor,
+        dir_: torch.Tensor,
+        tiles_length: torch.Tensor,
+        tiles_played: torch.Tensor,
+        tiles: torch.Tensor,
+        tile_is_blank: torch.Tensor,
+        score: torch.Tensor,
+        leave_counts: torch.Tensor,
+        is_bingo: torch.Tensor,
+        cur_lead: torch.Tensor | None = None,
+        sq_perim: torch.Tensor | None = None,
+        board_empty: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        wdl_logits, spread_pred, _ = self._score_moves_chunk_with_h32(
+            cls_out=cls_out,
+            sq_q=sq_q,
+            tile_ctx=tile_ctx,
+            move_env_idx=move_env_idx,
+            move_type=move_type,
+            row=row,
+            col=col,
+            dir_=dir_,
+            tiles_length=tiles_length,
+            tiles_played=tiles_played,
+            tiles=tiles,
+            tile_is_blank=tile_is_blank,
+            score=score,
+            leave_counts=leave_counts,
+            is_bingo=is_bingo,
+            cur_lead=cur_lead,
+            sq_perim=sq_perim,
+            board_empty=board_empty,
+        )
+        return wdl_logits, spread_pred
+
+    def _score_moves_chunk_with_h32(
+        self,
+        cls_out: torch.Tensor,
+        sq_q: torch.Tensor,
+        tile_ctx: torch.Tensor,
+        move_env_idx: torch.Tensor,
+        move_type: torch.Tensor,
+        row: torch.Tensor,
+        col: torch.Tensor,
+        dir_: torch.Tensor,
+        tiles_length: torch.Tensor,
+        tiles_played: torch.Tensor,
+        tiles: torch.Tensor,
+        tile_is_blank: torch.Tensor,
+        score: torch.Tensor,
+        leave_counts: torch.Tensor,
+        is_bingo: torch.Tensor,
+        cur_lead: torch.Tensor | None = None,
+        sq_perim: torch.Tensor | None = None,
+        board_empty: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Same as `_score_moves_chunk`, also returning the FP32 `h32` Q-head hidden vector."""
+        dtype = cls_out.dtype
+        env_idx = move_env_idx.long()
+        mtype = move_type.long()
+        r0 = row.long()
+        c0 = col.long()
+        d0 = dir_.long()
+        t_long = tiles.long()
+        tb_long = tile_is_blank.long()
+
+        is_place = mtype == 0
+        is_exch = mtype == 1
+        is_pass = mtype == 2
+
+        k = self.move_k.unsqueeze(0)
+        rr = (r0.unsqueeze(1) + k * d0.unsqueeze(1)).clamp(0, BOARD_DIM - 1)
+        cc = (c0.unsqueeze(1) + k * (1 - d0).unsqueeze(1)).clamp(0, BOARD_DIM - 1)
+        sq_idx = rr * BOARD_DIM + cc
+
+        valid = is_place.unsqueeze(1) & (t_long > 0)
+        valid_f = valid.to(dtype).unsqueeze(-1)
+
+        gathered = sq_q[env_idx.unsqueeze(1), sq_idx]
+        sq_comb = gathered + self.placed_tile_emb(t_long) + self.placed_blank_emb(tb_long)
+
+        denom = valid_f.sum(dim=1).clamp(min=1.0)
+        sq_mean = (sq_comb * valid_f).sum(dim=1) / denom
+
+        has_any = valid.any(dim=1, keepdim=True).to(dtype)
+        sq_masked = sq_comb.masked_fill(~valid.unsqueeze(-1), -1e4)
+        sq_max = sq_masked.max(dim=1).values * has_any
+
+        perim_feats: list[torch.Tensor] = []
+        if self.config.use_move_perimeter:
+            if sq_perim is None or board_empty is None or self.perim_tile_emb is None:
+                raise ValueError("sq_perim and board_empty are required when use_move_perimeter=True")
+            # Perpendicular side-neighbors of every newly placed tile (15 + 15) + front/back word end-caps (2) = 32
+            # Exact main-diagonal transpose equivariance: (r, c, d) <-> (c, r, 1-d) preserves all 4 sets!
+            rr_raw = r0.unsqueeze(1) + k * d0.unsqueeze(1)             # [T, 15]
+            cc_raw = c0.unsqueeze(1) + k * (1 - d0).unsqueeze(1)       # [T, 15]
+            perp_r = (1 - d0).unsqueeze(1)                             # 1 for H, 0 for V
+            perp_c = d0.unsqueeze(1)                                   # 0 for H, 1 for V
+
+            # Side A: (rr - perp_r, cc - perp_c), Side B: (rr + perp_r, cc + perp_c)
+            r_a, c_a = rr_raw - perp_r, cc_raw - perp_c
+            r_b, c_b = rr_raw + perp_r, cc_raw + perp_c
+            in_a = valid & (r_a >= 0) & (r_a < BOARD_DIM) & (c_a >= 0) & (c_a < BOARD_DIM)
+            in_b = valid & (r_b >= 0) & (r_b < BOARD_DIM) & (c_b >= 0) & (c_b < BOARD_DIM)
+            idx_a = r_a.clamp(0, BOARD_DIM - 1) * BOARD_DIM + c_a.clamp(0, BOARD_DIM - 1)
+            idx_b = r_b.clamp(0, BOARD_DIM - 1) * BOARD_DIM + c_b.clamp(0, BOARD_DIM - 1)
+
+            # Front cap: (r0 - d0, c0 - (1 - d0)), Back cap: (r0 + tlen*d0, c0 + tlen*(1 - d0))
+            tlen_l = tiles_length.long()
+            r_fc = r0 - d0
+            c_fc = c0 - (1 - d0)
+            r_bc = r0 + tlen_l * d0
+            c_bc = c0 + tlen_l * (1 - d0)
+            in_fc = is_place & (r_fc >= 0) & (r_fc < BOARD_DIM) & (c_fc >= 0) & (c_fc < BOARD_DIM)
+            in_bc = is_place & (r_bc >= 0) & (r_bc < BOARD_DIM) & (c_bc >= 0) & (c_bc < BOARD_DIM)
+            idx_fc = r_fc.clamp(0, BOARD_DIM - 1) * BOARD_DIM + c_fc.clamp(0, BOARD_DIM - 1)
+            idx_bc = r_bc.clamp(0, BOARD_DIM - 1) * BOARD_DIM + c_bc.clamp(0, BOARD_DIM - 1)
+
+            # Combine all 32 perimeter candidate squares: [T, 32]
+            p_idx = torch.cat([idx_a, idx_b, idx_fc.unsqueeze(1), idx_bc.unsqueeze(1)], dim=1)
+            p_in = torch.cat([in_a, in_b, in_fc.unsqueeze(1), in_bc.unsqueeze(1)], dim=1)
+            p_empty = board_empty[env_idx.unsqueeze(1), p_idx]
+            p_valid = p_in & p_empty  # [T, 32]
+
+            # Pair side neighbors with the newly placed letter adjacent to them (0 for end-caps)
+            zeros_cap = torch.zeros((env_idx.shape[0], 2), device=env_idx.device, dtype=torch.long)
+            p_tiles = torch.cat([t_long, t_long, zeros_cap], dim=1)  # [T, 32]
+            p_comb = sq_perim[env_idx.unsqueeze(1), p_idx] + self.perim_tile_emb(p_tiles)
+
+            p_valid_f = p_valid.to(dtype).unsqueeze(-1)
+            p_mean = (p_comb * p_valid_f).sum(dim=1) / p_valid_f.sum(dim=1).clamp(min=1.0)
+            p_has_any = p_valid.any(dim=1, keepdim=True).to(dtype)
+            p_max = p_comb.masked_fill(~p_valid.unsqueeze(-1), -1e4).max(dim=1).values * p_has_any
+            perim_feats = [p_mean, p_max]
+
+        leave_f = leave_counts.to(dtype) / 7.0
+        leave_static = self.leave_static_proj(leave_f)
+        leave_ctx = torch.einsum("tk,tkd->td", leave_f, tile_ctx[env_idx])
+
+        blanks_used = (
+            (tb_long > 0)
+            & (valid | (is_exch.unsqueeze(1) & (k < tiles_length.long().unsqueeze(1))))
+        ).sum(dim=1).to(dtype) / 2.0
+        move_scalars = torch.stack(
+            [
+                score.to(dtype) / 50.0,
+                tiles_played.to(dtype) / 7.0,
+                tiles_length.to(dtype) / 15.0,
+                is_place.to(dtype),
+                is_exch.to(dtype),
+                is_pass.to(dtype),
+                is_bingo.to(dtype),
+                blanks_used,
+                (is_place & (d0 == 1)).to(dtype),
+            ],
+            dim=-1,
+        )
+
+        move_feat = torch.cat(
+            [sq_mean, sq_max, *perim_feats, leave_static, leave_ctx, move_scalars],
+            dim=-1,
+        )
+        h = F.gelu(self.q_ln1(cls_out[env_idx] + self.q_move_fc1(move_feat)))
+
+        with torch.amp.autocast(device_type=h.device.type, enabled=False):
+            h32 = h.float()
+            h32 = F.gelu(self.q_ln2(self.q_fc2(h32)))
+            wdl_logits = self.wdl_head(h32)
+            spread_pred = self.spread_head(h32).squeeze(-1)
+            if self.config.residual_spread:
+                if cur_lead is None:
+                    raise ValueError("cur_lead is required when residual_spread=True")
+                spread_pred = spread_pred + (cur_lead[env_idx].float() + score.float()) / 100.0
+        return wdl_logits, spread_pred, h32
+
+    def forward_played(self, batch: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+        """Training forward pass for B (obs, played_move) pairs."""
+        cls_out, sq_q, tile_ctx, sq_perim, board_empty = self.encode_board_with_perim(
+            board_tiles=batch["board_tiles"],
+            board_is_blank=batch["board_is_blank"],
+            cross_sets=batch["cross_sets"],
+            cross_scores=batch["cross_scores"],
+            anchors=batch["anchors"],
+            my_rack=batch["my_rack"],
+            unseen_counts=batch["unseen_counts"],
+            scalars=batch["scalars"],
+        )
+        b = cls_out.shape[0]
+        env_idx = torch.arange(b, device=cls_out.device, dtype=torch.long)
+        cur_lead = batch["scalars"][:, 0].float() - batch["scalars"][:, 1].float()
+        return self.score_moves_csr(
+            cls_out=cls_out,
+            sq_q=sq_q,
+            tile_ctx=tile_ctx,
+            move_env_idx=env_idx,
+            move_type=batch["move_type"],
+            row=batch["row"],
+            col=batch["col"],
+            dir_=batch["dir"],
+            tiles_length=batch["tiles_length"],
+            tiles_played=batch["tiles_played"],
+            tiles=batch["tiles"],
+            tile_is_blank=batch["tile_is_blank"],
+            score=batch["score"],
+            leave_counts=batch["leave_counts"],
+            is_bingo=batch["is_bingo"],
+            cur_lead=cur_lead,
+            sq_perim=sq_perim,
+            board_empty=board_empty,
+        )
+
+
+    def forward_played_with_aux(
+        self, batch: dict[str, torch.Tensor]
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Rung 2 training forward pass returning `(wdl_logits, spread_pred, spatial_logits [B, 225, 4])`."""
+        x = self.encode_trunk(
+            board_tiles=batch["board_tiles"],
+            board_is_blank=batch["board_is_blank"],
+            cross_sets=batch["cross_sets"],
+            cross_scores=batch["cross_scores"],
+            anchors=batch["anchors"],
+            my_rack=batch["my_rack"],
+            unseen_counts=batch["unseen_counts"],
+            scalars=batch["scalars"],
+        )
+        sq_tok = x[:, 1 : 1 + BOARD_SQUARES, :]
+        cls_h = self.q_cls_fc1(x[:, 0, :])
+        sq_q = self.sq_q_proj(sq_tok)
+        tile_ctx = self.tile_ctx_proj(x[:, 1 + BOARD_SQUARES :, :])
+        sq_perim = self.sq_perim_proj(sq_tok) if self.sq_perim_proj is not None else None
+        board_empty = (
+            (batch["board_tiles"].reshape(cls_h.shape[0], BOARD_SQUARES) == 0)
+            if self.sq_perim_proj is not None
+            else None
+        )
+
+        b = cls_h.shape[0]
+        env_idx = torch.arange(b, device=cls_h.device, dtype=torch.long)
+        cur_lead = batch["scalars"][:, 0].float() - batch["scalars"][:, 1].float()
+        wdl_logits, spread_pred = self.score_moves_csr(
+            cls_out=cls_h,
+            sq_q=sq_q,
+            tile_ctx=tile_ctx,
+            move_env_idx=env_idx,
+            move_type=batch["move_type"],
+            row=batch["row"],
+            col=batch["col"],
+            dir_=batch["dir"],
+            tiles_length=batch["tiles_length"],
+            tiles_played=batch["tiles_played"],
+            tiles=batch["tiles"],
+            tile_is_blank=batch["tile_is_blank"],
+            score=batch["score"],
+            leave_counts=batch["leave_counts"],
+            is_bingo=batch["is_bingo"],
+            cur_lead=cur_lead,
+            sq_perim=sq_perim,
+            board_empty=board_empty,
+        )
+        spatial_logits = self.spatial_aux_logits(x)
+        return wdl_logits, spread_pred, spatial_logits
+
+    def forward_played_full_aux(
+        self, batch: dict[str, torch.Tensor]
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+        """Training forward pass returning `(wdl_logits, spread_pred, spatial_logits, opp_reply_pred)`."""
+        x = self.encode_trunk(
+            board_tiles=batch["board_tiles"],
+            board_is_blank=batch["board_is_blank"],
+            cross_sets=batch["cross_sets"],
+            cross_scores=batch["cross_scores"],
+            anchors=batch["anchors"],
+            my_rack=batch["my_rack"],
+            unseen_counts=batch["unseen_counts"],
+            scalars=batch["scalars"],
+        )
+        sq_tok = x[:, 1 : 1 + BOARD_SQUARES, :]
+        cls_h = self.q_cls_fc1(x[:, 0, :])
+        sq_q = self.sq_q_proj(sq_tok)
+        tile_ctx = self.tile_ctx_proj(x[:, 1 + BOARD_SQUARES :, :])
+        sq_perim = self.sq_perim_proj(sq_tok) if self.sq_perim_proj is not None else None
+        board_empty = (
+            (batch["board_tiles"].reshape(cls_h.shape[0], BOARD_SQUARES) == 0)
+            if self.sq_perim_proj is not None
+            else None
+        )
+
+        b = cls_h.shape[0]
+        env_idx = torch.arange(b, device=cls_h.device, dtype=torch.long)
+        cur_lead = batch["scalars"][:, 0].float() - batch["scalars"][:, 1].float()
+        wdl_logits, spread_pred, h32 = self._score_moves_chunk_with_h32(
+            cls_out=cls_h,
+            sq_q=sq_q,
+            tile_ctx=tile_ctx,
+            move_env_idx=env_idx,
+            move_type=batch["move_type"],
+            row=batch["row"],
+            col=batch["col"],
+            dir_=batch["dir"],
+            tiles_length=batch["tiles_length"],
+            tiles_played=batch["tiles_played"],
+            tiles=batch["tiles"],
+            tile_is_blank=batch["tile_is_blank"],
+            score=batch["score"],
+            leave_counts=batch["leave_counts"],
+            is_bingo=batch["is_bingo"],
+            cur_lead=cur_lead,
+            sq_perim=sq_perim,
+            board_empty=board_empty,
+        )
+        spatial_logits = self.spatial_aux_logits(x) if self.spatial_aux_head is not None else None
+        opp_reply_pred: torch.Tensor | None = None
+        if self.opp_reply_score_head is not None:
+            with torch.amp.autocast(device_type=h32.device.type, enabled=False):
+                opp_reply_pred = self.opp_reply_score_head(h32.float()).squeeze(-1)
+        return wdl_logits, spread_pred, spatial_logits, opp_reply_pred
+
+    def forward_multi_move(
+        self, batch: dict[str, torch.Tensor]
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+        """Encode B boards ONCE and score K candidate moves per board (`[B, K, ...]`).
+
+        Returns `(wdl_logits [B, K, 3], spread_pred [B, K], opp_reply_pred [B, K] | None)`.
+        """
+        x = self.encode_trunk(
+            board_tiles=batch["board_tiles"],
+            board_is_blank=batch["board_is_blank"],
+            cross_sets=batch["cross_sets"],
+            cross_scores=batch["cross_scores"],
+            anchors=batch["anchors"],
+            my_rack=batch["my_rack"],
+            unseen_counts=batch["unseen_counts"],
+            scalars=batch["scalars"],
+        )
+        sq_tok = x[:, 1 : 1 + BOARD_SQUARES, :]
+        cls_h = self.q_cls_fc1(x[:, 0, :])
+        sq_q = self.sq_q_proj(sq_tok)
+        tile_ctx = self.tile_ctx_proj(x[:, 1 + BOARD_SQUARES :, :])
+        sq_perim = self.sq_perim_proj(sq_tok) if self.sq_perim_proj is not None else None
+        board_empty = (
+            (batch["board_tiles"].reshape(cls_h.shape[0], BOARD_SQUARES) == 0)
+            if self.sq_perim_proj is not None
+            else None
+        )
+
+        b, k = batch["move_type"].shape[:2]
+        t = b * k
+        env_idx = torch.arange(b, device=cls_h.device, dtype=torch.long).repeat_interleave(k)
+        cur_lead = batch["scalars"][:, 0].float() - batch["scalars"][:, 1].float()
+
+        wdl_flat, sp_flat, h32 = self._score_moves_chunk_with_h32(
+            cls_out=cls_h,
+            sq_q=sq_q,
+            tile_ctx=tile_ctx,
+            move_env_idx=env_idx,
+            move_type=batch["move_type"].reshape(t),
+            row=batch["row"].reshape(t),
+            col=batch["col"].reshape(t),
+            dir_=batch["dir"].reshape(t),
+            tiles_length=batch["tiles_length"].reshape(t),
+            tiles_played=batch["tiles_played"].reshape(t),
+            tiles=batch["tiles"].reshape(t, 15),
+            tile_is_blank=batch["tile_is_blank"].reshape(t, 15),
+            score=batch["score"].reshape(t),
+            leave_counts=batch["leave_counts"].reshape(t, ALPHABET_SIZE),
+            is_bingo=batch["is_bingo"].reshape(t),
+            cur_lead=cur_lead,
+            sq_perim=sq_perim,
+            board_empty=board_empty,
+        )
+        wdl_logits = wdl_flat.reshape(b, k, 3)
+        spread_pred = sp_flat.reshape(b, k)
+        opp_reply_pred: torch.Tensor | None = None
+        if self.opp_reply_score_head is not None:
+            with torch.amp.autocast(device_type=h32.device.type, enabled=False):
+                opp_reply_pred = self.opp_reply_score_head(h32.float()).reshape(b, k)
+        return wdl_logits, spread_pred, opp_reply_pred
+
+
+def get_transpose_sq_perm(device: torch.device | str = "cpu") -> torch.Tensor:
+    """Return involution index `[225]` mapping square `(r, c)` <-> `(c, r)`."""
+    idx = torch.arange(BOARD_SQUARES, device=device, dtype=torch.long)
+    r = idx // BOARD_DIM
+    c = idx % BOARD_DIM
+    return c * BOARD_DIM + r
+
+
+def unpack_packed_mask_torch(packed: torch.Tensor) -> torch.Tensor:
+    """Unpack MSB-first bit-packed `uint8[B, 29]` mask on GPU into `float32[B, 225]` in {0, 1}."""
+    shifts = torch.arange(7, -1, -1, device=packed.device, dtype=torch.uint8)
+    bits = ((packed.unsqueeze(-1) >> shifts) & 1).reshape(packed.shape[0], -1)
+    return bits[:, :BOARD_SQUARES].float()
+
+
+def pack_mask_torch(bits_225: torch.Tensor) -> torch.Tensor:
+    """Pack `[B, 225]` binary tensor into MSB-first `uint8[B, 29]` matching `np.packbits`."""
+    b = bits_225.shape[0]
+    pad_len = 29 * 8 - BOARD_SQUARES  # 7
+    bits_u8 = (bits_225 > 0.5).to(torch.uint8)
+    padded = F.pad(bits_u8, (0, pad_len), value=0).view(b, 29, 8)
+    shifts = torch.arange(7, -1, -1, device=bits_225.device, dtype=torch.uint8)
+    return (padded << shifts).sum(dim=-1, dtype=torch.uint8)
+
+
+def transpose_packed_mask_torch(
+    packed: torch.Tensor,
+    mask: torch.Tensor,
+    sq_perm: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Apply main-diagonal transpose `(r, c) <-> (c, r)` to selected rows of a packed `[B, 29]` mask."""
+    perm = get_transpose_sq_perm(packed.device) if sq_perm is None else sq_perm
+    bits = unpack_packed_mask_torch(packed)
+    bits_t = torch.where(mask.unsqueeze(1), bits[:, perm], bits)
+    return pack_mask_torch(bits_t)
+
+
+def transpose_batch_torch(
+    batch: dict[str, torch.Tensor],
+    mask: torch.Tensor,
+    sq_perm: torch.Tensor | None = None,
+) -> dict[str, torch.Tensor]:
+    """Apply exact main-diagonal board symmetry `(r, c) <-> (c, r)` to samples where `mask` is True.
+
+    Under main-diagonal transposition:
+      - Standard crossword bonus layout is exactly invariant.
+      - Left-to-right horizontal words become top-to-bottom vertical words (reading order preserved).
+      - `board_tiles`, `board_is_blank` permute squares via `sq_perm`.
+      - `cross_sets`, `cross_scores`, `anchors` permute squares AND swap H(0) <-> V(1).
+      - Tile placements (`move_type == 0`) swap `row <-> col` and `dir -> 1 - dir`; exchanges/passes
+        are unchanged.
+      - Bit-packed spatial masks (`my_placed_mask`, `opp_reply_mask`) permute squares via `sq_perm`.
+    """
+    out = dict(batch)
+    dev = batch["board_tiles"].device
+    perm = get_transpose_sq_perm(dev) if sq_perm is None else sq_perm
+    m1 = mask.unsqueeze(1)        # [B, 1]
+    m2 = mask.unsqueeze(1).unsqueeze(2)  # [B, 1, 1]
+
+    for key in ("board_tiles", "board_is_blank"):
+        if key in out:
+            x = out[key]
+            out[key] = torch.where(m1, x[:, perm], x)
+    for key in ("cross_sets", "cross_scores", "anchors"):
+        if key in out:
+            x = out[key]
+            out[key] = torch.where(m2, x[:, perm].flip(-1), x)
+
+    if "move_type" in out and "row" in out and "col" in out and "dir" in out:
+        is_place = (out["move_type"] == 0) & mask
+        row_orig = out["row"]
+        col_orig = out["col"]
+        dir_orig = out["dir"]
+        out["row"] = torch.where(is_place, col_orig, row_orig)
+        out["col"] = torch.where(is_place, row_orig, col_orig)
+        out["dir"] = torch.where(is_place, 1 - dir_orig, dir_orig)
+
+    for key in ("my_placed_mask", "opp_reply_mask"):
+        if key in out:
+            out[key] = transpose_packed_mask_torch(out[key], mask, sq_perm=perm)
+
+    return out
+
+
+def compute_opp_reply_score_loss(
+    opp_reply_pred: torch.Tensor,   # [B] float32 (normalized / 50.0)
+    opp_reply_score: torch.Tensor,  # [B] int16/float
+    has_opp_reply: torch.Tensor,    # [B] uint8/bool
+    beta: float = 0.5,
+) -> torch.Tensor:
+    """Masked SmoothL1 loss for move-conditioned opponent immediate reply score."""
+    mask = (has_opp_reply > 0).float()
+    target = opp_reply_score.float() / 50.0
+    loss_vec = F.smooth_l1_loss(opp_reply_pred.float(), target, beta=beta, reduction="none")
+    return (loss_vec * mask).sum() / mask.sum().clamp(min=1.0)
+
+
+def compute_spatial_aux_losses(
+    spatial_logits: torch.Tensor,   # [B, 225, 4] float32
+    board_tiles: torch.Tensor,      # [B, 225] uint8
+    my_placed_packed: torch.Tensor, # [B, 29] uint8
+    opp_reply_packed: torch.Tensor, # [B, 29] uint8
+    has_opp_reply: torch.Tensor,    # [B] uint8
+    wdl_target: torch.Tensor,       # [B] long (0=loss, 1=draw, 2=win)
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Compute masked per-empty-square BCE losses for the 4 Rung 2 spatial auxiliary heads.
+
+    Heads:
+      0: my_placed          (all samples, empty squares)
+      1: opp_reply          (has_opp_reply == 1, empty squares)
+      2: my_placed_win      (wdl == 2, empty squares)
+      3: opp_reply_opp_win  (has_opp_reply == 1 & wdl == 0, empty squares)
+    """
+    empty_sq = (board_tiles.reshape(-1, BOARD_SQUARES) == 0).float()  # [B, 225]
+    my_target = unpack_packed_mask_torch(my_placed_packed)
+    opp_target = unpack_packed_mask_torch(opp_reply_packed)
+
+    has_opp = (has_opp_reply > 0).float().unsqueeze(1)           # [B, 1]
+    is_win = (wdl_target == 2).float().unsqueeze(1)              # [B, 1]
+    is_opp_win = ((wdl_target == 0) & (has_opp_reply > 0)).float().unsqueeze(1)  # [B, 1]
+
+    def _masked_bce(logits_sq: torch.Tensor, target_sq: torch.Tensor, mask_sq: torch.Tensor) -> torch.Tensor:
+        bce = F.binary_cross_entropy_with_logits(logits_sq.float(), target_sq, reduction="none")
+        denom = mask_sq.sum().clamp(min=1.0)
+        return (bce * mask_sq).sum() / denom
+
+    l_my = _masked_bce(spatial_logits[:, :, 0], my_target, empty_sq)
+    l_opp = _masked_bce(spatial_logits[:, :, 1], opp_target, empty_sq * has_opp)
+    l_my_win = _masked_bce(spatial_logits[:, :, 2], my_target, empty_sq * is_win)
+    l_opp_win = _masked_bce(spatial_logits[:, :, 3], opp_target, empty_sq * is_opp_win)
+    return l_my, l_opp, l_my_win, l_opp_win
+
+
+def compute_rank_score_from_wp(
+    wp: torch.Tensor,
+    spread_pred: torch.Tensor,
+    saturation_threshold: float = 0.94,
+) -> torch.Tensor:
+    """Compute move-ranking score from expected win prob `wp` and `spread_pred` (/100)."""
+    wp_f = wp.float()
+    sp_sig = torch.sigmoid(spread_pred.float())
+
+    hi_thresh = 0.5 * (1.0 + saturation_threshold)  # 0.97 for 0.94
+    lo_thresh = 0.5 * (1.0 - saturation_threshold)  # 0.03 for 0.94
+
+    hi_score = hi_thresh + (1.0 - hi_thresh) * wp_f + 0.02 * sp_sig
+    lo_score = lo_thresh * wp_f + 0.02 * (sp_sig - 1.0)
+
+    rank = torch.where(wp_f > hi_thresh, hi_score, wp_f)
+    rank = torch.where(wp_f < lo_thresh, lo_score, rank)
+    return rank
+
+
+def compute_rank_score(
+    wdl_logits: torch.Tensor,
+    spread_pred: torch.Tensor,
+    saturation_threshold: float = 0.94,
+) -> torch.Tensor:
+    """Compute move-ranking score from `(wdl_logits, spread_pred)`.
+
+    - In the normal regime (`|2*wp - 1| <= saturation_threshold`): strictly expected win prob
+      `wp = P(win) + 0.5 * P(draw)`.
+    - In the saturated blowout regime (`|2*wp - 1| > saturation_threshold`): uses predicted
+      spread (`spread_pred`, in units of 100 pts) to break blowout saturation while preserving
+      strict ordering above/below the unsaturated band.
+    """
+    probs = F.softmax(wdl_logits.float(), dim=-1)
+    wp = probs[:, 2] + 0.5 * probs[:, 1]
+    return compute_rank_score_from_wp(wp, spread_pred, saturation_threshold=saturation_threshold)

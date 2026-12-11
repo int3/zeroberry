@@ -1,0 +1,919 @@
+"""Zero-copy NumPy wrappers for MAGPIE single-game and C-batched VecGameEnv."""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import weakref
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Self
+
+import numpy as np
+
+from zeroberry._lib import (
+    ALPHABET_SIZE,
+    BOARD_DIM,
+    MOVE_MAX_TILES,
+    NUM_SCALARS,
+    MagpieRLError,
+    MRLMoveBuffers,
+    MRLObsBuffers,
+    Policy,
+    ScalarIndex,
+    Status,
+    check_status,
+    default_data_dir,
+    f32_ptr,
+    i32_ptr,
+    load_lib,
+    u8_ptr,
+    u64_ptr,
+)
+
+
+@dataclass(frozen=True)
+class ObsView:
+    """Zero-copy view of pre-move observation arrays.
+
+    For single-game `CrosswordGame`, leading batch dim is omitted:
+      board_tiles:     uint8  [15, 15]    (0=empty, 1..26=A..Z, blank bit stripped)
+      board_is_blank:  uint8  [15, 15]    (0/1)
+      cross_sets:      uint64 [15, 15, 2] (bits 0..26, dir 0=H, 1=V)
+      cross_scores:    int32  [15, 15, 2] (integer points, dir 0=H, 1=V)
+      anchors:         uint8  [15, 15, 2] (0/1)
+      my_rack:         uint8  [27]        (0=blank, 1..26=A..Z)
+      unseen_counts:   uint8  [27]        (bag + opponent rack; public info only)
+      scalars:         int32  [10]        (indexed by ScalarIndex)
+
+    For `VecGameEnv`, every array has leading dimension `B`.
+    """
+
+    board_tiles: np.ndarray
+    board_is_blank: np.ndarray
+    cross_sets: np.ndarray
+    cross_scores: np.ndarray
+    anchors: np.ndarray
+    my_rack: np.ndarray
+    unseen_counts: np.ndarray
+    scalars: np.ndarray
+
+    @property
+    def my_score(self):
+        return self.scalars[..., ScalarIndex.MY_SCORE]
+
+    @property
+    def opp_score(self):
+        return self.scalars[..., ScalarIndex.OPP_SCORE]
+
+    @property
+    def bag_size(self):
+        return self.scalars[..., ScalarIndex.BAG_SIZE]
+
+    @property
+    def opp_rack_size(self):
+        return self.scalars[..., ScalarIndex.OPP_RACK_SIZE]
+
+    @property
+    def consecutive_scoreless(self):
+        return self.scalars[..., ScalarIndex.CONSECUTIVE_SCORELESS]
+
+    @property
+    def turn_number(self):
+        return self.scalars[..., ScalarIndex.TURN_NUMBER]
+
+    @property
+    def player_on_turn(self):
+        return self.scalars[..., ScalarIndex.PLAYER_ON_TURN]
+
+    @property
+    def starting_player(self):
+        return self.scalars[..., ScalarIndex.STARTING_PLAYER]
+
+    @property
+    def game_over(self):
+        return self.scalars[..., ScalarIndex.GAME_OVER]
+
+    @property
+    def end_reason(self):
+        return self.scalars[..., ScalarIndex.END_REASON]
+
+
+@dataclass(frozen=True)
+class MovesView:
+    """Zero-copy view of all legal moves.
+
+    For single-game `CrosswordGame`, sliced to `[N, ...]`.
+    For `VecGameEnv`, shaped `[B, M, ...]` with valid count `num_moves[b]`.
+    `static_equity` and `klv_leave_value` are None unless `include_diagnostics=True`.
+    """
+
+    move_type: np.ndarray
+    row: np.ndarray
+    col: np.ndarray
+    dir: np.ndarray
+    tiles_length: np.ndarray
+    tiles_played: np.ndarray
+    tiles: np.ndarray
+    tile_is_blank: np.ndarray
+    score: np.ndarray
+    leave_counts: np.ndarray
+    is_bingo: np.ndarray
+    static_equity: np.ndarray | None = None
+    klv_leave_value: np.ndarray | None = None
+
+
+@dataclass(frozen=True)
+class CSRMovesView:
+    """Zero-copy flat CSR view of all legal moves across a batch of envs.
+
+    Env `b`'s moves occupy `[move_offsets[b], move_offsets[b + 1])`.
+    Every per-move array has leading dimension `total_moves == move_offsets[-1]`.
+    `static_equity` and `klv_leave_value` are None unless `include_diagnostics=True`.
+    All arrays (including `move_offsets`) are live views into reused internal buffers
+    overwritten by the next CSR call; copy slices explicitly before stepping.
+    """
+
+    total_moves: int
+    move_offsets: np.ndarray  # int32 [B + 1]
+    move_env_idx: np.ndarray  # int32 [total_moves]
+    move_type: np.ndarray  # uint8 [total_moves]
+    row: np.ndarray  # uint8 [total_moves]
+    col: np.ndarray  # uint8 [total_moves]
+    dir: np.ndarray  # uint8 [total_moves]
+    tiles_length: np.ndarray  # uint8 [total_moves]
+    tiles_played: np.ndarray  # uint8 [total_moves]
+    tiles: np.ndarray  # uint8 [total_moves, 15]
+    tile_is_blank: np.ndarray  # uint8 [total_moves, 15]
+    score: np.ndarray  # int32 [total_moves]
+    leave_counts: np.ndarray  # uint8 [total_moves, 27]
+    is_bingo: np.ndarray  # uint8 [total_moves]
+    static_equity: np.ndarray | None = None
+    klv_leave_value: np.ndarray | None = None
+
+    @property
+    def num_moves(self) -> np.ndarray:
+        return self.move_offsets[1:] - self.move_offsets[:-1]
+
+
+class _ObsBufferPool:
+    def __init__(self, batch_size: int) -> None:
+        self.batch_size = batch_size
+        self.board_tiles = np.zeros((batch_size, BOARD_DIM, BOARD_DIM), dtype=np.uint8)
+        self.board_is_blank = np.zeros((batch_size, BOARD_DIM, BOARD_DIM), dtype=np.uint8)
+        self.cross_sets = np.zeros((batch_size, BOARD_DIM, BOARD_DIM, 2), dtype=np.uint64)
+        self.cross_scores = np.zeros((batch_size, BOARD_DIM, BOARD_DIM, 2), dtype=np.int32)
+        self.anchors = np.zeros((batch_size, BOARD_DIM, BOARD_DIM, 2), dtype=np.uint8)
+        self.my_rack = np.zeros((batch_size, ALPHABET_SIZE), dtype=np.uint8)
+        self.unseen_counts = np.zeros((batch_size, ALPHABET_SIZE), dtype=np.uint8)
+        self.scalars = np.zeros((batch_size, NUM_SCALARS), dtype=np.int32)
+        self.c_struct = MRLObsBuffers(
+            board_tiles=u8_ptr(self.board_tiles),
+            board_is_blank=u8_ptr(self.board_is_blank),
+            cross_sets=u64_ptr(self.cross_sets),
+            cross_scores=i32_ptr(self.cross_scores),
+            anchors=u8_ptr(self.anchors),
+            my_rack=u8_ptr(self.my_rack),
+            unseen_counts=u8_ptr(self.unseen_counts),
+            scalars=i32_ptr(self.scalars),
+        )
+
+    def view(self, squeeze: bool = False) -> ObsView:
+        if squeeze:
+            return ObsView(
+                board_tiles=self.board_tiles[0],
+                board_is_blank=self.board_is_blank[0],
+                cross_sets=self.cross_sets[0],
+                cross_scores=self.cross_scores[0],
+                anchors=self.anchors[0],
+                my_rack=self.my_rack[0],
+                unseen_counts=self.unseen_counts[0],
+                scalars=self.scalars[0],
+            )
+        return ObsView(
+            board_tiles=self.board_tiles,
+            board_is_blank=self.board_is_blank,
+            cross_sets=self.cross_sets,
+            cross_scores=self.cross_scores,
+            anchors=self.anchors,
+            my_rack=self.my_rack,
+            unseen_counts=self.unseen_counts,
+            scalars=self.scalars,
+        )
+
+
+class _MoveBufferPool:
+    def __init__(self, batch_size: int, max_moves: int, include_diagnostics: bool) -> None:
+        self.batch_size = batch_size
+        self.include_diagnostics = include_diagnostics
+        self.allocate(max_moves)
+
+    def allocate(self, max_moves: int) -> None:
+        max_moves = max(max_moves, 1)
+        self.max_moves = int(max_moves)
+        b, m = self.batch_size, self.max_moves
+        self.move_type = np.zeros((b, m), dtype=np.uint8)
+        self.row = np.zeros((b, m), dtype=np.uint8)
+        self.col = np.zeros((b, m), dtype=np.uint8)
+        self.dir = np.zeros((b, m), dtype=np.uint8)
+        self.tiles_length = np.zeros((b, m), dtype=np.uint8)
+        self.tiles_played = np.zeros((b, m), dtype=np.uint8)
+        self.tiles = np.zeros((b, m, MOVE_MAX_TILES), dtype=np.uint8)
+        self.tile_is_blank = np.zeros((b, m, MOVE_MAX_TILES), dtype=np.uint8)
+        self.score = np.zeros((b, m), dtype=np.int32)
+        self.leave_counts = np.zeros((b, m, ALPHABET_SIZE), dtype=np.uint8)
+        self.is_bingo = np.zeros((b, m), dtype=np.uint8)
+        if self.include_diagnostics:
+            self.static_equity: np.ndarray | None = np.zeros((b, m), dtype=np.float32)
+            self.klv_leave_value: np.ndarray | None = np.zeros((b, m), dtype=np.float32)
+        else:
+            self.static_equity = None
+            self.klv_leave_value = None
+
+        self.c_struct = MRLMoveBuffers(
+            move_type=u8_ptr(self.move_type),
+            row=u8_ptr(self.row),
+            col=u8_ptr(self.col),
+            dir=u8_ptr(self.dir),
+            tiles_length=u8_ptr(self.tiles_length),
+            tiles_played=u8_ptr(self.tiles_played),
+            tiles=u8_ptr(self.tiles),
+            tile_is_blank=u8_ptr(self.tile_is_blank),
+            score=i32_ptr(self.score),
+            leave_counts=u8_ptr(self.leave_counts),
+            is_bingo=u8_ptr(self.is_bingo),
+            static_equity=f32_ptr(self.static_equity),
+            klv_leave_value=f32_ptr(self.klv_leave_value),
+        )
+
+    def view_single(self, n: int) -> MovesView:
+        return MovesView(
+            move_type=self.move_type[0, :n],
+            row=self.row[0, :n],
+            col=self.col[0, :n],
+            dir=self.dir[0, :n],
+            tiles_length=self.tiles_length[0, :n],
+            tiles_played=self.tiles_played[0, :n],
+            tiles=self.tiles[0, :n],
+            tile_is_blank=self.tile_is_blank[0, :n],
+            score=self.score[0, :n],
+            leave_counts=self.leave_counts[0, :n],
+            is_bingo=self.is_bingo[0, :n],
+            static_equity=(self.static_equity[0, :n] if self.static_equity is not None else None),
+            klv_leave_value=(
+                self.klv_leave_value[0, :n] if self.klv_leave_value is not None else None
+            ),
+        )
+
+    def view_batch(self) -> MovesView:
+        return MovesView(
+            move_type=self.move_type,
+            row=self.row,
+            col=self.col,
+            dir=self.dir,
+            tiles_length=self.tiles_length,
+            tiles_played=self.tiles_played,
+            tiles=self.tiles,
+            tile_is_blank=self.tile_is_blank,
+            score=self.score,
+            leave_counts=self.leave_counts,
+            is_bingo=self.is_bingo,
+            static_equity=self.static_equity,
+            klv_leave_value=self.klv_leave_value,
+        )
+
+
+class _CSRMoveBufferPool:
+    def __init__(self, max_total_moves: int, include_diagnostics: bool) -> None:
+        self.include_diagnostics = include_diagnostics
+        self.allocate(max_total_moves)
+
+    def allocate(self, max_total_moves: int) -> None:
+        max_total_moves = max(int(max_total_moves), 1)
+        self.max_total_moves = max_total_moves
+        t = self.max_total_moves
+        self.move_env_idx = np.zeros((t,), dtype=np.int32)
+        self.move_type = np.zeros((t,), dtype=np.uint8)
+        self.row = np.zeros((t,), dtype=np.uint8)
+        self.col = np.zeros((t,), dtype=np.uint8)
+        self.dir = np.zeros((t,), dtype=np.uint8)
+        self.tiles_length = np.zeros((t,), dtype=np.uint8)
+        self.tiles_played = np.zeros((t,), dtype=np.uint8)
+        self.tiles = np.zeros((t, MOVE_MAX_TILES), dtype=np.uint8)
+        self.tile_is_blank = np.zeros((t, MOVE_MAX_TILES), dtype=np.uint8)
+        self.score = np.zeros((t,), dtype=np.int32)
+        self.leave_counts = np.zeros((t, ALPHABET_SIZE), dtype=np.uint8)
+        self.is_bingo = np.zeros((t,), dtype=np.uint8)
+        if self.include_diagnostics:
+            self.static_equity: np.ndarray | None = np.zeros((t,), dtype=np.float32)
+            self.klv_leave_value: np.ndarray | None = np.zeros((t,), dtype=np.float32)
+        else:
+            self.static_equity = None
+            self.klv_leave_value = None
+
+        self.c_struct = MRLMoveBuffers(
+            move_type=u8_ptr(self.move_type),
+            row=u8_ptr(self.row),
+            col=u8_ptr(self.col),
+            dir=u8_ptr(self.dir),
+            tiles_length=u8_ptr(self.tiles_length),
+            tiles_played=u8_ptr(self.tiles_played),
+            tiles=u8_ptr(self.tiles),
+            tile_is_blank=u8_ptr(self.tile_is_blank),
+            score=i32_ptr(self.score),
+            leave_counts=u8_ptr(self.leave_counts),
+            is_bingo=u8_ptr(self.is_bingo),
+            static_equity=f32_ptr(self.static_equity),
+            klv_leave_value=f32_ptr(self.klv_leave_value),
+        )
+
+    def view(self, total_moves: int, move_offsets: np.ndarray) -> CSRMovesView:
+        n = int(total_moves)
+        return CSRMovesView(
+            total_moves=n,
+            move_offsets=move_offsets,
+            move_env_idx=self.move_env_idx[:n],
+            move_type=self.move_type[:n],
+            row=self.row[:n],
+            col=self.col[:n],
+            dir=self.dir[:n],
+            tiles_length=self.tiles_length[:n],
+            tiles_played=self.tiles_played[:n],
+            tiles=self.tiles[:n],
+            tile_is_blank=self.tile_is_blank[:n],
+            score=self.score[:n],
+            leave_counts=self.leave_counts[:n],
+            is_bingo=self.is_bingo[:n],
+            static_equity=(self.static_equity[:n] if self.static_equity is not None else None),
+            klv_leave_value=(
+                self.klv_leave_value[:n] if self.klv_leave_value is not None else None
+            ),
+        )
+
+
+class GameContext:
+    """Shared read-only MAGPIE context (lexicon KWG, KLV2, optional WMP/RIT, layout, LD)."""
+
+    def __init__(
+        self,
+        data_dir: Path | str | None = None,
+        lexicon: str = "NWL23",
+        use_wmp: bool = True,
+        use_rit: bool = False,
+        lib_path: Path | str | None = None,
+    ) -> None:
+        self._lib = load_lib(lib_path)
+        self.data_dir = Path(data_dir) if data_dir is not None else default_data_dir()
+        self.lexicon = lexicon
+        self.use_wmp = bool(use_wmp)
+        self.use_rit = bool(use_rit)
+
+        err_buf = ctypes.create_string_buffer(1024)
+        handle = self._lib.mrl_ctx_create(
+            str(self.data_dir).encode("utf-8"),
+            lexicon.encode("utf-8"),
+            int(self.use_wmp),
+            int(self.use_rit),
+            err_buf,
+            len(err_buf),
+        )
+        if not handle:
+            msg = err_buf.value.decode("utf-8", errors="replace")
+            raise MagpieRLError(Status.ERR_LOAD_FAILED, msg)
+        self._handle = ctypes.c_void_p(handle)
+        self._children: weakref.WeakSet = weakref.WeakSet()
+
+        # Cache immutable board layout & letter distribution once
+        self.letter_mult = np.zeros((BOARD_DIM, BOARD_DIM), dtype=np.uint8)
+        self.word_mult = np.zeros((BOARD_DIM, BOARD_DIM), dtype=np.uint8)
+        self.bonus_raw = np.zeros((BOARD_DIM, BOARD_DIM), dtype=np.uint8)
+        check_status(
+            self._lib.mrl_ctx_get_board_layout(
+                self._handle,
+                u8_ptr(self.letter_mult),
+                u8_ptr(self.word_mult),
+                u8_ptr(self.bonus_raw),
+            ),
+            "mrl_ctx_get_board_layout",
+        )
+        self.letter_mult.setflags(write=False)
+        self.word_mult.setflags(write=False)
+        self.bonus_raw.setflags(write=False)
+
+        self.tile_counts = np.zeros((ALPHABET_SIZE,), dtype=np.uint8)
+        self.tile_scores = np.zeros((ALPHABET_SIZE,), dtype=np.int32)
+        check_status(
+            self._lib.mrl_ctx_get_letter_dist(
+                self._handle,
+                u8_ptr(self.tile_counts),
+                i32_ptr(self.tile_scores),
+            ),
+            "mrl_ctx_get_letter_dist",
+        )
+        self.tile_counts.setflags(write=False)
+        self.tile_scores.setflags(write=False)
+
+    @property
+    def handle(self) -> ctypes.c_void_p:
+        if not self._handle:
+            raise RuntimeError("GameContext has been closed")
+        return self._handle
+
+    def xoshiro_seeds(self, master_seed: int, count: int) -> np.ndarray:
+        """Generate MAGPIE XoshiroPRNG seed sequence matching `magpie autoplay -seed`."""
+        if master_seed < 0:
+            raise ValueError(f"master_seed must be non-negative, got {master_seed}")
+        if count < 0:
+            raise ValueError(f"count must be non-negative, got {count}")
+        seeds = np.empty((count,), dtype=np.uint64)
+        check_status(
+            self._lib.mrl_xoshiro_seeds(int(master_seed), u64_ptr(seeds), int(count)),
+            "mrl_xoshiro_seeds",
+        )
+        return seeds
+
+    def close(self) -> None:
+        children = getattr(self, "_children", None)
+        if children is not None:
+            for child in list(children):
+                child.close()
+            children.clear()
+        if getattr(self, "_handle", None):
+            self._lib.mrl_ctx_destroy(self._handle)
+            self._handle = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        self.close()
+
+
+class CrosswordGame:
+    """Single crossword game with zero-copy NumPy observation & all-moves buffers."""
+
+    def __init__(
+        self,
+        ctx: GameContext,
+        initial_move_capacity: int = 2048,
+        max_moves: int = 4096,
+        include_diagnostics: bool = False,
+    ) -> None:
+        self._ctx = ctx
+        self._lib = ctx._lib
+        handle = self._lib.mrl_game_create(ctx.handle, int(initial_move_capacity))
+        if not handle:
+            raise MagpieRLError(Status.ERR_INTERNAL, "mrl_game_create failed")
+        self._handle = ctypes.c_void_p(handle)
+        ctx._children.add(self)
+        self._obs_pool = _ObsBufferPool(1)
+        self._move_pool = _MoveBufferPool(1, max_moves, include_diagnostics)
+
+    @property
+    def handle(self) -> ctypes.c_void_p:
+        if not self._handle:
+            raise RuntimeError("CrosswordGame has been closed")
+        return self._handle
+
+    def reset_paired(self, seed: int, starting_player: int) -> None:
+        check_status(
+            self._lib.mrl_game_reset_paired(self.handle, int(seed), int(starting_player)),
+            "mrl_game_reset_paired",
+        )
+
+    def get_obs(self) -> ObsView:
+        check_status(
+            self._lib.mrl_game_get_obs(self.handle, ctypes.byref(self._obs_pool.c_struct)),
+            "mrl_game_get_obs",
+        )
+        return self._obs_pool.view(squeeze=True)
+
+    def gen_moves(
+        self,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+    ) -> MovesView:
+        num_moves = ctypes.c_int(0)
+        rc = self._lib.mrl_game_gen_moves(
+            self.handle,
+            ctypes.byref(self._move_pool.c_struct),
+            self._move_pool.max_moves,
+            int(sort_by_equity),
+            int(sort_moves),
+            ctypes.byref(num_moves),
+        )
+        if rc == Status.ERR_CAPACITY:
+            needed = max(num_moves.value, self._move_pool.max_moves * 2)
+            self._move_pool.allocate(needed)
+            rc = self._lib.mrl_game_copy_moves(
+                self.handle,
+                ctypes.byref(self._move_pool.c_struct),
+                self._move_pool.max_moves,
+                ctypes.byref(num_moves),
+            )
+        check_status(rc, "mrl_game_gen_moves")
+        return self._move_pool.view_single(num_moves.value)
+
+    def play_move_idx(self, move_idx: int) -> None:
+        check_status(
+            self._lib.mrl_game_play_move_idx(self.handle, int(move_idx)),
+            "mrl_game_play_move_idx",
+        )
+
+    def play_greedy(self) -> None:
+        check_status(self._lib.mrl_game_play_greedy(self.handle), "mrl_game_play_greedy")
+
+    def play_hasty(self) -> None:
+        check_status(self._lib.mrl_game_play_hasty(self.handle), "mrl_game_play_hasty")
+
+    def get_scores(self) -> tuple[int, int]:
+        s0 = ctypes.c_int32(0)
+        s1 = ctypes.c_int32(0)
+        check_status(
+            self._lib.mrl_game_get_scores(self.handle, ctypes.byref(s0), ctypes.byref(s1)),
+            "mrl_game_get_scores",
+        )
+        return int(s0.value), int(s1.value)
+
+    def get_rack(self, player_idx: int) -> np.ndarray:
+        """Diagnostic/test helper returning player `player_idx`'s exact rack counts [27]."""
+        rack = np.zeros((ALPHABET_SIZE,), dtype=np.uint8)
+        check_status(
+            self._lib.mrl_game_get_rack(self.handle, int(player_idx), u8_ptr(rack)),
+            "mrl_game_get_rack",
+        )
+        return rack
+
+    def move_list_capacity(self) -> int:
+        return int(self._lib.mrl_game_get_move_list_capacity(self.handle))
+
+    def format_move(self, move_idx: int) -> str:
+        buf = ctypes.create_string_buffer(128)
+        check_status(
+            self._lib.mrl_game_format_move(self.handle, int(move_idx), buf, len(buf)),
+            "mrl_game_format_move",
+        )
+        return buf.value.decode("utf-8", errors="replace")
+
+    def close(self) -> None:
+        if getattr(self, "_handle", None):
+            self._lib.mrl_game_destroy(self._handle)
+            self._handle = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        self.close()
+
+
+class VecGameEnv:
+    """C-batched multi-threaded vectorized crossword environment for Rung 0/1.
+
+    Uses a persistent C pthread pool to step, extract observations, and generate
+    all legal moves across `B` parallel games in a single GIL-releasing C call.
+
+    Notes:
+    - Returned `ObsView`, `MovesView`, and `num_moves` are live views into reused
+      internal buffers overwritten by the next `observe_and_gen` / `step_obs_gen`
+      call. Copy slices explicitly when storing trajectories in a rollout buffer.
+    - Not safe for concurrent calls from multiple Python threads on the same
+      instance; do not `fork()` after creating a `VecGameEnv` (use `spawn`).
+    """
+
+    def __init__(
+        self,
+        ctx: GameContext,
+        batch_size: int,
+        num_threads: int | None = None,
+        max_moves: int = 4096,
+        initial_move_capacity: int = 2048,
+        include_diagnostics: bool = False,
+        initial_csr_capacity: int | None = None,
+    ) -> None:
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+        if num_threads is None:
+            num_threads = min(batch_size, os.cpu_count() or 1, 20)
+        self._ctx = ctx
+        self._lib = ctx._lib
+        self.batch_size = int(batch_size)
+        self.num_threads = int(num_threads)
+        self._include_diagnostics = bool(include_diagnostics)
+        self._initial_max_moves = int(max_moves)
+        self._initial_csr_capacity = (
+            int(initial_csr_capacity)
+            if initial_csr_capacity is not None
+            else max(self.batch_size * 768, 4096)
+        )
+
+        handle = self._lib.mrl_vec_create(
+            ctx.handle,
+            self.batch_size,
+            self.num_threads,
+            int(initial_move_capacity),
+        )
+        if not handle:
+            raise MagpieRLError(Status.ERR_INTERNAL, "mrl_vec_create failed")
+        self._handle = ctypes.c_void_p(handle)
+        ctx._children.add(self)
+
+        self._obs_pool = _ObsBufferPool(self.batch_size)
+        self._move_pool: _MoveBufferPool | None = None
+        self._csr_pool: _CSRMoveBufferPool | None = None
+        self._num_moves = np.zeros((self.batch_size,), dtype=np.int32)
+        self._move_offsets = np.zeros((self.batch_size + 1,), dtype=np.int32)
+        self._scores0 = np.zeros((self.batch_size,), dtype=np.int32)
+        self._scores1 = np.zeros((self.batch_size,), dtype=np.int32)
+
+    def _ensure_padded_pool(self) -> _MoveBufferPool:
+        if self._move_pool is None:
+            self._move_pool = _MoveBufferPool(
+                self.batch_size, self._initial_max_moves, self._include_diagnostics
+            )
+        return self._move_pool
+
+    def _ensure_csr_pool(self) -> _CSRMoveBufferPool:
+        if self._csr_pool is None:
+            self._csr_pool = _CSRMoveBufferPool(
+                self._initial_csr_capacity, self._include_diagnostics
+            )
+        return self._csr_pool
+
+    @property
+    def handle(self) -> ctypes.c_void_p:
+        if not self._handle:
+            raise RuntimeError("VecGameEnv has been closed")
+        return self._handle
+
+    def _as_mask(self, env_mask: np.ndarray | None) -> np.ndarray | None:
+        if env_mask is None:
+            return None
+        mask = np.ascontiguousarray(env_mask, dtype=np.uint8)
+        if mask.shape != (self.batch_size,):
+            raise ValueError(f"env_mask must have shape ({self.batch_size},), got {mask.shape}")
+        return mask
+
+    def reset_paired(
+        self,
+        seeds: np.ndarray,
+        starting_players: np.ndarray,
+        env_mask: np.ndarray | None = None,
+    ) -> None:
+        seeds_arr = np.ascontiguousarray(seeds, dtype=np.uint64)
+        starts_arr = np.ascontiguousarray(starting_players, dtype=np.int32)
+        if seeds_arr.shape != (self.batch_size,):
+            raise ValueError(f"seeds shape {seeds_arr.shape} != ({self.batch_size},)")
+        if starts_arr.shape != (self.batch_size,):
+            raise ValueError(
+                f"starting_players shape {starts_arr.shape} != ({self.batch_size},)"
+            )
+        mask = self._as_mask(env_mask)
+        check_status(
+            self._lib.mrl_vec_reset_paired(
+                self.handle, u64_ptr(seeds_arr), i32_ptr(starts_arr), u8_ptr(mask)
+            ),
+            "mrl_vec_reset_paired",
+        )
+
+    def play_policy(self, policy: Policy | int, env_mask: np.ndarray | None = None) -> None:
+        mask = self._as_mask(env_mask)
+        check_status(
+            self._lib.mrl_vec_play_policy(self.handle, int(policy), u8_ptr(mask)),
+            "mrl_vec_play_policy",
+        )
+
+    def observe_and_gen(
+        self,
+        env_mask: np.ndarray | None = None,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+    ) -> tuple[ObsView, MovesView, np.ndarray]:
+        return self.step_obs_gen(
+            move_indices=None,
+            auto_reply_policy=Policy.NONE,
+            env_mask=env_mask,
+            sort_by_equity=sort_by_equity,
+            sort_moves=sort_moves,
+        )
+
+    def step_obs_gen(
+        self,
+        move_indices: np.ndarray | None,
+        auto_reply_policy: Policy | int = Policy.NONE,
+        env_mask: np.ndarray | None = None,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+    ) -> tuple[ObsView, MovesView, np.ndarray]:
+        moves_idx_arr: np.ndarray | None
+        if move_indices is None:
+            moves_idx_arr = None
+        else:
+            moves_idx_arr = np.ascontiguousarray(move_indices, dtype=np.int32)
+            if moves_idx_arr.shape != (self.batch_size,):
+                raise ValueError(
+                    f"move_indices shape {moves_idx_arr.shape} != ({self.batch_size},)"
+                )
+        mask = self._as_mask(env_mask)
+        move_pool = self._ensure_padded_pool()
+
+        rc = self._lib.mrl_vec_step_obs_gen(
+            self.handle,
+            i32_ptr(moves_idx_arr),
+            int(auto_reply_policy),
+            u8_ptr(mask),
+            ctypes.byref(self._obs_pool.c_struct),
+            ctypes.byref(move_pool.c_struct),
+            move_pool.max_moves,
+            int(sort_by_equity),
+            int(sort_moves),
+            i32_ptr(self._num_moves),
+        )
+        if rc == Status.ERR_CAPACITY:
+            needed = max(int(self._num_moves.max()), move_pool.max_moves * 2)
+            move_pool.allocate(needed)
+            # Refill ALL envs (env_mask=None) so masked-out envs keep their move lists
+            rc = self._lib.mrl_vec_copy_moves(
+                self.handle,
+                u8_ptr(None),
+                ctypes.byref(move_pool.c_struct),
+                move_pool.max_moves,
+                i32_ptr(self._num_moves),
+            )
+        check_status(rc, "mrl_vec_step_obs_gen")
+        return self._obs_pool.view(squeeze=False), move_pool.view_batch(), self._num_moves
+
+    def observe_and_gen_csr(
+        self,
+        env_mask: np.ndarray | None = None,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+    ) -> tuple[ObsView, CSRMovesView]:
+        return self.step_obs_gen_csr(
+            move_indices=None,
+            auto_reply_policy=Policy.NONE,
+            env_mask=env_mask,
+            sort_by_equity=sort_by_equity,
+            sort_moves=sort_moves,
+        )
+
+    def step_obs_gen_csr(
+        self,
+        move_indices: np.ndarray | None,
+        auto_reply_policy: Policy | int = Policy.NONE,
+        env_mask: np.ndarray | None = None,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+    ) -> tuple[ObsView, CSRMovesView]:
+        moves_idx_arr: np.ndarray | None
+        if move_indices is None:
+            moves_idx_arr = None
+        else:
+            moves_idx_arr = np.ascontiguousarray(move_indices, dtype=np.int32)
+            if moves_idx_arr.shape != (self.batch_size,):
+                raise ValueError(
+                    f"move_indices shape {moves_idx_arr.shape} != ({self.batch_size},)"
+                )
+        mask = self._as_mask(env_mask)
+        csr_pool = self._ensure_csr_pool()
+
+        rc = self._lib.mrl_vec_step_obs_gen_csr(
+            self.handle,
+            i32_ptr(moves_idx_arr),
+            int(auto_reply_policy),
+            u8_ptr(mask),
+            ctypes.byref(self._obs_pool.c_struct),
+            ctypes.byref(csr_pool.c_struct),
+            csr_pool.max_total_moves,
+            int(sort_by_equity),
+            int(sort_moves),
+            i32_ptr(self._move_offsets),
+            i32_ptr(csr_pool.move_env_idx),
+        )
+        if rc == Status.ERR_CAPACITY:
+            needed = max(int(self._move_offsets[-1]), csr_pool.max_total_moves * 2)
+            csr_pool.allocate(needed)
+            rc = self._lib.mrl_vec_copy_moves_csr(
+                self.handle,
+                u8_ptr(mask),
+                ctypes.byref(csr_pool.c_struct),
+                csr_pool.max_total_moves,
+                i32_ptr(self._move_offsets),
+                i32_ptr(csr_pool.move_env_idx),
+            )
+        check_status(rc, "mrl_vec_step_obs_gen_csr")
+        total_moves = int(self._move_offsets[-1])
+        return self._obs_pool.view(squeeze=False), csr_pool.view(total_moves, self._move_offsets)
+
+    def repack_moves_csr(self, env_mask: np.ndarray | None = None) -> CSRMovesView:
+        """Repack already-generated internal MoveLists for `env_mask` into flat CSR buffers
+        without regenerating moves (useful after resetting a subset of finished envs)."""
+        mask = self._as_mask(env_mask)
+        csr_pool = self._ensure_csr_pool()
+        rc = self._lib.mrl_vec_copy_moves_csr(
+            self.handle,
+            u8_ptr(mask),
+            ctypes.byref(csr_pool.c_struct),
+            csr_pool.max_total_moves,
+            i32_ptr(self._move_offsets),
+            i32_ptr(csr_pool.move_env_idx),
+        )
+        if rc == Status.ERR_CAPACITY:
+            needed = max(int(self._move_offsets[-1]), csr_pool.max_total_moves * 2)
+            csr_pool.allocate(needed)
+            rc = self._lib.mrl_vec_copy_moves_csr(
+                self.handle,
+                u8_ptr(mask),
+                ctypes.byref(csr_pool.c_struct),
+                csr_pool.max_total_moves,
+                i32_ptr(self._move_offsets),
+                i32_ptr(csr_pool.move_env_idx),
+            )
+        check_status(rc, "mrl_vec_copy_moves_csr")
+        total_moves = int(self._move_offsets[-1])
+        return csr_pool.view(total_moves, self._move_offsets)
+
+    def fork_crn_csr(
+        self,
+        src_vec: VecGameEnv,
+        src_env_idx: np.ndarray,
+        cand_move_idx: np.ndarray,
+        world_seeds: np.ndarray,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+        preserve_opp_leave: bool = False,
+    ) -> tuple[ObsView, CSRMovesView]:
+        """Fork games from `src_vec` into `self` under Common Random Numbers (CRN), apply
+        each active slot's candidate move, extract post-move obs, and pack legal opponent
+        replies in CSR layout. Inactive slots (`src_env_idx[s] < 0`) get empty CSR ranges.
+        Set `preserve_opp_leave=True` ONLY for offline self-play distillation labeling."""
+        se = np.ascontiguousarray(src_env_idx, dtype=np.int32)
+        cm = np.ascontiguousarray(cand_move_idx, dtype=np.int32)
+        ws = np.ascontiguousarray(world_seeds, dtype=np.uint64)
+        if se.shape != (self.batch_size,):
+            raise ValueError(f"src_env_idx shape {se.shape} != ({self.batch_size},)")
+        if cm.shape != (self.batch_size,):
+            raise ValueError(f"cand_move_idx shape {cm.shape} != ({self.batch_size},)")
+        if ws.shape != (self.batch_size,):
+            raise ValueError(f"world_seeds shape {ws.shape} != ({self.batch_size},)")
+
+        csr_pool = self._ensure_csr_pool()
+        rc = self._lib.mrl_vec_fork_crn_csr(
+            self.handle,
+            src_vec.handle,
+            i32_ptr(se),
+            i32_ptr(cm),
+            u64_ptr(ws),
+            ctypes.byref(self._obs_pool.c_struct),
+            ctypes.byref(csr_pool.c_struct),
+            csr_pool.max_total_moves,
+            int(sort_by_equity),
+            int(sort_moves),
+            int(preserve_opp_leave),
+            i32_ptr(self._move_offsets),
+            i32_ptr(csr_pool.move_env_idx),
+        )
+        if rc == Status.ERR_CAPACITY:
+            active_mask = np.ascontiguousarray((se >= 0), dtype=np.uint8)
+            needed = max(int(self._move_offsets[-1]), csr_pool.max_total_moves * 2)
+            csr_pool.allocate(needed)
+            rc = self._lib.mrl_vec_copy_moves_csr(
+                self.handle,
+                u8_ptr(active_mask),
+                ctypes.byref(csr_pool.c_struct),
+                csr_pool.max_total_moves,
+                i32_ptr(self._move_offsets),
+                i32_ptr(csr_pool.move_env_idx),
+            )
+        check_status(rc, "mrl_vec_fork_crn_csr")
+        total_moves = int(self._move_offsets[-1])
+        return self._obs_pool.view(squeeze=False), csr_pool.view(total_moves, self._move_offsets)
+
+    def get_scores(self) -> tuple[np.ndarray, np.ndarray]:
+        check_status(
+            self._lib.mrl_vec_get_scores(
+                self.handle, i32_ptr(self._scores0), i32_ptr(self._scores1)
+            ),
+            "mrl_vec_get_scores",
+        )
+        return self._scores0.copy(), self._scores1.copy()
+
+    def close(self) -> None:
+        if getattr(self, "_handle", None):
+            self._lib.mrl_vec_destroy(self._handle)
+            self._handle = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        self.close()

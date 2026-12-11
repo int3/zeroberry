@@ -1,0 +1,28 @@
+{
+  "run_id": "2026-12-09-r0-00-greedy-baseline",
+  "git_sha": "f5185e5",
+  "lexicon": "NWL23",
+  "hasty_config": "classic_klv2_no_pat_no_pegadjust",
+  "vs_hasty": {
+    "split": "test",
+    "seed": 42,
+    "pairs": 10000,
+    "games": 20000,
+    "win_rate": 0.3320,
+    "ci95": 0.0056,
+    "mean_spread": -41.32,
+    "spread_ci95": 1.03,
+    "wins": 6608,
+    "losses": 13329,
+    "draws": 63
+  },
+  "vs_greedy": {
+    "split": "test",
+    "seed": 42,
+    "pairs": 5000,
+    "games": 10000,
+    "win_rate": 0.5000,
+    "ci95": 0.0000,
+    "mean_spread": 0.0
+  }
+}

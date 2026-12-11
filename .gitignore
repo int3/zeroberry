@@ -1,0 +1,31 @@
+# Third-party & large data
+third_party/MAGPIE/
+*.kwg
+*.klv2
+*.wmp
+*.rit
+*.dawg
+
+# Large regenerable ML artifacts & scratch
+artifacts/
+wandb/
+
+# Build artifacts
+build/
+*.o
+*.so
+*.a
+*.dylib
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Local misc
+.DS_Store
+*.log
+SCRATCHPAD.md
