@@ -8,6 +8,7 @@
 set -euo pipefail
 
 NUM_GPUS="${NUM_GPUS:-$(nvidia-smi -L | wc -l)}"
+WORKERS_PER_GPU="${WORKERS_PER_GPU:-1}"
 GEN="${GEN:?Set GEN (disjoint training generation index)}"
 STATES_PER_GPU="${STATES_PER_GPU:-250000}"
 CKPT="${CKPT:?Set CKPT (path to zero-prior checkpoint)}"
@@ -23,15 +24,17 @@ COMPILE="${COMPILE:-1}"
 CHUNK_SIZE="${CHUNK_SIZE:-262144}"
 PYTHON="${PYTHON:-.venv/bin/python}"
 
+TOTAL_WORKERS=$(( NUM_GPUS * WORKERS_PER_GPU ))
+STATES_PER_WORKER=$(( (STATES_PER_GPU + WORKERS_PER_GPU - 1) / WORKERS_PER_GPU ))
 TOTAL_CPUS="$(nproc)"
-THREADS_PER_GPU="${THREADS_PER_GPU:-$(( TOTAL_CPUS / NUM_GPUS ))}"
-if [ "$THREADS_PER_GPU" -lt 2 ]; then
-  THREADS_PER_GPU=2
+THREADS_PER_WORKER="${THREADS_PER_WORKER:-$(( TOTAL_CPUS / TOTAL_WORKERS ))}"
+if [ "$THREADS_PER_WORKER" -lt 2 ]; then
+  THREADS_PER_WORKER=2
 fi
 
 mkdir -p "$OUT_DIR" "artifacts/tmp"
-echo "[multi_gpu_gen] Launching ${NUM_GPUS} workers x ${STATES_PER_GPU} states (total $((NUM_GPUS * STATES_PER_GPU)))"
-echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} cand=${CANDIDATE_MODE} 4ply<=bag${ENDGAME_4PLY} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/gpu=${THREADS_PER_GPU}"
+echo "[multi_gpu_gen] Launching ${TOTAL_WORKERS} workers (${WORKERS_PER_GPU}/GPU x ${NUM_GPUS} GPUs) x ${STATES_PER_WORKER} states (total $((TOTAL_WORKERS * STATES_PER_WORKER)))"
+echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} cand=${CANDIDATE_MODE} 4ply<=bag${ENDGAME_4PLY} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/worker=${THREADS_PER_WORKER}"
 
 EXTRA_FLAGS=()
 if [ "$PRESERVE_OPP_LEAVE" = "1" ]; then
@@ -42,24 +45,25 @@ if [ "$COMPILE" = "1" ]; then
 fi
 
 PIDS=()
-for ((w = 0; w < NUM_GPUS; w++)); do
+for ((w = 0; w < TOTAL_WORKERS; w++)); do
+  GPU_ID=$(( w / WORKERS_PER_GPU ))
   LOG="artifacts/tmp/gen_g${GEN}_w${w}.log"
-  CPU_LO=$(( w * THREADS_PER_GPU ))
-  CPU_HI=$(( CPU_LO + THREADS_PER_GPU - 1 ))
+  CPU_LO=$(( w * THREADS_PER_WORKER ))
+  CPU_HI=$(( CPU_LO + THREADS_PER_WORKER - 1 ))
   TASKSET_PREFIX=()
   if command -v taskset >/dev/null 2>&1 && [ "$CPU_HI" -lt "$TOTAL_CPUS" ]; then
     TASKSET_PREFIX=(taskset -c "${CPU_LO}-${CPU_HI}")
   fi
-  CUDA_VISIBLE_DEVICES="$w" \
+  CUDA_VISIBLE_DEVICES="$GPU_ID" \
   OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
   "${TASKSET_PREFIX[@]}" "$PYTHON" scripts/generate_sim_distill.py \
     --checkpoint "$CKPT" \
     --out-dir "$OUT_DIR" \
     --gen "$GEN" --worker "$w" \
-    --states "$STATES_PER_GPU" \
+    --states "$STATES_PER_WORKER" \
     --top-k "$TOP_K" --num-worlds "$NUM_WORLDS" \
     --sim-batch-size "$SIM_BATCH" --parent-batch-size "$PARENT_BATCH" \
-    --num-threads "$THREADS_PER_GPU" \
+    --num-threads "$THREADS_PER_WORKER" \
     --chunk-size "$CHUNK_SIZE" \
     --shard-size 50000 \
     --rank-mode hybrid --hybrid-bag-threshold 21 \
@@ -69,11 +73,11 @@ for ((w = 0; w < NUM_GPUS; w++)); do
     --log-every 10000 \
     > "$LOG" 2>&1 &
   PIDS+=($!)
-  echo "  worker $w (GPU $w, CPUs ${CPU_LO}-${CPU_HI}) -> PID ${PIDS[-1]} (log: $LOG)"
+  echo "  worker $w (GPU ${GPU_ID}, CPUs ${CPU_LO}-${CPU_HI}) -> PID ${PIDS[-1]} (log: $LOG)"
 done
 
 FAIL=0
-for ((w = 0; w < NUM_GPUS; w++)); do
+for ((w = 0; w < TOTAL_WORKERS; w++)); do
   if ! wait "${PIDS[$w]}"; then
     echo "[ERROR] worker $w (PID ${PIDS[$w]}) failed! Tail of artifacts/tmp/gen_g${GEN}_w${w}.log:"
     tail -n 20 "artifacts/tmp/gen_g${GEN}_w${w}.log" || true
