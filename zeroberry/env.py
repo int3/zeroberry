@@ -25,9 +25,11 @@ from zeroberry._lib import (
     check_status,
     default_data_dir,
     f32_ptr,
+    i16_ptr,
     i32_ptr,
     load_lib,
     u8_ptr,
+    u32_ptr,
     u64_ptr,
 )
 
@@ -907,6 +909,133 @@ class VecGameEnv:
     def close(self) -> None:
         if getattr(self, "_handle", None):
             self._lib.mrl_vec_destroy(self._handle)
+            self._handle = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        self.close()
+
+
+@dataclass(frozen=True)
+class AfterstateView:
+    """Post-move deterministic board representation for `N` `(parent_board, move)` items."""
+
+    board_tiles: np.ndarray     # uint8  [N, 225]
+    board_is_blank: np.ndarray  # uint8  [N, 225]
+    cross_sets: np.ndarray      # uint32 [N, 225, 2]
+    cross_scores: np.ndarray    # int16  [N, 225, 2]
+    anchors: np.ndarray         # uint8  [N, 225, 2]
+    newly_placed: np.ndarray    # uint8  [N, 225]
+
+
+class AfterstatePool:
+    """Persistent C thread-pool computing exact deterministic post-move boards/cross-sets/anchors."""
+
+    def __init__(self, ctx: GameContext, num_threads: int = 16, initial_capacity: int = 4096) -> None:
+        self._ctx = ctx
+        self._lib = ctx._lib
+        if not hasattr(self._lib, "mrl_afterstate_pool_create"):
+            raise RuntimeError("libmagpie_rl.so missing mrl_afterstate_pool_create; rebuild via `make all`.")
+        handle = self._lib.mrl_afterstate_pool_create(ctx.handle, int(num_threads))
+        if not handle:
+            raise RuntimeError("mrl_afterstate_pool_create failed")
+        self._handle: int | None = handle
+        self._cap = 0
+        self._allocate(max(64, int(initial_capacity)))
+
+    def _allocate(self, cap: int) -> None:
+        self._cap = int(cap)
+        self._bt = np.empty((self._cap, BOARD_DIM * BOARD_DIM), dtype=np.uint8)
+        self._bb = np.empty((self._cap, BOARD_DIM * BOARD_DIM), dtype=np.uint8)
+        self._cs = np.empty((self._cap, BOARD_DIM * BOARD_DIM, 2), dtype=np.uint32)
+        self._csc = np.empty((self._cap, BOARD_DIM * BOARD_DIM, 2), dtype=np.int16)
+        self._anc = np.empty((self._cap, BOARD_DIM * BOARD_DIM, 2), dtype=np.uint8)
+        self._np = np.empty((self._cap, BOARD_DIM * BOARD_DIM), dtype=np.uint8)
+
+    @property
+    def handle(self) -> ctypes.c_void_p:
+        if not self._handle:
+            raise RuntimeError("AfterstatePool is closed")
+        return ctypes.c_void_p(self._handle)
+
+    def compute(
+        self,
+        pre_board_tiles: np.ndarray,
+        pre_board_is_blank: np.ndarray,
+        parent_idx: np.ndarray,
+        move_type: np.ndarray,
+        row: np.ndarray,
+        col: np.ndarray,
+        direction: np.ndarray,
+        tiles_length: np.ndarray,
+        tiles: np.ndarray,
+        tile_is_blank: np.ndarray,
+        copy_output: bool = False,
+    ) -> AfterstateView:
+        pre_bt = np.ascontiguousarray(pre_board_tiles, dtype=np.uint8).reshape(-1, BOARD_DIM * BOARD_DIM)
+        pre_bb = np.ascontiguousarray(pre_board_is_blank, dtype=np.uint8).reshape(-1, BOARD_DIM * BOARD_DIM)
+        num_parents = int(pre_bt.shape[0])
+        p_idx = np.ascontiguousarray(parent_idx, dtype=np.int32).reshape(-1)
+        n_items = int(p_idx.shape[0])
+        if n_items > self._cap:
+            self._allocate(max(n_items, self._cap * 2))
+
+        mt = np.ascontiguousarray(move_type, dtype=np.uint8).reshape(n_items)
+        rw = np.ascontiguousarray(row, dtype=np.uint8).reshape(n_items)
+        cl = np.ascontiguousarray(col, dtype=np.uint8).reshape(n_items)
+        dr = np.ascontiguousarray(direction, dtype=np.uint8).reshape(n_items)
+        tl = np.ascontiguousarray(tiles_length, dtype=np.uint8).reshape(n_items)
+        ti = np.ascontiguousarray(tiles, dtype=np.uint8).reshape(n_items, MOVE_MAX_TILES)
+        tb = np.ascontiguousarray(tile_is_blank, dtype=np.uint8).reshape(n_items, MOVE_MAX_TILES)
+
+        rc = self._lib.mrl_afterstate_pool_compute(
+            self.handle,
+            num_parents,
+            u8_ptr(pre_bt),
+            u8_ptr(pre_bb),
+            n_items,
+            i32_ptr(p_idx),
+            u8_ptr(mt),
+            u8_ptr(rw),
+            u8_ptr(cl),
+            u8_ptr(dr),
+            u8_ptr(tl),
+            u8_ptr(ti),
+            u8_ptr(tb),
+            u8_ptr(self._bt),
+            u8_ptr(self._bb),
+            u32_ptr(self._cs),
+            i16_ptr(self._csc),
+            u8_ptr(self._anc),
+            u8_ptr(self._np),
+        )
+        check_status(rc, "mrl_afterstate_pool_compute")
+        if copy_output:
+            return AfterstateView(
+                board_tiles=self._bt[:n_items].copy(),
+                board_is_blank=self._bb[:n_items].copy(),
+                cross_sets=self._cs[:n_items].copy(),
+                cross_scores=self._csc[:n_items].copy(),
+                anchors=self._anc[:n_items].copy(),
+                newly_placed=self._np[:n_items].copy(),
+            )
+        return AfterstateView(
+            board_tiles=self._bt[:n_items],
+            board_is_blank=self._bb[:n_items],
+            cross_sets=self._cs[:n_items],
+            cross_scores=self._csc[:n_items],
+            anchors=self._anc[:n_items],
+            newly_placed=self._np[:n_items],
+        )
+
+    def close(self) -> None:
+        if getattr(self, "_handle", None):
+            self._lib.mrl_afterstate_pool_destroy(self._handle)
             self._handle = None
 
     def __enter__(self) -> Self:

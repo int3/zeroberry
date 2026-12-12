@@ -125,6 +125,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--rank-mode", choices=["wp", "spread", "hybrid"], default="wp")
     p.add_argument("--hybrid-bag-threshold", type=int, default=7)
     p.add_argument("--tta-transpose", action="store_true")
+    p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to rerank --agent's top-K moves.")
+    p.add_argument("--as-top-k", type=int, default=8, help="Top-K candidates passed to ZeroBerry-AS when --as-checkpoint is set.")
     p.add_argument("--crn-top-k", type=int, default=0, help="If >0, wrap agent in 2-ply CRN sim.")
     p.add_argument("--crn-worlds", type=int, default=8, help="CRN worlds per candidate when --crn-top-k>0.")
     p.add_argument("--crn-sim-batch", type=int, default=1024)
@@ -156,26 +158,52 @@ def main(argv: list[str] | None = None) -> int:
         agent_policy_enum = (
             Policy.GREEDY if agent_str == "greedy" else (Policy.HASTY if agent_str == "hasty" else None)
         )
-        agent_fn = (
-            None
-            if agent_is_builtin
-            else _load_checkpoint_policy(
-                agent_str,
+        as_pol_ctx = None
+        if args.as_checkpoint is not None:
+            if agent_is_builtin:
+                raise ValueError("--as-checkpoint requires a ZeroBerry-Q checkpoint as --agent")
+            if args.crn_top_k > 0:
+                raise ValueError("--as-checkpoint cannot be combined with --crn-top-k > 0 yet")
+            from zeroberry.models.afterstate import AfterStateRerankerPolicy
+
+            as_pol_ctx = AfterStateRerankerPolicy.from_checkpoints(
+                proposal_ckpt=agent_str,
+                as_ckpt=args.as_checkpoint,
                 ctx=ctx,
+                top_k=args.as_top_k,
+                num_threads=args.num_threads,
                 device=args.device,
-                tie_seed=args.tie_seed,
                 use_bf16=not args.no_bf16,
                 rank_mode=args.rank_mode,
                 hybrid_bag_threshold=args.hybrid_bag_threshold,
                 tta_transpose=args.tta_transpose,
-                compile_model=args.compile,
-                chunk_size=args.chunk_size,
+                seed=args.tie_seed,
+                compile_models=args.compile,
             )
-        )
+            agent_fn = as_pol_ctx
+        else:
+            agent_fn = (
+                None
+                if agent_is_builtin
+                else _load_checkpoint_policy(
+                    agent_str,
+                    ctx=ctx,
+                    device=args.device,
+                    tie_seed=args.tie_seed,
+                    use_bf16=not args.no_bf16,
+                    rank_mode=args.rank_mode,
+                    hybrid_bag_threshold=args.hybrid_bag_threshold,
+                    tta_transpose=args.tta_transpose,
+                    compile_model=args.compile,
+                    chunk_size=args.chunk_size,
+                )
+            )
 
         payload: dict = {
             "run_id": args.run_id or Path(agent_str).stem,
             "agent": agent_str,
+            "as_checkpoint": args.as_checkpoint,
+            "as_top_k": int(args.as_top_k) if args.as_checkpoint else 0,
             "git_sha": _git_sha(),
             "lexicon": args.lexicon,
             "hasty_config": "classic_klv2_no_pat_no_pegadjust",
@@ -294,6 +322,8 @@ def main(argv: list[str] | None = None) -> int:
             args.out.write_text(json.dumps(payload, indent=2) + "\n")
             print(f"Wrote {args.out}")
     finally:
+        if "as_pol_ctx" in locals() and as_pol_ctx is not None:
+            as_pol_ctx.close()
         ctx.close()
     return 0
 

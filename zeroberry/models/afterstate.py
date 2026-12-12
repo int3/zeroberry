@@ -1,0 +1,652 @@
+"""Strictly zero-prior post-move After-State evaluator (ZeroBerry-AS) & 2-stage reranker policy.
+
+Evaluates deterministic post-move after-states `(s, a)` BEFORE any random tile draw or hidden
+opponent rack revelation:
+  - Exact post-move 15x15 board tiles, blanks, cross-sets, cross-scores, anchors, newly-placed mask
+  - Mover's retained leave counts (27) and public unseen pool counts (27)
+  - Updated post-move public scalars (lead_after, bag_after, tiles_drawn, going-out/6-zeros flags)
+Predicts `(wdl_logits [3], spread_pred, opp_reply_score_pred)` with residual post-move spread:
+  `spread_pred = lead_after / 100.0 + V_res(afterstate(s, a))`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from zeroberry._lib import ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES
+from zeroberry.env import AfterstatePool, CSRMovesView, GameContext, ObsView
+from zeroberry.models.policy import NeuralQPolicy
+from zeroberry.models.qnet import (
+    DEFAULT_TILE_COUNTS,
+    DEFAULT_TILE_SCORES,
+    _PreLNTransformerBlock,
+    compute_rank_score_from_wp,
+    default_bonus_types,
+    encode_bonus_types,
+    get_transpose_sq_perm,
+)
+
+
+@dataclass(frozen=True)
+class AfterstateModelConfig:
+    d_model: int = 192
+    n_heads: int = 6
+    n_layers: int = 4
+    d_ff: int = 576
+    d_head_hidden: int = 256
+    dropout: float = 0.0
+    residual_spread: bool = True
+    use_opp_reply_aux: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> AfterstateModelConfig:
+        return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
+
+
+class ZeroBerryASNet(nn.Module):
+    """Pre-LN Transformer evaluating deterministic post-move after-states (strictly zero-prior)."""
+
+    NUM_TOKENS = 1 + BOARD_SQUARES + ALPHABET_SIZE  # 253
+
+    def __init__(
+        self,
+        config: AfterstateModelConfig | None = None,
+        bonus_types: np.ndarray | None = None,
+        tile_counts: np.ndarray | None = None,
+        tile_scores: np.ndarray | None = None,
+    ) -> None:
+        super().__init__()
+        self.config = config or AfterstateModelConfig()
+        c = self.config
+        d = c.d_model
+
+        bt = (
+            default_bonus_types()
+            if bonus_types is None
+            else np.asarray(bonus_types, dtype=np.int64).reshape(BOARD_SQUARES)
+        )
+        tc = (
+            DEFAULT_TILE_COUNTS
+            if tile_counts is None
+            else np.asarray(tile_counts, dtype=np.uint8).reshape(ALPHABET_SIZE)
+        )
+        ts = (
+            DEFAULT_TILE_SCORES
+            if tile_scores is None
+            else np.asarray(tile_scores, dtype=np.int32).reshape(ALPHABET_SIZE)
+        )
+
+        self.register_buffer("bonus_types", torch.from_numpy(bt.copy()), persistent=True)
+        self.register_buffer(
+            "tile_init_counts", torch.from_numpy(tc.astype(np.float32)), persistent=True
+        )
+        self.register_buffer(
+            "tile_scores_raw", torch.from_numpy(ts.astype(np.float32)), persistent=True
+        )
+        self.register_buffer(
+            "tile_scores_norm", torch.from_numpy(ts.astype(np.float32) / 10.0), persistent=True
+        )
+        rows = torch.arange(BOARD_DIM, dtype=torch.long).repeat_interleave(BOARD_DIM)
+        cols = torch.arange(BOARD_DIM, dtype=torch.long).repeat(BOARD_DIM)
+        self.register_buffer("sq_rows", rows, persistent=False)
+        self.register_buffer("sq_cols", cols, persistent=False)
+        self.register_buffer("bit_shifts", torch.arange(ALPHABET_SIZE, dtype=torch.int32), persistent=False)
+
+        # 1) CLS / global post-move scalar token (19 public post-move features)
+        self.cls_base = nn.Parameter(torch.randn(1, 1, d) * 0.02)
+        self.scalar_proj = nn.Linear(19, d)
+
+        # 2) Post-move board square tokens (225)
+        self.board_tile_emb = nn.Embedding(ALPHABET_SIZE, d)
+        self.bonus_emb = nn.Embedding(5, d)
+        self.row_emb = nn.Embedding(BOARD_DIM, d)
+        self.col_emb = nn.Embedding(BOARD_DIM, d)
+        self.sq_pos_emb = nn.Parameter(torch.randn(1, BOARD_SQUARES, d) * 0.02)
+        # Per-square features: is_blank(1) + occupied(1) + newly_placed(1) + anchors(2) +
+        # cross_scores(2) + cross_sets H(27) + cross_sets V(27) + cross_sets popcounts(2) = 63
+        self.sq_feat_proj = nn.Linear(63, d)
+
+        # 3) Retained leave + unseen tile-type tokens (27)
+        self.tile_token_emb = nn.Parameter(torch.randn(1, ALPHABET_SIZE, d) * 0.02)
+        # Per-tile features: leave/7, leave>0, leave>=2, unseen/init, unseen/12, score/10, init/12 = 7
+        self.tile_stat_proj = nn.Linear(7, d)
+
+        # Transformer trunk
+        self.blocks = nn.ModuleList(
+            [_PreLNTransformerBlock(d, c.n_heads, c.d_ff, c.dropout) for _ in range(c.n_layers)]
+        )
+        self.trunk_ln = nn.LayerNorm(d)
+
+        # Readout MLP combining [cls, leave-weighted tile tokens, newly-placed square mean]
+        self.head_fc1 = nn.Linear(3 * d, c.d_head_hidden)
+        self.head_ln1 = nn.LayerNorm(c.d_head_hidden)
+        self.head_fc2 = nn.Linear(c.d_head_hidden, c.d_head_hidden)
+        self.head_ln2 = nn.LayerNorm(c.d_head_hidden)
+
+        self.wdl_head = nn.Linear(c.d_head_hidden, 3)
+        self.spread_head = nn.Linear(c.d_head_hidden, 1)
+        self.opp_reply_score_head: nn.Linear | None = (
+            nn.Linear(c.d_head_hidden, 1) if c.use_opp_reply_aux else None
+        )
+
+        self._init_weights()
+
+    def _init_weights(self) -> None:
+        for m in self.modules():
+            if isinstance(m, nn.Linear):
+                nn.init.xavier_uniform_(m.weight)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
+            elif isinstance(m, nn.Embedding):
+                nn.init.normal_(m.weight, mean=0.0, std=0.02)
+        nn.init.zeros_(self.wdl_head.bias)
+        nn.init.zeros_(self.spread_head.bias)
+        if self.opp_reply_score_head is not None:
+            nn.init.constant_(self.opp_reply_score_head.bias, 0.64)
+
+    @property
+    def num_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters())
+
+    def forward(
+        self,
+        board_tiles: torch.Tensor,      # [N, 225] uint8/long (post-move)
+        board_is_blank: torch.Tensor,   # [N, 225] uint8/float (post-move)
+        cross_sets: torch.Tensor,       # [N, 225, 2] uint32/int32 (post-move)
+        cross_scores: torch.Tensor,     # [N, 225, 2] int16/float (post-move)
+        anchors: torch.Tensor,          # [N, 225, 2] uint8/float (post-move)
+        newly_placed: torch.Tensor,     # [N, 225] uint8/float
+        leave_counts: torch.Tensor,     # [N, 27] uint8/float
+        unseen_counts: torch.Tensor,    # [N, 27] uint8/float
+        pre_scalars: torch.Tensor,      # [N, >=6] int16/int32/float (pre-move my_sc, opp_sc, bag, opp_rack, consec, turn)
+        move_type: torch.Tensor,        # [N] uint8/long (0=place, 1=exch, 2=pass)
+        move_score: torch.Tensor,       # [N] int16/int32/float
+        tiles_played: torch.Tensor,     # [N] uint8/float
+        is_bingo: torch.Tensor,         # [N] uint8/float
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+        """Return `(wdl_logits [N, 3], spread_pred [N] (norm /100), opp_reply_pred [N] (norm /50) or None)`."""
+        n = board_tiles.shape[0]
+        dtype = self.cls_base.dtype
+
+        bt = board_tiles.reshape(n, BOARD_SQUARES).long()
+        bb = board_is_blank.reshape(n, BOARD_SQUARES).to(dtype)
+        np_mask = newly_placed.reshape(n, BOARD_SQUARES).to(dtype)
+        cs = cross_sets.reshape(n, BOARD_SQUARES, 2).to(torch.int32)
+        csc = cross_scores.reshape(n, BOARD_SQUARES, 2).to(dtype) / 30.0
+        anc = anchors.reshape(n, BOARD_SQUARES, 2).to(dtype)
+        leave_f = leave_counts.reshape(n, ALPHABET_SIZE).to(dtype)
+        unseen_f = unseen_counts.reshape(n, ALPHABET_SIZE).to(dtype)
+
+        sc = pre_scalars[:, :6].to(torch.float32)
+        my_sc_pre = sc[:, 0]
+        opp_sc_pre = sc[:, 1]
+        bag_pre = sc[:, 2]
+        opp_rack_sz = sc[:, 3]
+        consec_pre = sc[:, 4]
+        turn_pre = sc[:, 5]
+
+        mt_l = move_type.reshape(n).long()
+        is_place = mt_l == 0
+        is_exch = mt_l == 1
+        is_pass = mt_l == 2
+        m_score = move_score.reshape(n).to(torch.float32)
+        t_played = tiles_played.reshape(n).to(torch.float32)
+        bingo_f = is_bingo.reshape(n).to(torch.float32)
+
+        my_sc_after = my_sc_pre + m_score
+        lead_after = my_sc_after - opp_sc_pre
+        tiles_drawn = torch.where(
+            is_place,
+            torch.minimum(bag_pre, t_played),
+            torch.where(is_exch, t_played, torch.zeros_like(t_played)),
+        )
+        bag_after = torch.where(is_place, (bag_pre - tiles_drawn).clamp(min=0.0), bag_pre)
+        leave_total = leave_f.to(torch.float32).sum(dim=-1)
+        is_going_out = (is_place & (bag_pre <= 0.5) & (leave_total <= 0.5)).to(torch.float32)
+        consec_after = torch.where(is_place, torch.zeros_like(consec_pre), consec_pre + 1.0)
+        is_6_zeros = (consec_after >= 6.0).to(torch.float32)
+        unseen_pts_bag0 = torch.where(
+            bag_pre <= 0.5,
+            (unseen_f.to(torch.float32) * self.tile_scores_raw.unsqueeze(0)).sum(dim=-1) / 50.0,
+            torch.zeros_like(bag_pre),
+        )
+
+        global_feats = torch.stack(
+            [
+                my_sc_after / 400.0,
+                opp_sc_pre / 400.0,
+                lead_after / 100.0,
+                m_score / 50.0,
+                bag_pre / 86.0,
+                bag_after / 86.0,
+                (bag_after <= 0.5).to(torch.float32),
+                (bag_after >= 7.0).to(torch.float32),
+                tiles_drawn / 7.0,
+                opp_rack_sz / 7.0,
+                leave_total / 7.0,
+                consec_after / 6.0,
+                is_going_out,
+                is_6_zeros,
+                is_exch.to(torch.float32),
+                is_pass.to(torch.float32),
+                bingo_f,
+                unseen_pts_bag0,
+                (turn_pre + 1.0) / 30.0,
+            ],
+            dim=-1,
+        ).to(dtype)  # [N, 19]
+        cls_tok = self.cls_base.expand(n, -1, -1) + self.scalar_proj(global_feats).unsqueeze(1)
+
+        # 2) Post-move board tokens [N, 225, d]
+        cs_bits = ((cs.unsqueeze(-1) >> self.bit_shifts) & 1).to(dtype)  # [N, 225, 2, 27]
+        cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0  # [N, 225, 2]
+        cs_bits_flat = cs_bits.reshape(n, BOARD_SQUARES, 54)
+        occupied = (bt > 0).to(dtype)
+        sq_feats = torch.cat(
+            [
+                bb.unsqueeze(-1),
+                occupied.unsqueeze(-1),
+                np_mask.unsqueeze(-1),
+                anc,
+                csc,
+                cs_bits_flat,
+                cs_pop,
+            ],
+            dim=-1,
+        )  # [N, 225, 63]
+        board_tok = (
+            self.board_tile_emb(bt)
+            + self.bonus_emb(self.bonus_types).unsqueeze(0)
+            + self.row_emb(self.sq_rows).unsqueeze(0)
+            + self.col_emb(self.sq_cols).unsqueeze(0)
+            + self.sq_pos_emb
+            + self.sq_feat_proj(sq_feats)
+        )
+
+        # 3) Leave + unseen tile-type tokens [N, 27, d]
+        init_c = self.tile_init_counts.to(dtype).unsqueeze(0).expand(n, -1)
+        t_score = self.tile_scores_norm.to(dtype).unsqueeze(0).expand(n, -1)
+        tile_stats = torch.stack(
+            [
+                leave_f / 7.0,
+                (leave_f > 0).to(dtype),
+                (leave_f >= 2).to(dtype),
+                unseen_f / init_c.clamp(min=1.0),
+                unseen_f / 12.0,
+                t_score,
+                init_c / 12.0,
+            ],
+            dim=-1,
+        )  # [N, 27, 7]
+        tile_tok = self.tile_token_emb.expand(n, -1, -1) + self.tile_stat_proj(tile_stats)
+
+        x = torch.cat([cls_tok, board_tok, tile_tok], dim=1)  # [N, 253, d]
+        for blk in self.blocks:
+            x = blk(x)
+        x = self.trunk_ln(x)
+
+        cls_out = x[:, 0, :]                                # [N, d]
+        sq_out = x[:, 1 : 1 + BOARD_SQUARES, :]             # [N, 225, d]
+        tile_out = x[:, 1 + BOARD_SQUARES :, :]             # [N, 27, d]
+
+        # Leave-weighted contextual tile pooling
+        leave_denom = leave_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
+        leave_pool = torch.bmm(leave_f.unsqueeze(1), tile_out).squeeze(1) / leave_denom  # [N, d]
+
+        # Newly-placed squares mean pooling (0 for exchange/pass)
+        np_denom = np_mask.sum(dim=-1, keepdim=True).clamp(min=1.0)
+        np_pool = torch.bmm(np_mask.unsqueeze(1), sq_out).squeeze(1) / np_denom  # [N, d]
+
+        h = torch.cat([cls_out, leave_pool, np_pool], dim=-1)
+        h = F.gelu(self.head_ln1(self.head_fc1(h)))
+        h = F.gelu(self.head_ln2(self.head_fc2(h)))
+        h32 = h.float()
+
+        wdl_logits = F.linear(h32, self.wdl_head.weight.float(), self.wdl_head.bias.float())
+        spread_raw = F.linear(
+            h32, self.spread_head.weight.float(), self.spread_head.bias.float()
+        ).squeeze(-1)
+        if self.config.residual_spread:
+            spread_pred = (lead_after / 100.0) + spread_raw
+        else:
+            spread_pred = spread_raw
+
+        opp_pred = None
+        if self.opp_reply_score_head is not None:
+            opp_pred = F.linear(
+                h32,
+                self.opp_reply_score_head.weight.float(),
+                self.opp_reply_score_head.bias.float(),
+            ).squeeze(-1)
+        return wdl_logits, spread_pred, opp_pred
+
+
+class AfterStateRerankerPolicy:
+    """Strictly zero-prior 2-stage policy: `ZeroBerryQNet` proposal -> top-K -> `ZeroBerryASNet`."""
+
+    def __init__(
+        self,
+        ctx: GameContext,
+        proposal_policy: NeuralQPolicy,
+        as_model: ZeroBerryASNet,
+        top_k: int = 8,
+        num_threads: int = 20,
+        device: str | torch.device = "cuda",
+        use_bf16: bool = True,
+        rank_mode: str = "hybrid",
+        hybrid_bag_threshold: int = 21,
+        tta_transpose: bool = False,
+        tie_tol: float = 1e-6,
+        seed: int = 0,
+        as_batch_size: int = 4096,
+        compile_as: bool = False,
+    ) -> None:
+        if top_k < 1:
+            raise ValueError("top_k must be >= 1")
+        if rank_mode not in ("wp", "spread", "hybrid"):
+            raise ValueError(f"Unknown rank_mode {rank_mode!r}")
+        self.ctx = ctx
+        self.proposal_policy = proposal_policy
+        self.device = torch.device(device)
+        self.as_model = as_model.to(self.device).eval()
+        self.top_k = int(top_k)
+        self.use_bf16 = bool(use_bf16 and self.device.type == "cuda")
+        self.rank_mode = str(rank_mode)
+        self.hybrid_bag_threshold = int(hybrid_bag_threshold)
+        self.tta_transpose = bool(tta_transpose)
+        self.tie_tol = float(tie_tol)
+        self.as_batch_size = int(as_batch_size)
+        self._rng = np.random.default_rng(seed)
+        self._sq_perm = get_transpose_sq_perm(self.device)
+        self._pool = AfterstatePool(ctx, num_threads=num_threads, initial_capacity=max(4096, top_k * 256))
+        if compile_as and self.device.type == "cuda":
+            torch.set_float32_matmul_precision("high")
+            self._as_forward = torch.compile(self.as_model, dynamic=True)
+        else:
+            if self.device.type == "cuda":
+                torch.set_float32_matmul_precision("high")
+            self._as_forward = self.as_model
+
+    def close(self) -> None:
+        if getattr(self, "_pool", None) is not None:
+            self._pool.close()
+            self._pool = None
+
+    def __enter__(self) -> AfterStateRerankerPolicy:
+        return self
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+    @classmethod
+    def from_checkpoints(
+        cls,
+        proposal_ckpt: str | Path,
+        as_ckpt: str | Path,
+        ctx: GameContext,
+        top_k: int = 8,
+        num_threads: int = 20,
+        device: str | torch.device = "cuda",
+        use_bf16: bool = True,
+        rank_mode: str = "hybrid",
+        hybrid_bag_threshold: int = 21,
+        tta_transpose: bool = False,
+        seed: int = 0,
+        compile_models: bool = False,
+    ) -> AfterStateRerankerPolicy:
+        prop = NeuralQPolicy.from_checkpoint(
+            proposal_ckpt,
+            ctx=ctx,
+            device=device,
+            use_bf16=use_bf16,
+            rank_mode=rank_mode,
+            hybrid_bag_threshold=hybrid_bag_threshold,
+            seed=seed + 13,
+            compile_model=compile_models,
+        )
+        payload = torch.load(str(as_ckpt), map_location="cpu", weights_only=False)
+        cfg = AfterstateModelConfig.from_dict(payload["model_config"])
+        as_model = ZeroBerryASNet(
+            config=cfg,
+            bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
+            tile_counts=ctx.tile_counts,
+            tile_scores=ctx.tile_scores,
+        )
+        as_model.load_state_dict(payload["model_state_dict"])
+        return cls(
+            ctx=ctx,
+            proposal_policy=prop,
+            as_model=as_model,
+            top_k=top_k,
+            num_threads=num_threads,
+            device=device,
+            use_bf16=use_bf16,
+            rank_mode=rank_mode,
+            hybrid_bag_threshold=hybrid_bag_threshold,
+            tta_transpose=tta_transpose,
+            seed=seed,
+            compile_as=compile_models,
+        )
+
+    @torch.inference_mode()
+    def best_move_values(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        live_mask: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Select best move among proposal's top-K using `ZeroBerryASNet`."""
+        b_all = len(live_mask)
+        actions = np.full((b_all,), -1, dtype=np.int32)
+        wdl_out = np.zeros((b_all, 3), dtype=np.float32)
+        sp_out = np.zeros((b_all,), dtype=np.float32)
+
+        live_envs = np.flatnonzero(live_mask)
+        if live_envs.size == 0:
+            return actions, wdl_out, sp_out
+
+        # Stage 1: ZeroBerryQNet proposal scores all legal moves once
+        rank_t, _, sp_pts_t, _, ei_compact, valid_mask = (
+            self.proposal_policy._score_csr_tensors_with_probs(obs, csr, live_envs)
+        )
+        n_sel = int(ei_compact.shape[0])
+        if n_sel == 0:
+            return actions, wdl_out, sp_out
+
+        if self.proposal_policy.rank_mode == "spread":
+            base_t = sp_pts_t
+        elif self.proposal_policy.rank_mode == "hybrid":
+            bag_gt = torch.from_numpy(
+                obs.bag_size[live_envs] > self.proposal_policy.hybrid_bag_threshold
+            ).to(self.device)
+            base_t = torch.where(bag_gt[ei_compact], sp_pts_t, rank_t)
+        else:
+            base_t = rank_t
+
+        jitter = (
+            torch.rand((n_sel,), generator=self.proposal_policy._torch_gen, device=self.device, dtype=torch.float32)
+            * self.tie_tol
+        )
+        scores_sel = (base_t + jitter).cpu().numpy()
+
+        L = int(live_envs.size)
+        K = self.top_k
+        offsets = csr.move_offsets
+        if valid_mask is None:
+            seg_starts = offsets[live_envs]
+            seg_ends = offsets[live_envs + 1]
+        else:
+            counts_c = np.bincount(ei_compact.cpu().numpy(), minlength=L)
+            c_offs = np.zeros((L + 1,), dtype=np.int64)
+            np.cumsum(counts_c, out=c_offs[1:])
+            seg_starts = c_offs[:-1]
+            seg_ends = c_offs[1:]
+
+        # Gather flat list of top-K candidate global CSR indices
+        cand_flat_list: list[np.ndarray] = []
+        cand_local_list: list[np.ndarray] = []
+        cand_parent_ci: list[np.ndarray] = []
+        cand_counts = np.zeros((L,), dtype=np.int32)
+
+        for ci, env_i in enumerate(live_envs):
+            lo = int(offsets[env_i])
+            hi = int(offsets[env_i + 1])
+            n = hi - lo
+            if n <= 0:
+                continue
+            seg = scores_sel[int(seg_starts[ci]) : int(seg_ends[ci])]
+            if n <= K:
+                top_local = np.arange(n, dtype=np.int32)
+            else:
+                top_local = np.argpartition(seg, n - K)[n - K :].astype(np.int32)
+            cand_counts[ci] = top_local.size
+            cand_local_list.append(top_local)
+            cand_flat_list.append(lo + top_local)
+            cand_parent_ci.append(np.full((top_local.size,), ci, dtype=np.int32))
+
+        if not cand_flat_list:
+            return actions, wdl_out, sp_out
+
+        flat_idx = np.concatenate(cand_flat_list)
+        local_idx = np.concatenate(cand_local_list)
+        parent_ci = np.concatenate(cand_parent_ci)
+        n_items = int(flat_idx.size)
+
+        # Stage 2: Exact deterministic C after-state computation (strictly public)
+        pre_bt = obs.board_tiles[live_envs].reshape(L, BOARD_SQUARES)
+        pre_bb = obs.board_is_blank[live_envs].reshape(L, BOARD_SQUARES)
+        as_view = self._pool.compute(
+            pre_board_tiles=pre_bt,
+            pre_board_is_blank=pre_bb,
+            parent_idx=parent_ci,
+            move_type=csr.move_type[flat_idx],
+            row=csr.row[flat_idx],
+            col=csr.col[flat_idx],
+            direction=csr.dir[flat_idx],
+            tiles_length=csr.tiles_length[flat_idx],
+            tiles=csr.tiles[flat_idx],
+            tile_is_blank=csr.tile_is_blank[flat_idx],
+            copy_output=False,
+        )
+
+        # Stage 3: Batched ZeroBerryASNet evaluation on GPU
+        pre_unseen = obs.unseen_counts[live_envs]
+        pre_rack = obs.my_rack[live_envs]
+        pre_sc = obs.scalars[live_envs, :6]
+        mt_arr = csr.move_type[flat_idx]
+        ms_arr = csr.score[flat_idx]
+        tp_arr = csr.tiles_played[flat_idx]
+        bg_arr = csr.is_bingo[flat_idx]
+        lv_arr = csr.leave_counts[flat_idx]
+        # For exchanges, returned tiles (my_rack - leave) go back into the bag -> unseen pool increases
+        exch_mask = mt_arr == 1
+        unseen_after_arr = pre_unseen[parent_ci].copy()
+        if np.any(exch_mask):
+            returned = (
+                pre_rack[parent_ci[exch_mask]].astype(np.int16)
+                - lv_arr[exch_mask].astype(np.int16)
+            )
+            unseen_after_arr[exch_mask] = np.clip(
+                unseen_after_arr[exch_mask].astype(np.int16) + returned, 0, 255
+            ).astype(np.uint8)
+
+        wdl_probs_all = np.empty((n_items, 3), dtype=np.float32)
+        sp_pts_all = np.empty((n_items,), dtype=np.float32)
+
+        def _t(a: np.ndarray) -> torch.Tensor:
+            if not a.flags["C_CONTIGUOUS"]:
+                a = np.ascontiguousarray(a)
+            return torch.from_numpy(a).to(self.device, non_blocking=True)
+
+        for s in range(0, n_items, self.as_batch_size):
+            e = min(s + self.as_batch_size, n_items)
+            p_sub = parent_ci[s:e]
+            bt_t = _t(as_view.board_tiles[s:e])
+            bb_t = _t(as_view.board_is_blank[s:e])
+            cs_t = _t(as_view.cross_sets[s:e].astype(np.int32, copy=False))
+            csc_t = _t(as_view.cross_scores[s:e])
+            anc_t = _t(as_view.anchors[s:e])
+            np_t = _t(as_view.newly_placed[s:e])
+            lv_t = _t(lv_arr[s:e])
+            un_t = _t(unseen_after_arr[s:e])
+            sc_t = _t(pre_sc[p_sub])
+            mt_t = _t(mt_arr[s:e])
+            ms_t = _t(ms_arr[s:e])
+            tp_t = _t(tp_arr[s:e])
+            bg_t = _t(bg_arr[s:e])
+
+            with torch.amp.autocast(
+                device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
+            ):
+                w_log, sp_norm, _ = self._as_forward(
+                    bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                )
+            probs = torch.softmax(w_log.float(), dim=-1)
+            sp_f = sp_norm.float()
+
+            if self.tta_transpose:
+                perm = self._sq_perm
+                with torch.amp.autocast(
+                    device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
+                ):
+                    w_log_t, sp_norm_t, _ = self._as_forward(
+                        bt_t[:, perm],
+                        bb_t[:, perm],
+                        cs_t[:, perm].flip(-1),
+                        csc_t[:, perm].flip(-1),
+                        anc_t[:, perm].flip(-1),
+                        np_t[:, perm],
+                        lv_t,
+                        un_t,
+                        sc_t,
+                        mt_t,
+                        ms_t,
+                        tp_t,
+                        bg_t,
+                    )
+                probs = 0.5 * (probs + torch.softmax(w_log_t.float(), dim=-1))
+                sp_f = 0.5 * (sp_f + sp_norm_t.float())
+
+            wdl_probs_all[s:e] = probs.cpu().numpy()
+            sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
+
+        # Select winning candidate per env with tiny random tie-breaking
+        wp_all = wdl_probs_all[:, 2] + 0.5 * wdl_probs_all[:, 1]
+        rank_all = compute_rank_score_from_wp(
+            torch.from_numpy(wp_all), torch.from_numpy(sp_pts_all / 100.0)
+        ).numpy()
+
+        pos = 0
+        for ci, env_i in enumerate(live_envs):
+            cnt = int(cand_counts[ci])
+            if cnt <= 0:
+                continue
+            sl = slice(pos, pos + cnt)
+            if self.rank_mode == "spread" or (
+                self.rank_mode == "hybrid" and int(obs.bag_size[env_i]) > self.hybrid_bag_threshold
+            ):
+                sc_c = sp_pts_all[sl]
+            else:
+                sc_c = rank_all[sl]
+            sc_c = sc_c + self._rng.uniform(0.0, self.tie_tol, size=cnt)
+            best_j = int(np.argmax(sc_c))
+            actions[env_i] = int(local_idx[pos + best_j])
+            wdl_out[env_i] = wdl_probs_all[pos + best_j]
+            sp_out[env_i] = sp_pts_all[pos + best_j]
+            pos += cnt
+
+        return actions, wdl_out, sp_out
+
+    def __call__(self, obs: ObsView, csr: CSRMovesView, live_mask: np.ndarray) -> np.ndarray:
+        actions, _, _ = self.best_move_values(obs, csr, live_mask)
+        return actions

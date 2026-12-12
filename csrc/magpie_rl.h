@@ -297,6 +297,40 @@ int mrl_vec_fork_crn_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
 int mrl_vec_get_scores(const MRLVecEnv *vec, int32_t *out_score0,
                        int32_t *out_score1);
 
+/* -------- Deterministic zero-prior after-state batch extractor -------- */
+
+typedef struct MRLAfterstatePool MRLAfterstatePool;
+
+MRLAfterstatePool *mrl_afterstate_pool_create(const MRLContext *ctx,
+                                              int num_threads);
+void mrl_afterstate_pool_destroy(MRLAfterstatePool *pool);
+
+/*
+ * Deterministically compute exact post-move board features (board_tiles,
+ * board_is_blank, cross_sets, cross_scores, anchors, and optional newly_placed
+ * mask) for `num_items` `(parent_board, candidate_move)` pairs.
+ * Strictly zero-prior: never touches bag or opponent rack.
+ *
+ * - `parent_idx[i]` indexes into `pre_board_tiles[num_parents, 225]` and
+ *   `pre_board_is_blank[num_parents, 225]`.
+ * - Outputs are compactly typed for direct GPU upload:
+ *     out_board_tiles:    uint8_t  [num_items, 225]
+ *     out_board_is_blank: uint8_t  [num_items, 225]
+ *     out_cross_sets:     uint32_t [num_items, 225, 2]
+ *     out_cross_scores:   int16_t  [num_items, 225, 2]
+ *     out_anchors:        uint8_t  [num_items, 225, 2]
+ *     out_newly_placed:   uint8_t  [num_items, 225] (nullable)
+ */
+int mrl_afterstate_pool_compute(
+    MRLAfterstatePool *pool, int num_parents, const uint8_t *pre_board_tiles,
+    const uint8_t *pre_board_is_blank, int num_items, const int32_t *parent_idx,
+    const uint8_t *move_type, const uint8_t *row, const uint8_t *col,
+    const uint8_t *dir, const uint8_t *tiles_length, const uint8_t *tiles,
+    const uint8_t *tile_is_blank, uint8_t *out_board_tiles,
+    uint8_t *out_board_is_blank, uint32_t *out_cross_sets,
+    int16_t *out_cross_scores, uint8_t *out_anchors,
+    uint8_t *out_newly_placed);
+
 /* -------- Pure-C multi-threaded paired-seed match runner -------- */
 
 int mrl_run_paired_match(const MRLContext *ctx, int32_t policy0,

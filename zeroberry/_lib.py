@@ -161,6 +161,18 @@ def u64_ptr(arr: np.ndarray | None):
     return arr.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64))
 
 
+def u32_ptr(arr: np.ndarray | None):
+    if arr is None:
+        return ctypes.POINTER(ctypes.c_uint32)()
+    return arr.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32))
+
+
+def i16_ptr(arr: np.ndarray | None):
+    if arr is None:
+        return ctypes.POINTER(ctypes.c_int16)()
+    return arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int16))
+
+
 def f32_ptr(arr: np.ndarray | None):
     if arr is None:
         return ctypes.POINTER(ctypes.c_float)()
@@ -192,6 +204,8 @@ def load_lib(path: Path | str | None = None) -> ctypes.CDLL:
     c_int64 = ctypes.c_int64
     c_uint64 = ctypes.c_uint64
     p_u8 = ctypes.POINTER(ctypes.c_uint8)
+    p_i16 = ctypes.POINTER(ctypes.c_int16)
+    p_u32 = ctypes.POINTER(ctypes.c_uint32)
     p_i32 = ctypes.POINTER(ctypes.c_int32)
     p_u64 = ctypes.POINTER(ctypes.c_uint64)
     p_int = ctypes.POINTER(ctypes.c_int)
@@ -337,6 +351,37 @@ def load_lib(path: Path | str | None = None) -> ctypes.CDLL:
         p_i32,
     ]
     lib.mrl_run_paired_match.restype = c_int
+
+    # Deterministic After-State Pool
+    if hasattr(lib, "mrl_afterstate_pool_create"):
+        lib.mrl_afterstate_pool_create.argtypes = [c_void_p, c_int]
+        lib.mrl_afterstate_pool_create.restype = c_void_p
+
+        lib.mrl_afterstate_pool_destroy.argtypes = [c_void_p]
+        lib.mrl_afterstate_pool_destroy.restype = None
+
+        lib.mrl_afterstate_pool_compute.argtypes = [
+            c_void_p,
+            c_int,
+            p_u8,
+            p_u8,
+            c_int,
+            p_i32,
+            p_u8,
+            p_u8,
+            p_u8,
+            p_u8,
+            p_u8,
+            p_u8,
+            p_u8,
+            p_u8,
+            p_u8,
+            p_u32,
+            p_i16,
+            p_u8,
+            p_u8,
+        ]
+        lib.mrl_afterstate_pool_compute.restype = c_int
 
     if path is None:
         _LIB_CACHE = lib

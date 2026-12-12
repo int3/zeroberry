@@ -2158,3 +2158,333 @@ int mrl_run_paired_match(const MRLContext *ctx, int32_t policy0,
   }
   return MRL_OK;
 }
+
+/* ---------------- Deterministic After-State Pool ---------------- */
+
+struct MRLAfterstatePool {
+  const MRLContext *ctx;
+  int num_threads;
+  pid_t owner_pid;
+  _Atomic int busy;
+  Game **scratch_games;
+  MRLThreadPool pool;
+};
+
+MRLAfterstatePool *mrl_afterstate_pool_create(const MRLContext *ctx,
+                                              int num_threads) {
+  if (!ctx) {
+    return NULL;
+  }
+  if (num_threads <= 0) {
+    num_threads = 1;
+  }
+  if (num_threads > 64) {
+    num_threads = 64;
+  }
+
+  MRLAfterstatePool *ap =
+      (MRLAfterstatePool *)calloc(1, sizeof(MRLAfterstatePool));
+  if (!ap) {
+    return NULL;
+  }
+  ap->ctx = ctx;
+  ap->num_threads = num_threads;
+  ap->owner_pid = getpid();
+  atomic_store(&ap->busy, 0);
+  ap->scratch_games = (Game **)calloc((size_t)num_threads, sizeof(Game *));
+  if (!ap->scratch_games) {
+    free(ap);
+    return NULL;
+  }
+  GameArgs args = {
+      .players_data = ctx->players_data,
+      .board_layout = ctx->board_layout,
+      .ld = ctx->ld,
+      .game_variant = GAME_VARIANT_CLASSIC,
+      .bingo_bonus = DEFAULT_BINGO_BONUS,
+      .seed = 0,
+  };
+  for (int i = 0; i < num_threads; i++) {
+    ap->scratch_games[i] = game_create(&args);
+    if (!ap->scratch_games[i]) {
+      for (int j = 0; j < i; j++) {
+        game_destroy(ap->scratch_games[j]);
+      }
+      free(ap->scratch_games);
+      free(ap);
+      return NULL;
+    }
+    game_set_backup_mode(ap->scratch_games[i], BACKUP_MODE_OFF);
+  }
+  if (pool_init(&ap->pool, num_threads) != MRL_OK) {
+    for (int i = 0; i < num_threads; i++) {
+      game_destroy(ap->scratch_games[i]);
+    }
+    free(ap->scratch_games);
+    free(ap);
+    return NULL;
+  }
+  return ap;
+}
+
+void mrl_afterstate_pool_destroy(MRLAfterstatePool *ap) {
+  if (!ap) {
+    return;
+  }
+  if (getpid() != ap->owner_pid) {
+    /* Never join non-existent parent pthreads or alter global worker budget after fork(). */
+    return;
+  }
+  pool_destroy(&ap->pool);
+  if (ap->scratch_games) {
+    for (int i = 0; i < ap->num_threads; i++) {
+      if (ap->scratch_games[i]) {
+        game_destroy(ap->scratch_games[i]);
+      }
+    }
+    free(ap->scratch_games);
+  }
+  free(ap);
+}
+
+typedef struct AfterstateJob {
+  MRLAfterstatePool *ap;
+  int num_parents;
+  int num_items;
+  int num_chunks;
+  const uint8_t *pre_board_tiles;
+  const uint8_t *pre_board_is_blank;
+  const int32_t *parent_idx;
+  const uint8_t *move_type;
+  const uint8_t *row;
+  const uint8_t *col;
+  const uint8_t *dir;
+  const uint8_t *tiles_length;
+  const uint8_t *tiles;
+  const uint8_t *tile_is_blank;
+  uint8_t *out_board_tiles;
+  uint8_t *out_board_is_blank;
+  uint32_t *out_cross_sets;
+  int16_t *out_cross_scores;
+  uint8_t *out_anchors;
+  uint8_t *out_newly_placed;
+  _Atomic int err_code;
+} AfterstateJob;
+
+static void afterstate_chunk_task(void *ctx_ptr, int chunk_idx) {
+  AfterstateJob *j = (AfterstateJob *)ctx_ptr;
+  Game *game = j->ap->scratch_games[chunk_idx];
+  const uint64_t cs_mask = j->ap->ctx->cross_set_mask;
+  const int ld_size = j->ap->ctx->ld_size;
+
+  const int lo =
+      (int)(((int64_t)chunk_idx * (int64_t)j->num_items) / j->num_chunks);
+  const int hi =
+      (int)(((int64_t)(chunk_idx + 1) * (int64_t)j->num_items) / j->num_chunks);
+
+  for (int item = lo; item < hi; item++) {
+    if (atomic_load_explicit(&j->err_code, memory_order_relaxed) != MRL_OK) {
+      return;
+    }
+    const int p_idx = j->parent_idx[item];
+    if (p_idx < 0 || p_idx >= j->num_parents) {
+      atomic_store_explicit(&j->err_code, MRL_ERR_INVALID_ARG,
+                            memory_order_relaxed);
+      return;
+    }
+
+    game_reset(game);
+    Board *board = game_get_board(game);
+
+    const uint8_t *src_bt =
+        j->pre_board_tiles + (size_t)p_idx * (size_t)MRL_BOARD_SQUARES;
+    const uint8_t *src_bb =
+        j->pre_board_is_blank + (size_t)p_idx * (size_t)MRL_BOARD_SQUARES;
+
+    int tiles_on_board = 0;
+    for (int sq = 0; sq < MRL_BOARD_SQUARES; sq++) {
+      const uint8_t t = src_bt[sq];
+      if (t != 0) {
+        if ((int)t >= ld_size) {
+          atomic_store_explicit(&j->err_code, MRL_ERR_INVALID_ARG,
+                                memory_order_relaxed);
+          return;
+        }
+        MachineLetter ml = (MachineLetter)t;
+        if (src_bb[sq]) {
+          ml = get_blanked_machine_letter(ml);
+        }
+        board_set_letter(board, sq / MRL_BOARD_DIM, sq % MRL_BOARD_DIM, ml);
+        tiles_on_board++;
+      }
+    }
+
+    uint8_t *dst_np =
+        j->out_newly_placed
+            ? (j->out_newly_placed + (size_t)item * (size_t)MRL_BOARD_SQUARES)
+            : NULL;
+    if (dst_np) {
+      memset(dst_np, 0, MRL_BOARD_SQUARES);
+    }
+
+    if (j->move_type[item] == (uint8_t)MRL_MOVE_TILE_PLACEMENT) {
+      const int r0 = (int)j->row[item];
+      const int c0 = (int)j->col[item];
+      const int d = (int)j->dir[item];
+      const int tlen = (int)j->tiles_length[item];
+      if ((d != 0 && d != 1) || tlen < 0 || tlen > MRL_MOVE_MAX_TILES) {
+        atomic_store_explicit(&j->err_code, MRL_ERR_INVALID_ARG,
+                              memory_order_relaxed);
+        return;
+      }
+      const uint8_t *mt = j->tiles + (size_t)item * (size_t)MRL_MOVE_MAX_TILES;
+      const uint8_t *mb =
+          j->tile_is_blank + (size_t)item * (size_t)MRL_MOVE_MAX_TILES;
+      for (int k = 0; k < tlen; k++) {
+        const int r = r0 + (d ? k : 0);
+        const int c = c0 + (d ? 0 : k);
+        if (r < 0 || r >= MRL_BOARD_DIM || c < 0 || c >= MRL_BOARD_DIM) {
+          atomic_store_explicit(&j->err_code, MRL_ERR_INVALID_ARG,
+                                memory_order_relaxed);
+          return;
+        }
+        const uint8_t t = mt[k];
+        const bool already_occ =
+            (board_get_letter(board, r, c) != ALPHABET_EMPTY_SQUARE_MARKER);
+        if (t == 0) {
+          if (!already_occ) {
+            atomic_store_explicit(&j->err_code, MRL_ERR_INVALID_ARG,
+                                  memory_order_relaxed);
+            return;
+          }
+          continue; /* played-through existing board tile */
+        }
+        if (already_occ || (int)t >= ld_size) {
+          atomic_store_explicit(&j->err_code, MRL_ERR_INVALID_ARG,
+                                memory_order_relaxed);
+          return;
+        }
+        MachineLetter ml = (MachineLetter)t;
+        if (mb[k]) {
+          ml = get_blanked_machine_letter(ml);
+        }
+        board_set_letter(board, r, c, ml);
+        tiles_on_board++;
+        if (dst_np) {
+          dst_np[r * MRL_BOARD_DIM + c] = 1u;
+        }
+      }
+    }
+
+    if (tiles_on_board > 0) {
+      board_increment_tiles_played(board, tiles_on_board);
+    }
+    game_gen_all_cross_sets(game);
+    board_update_all_anchors(board);
+
+    const size_t sq_base = (size_t)item * (size_t)MRL_BOARD_SQUARES;
+    const size_t dir_base = sq_base * 2u;
+    uint8_t *dst_bt = j->out_board_tiles + sq_base;
+    uint8_t *dst_bb = j->out_board_is_blank + sq_base;
+    uint32_t *dst_cs = j->out_cross_sets + dir_base;
+    int16_t *dst_csc = j->out_cross_scores + dir_base;
+    uint8_t *dst_anc = j->out_anchors + dir_base;
+
+    for (int r = 0; r < MRL_BOARD_DIM; r++) {
+      for (int c = 0; c < MRL_BOARD_DIM; c++) {
+        const size_t sq_idx = (size_t)(r * MRL_BOARD_DIM + c);
+        const MachineLetter raw = board_get_letter(board, r, c);
+        const bool occupied = (raw != ALPHABET_EMPTY_SQUARE_MARKER);
+        dst_bt[sq_idx] =
+            occupied ? (uint8_t)get_unblanked_machine_letter(raw) : 0u;
+        dst_bb[sq_idx] = (occupied && get_is_blanked(raw)) ? 1u : 0u;
+        for (int dir_i = 0; dir_i < 2; dir_i++) {
+          const size_t d_idx = sq_idx * 2u + (size_t)dir_i;
+          if (occupied) {
+            dst_cs[d_idx] = 0u;
+            dst_csc[d_idx] = 0;
+          } else {
+            dst_cs[d_idx] =
+                (uint32_t)(board_get_cross_set(board, r, c, dir_i, 0) &
+                           cs_mask);
+            int32_t sc_val =
+                equity_points_int(board_get_cross_score(board, r, c, dir_i, 0));
+            if (sc_val > 32767) {
+              sc_val = 32767;
+            } else if (sc_val < -32768) {
+              sc_val = -32768;
+            }
+            dst_csc[d_idx] = (int16_t)sc_val;
+          }
+          dst_anc[d_idx] = board_get_anchor(board, r, c, dir_i) ? 1u : 0u;
+        }
+      }
+    }
+  }
+}
+
+int mrl_afterstate_pool_compute(
+    MRLAfterstatePool *ap, int num_parents, const uint8_t *pre_board_tiles,
+    const uint8_t *pre_board_is_blank, int num_items, const int32_t *parent_idx,
+    const uint8_t *move_type, const uint8_t *row, const uint8_t *col,
+    const uint8_t *dir, const uint8_t *tiles_length, const uint8_t *tiles,
+    const uint8_t *tile_is_blank, uint8_t *out_board_tiles,
+    uint8_t *out_board_is_blank, uint32_t *out_cross_sets,
+    int16_t *out_cross_scores, uint8_t *out_anchors,
+    uint8_t *out_newly_placed) {
+  if (!ap || num_parents <= 0 || num_items < 0 || !pre_board_tiles ||
+      !pre_board_is_blank) {
+    return MRL_ERR_INVALID_ARG;
+  }
+  if (num_items == 0) {
+    return MRL_OK;
+  }
+  if (!parent_idx || !move_type || !row || !col || !dir || !tiles_length ||
+      !tiles || !tile_is_blank || !out_board_tiles || !out_board_is_blank ||
+      !out_cross_sets || !out_cross_scores || !out_anchors) {
+    return MRL_ERR_INVALID_ARG;
+  }
+  if (getpid() != ap->owner_pid) {
+    return MRL_ERR_INTERNAL;
+  }
+  int expected = 0;
+  if (!atomic_compare_exchange_strong_explicit(&ap->busy, &expected, 1,
+                                               memory_order_acquire,
+                                               memory_order_relaxed)) {
+    return MRL_ERR_INVALID_ARG;
+  }
+
+  int num_chunks = ap->num_threads;
+  if (num_chunks > num_items) {
+    num_chunks = num_items;
+  }
+
+  AfterstateJob job = {
+      .ap = ap,
+      .num_parents = num_parents,
+      .num_items = num_items,
+      .num_chunks = num_chunks,
+      .pre_board_tiles = pre_board_tiles,
+      .pre_board_is_blank = pre_board_is_blank,
+      .parent_idx = parent_idx,
+      .move_type = move_type,
+      .row = row,
+      .col = col,
+      .dir = dir,
+      .tiles_length = tiles_length,
+      .tiles = tiles,
+      .tile_is_blank = tile_is_blank,
+      .out_board_tiles = out_board_tiles,
+      .out_board_is_blank = out_board_is_blank,
+      .out_cross_sets = out_cross_sets,
+      .out_cross_scores = out_cross_scores,
+      .out_anchors = out_anchors,
+      .out_newly_placed = out_newly_placed,
+  };
+  atomic_init(&job.err_code, MRL_OK);
+
+  pool_dispatch(&ap->pool, afterstate_chunk_task, &job, num_chunks);
+  int rc = atomic_load_explicit(&job.err_code, memory_order_relaxed);
+  atomic_store_explicit(&ap->busy, 0, memory_order_release);
+  return rc;
+}
