@@ -1,0 +1,25 @@
+run_id: h100-r4-gen4-as-8L384
+rung: 4
+gen: 4
+model_type: ZeroBerryASNet
+model_config:
+  d_model: 384
+  n_heads: 8
+  n_layers: 8
+  d_ff: 1152
+  d_head_hidden: 512
+  dropout: 0.0
+  residual_spread: true
+  use_opp_reply_aux: true
+num_parameters: 12848005
+proposal_checkpoint: artifacts/checkpoints/h100-r4-gen4-1.78M-sqinter/ckpt_best.pt
+as_top_k: 12
+sim_samples_global: 4000000
+top_k: 8
+sim_batch_size_per_rank: 128
+global_sim_batch_size: 1024
+world_size: 8
+total_steps: 19530
+lr: 0.0004
+ema_decay: 0.997
+git_sha: c1f8e13
