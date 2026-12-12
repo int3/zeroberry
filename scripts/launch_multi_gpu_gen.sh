@@ -18,6 +18,7 @@ SIM_BATCH="${SIM_BATCH:-2048}"
 PARENT_BATCH="${PARENT_BATCH:-128}"
 ENDGAME_4PLY="${ENDGAME_4PLY:-7}"
 PRESERVE_OPP_LEAVE="${PRESERVE_OPP_LEAVE:-0}"
+CANDIDATE_MODE="${CANDIDATE_MODE:-neural_plus_explore}"
 PYTHON="${PYTHON:-.venv/bin/python}"
 
 TOTAL_CPUS="$(nproc)"
@@ -28,7 +29,7 @@ fi
 
 mkdir -p "$OUT_DIR" "artifacts/tmp"
 echo "[multi_gpu_gen] Launching ${NUM_GPUS} workers x ${STATES_PER_GPU} states (total $((NUM_GPUS * STATES_PER_GPU)))"
-echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} 4ply<=bag${ENDGAME_4PLY} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/gpu=${THREADS_PER_GPU}"
+echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} cand=${CANDIDATE_MODE} 4ply<=bag${ENDGAME_4PLY} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/gpu=${THREADS_PER_GPU}"
 
 EXTRA_FLAGS=()
 if [ "$PRESERVE_OPP_LEAVE" = "1" ]; then
@@ -51,6 +52,7 @@ for ((w = 0; w < NUM_GPUS; w++)); do
     --shard-size 50000 \
     --rank-mode hybrid --hybrid-bag-threshold 21 \
     --endgame-4ply-bag-thresh "$ENDGAME_4PLY" \
+    --candidate-mode "$CANDIDATE_MODE" \
     ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
     --log-every 10000 \
     > "$LOG" 2>&1 &

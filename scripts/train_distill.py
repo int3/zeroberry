@@ -58,7 +58,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--n-heads", type=int, default=6)
     p.add_argument("--n-layers", type=int, default=4)
     p.add_argument("--d-ff", type=int, default=576)
+    p.add_argument("--d-sq-proj", type=int, default=64)
+    p.add_argument("--d-leave-ctx", type=int, default=32)
+    p.add_argument("--d-q-hidden", type=int, default=256)
     p.add_argument("--move-perimeter", action="store_true")
+    p.add_argument("--sq-tile-interaction", action="store_true")
+    p.add_argument("--d-sq-interact", type=int, default=32)
     p.add_argument("--epochs", type=float, default=8.0)
     p.add_argument("--max-steps", type=int, default=None)
     p.add_argument("--lr", type=float, default=3e-4)
@@ -98,6 +103,9 @@ def main(argv: list[str] | None = None) -> int:
         mcfg_dict["use_opp_reply_aux"] = True
         if args.move_perimeter:
             mcfg_dict["use_move_perimeter"] = True
+        if args.sq_tile_interaction:
+            mcfg_dict["use_sq_tile_interaction"] = True
+            mcfg_dict["d_sq_interact"] = args.d_sq_interact
         mcfg = ModelConfig.from_dict(mcfg_dict)
     else:
         mcfg = ModelConfig(
@@ -105,10 +113,15 @@ def main(argv: list[str] | None = None) -> int:
             n_heads=args.n_heads,
             n_layers=args.n_layers,
             d_ff=args.d_ff,
+            d_sq_proj=args.d_sq_proj,
+            d_leave_ctx=args.d_leave_ctx,
+            d_q_hidden=args.d_q_hidden,
             residual_spread=True,
             use_spatial_aux=True,
             use_opp_reply_aux=True,
             use_move_perimeter=args.move_perimeter,
+            use_sq_tile_interaction=args.sq_tile_interaction,
+            d_sq_interact=args.d_sq_interact,
         )
 
     cfg = DistillTrainConfig(

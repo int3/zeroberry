@@ -483,5 +483,49 @@ def test_crn_preserve_opp_leave_exact_invariants(ctx: GameContext, tmp_path: Pat
         ds_lp = InMemorySimDistillDataset(summary.shard_paths)
         assert ds_lp.shard_metadata.get("preserve_opp_leave") == [1]
         assert ds_lp.shard_metadata.get("endgame_4ply_bag_thresh") == [7]
+        assert ds_lp.shard_metadata.get("candidate_mode_id") == [0]
+        # Verify new CRN uncertainty moments (sim_spread_std, sim_diff_se, sim_terminal_frac)
+        b_lp = ds_lp.get_batch_tensors(np.arange(len(ds_lp)), device="cpu")
+        assert torch.all(torch.isfinite(b_lp["sim_spread_std"]))
+        assert torch.all(b_lp["sim_spread_std"] >= 0.0)
+        assert torch.all(torch.isfinite(b_lp["sim_diff_se"]))
+        assert torch.all(b_lp["sim_diff_se"][:, 0] == 0.0)
+        assert torch.all((b_lp["sim_terminal_frac"] >= 0.0) & (b_lp["sim_terminal_frac"] <= 1.0))
+        # Verify DDP rank-sharding splits states disjointly across ranks
+        ds_r0 = InMemorySimDistillDataset(summary.shard_paths, rank=0, world_size=2)
+        ds_r1 = InMemorySimDistillDataset(summary.shard_paths, rank=1, world_size=2)
+        assert ds_r0.global_num_samples == 12 and ds_r1.global_num_samples == 12
+        assert len(ds_r0) + len(ds_r1) == 12
+        assert np.array_equal(ds_r0.data["sim_spread"], ds_lp.data["sim_spread"][0::2])
+        assert np.array_equal(ds_r1.data["sim_spread"], ds_lp.data["sim_spread"][1::2])
+
+    # 6. Verify neural_plus_explore candidate mode runs cleanly
+    with CRN2PlyEvaluator(
+        ctx=ctx,
+        policy=pol,
+        top_k=6,
+        num_worlds=2,
+        sim_batch_size=24,
+        num_threads=4,
+        seed=41,
+        candidate_mode="neural_plus_explore",
+    ) as crn_exp:
+        s_exp = generate_sim_distill_data(
+            ctx=ctx,
+            actor_policy=pol,
+            crn_eval=crn_exp,
+            out_dir=tmp_path / "sim_exp",
+            target_states=8,
+            gen=97,
+            worker=0,
+            parent_batch_size=4,
+            num_threads=4,
+            shard_size=8,
+            p_sample_midgame=0.5,
+            p_sample_endgame=1.0,
+            log_every_states=0,
+        )
+        assert s_exp.num_states == 8
+        assert InMemorySimDistillDataset(s_exp.shard_paths).shard_metadata.get("candidate_mode_id") == [1]
 
 

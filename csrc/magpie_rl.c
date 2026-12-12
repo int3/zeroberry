@@ -1081,8 +1081,11 @@ static void pool_dispatch(MRLThreadPool *pool, MRLTaskFn fn, void *job_ctx,
 
 /* ---------------- C-batched MRLVecEnv ---------------- */
 
+static _Atomic uint64_t g_next_vec_lock_id = 1;
+
 struct MRLVecEnv {
   const MRLContext *ctx;
+  uint64_t lock_id;
   int batch_size;
   pid_t owner_pid;
   _Atomic int busy;
@@ -1131,6 +1134,8 @@ MRLVecEnv *mrl_vec_create(const MRLContext *ctx, int batch_size,
     return NULL;
   }
   vec->ctx = ctx;
+  vec->lock_id =
+      atomic_fetch_add_explicit(&g_next_vec_lock_id, 1, memory_order_relaxed);
   vec->batch_size = batch_size;
   vec->owner_pid = getpid();
   atomic_store(&vec->busy, 0);
@@ -1799,9 +1804,12 @@ int mrl_vec_fork_crn_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
     return MRL_ERR_INVALID_ARG;
   }
 
-  /* Acquire both VecEnv locks in canonical pointer order to prevent deadlock */
-  MRLVecEnv *first_lock = (dst_vec < src_vec) ? dst_vec : src_vec;
-  MRLVecEnv *second_lock = (dst_vec < src_vec) ? src_vec : dst_vec;
+  /* Acquire both VecEnv locks in canonical monotonic lock_id order to prevent
+   * deadlock without undefined pointer relational comparison */
+  MRLVecEnv *first_lock =
+      (dst_vec->lock_id < src_vec->lock_id) ? dst_vec : src_vec;
+  MRLVecEnv *second_lock =
+      (dst_vec->lock_id < src_vec->lock_id) ? src_vec : dst_vec;
   int rc1 = vec_acquire(first_lock);
   if (rc1 != MRL_OK) {
     return rc1;

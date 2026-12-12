@@ -124,6 +124,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--crn-top-k", type=int, default=0, help="If >0, wrap agent in 2-ply CRN sim.")
     p.add_argument("--crn-worlds", type=int, default=8, help="CRN worlds per candidate when --crn-top-k>0.")
     p.add_argument("--crn-sim-batch", type=int, default=1024)
+    p.add_argument("--crn-candidate-mode", choices=["neural_topk", "neural_plus_explore", "legacy_reserved"], default="neural_topk", help="Root candidate mode when --crn-top-k>0 (default: neural_topk).")
+    p.add_argument("--crn-endgame-4ply", type=int, default=-1, help="Enable 4-ply CRN for bag <= threshold when --crn-top-k>0.")
     p.add_argument("--no-bf16", action="store_true")
     p.add_argument("--tie-seed", type=int, default=0)
     p.add_argument("--lexicon", default="NWL23")
@@ -174,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
             "tta_transpose": bool(args.tta_transpose),
             "crn_top_k": int(args.crn_top_k),
             "crn_worlds": int(args.crn_worlds) if args.crn_top_k > 0 else 0,
+            "crn_candidate_mode": args.crn_candidate_mode if args.crn_top_k > 0 else None,
+            "crn_endgame_4ply": int(args.crn_endgame_4ply) if args.crn_top_k > 0 else -1,
             "split": split_label,
             "seed": master_seed,
             "pairs": num_pairs,
@@ -210,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
                             sim_batch_size=args.crn_sim_batch,
                             num_threads=args.num_threads,
                             seed=args.tie_seed + 313,
+                            candidate_mode=args.crn_candidate_mode,
+                            endgame_4ply_bag_thresh=args.crn_endgame_4ply,
                         ) as crn_eval:
                             res = evaluate_crn_2ply_paired(
                                 ctx,

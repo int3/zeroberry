@@ -80,6 +80,8 @@ class ModelConfig:
     use_spatial_aux: bool = False
     use_opp_reply_aux: bool = False
     use_move_perimeter: bool = False
+    use_sq_tile_interaction: bool = False
+    d_sq_interact: int = 32
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -218,6 +220,18 @@ class ZeroBerryQNet(nn.Module):
         self.q_fc2 = nn.Linear(c.d_q_hidden, c.d_q_hidden)
         self.q_ln2 = nn.LayerNorm(c.d_q_hidden)
 
+        # Optional zero-initialized multiplicative square-letter interaction (binds which
+        # letter was placed on which square before mean/max pooling, preserving exact step-0
+        # warm-start parity and main-diagonal transpose equivariance).
+        if c.use_sq_tile_interaction:
+            self.sq_inter_proj: nn.Linear | None = nn.Linear(c.d_sq_proj, c.d_sq_interact, bias=False)
+            self.tile_inter_proj: nn.Linear | None = nn.Linear(c.d_sq_proj, c.d_sq_interact, bias=False)
+            self.sq_inter_out: nn.Linear | None = nn.Linear(c.d_sq_interact, c.d_sq_proj, bias=False)
+        else:
+            self.sq_inter_proj = None
+            self.tile_inter_proj = None
+            self.sq_inter_out = None
+
         self.wdl_head = nn.Linear(c.d_q_hidden, 3)  # [loss, draw, win]
         self.spread_head = nn.Linear(c.d_q_hidden, 1)  # normalized spread / 100.0
         # Move-conditioned opponent immediate reply score aux head (normalized opp_reply_score / 50.0)
@@ -250,6 +264,10 @@ class ZeroBerryQNet(nn.Module):
         if self.spatial_aux_head is not None:
             # Initialize bias near logit(0.025) ≈ -3.66 for sparse 225-square placement masks
             nn.init.constant_(self.spatial_aux_head.bias, -3.5)
+        if self.sq_inter_out is not None:
+            # Exact zero-init so warm-starting an existing checkpoint with
+            # use_sq_tile_interaction=True gives bit-for-bit identical step-0 outputs
+            nn.init.zeros_(self.sq_inter_out.weight)
 
     @property
     def num_parameters(self) -> int:
@@ -597,7 +615,17 @@ class ZeroBerryQNet(nn.Module):
         valid_f = valid.to(dtype).unsqueeze(-1)
 
         gathered = sq_q[env_idx.unsqueeze(1), sq_idx]
-        sq_comb = gathered + self.placed_tile_emb(t_long) + self.placed_blank_emb(tb_long)
+        tile_h = self.placed_tile_emb(t_long)
+        blank_h = self.placed_blank_emb(tb_long)
+        sq_comb = gathered + tile_h + blank_h
+        if self.config.use_sq_tile_interaction:
+            assert (
+                self.sq_inter_proj is not None
+                and self.tile_inter_proj is not None
+                and self.sq_inter_out is not None
+            )
+            inter = self.sq_inter_proj(gathered) * self.tile_inter_proj(tile_h + blank_h)
+            sq_comb = sq_comb + self.sq_inter_out(inter)
 
         denom = valid_f.sum(dim=1).clamp(min=1.0)
         sq_mean = (sq_comb * valid_f).sum(dim=1) / denom

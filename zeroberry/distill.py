@@ -34,6 +34,7 @@ from zeroberry.models.qnet import (
     ModelConfig,
     ZeroBerryQNet,
     compute_opp_reply_score_loss,
+    compute_rank_score_from_wp,
     compute_spatial_aux_losses,
     encode_bonus_types,
     get_transpose_sq_perm,
@@ -74,11 +75,14 @@ def sim_distill_fields(top_k: int) -> dict[str, tuple[tuple[int, ...], Any]]:
         "score": ((k,), np.int16),
         "leave_counts": ((k, ALPHABET_SIZE), np.uint8),
         "is_bingo": ((k,), np.uint8),
-        # 2-ply CRN targets per candidate
+        # 2-ply CRN targets & uncertainty moments per candidate
         "sim_spread": ((k,), np.float32),
         "sim_wdl": ((k, 3), np.float32),
         "sim_opp_reply_score": ((k,), np.float32),
         "sim_has_opp_reply": ((k,), np.float32),
+        "sim_spread_std": ((k,), np.float32),
+        "sim_diff_se": ((k,), np.float32),
+        "sim_terminal_frac": ((k,), np.float32),
     }
 
 
@@ -154,15 +158,20 @@ class InMemorySimDistillDataset:
         max_samples: int | None = None,
         device: str | torch.device | None = None,
         subsample_seed: int = 0,
+        rank: int = 0,
+        world_size: int = 1,
     ) -> None:
         paths = [Path(p) for p in shard_paths]
         if not paths:
             raise ValueError("No distillation shard paths provided")
+        if world_size < 1 or not (0 <= rank < world_size):
+            raise ValueError(f"Invalid rank={rank} for world_size={world_size}")
 
         with np.load(paths[0]) as z0:
             self.top_k = int(z0["move_type"].shape[1])
         fields = sim_distill_fields(self.top_k)
         keys = list(fields.keys())
+        optional_zero_keys = {"sim_spread_std", "sim_diff_se", "sim_terminal_frac"}
 
         counts: list[int] = []
         meta_seen: dict[str, set[int]] = {}
@@ -181,11 +190,24 @@ class InMemorySimDistillDataset:
         if max_samples is not None and total_avail > max_samples:
             rng = np.random.default_rng(subsample_seed)
             keep_global = np.sort(rng.choice(total_avail, size=int(max_samples), replace=False))
-            total = int(max_samples)
+            total_global = int(max_samples)
         else:
             keep_global = None
-            total = total_avail
+            total_global = total_avail
 
+        # Balanced disjoint DDP rank-sharding: each rank holds 1/world_size in RAM/HBM
+        # and each nominal epoch covers 100% of unique states across ranks.
+        if world_size > 1:
+            if keep_global is None:
+                keep_rank = np.arange(rank, total_global, world_size, dtype=np.int64)
+            else:
+                keep_rank = keep_global[rank::world_size]
+            total = int(keep_rank.size)
+        else:
+            keep_rank = keep_global
+            total = total_global
+
+        self.global_num_samples = total_global
         self.num_samples = total
         self.data: dict[str, np.ndarray] = {
             k: np.empty((total, *fields[k][0]), dtype=fields[k][1]) for k in keys
@@ -196,21 +218,33 @@ class InMemorySimDistillDataset:
         for p, cnt in zip(paths, counts):
             if dst_cursor >= total:
                 break
-            if keep_global is None:
+            if keep_rank is None:
                 take = min(cnt, total - dst_cursor)
                 with np.load(p) as z:
+                    avail_keys = set(z.files)
                     for k in keys:
-                        self.data[k][dst_cursor : dst_cursor + take] = z[k][:take]
+                        if k in avail_keys:
+                            self.data[k][dst_cursor : dst_cursor + take] = z[k][:take]
+                        elif k in optional_zero_keys:
+                            self.data[k][dst_cursor : dst_cursor + take] = 0
+                        else:
+                            raise KeyError(f"Missing required key {k!r} in shard {p}")
                 dst_cursor += take
             else:
-                lo_i = int(np.searchsorted(keep_global, src_offset, side="left"))
-                hi_i = int(np.searchsorted(keep_global, src_offset + cnt, side="left"))
+                lo_i = int(np.searchsorted(keep_rank, src_offset, side="left"))
+                hi_i = int(np.searchsorted(keep_rank, src_offset + cnt, side="left"))
                 if hi_i > lo_i:
-                    local_idx = keep_global[lo_i:hi_i] - src_offset
+                    local_idx = keep_rank[lo_i:hi_i] - src_offset
                     take = hi_i - lo_i
                     with np.load(p) as z:
+                        avail_keys = set(z.files)
                         for k in keys:
-                            self.data[k][dst_cursor : dst_cursor + take] = z[k][local_idx]
+                            if k in avail_keys:
+                                self.data[k][dst_cursor : dst_cursor + take] = z[k][local_idx]
+                            elif k in optional_zero_keys:
+                                self.data[k][dst_cursor : dst_cursor + take] = 0
+                            else:
+                                raise KeyError(f"Missing required key {k!r} in shard {p}")
                     dst_cursor += take
             src_offset += cnt
 
@@ -328,6 +362,9 @@ def generate_sim_distill_data(
     game_starts = (np.arange(max_games, dtype=np.int32) & 1).astype(np.int32)
 
     K = crn_eval.top_k
+    cand_mode_id = {"neural_topk": 0, "neural_plus_explore": 1, "legacy_reserved": 2}.get(
+        crn_eval.candidate_mode, -1
+    )
     writer = SimDistillShardWriter(
         out_dir,
         top_k=K,
@@ -338,6 +375,7 @@ def generate_sim_distill_data(
             "endgame_4ply_bag_thresh": int(crn_eval.endgame_4ply_bag_thresh),
             "num_worlds": int(crn_eval.num_worlds),
             "top_k": int(crn_eval.top_k),
+            "candidate_mode_id": int(cand_mode_id),
         },
     )
 
@@ -391,6 +429,9 @@ def generate_sim_distill_data(
                     wdl = res.sim_wdl[:take]
                     opp_sc = res.sim_opp_reply_score[:take]
                     has_opp = res.sim_has_opp_reply[:take]
+                    sp_std = res.sim_spread_std[:take]
+                    diff_se = res.sim_diff_se[:take]
+                    term_frac = res.sim_terminal_frac[:take]
 
                     # Pack candidate move arrays [take, K, ...]
                     m_type = np.zeros((take, K), dtype=np.uint8)
@@ -424,7 +465,7 @@ def generate_sim_distill_data(
                         m_bingo[i, :m_cnt] = csr.is_bingo[flat_idx]
 
                         # Track how often 2-ply CRN disagrees with base Q's #1 move (cand 0)
-                        # using the same hybrid/spread/wp ranking rule as evaluation
+                        # using the exact same hybrid/spread/wp ranking rule as evaluation
                         if m_cnt > 1:
                             if crn_eval.policy.rank_mode == "spread" or (
                                 crn_eval.policy.rank_mode == "hybrid"
@@ -432,8 +473,9 @@ def generate_sim_distill_data(
                             ):
                                 best_k = int(np.argmax(sp[i, :m_cnt]))
                             else:
-                                wp_k = wdl[i, :m_cnt, 2] + 0.5 * wdl[i, :m_cnt, 1]
-                                best_k = int(np.argmax(wp_k))
+                                wp_k = torch.from_numpy(wdl[i, :m_cnt, 2] + 0.5 * wdl[i, :m_cnt, 1])
+                                sp_k = torch.from_numpy(sp[i, :m_cnt] / 100.0)
+                                best_k = int(np.argmax(compute_rank_score_from_wp(wp_k, sp_k).numpy()))
                             if best_k != 0:
                                 cnt_top1_changed += 1
                                 sum_top1_gain += float(sp[i, best_k] - sp[i, 0])
@@ -465,6 +507,9 @@ def generate_sim_distill_data(
                         "sim_wdl": wdl.copy(),
                         "sim_opp_reply_score": opp_sc.copy(),
                         "sim_has_opp_reply": has_opp.copy(),
+                        "sim_spread_std": sp_std.copy(),
+                        "sim_diff_se": diff_se.copy(),
+                        "sim_terminal_frac": term_frac.copy(),
                     }
                     writer.add_batch(batch_np)
                     states_written += take
@@ -768,7 +813,15 @@ def train_sim_distill(
         incompat = model.load_state_dict(init_sd, strict=False)
         if incompat.unexpected_keys:
             raise RuntimeError(f"Unexpected keys in init_checkpoint: {incompat.unexpected_keys}")
-        allowed_prefixes = ("spatial_aux_head.", "opp_reply_score_head.", "sq_perim_proj.", "perim_tile_emb.")
+        allowed_prefixes = (
+            "spatial_aux_head.",
+            "opp_reply_score_head.",
+            "sq_perim_proj.",
+            "perim_tile_emb.",
+            "sq_inter_proj.",
+            "tile_inter_proj.",
+            "sq_inter_out.",
+        )
         bad_missing = [
             k for k in incompat.missing_keys if not k.startswith(allowed_prefixes)
         ]
@@ -798,12 +851,20 @@ def train_sim_distill(
         max_samples=cfg.max_sim_samples,
         device=device if device.type == "cuda" else None,
         subsample_seed=cfg.seed,
+        rank=rank,
+        world_size=world_size,
     )
     n_sim = len(sim_ds)
+    n_sim_global = sim_ds.global_num_samples
+    if n_sim_global < world_size or n_sim == 0:
+        raise ValueError(
+            f"Need at least world_size={world_size} sim states (got global={n_sim_global}, rank_local={n_sim})"
+        )
 
     use_replay = bool(cfg.replay_shard_paths) and cfg.replay_weight > 0.0 and cfg.replay_batch_size > 0
     replay_ds: InMemoryReplayDataset | None = None
     n_rep = 0
+    n_rep_global = 0
     if use_replay:
         replay_ds = InMemoryReplayDataset(
             list(cfg.replay_shard_paths),
@@ -811,19 +872,28 @@ def train_sim_distill(
             include_rung2_masks=bool(cfg.use_spatial_aux or cfg.use_opp_reply_aux),
             device=device if device.type == "cuda" else None,
             subsample_seed=cfg.seed + 1,
+            rank=rank,
+            world_size=world_size,
         )
         n_rep = len(replay_ds)
-        if n_rep == 0:
+        n_rep_global = replay_ds.global_num_samples
+        if n_rep_global == 0:
             use_replay = False
             replay_ds = None
+        elif n_rep == 0:
+            raise ValueError(
+                f"Replay dataset has fewer samples ({n_rep_global}) than world_size={world_size}"
+            )
     if is_main:
         print(
             f"[distill] {cfg.run_id}: {model.num_parameters:,} params | world_size={world_size} | "
-            f"sim={n_sim:,} (K={sim_ds.top_k}) | replay={n_rep:,} loaded in {time.perf_counter() - t_load:.2f}s",
+            f"sim={n_sim_global:,} ({n_sim:,}/rank, K={sim_ds.top_k}) | "
+            f"replay={n_rep_global:,} ({n_rep:,}/rank) loaded in {time.perf_counter() - t_load:.2f}s",
             flush=True,
         )
 
-    steps_per_epoch = max(n_sim // (cfg.sim_batch_size * world_size), 1)
+    # Identical across all ranks even if n_sim_global % world_size != 0
+    steps_per_epoch = max((n_sim_global // world_size) // cfg.sim_batch_size, 1)
     total_steps = (
         int(cfg.max_steps)
         if cfg.max_steps is not None
@@ -840,10 +910,12 @@ def train_sim_distill(
             "world_size": world_size,
             "global_sim_batch_size": cfg.sim_batch_size * world_size,
             "global_replay_batch_size": cfg.replay_batch_size * world_size,
-            "num_sim_states": n_sim,
+            "num_sim_states": n_sim_global,
+            "num_sim_states_per_rank": n_sim,
             "top_k": sim_ds.top_k,
             "sim_shard_metadata": sim_ds.shard_metadata,
-            "num_replay_samples": n_rep,
+            "num_replay_samples": n_rep_global,
+            "num_replay_samples_per_rank": n_rep,
             "steps_per_epoch": steps_per_epoch,
             "total_steps": total_steps,
             "warmup_steps": warmup_steps,
@@ -1104,14 +1176,31 @@ def train_sim_distill(
                 gn = float(grad_norm_t.detach().item())
 
                 with torch.no_grad():
-                    # Top-1 agreement on the current distillation minibatch
+                    # Top-1 agreement on the current distillation minibatch using deployed rank_mode
                     k_idx = torch.arange(d_sp.shape[1], device=device).unsqueeze(0)
                     v_mask = k_idx < sim_batch["num_cands"].long().unsqueeze(1)
-                    pred_masked = d_sp.float().masked_fill(~v_mask, -1e9)
-                    targ_masked = sim_batch["sim_spread"].float().masked_fill(~v_mask, -1e9)
+                    pred_sp = d_sp.float() * 100.0
+                    targ_sp = sim_batch["sim_spread"].float()
+                    if cfg.rank_mode == "spread":
+                        pred_rk, targ_rk = pred_sp, targ_sp
+                    else:
+                        p_probs = F.softmax(d_wdl.float(), dim=-1)
+                        p_wp = p_probs[..., 2] + 0.5 * p_probs[..., 1]
+                        t_wdl = sim_batch["sim_wdl"].float()
+                        t_wp = t_wdl[..., 2] + 0.5 * t_wdl[..., 1]
+                        p_wp_rk = compute_rank_score_from_wp(p_wp, d_sp.float())
+                        t_wp_rk = compute_rank_score_from_wp(t_wp, targ_sp / 100.0)
+                        if cfg.rank_mode == "hybrid":
+                            bag_gt = (sim_batch["scalars"][:, 2] > cfg.hybrid_bag_threshold).unsqueeze(1)
+                            pred_rk = torch.where(bag_gt, pred_sp, p_wp_rk)
+                            targ_rk = torch.where(bag_gt, targ_sp, t_wp_rk)
+                        else:
+                            pred_rk, targ_rk = p_wp_rk, t_wp_rk
+                    pred_masked = pred_rk.masked_fill(~v_mask, -1e9)
+                    targ_masked = targ_rk.masked_fill(~v_mask, -1e9)
                     top1_acc = float((pred_masked.argmax(dim=1) == targ_masked.argmax(dim=1)).float().mean().item())
                     sp_mae = float(
-                        ((d_sp.float() * 100.0 - sim_batch["sim_spread"].float()).abs() * v_mask.float()).sum().item()
+                        ((pred_sp - targ_sp).abs() * v_mask.float()).sum().item()
                         / v_mask.float().sum().clamp(min=1.0).item()
                     )
 

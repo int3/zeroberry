@@ -140,6 +140,8 @@ class InMemoryReplayDataset:
         include_rung2_masks: bool = False,
         device: str | torch.device | None = None,
         subsample_seed: int = 0,
+        rank: int = 0,
+        world_size: int = 1,
     ) -> None:
         paths = [Path(p) for p in shard_paths]
         if not paths:
@@ -157,15 +159,31 @@ class InMemoryReplayDataset:
             with np.load(p) as z:
                 counts.append(int(z["wdl"].shape[0]))
         total_avail = sum(counts)
+        if world_size < 1 or not (0 <= rank < world_size):
+            raise ValueError(f"Invalid rank={rank} for world_size={world_size}")
         if max_samples is not None and total_avail > max_samples:
             # Uniformly subsample across ALL shards (no bias toward early shards/workers)
             rng = np.random.default_rng(subsample_seed)
             keep_global = np.sort(rng.choice(total_avail, size=int(max_samples), replace=False))
-            total = int(max_samples)
+            total_global = int(max_samples)
         else:
             keep_global = None
-            total = total_avail
+            total_global = total_avail
 
+        # When running multi-GPU DDP (world_size > 1), assign each rank a balanced disjoint
+        # stride-slice across all shards so every rank loads only 1/world_size into RAM/HBM
+        # and each nominal epoch covers 100% of unique samples across ranks.
+        if world_size > 1:
+            if keep_global is None:
+                keep_rank = np.arange(rank, total_global, world_size, dtype=np.int64)
+            else:
+                keep_rank = keep_global[rank::world_size]
+            total = int(keep_rank.size)
+        else:
+            keep_rank = keep_global
+            total = total_global
+
+        self.global_num_samples = total_global
         self.num_samples = total
         self.data: dict[str, np.ndarray] = {
             k: np.empty((total, *REPLAY_FIELDS[k][0]), dtype=REPLAY_FIELDS[k][1])
@@ -177,17 +195,17 @@ class InMemoryReplayDataset:
         for p, cnt in zip(paths, counts):
             if dst_cursor >= total:
                 break
-            if keep_global is None:
+            if keep_rank is None:
                 take = min(cnt, total - dst_cursor)
                 with np.load(p) as z:
                     for k in keys:
                         self.data[k][dst_cursor : dst_cursor + take] = z[k][:take]
                 dst_cursor += take
             else:
-                lo_i = int(np.searchsorted(keep_global, src_offset, side="left"))
-                hi_i = int(np.searchsorted(keep_global, src_offset + cnt, side="left"))
+                lo_i = int(np.searchsorted(keep_rank, src_offset, side="left"))
+                hi_i = int(np.searchsorted(keep_rank, src_offset + cnt, side="left"))
                 if hi_i > lo_i:
-                    local_idx = keep_global[lo_i:hi_i] - src_offset
+                    local_idx = keep_rank[lo_i:hi_i] - src_offset
                     take = hi_i - lo_i
                     with np.load(p) as z:
                         for k in keys:

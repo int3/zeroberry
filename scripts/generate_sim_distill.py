@@ -38,6 +38,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--endgame-bag-thresh", type=int, default=10)
     p.add_argument("--endgame-4ply-bag-thresh", type=int, default=-1, help="Extend CRN rollouts to 4 plies whenever root bag_size <= this threshold (e.g. 7).")
     p.add_argument("--preserve-opp-leave", action="store_true", help="Offline self-play only: preserve opponent's real kept leave during CRN resampling (only resample random refill + bag).")
+    p.add_argument("--candidate-mode", choices=["neural_topk", "neural_plus_explore", "legacy_reserved"], default="neural_plus_explore", help="Root candidate selection mode (default: neural_plus_explore).")
     p.add_argument("--log-every", type=int, default=5_000)
     p.add_argument("--device", default="cuda")
     p.add_argument("--no-bf16", action="store_true")
@@ -80,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
             sim_batch_size=args.sim_batch_size,
             num_threads=args.num_threads,
             seed=seed + 47,
-            include_greedy_and_exch=True,
+            candidate_mode=args.candidate_mode,
             endgame_4ply_bag_thresh=args.endgame_4ply_bag_thresh,
             preserve_opp_leave=args.preserve_opp_leave,
         ) as crn_eval:

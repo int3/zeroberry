@@ -45,6 +45,9 @@ class CRNBatchResult:
     sim_wdl: np.ndarray              # [L, K, 3] float32 ([P(L), P(D), P(W)], mover perspective)
     sim_opp_reply_score: np.ndarray  # [L, K] float32 (mean opponent reply score when non-terminal)
     sim_has_opp_reply: np.ndarray    # [L, K] float32 (fraction of worlds with opponent reply)
+    sim_spread_std: np.ndarray       # [L, K] float32 (sample std of ply-2/4 leaf spread across worlds)
+    sim_diff_se: np.ndarray          # [L, K] float32 (exact paired CRN SE of cand_k - cand_0 spread)
+    sim_terminal_frac: np.ndarray    # [L, K] float32 (fraction of worlds reaching exact terminal state)
     best_local_action: np.ndarray    # [L] int32 chosen local move index in parent_csr
 
 
@@ -60,12 +63,17 @@ class CRN2PlyEvaluator:
         sim_batch_size: int = 1024,
         num_threads: int = 20,
         seed: int = 12345,
-        include_greedy_and_exch: bool = True,
+        include_greedy_and_exch: bool | None = None,
+        candidate_mode: str = "neural_topk",
         endgame_4ply_bag_thresh: int = -1,
         preserve_opp_leave: bool = False,
     ) -> None:
         if top_k < 1 or num_worlds < 1:
             raise ValueError("top_k and num_worlds must be >= 1")
+        if include_greedy_and_exch is True and candidate_mode == "neural_topk":
+            candidate_mode = "legacy_reserved"
+        if candidate_mode not in ("neural_topk", "neural_plus_explore", "legacy_reserved"):
+            raise ValueError(f"Unsupported candidate_mode: {candidate_mode!r}")
         min_slots = top_k * num_worlds
         if sim_batch_size < min_slots:
             sim_batch_size = min_slots
@@ -74,7 +82,8 @@ class CRN2PlyEvaluator:
         self.top_k = int(top_k)
         self.num_worlds = int(num_worlds)
         self.sim_batch_size = int(sim_batch_size)
-        self.include_greedy_and_exch = bool(include_greedy_and_exch)
+        self.candidate_mode = str(candidate_mode)
+        self.include_greedy_and_exch = self.candidate_mode == "legacy_reserved"
         self.endgame_4ply_bag_thresh = int(endgame_4ply_bag_thresh)
         self.preserve_opp_leave = bool(preserve_opp_leave)
         self._rng = np.random.default_rng(seed)
@@ -168,9 +177,8 @@ class CRN2PlyEvaluator:
             selected: list[int] = []
             used: set[int] = set()
 
-            if self.include_greedy_and_exch and K >= 3:
-                # Reserve up to 2 diversity slots (best legal exchange + highest raw-score play)
-                # if not already in the top-(K-2) neural moves
+            if self.candidate_mode == "legacy_reserved" and K >= 3:
+                # Legacy mode: reserve up to 2 slots (best legal exchange + highest raw-score play)
                 n_core = K - 2
                 for idx in top_sorted[:n_core]:
                     ii = int(idx)
@@ -206,6 +214,37 @@ class CRN2PlyEvaluator:
                     if ii not in used:
                         selected.append(ii)
                         used.add(ii)
+            elif self.candidate_mode == "neural_plus_explore" and K >= 4:
+                # Zero-prior proposal diversity: keep top-(K-1) neural moves + 1 exploratory
+                # slot (50% best neural exchange if unseen, else random neural rank K-1..min(n, max(24, K+8))).
+                for idx in top_sorted[: K - 1]:
+                    ii = int(idx)
+                    selected.append(ii)
+                    used.add(ii)
+                extra_idx: int | None = None
+                if float(self._rng.random()) < 0.5:
+                    exch_local = np.flatnonzero(mtypes_all[lo:hi] == int(MoveType.EXCHANGE))
+                    if exch_local.size > 0:
+                        best_ex = int(exch_local[int(np.argmax(seg[exch_local]))])
+                        if best_ex not in used:
+                            extra_idx = best_ex
+                if extra_idx is None:
+                    pool_k = min(n, max(24, K + 8))
+                    if pool_k > K:
+                        wide = np.argpartition(seg, n - pool_k)[n - pool_k :]
+                        pool = [int(i) for i in wide if int(i) not in used]
+                        if pool:
+                            extra_idx = int(self._rng.choice(pool))
+                if extra_idx is not None:
+                    selected.append(extra_idx)
+                    used.add(extra_idx)
+                for idx in top_sorted:
+                    if len(selected) >= K:
+                        break
+                    ii = int(idx)
+                    if ii not in used:
+                        selected.append(ii)
+                        used.add(ii)
             else:
                 selected = [int(x) for x in top_sorted[:K]]
 
@@ -233,6 +272,9 @@ class CRN2PlyEvaluator:
         sim_wdl = np.zeros((L, K, 3), dtype=np.float32)
         sim_opp_sc = np.zeros((L, K), dtype=np.float32)
         sim_has_opp = np.zeros((L, K), dtype=np.float32)
+        sim_spread_std = np.zeros((L, K), dtype=np.float32)
+        sim_diff_se = np.zeros((L, K), dtype=np.float32)
+        sim_term_frac = np.zeros((L, K), dtype=np.float32)
         best_actions = np.full((L,), -1, dtype=np.int32)
 
         if L == 0:
@@ -244,15 +286,23 @@ class CRN2PlyEvaluator:
                 sim_wdl=sim_wdl,
                 sim_opp_reply_score=sim_opp_sc,
                 sim_has_opp_reply=sim_has_opp,
+                sim_spread_std=sim_spread_std,
+                sim_diff_se=sim_diff_se,
+                sim_terminal_frac=sim_term_frac,
                 best_local_action=best_actions,
             )
 
-        # Accumulators over CRN worlds
-        sum_spread = np.zeros((L, K), dtype=np.float64)
-        sum_wdl = np.zeros((L, K, 3), dtype=np.float64)
-        sum_opp_sc = np.zeros((L, K), dtype=np.float64)
-        cnt_opp = np.zeros((L, K), dtype=np.int32)
-        cnt_worlds = np.zeros((L, K), dtype=np.int32)
+        # Flat vectorized accumulators over CRN worlds (length L * K)
+        lk = L * K
+        sum_spread_f = np.zeros((lk,), dtype=np.float64)
+        sum_spread2_f = np.zeros((lk,), dtype=np.float64)
+        sum_diff0_f = np.zeros((lk,), dtype=np.float64)
+        sum_diff0_2_f = np.zeros((lk,), dtype=np.float64)
+        sum_wdl_f = np.zeros((lk, 3), dtype=np.float64)
+        sum_opp_sc_f = np.zeros((lk,), dtype=np.float64)
+        cnt_opp_f = np.zeros((lk,), dtype=np.int32)
+        cnt_worlds_f = np.zeros((lk,), dtype=np.int32)
+        cnt_term_f = np.zeros((lk,), dtype=np.int32)
 
         # Pack `(ci, w, k)` tasks into sim_batch_size chunks so sim_vec runs near 100% fill
         S = self.sim_batch_size
@@ -265,17 +315,25 @@ class CRN2PlyEvaluator:
         slot_mover = np.zeros((S,), dtype=np.int32)
         slot_want_4ply = np.zeros((S,), dtype=bool)
 
-        def _record_terminal(term_mask: np.ndarray, leaf_sp: np.ndarray, leaf_wdl: np.ndarray) -> None:
+        def _record_terminal(
+            term_mask: np.ndarray,
+            leaf_sp: np.ndarray,
+            leaf_wdl: np.ndarray,
+            is_term: np.ndarray,
+        ) -> None:
             if not np.any(term_mask):
                 return
             s0, s1 = self._sim_vec.get_scores()
-            for s in np.flatnonzero(term_mask):
-                mv = int(slot_mover[s])
-                my_f = int(s0[s] if mv == 0 else s1[s])
-                op_f = int(s1[s] if mv == 0 else s0[s])
-                sp = my_f - op_f
-                leaf_sp[s] = float(sp)
-                leaf_wdl[s, 2 if sp > 0 else (1 if sp == 0 else 0)] = 1.0
+            t_idx = np.flatnonzero(term_mask)
+            mv = slot_mover[t_idx]
+            my_f = np.where(mv == 0, s0[t_idx], s1[t_idx])
+            op_f = np.where(mv == 0, s1[t_idx], s0[t_idx])
+            sp = my_f - op_f
+            leaf_sp[t_idx] = sp.astype(np.float32)
+            leaf_wdl[t_idx, 2] = (sp > 0).astype(np.float32)
+            leaf_wdl[t_idx, 1] = (sp == 0).astype(np.float32)
+            leaf_wdl[t_idx, 0] = (sp < 0).astype(np.float32)
+            is_term[t_idx] = True
 
         def _flush_chunk(n_used: int) -> None:
             if n_used == 0:
@@ -297,13 +355,14 @@ class CRN2PlyEvaluator:
             leaf_wdl = np.zeros((n_used, 3), dtype=np.float32)
             opp_sc = np.zeros((n_used,), dtype=np.float32)
             has_opp = np.zeros((n_used,), dtype=np.uint8)
+            is_term = np.zeros((n_used,), dtype=bool)
 
             active_1 = np.zeros((S,), dtype=bool)
             active_1[:n_used] = True
             term1 = active_1 & (obs1.game_over == 1)
             live1 = active_1 & (obs1.game_over == 0)
 
-            _record_terminal(term1, leaf_sp, leaf_wdl)
+            _record_terminal(term1, leaf_sp, leaf_wdl, is_term)
 
             if np.any(live1):
                 # Ply 1: Opponent plays greedy neural reply.
@@ -328,7 +387,7 @@ class CRN2PlyEvaluator:
 
                 term2 = live1 & (obs2.game_over == 1)
                 live2 = live1 & (obs2.game_over == 0)
-                _record_terminal(term2, leaf_sp, leaf_wdl)
+                _record_terminal(term2, leaf_sp, leaf_wdl, is_term)
 
                 if np.any(live2):
                     # Ply 2: Mover is back on turn; compute best move & leaf values once for all live2.
@@ -357,7 +416,7 @@ class CRN2PlyEvaluator:
                         )
                         term3 = step_4ply & (obs3.game_over == 1)
                         live3 = step_4ply & (obs3.game_over == 0)
-                        _record_terminal(term3, leaf_sp, leaf_wdl)
+                        _record_terminal(term3, leaf_sp, leaf_wdl, is_term)
 
                         if np.any(live3):
                             act3, _, _ = self.policy.best_move_values(obs3, csr3, live3)
@@ -373,7 +432,7 @@ class CRN2PlyEvaluator:
                             )
                             term4 = live3 & (obs4.game_over == 1)
                             live4 = live3 & (obs4.game_over == 0)
-                            _record_terminal(term4, leaf_sp, leaf_wdl)
+                            _record_terminal(term4, leaf_sp, leaf_wdl, is_term)
 
                             if np.any(live4):
                                 _, wdl4, sp4 = self.policy.best_move_values(obs4, csr4, live4)
@@ -383,16 +442,34 @@ class CRN2PlyEvaluator:
                                 leaf_sp[l4_idx] = sp4[l4_idx]
                                 leaf_wdl[l4_idx] = wdl4[l4_idx]
 
-            # Accumulate chunk results into (ci, k)
-            for s in range(n_used):
-                ci = int(slot_ci[s])
-                k = int(slot_k[s])
-                sum_spread[ci, k] += float(leaf_sp[s])
-                sum_wdl[ci, k] += leaf_wdl[s]
-                cnt_worlds[ci, k] += 1
-                if has_opp[s]:
-                    sum_opp_sc[ci, k] += float(opp_sc[s])
-                    cnt_opp[ci, k] += 1
+            # Vectorized scatter reduction into (ci, k) + exact within-world CRN diff moments
+            ci_u = slot_ci[:n_used]
+            k_u = slot_k[:n_used]
+            flat_ck = ci_u * K + k_u
+            sp64 = leaf_sp.astype(np.float64)
+            # Every (ci, w) block packs k=0..nc-1 contiguously, so slot (s - k) is cand 0 in same world
+            k0_slots = np.arange(n_used, dtype=np.int32) - k_u
+            diff0 = sp64 - sp64[k0_slots]
+
+            sum_spread_f[:] += np.bincount(flat_ck, weights=sp64, minlength=lk)
+            sum_spread2_f[:] += np.bincount(flat_ck, weights=sp64 * sp64, minlength=lk)
+            sum_diff0_f[:] += np.bincount(flat_ck, weights=diff0, minlength=lk)
+            sum_diff0_2_f[:] += np.bincount(flat_ck, weights=diff0 * diff0, minlength=lk)
+            for c_idx in range(3):
+                sum_wdl_f[:, c_idx] += np.bincount(
+                    flat_ck, weights=leaf_wdl[:, c_idx].astype(np.float64), minlength=lk
+                )
+            cnt_worlds_f[:] += np.bincount(flat_ck, minlength=lk).astype(np.int32)
+            cnt_term_f[:] += np.bincount(
+                flat_ck, weights=is_term.astype(np.int32), minlength=lk
+            ).astype(np.int32)
+            opp_f = has_opp.astype(np.float64)
+            sum_opp_sc_f[:] += np.bincount(
+                flat_ck, weights=opp_sc.astype(np.float64) * opp_f, minlength=lk
+            )
+            cnt_opp_f[:] += np.bincount(
+                flat_ck, weights=has_opp.astype(np.int32), minlength=lk
+            ).astype(np.int32)
 
         used = 0
         for ci, env_i in enumerate(live_envs):
@@ -423,12 +500,24 @@ class CRN2PlyEvaluator:
 
         _flush_chunk(used)
 
+        # Reshape flat accumulators back to (L, K)
+        sum_spread = sum_spread_f.reshape(L, K)
+        sum_spread2 = sum_spread2_f.reshape(L, K)
+        sum_diff0 = sum_diff0_f.reshape(L, K)
+        sum_diff0_2 = sum_diff0_2_f.reshape(L, K)
+        sum_wdl = sum_wdl_f.reshape(L, K, 3)
+        sum_opp_sc = sum_opp_sc_f.reshape(L, K)
+        cnt_opp = cnt_opp_f.reshape(L, K)
+        cnt_worlds = cnt_worlds_f.reshape(L, K)
+        cnt_term = cnt_term_f.reshape(L, K)
+
         # Normalize over worlds and pick best move per env
         for ci, env_i in enumerate(live_envs):
             nc = int(num_cands[ci])
             if nc <= 0:
                 continue
-            cw = np.maximum(cnt_worlds[ci, :nc], 1).astype(np.float32)
+            cw_int = cnt_worlds[ci, :nc]
+            cw = np.maximum(cw_int, 1).astype(np.float64)
             sp_avg = (sum_spread[ci, :nc] / cw).astype(np.float32)
             wdl_avg = (sum_wdl[ci, :nc] / cw[:, None]).astype(np.float32)
             # Ensure WDL probabilities sum to 1 cleanly
@@ -441,6 +530,25 @@ class CRN2PlyEvaluator:
             sim_opp_sc[ci, :nc] = (
                 sum_opp_sc[ci, :nc] / np.maximum(cnt_opp[ci, :nc], 1)
             ).astype(np.float32)
+            sim_term_frac[ci, :nc] = (cnt_term[ci, :nc] / cw).astype(np.float32)
+
+            multi = cw_int > 1
+            if np.any(multi):
+                n_m = cw[multi]
+                s1 = sum_spread[ci, :nc][multi]
+                s2 = sum_spread2[ci, :nc][multi]
+                var_sp = np.maximum((s2 - (s1 * s1) / n_m) / (n_m - 1.0), 0.0)
+                std_arr = np.zeros((nc,), dtype=np.float32)
+                std_arr[multi] = np.sqrt(var_sp).astype(np.float32)
+                sim_spread_std[ci, :nc] = std_arr
+
+                d1 = sum_diff0[ci, :nc][multi]
+                d2 = sum_diff0_2[ci, :nc][multi]
+                var_d = np.maximum((d2 - (d1 * d1) / n_m) / (n_m - 1.0), 0.0)
+                se_arr = np.zeros((nc,), dtype=np.float32)
+                se_arr[multi] = np.sqrt(var_d / n_m).astype(np.float32)
+                se_arr[0] = 0.0
+                sim_diff_se[ci, :nc] = se_arr
 
             if self.policy.rank_mode == "spread" or (
                 self.policy.rank_mode == "hybrid"
@@ -463,6 +571,9 @@ class CRN2PlyEvaluator:
             sim_wdl=sim_wdl,
             sim_opp_reply_score=sim_opp_sc,
             sim_has_opp_reply=sim_has_opp,
+            sim_spread_std=sim_spread_std,
+            sim_diff_se=sim_diff_se,
+            sim_terminal_frac=sim_term_frac,
             best_local_action=best_actions,
         )
 

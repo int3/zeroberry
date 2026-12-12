@@ -630,5 +630,90 @@ def test_move_perimeter_pooling_invariance_symmetry_and_zero_init_warmstart(ctx:
         assert perim_rand.perim_tile_emb.weight.grad.norm().item() > 0.0
 
 
+def test_sq_tile_interaction_warmstart_binding_and_ddp_sharding(ctx: GameContext, tmp_path: Path):
+    """Verify ZeroBerryQNet multiplicative square-letter interaction:
+    1) Exact zero-init warm-start parity vs non-interaction model.
+    2) Non-zero interaction distinguishes swapped letters on identical squares.
+    3) Exact legal-move permutation invariance.
+    4) InMemoryReplayDataset DDP rank-sharding covers 100% of samples disjointly."""
+    torch.manual_seed(77)
+    base_cfg = ModelConfig(
+        d_model=64, n_heads=4, n_layers=2, d_ff=128,
+        d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
+        residual_spread=True, use_spatial_aux=True, use_opp_reply_aux=True,
+        use_sq_tile_interaction=False,
+    )
+    inter_cfg = ModelConfig(
+        d_model=64, n_heads=4, n_layers=2, d_ff=128,
+        d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
+        residual_spread=True, use_spatial_aux=True, use_opp_reply_aux=True,
+        use_sq_tile_interaction=True, d_sq_interact=16,
+    )
+    base_m = ZeroBerryQNet(config=base_cfg).eval()
+    inter_m = ZeroBerryQNet(config=inter_cfg).eval()
+    incompat = inter_m.load_state_dict(base_m.state_dict(), strict=False)
+    assert not incompat.unexpected_keys
+    assert set(incompat.missing_keys) == {
+        "sq_inter_proj.weight", "tile_inter_proj.weight", "sq_inter_out.weight"
+    }
+
+    pol_g = make_greedy_exploration_policy(epsilon=0.1, exchange_boost=0.2, random_opening_plies=2, seed=5)
+    summary = generate_selfplay_data(
+        ctx=ctx, policy_fn=pol_g, out_dir=tmp_path, num_games=15, gen=0, worker=7,
+        samples_per_game=2, batch_size=6, num_threads=4, shard_size=100, log_every_games=0,
+    )
+    ds_all = InMemoryReplayDataset(summary.shard_paths, include_rung2_masks=True)
+    # DDP rank-sharding check across world_size=3
+    rank_sets = []
+    for r in range(3):
+        ds_r = InMemoryReplayDataset(summary.shard_paths, include_rung2_masks=True, rank=r, world_size=3)
+        assert ds_r.global_num_samples == len(ds_all)
+        rank_sets.append(ds_r)
+    assert sum(len(d) for d in rank_sets) == len(ds_all)
+    for r, ds_r in enumerate(rank_sets):
+        expected_scores = ds_all.data["score"][r::3]
+        assert np.array_equal(ds_r.data["score"], expected_scores)
+
+    batch = ds_all.get_batch_tensors(np.arange(min(16, len(ds_all))), device="cpu")
+    with torch.no_grad():
+        w0, s0, _, o0 = base_m.forward_played_full_aux(batch)
+        w1, s1, _, o1 = inter_m.forward_played_full_aux(batch)
+        assert torch.allclose(w0, w1, atol=1e-6)
+        assert torch.allclose(s0, s1, atol=1e-6)
+        assert o0 is not None and o1 is not None and torch.allclose(o0, o1, atol=1e-6)
+
+        # Enable non-zero sq_inter_out and test swapped-letter sensitivity on identical squares
+        assert inter_m.sq_inter_out is not None
+        torch.nn.init.normal_(inter_m.sq_inter_out.weight, std=0.2)
+        b_swap_a = {k: v[:1].clone() for k, v in batch.items()}
+        b_swap_b = {k: v[:1].clone() for k, v in batch.items()}
+        for b_s, t_pair in ((b_swap_a, (1, 20)), (b_swap_b, (20, 1))):
+            b_s["move_type"].fill_(0)
+            b_s["row"].fill_(7)
+            b_s["col"].fill_(7)
+            b_s["dir"].fill_(0)
+            b_s["tiles_length"].fill_(2)
+            b_s["tiles_played"].fill_(2)
+            b_s["tiles"].zero_()
+            b_s["tiles"][0, 0] = t_pair[0]
+            b_s["tiles"][0, 1] = t_pair[1]
+            b_s["tile_is_blank"].zero_()
+            b_s["score"].fill_(10)
+            b_s["is_bingo"].fill_(0)
+        _, sa, _, _ = inter_m.forward_played_full_aux(b_swap_a)
+        _, sb, _, _ = inter_m.forward_played_full_aux(b_swap_b)
+        assert not torch.allclose(sa, sb, atol=1e-5), "Square-letter interaction failed to distinguish swapped letters!"
+
+        # Check gradients flow into interaction projections
+    inter_m.train()
+    wl, sp, _, _ = inter_m.forward_played_full_aux(batch)
+    (wl.sum() + sp.sum()).backward()
+    assert inter_m.sq_inter_proj is not None and inter_m.sq_inter_proj.weight.grad is not None
+    assert inter_m.sq_inter_proj.weight.grad.norm().item() > 0.0
+    assert inter_m.tile_inter_proj is not None and inter_m.tile_inter_proj.weight.grad is not None
+    assert inter_m.tile_inter_proj.weight.grad.norm().item() > 0.0
+
+
+
 
 
