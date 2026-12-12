@@ -40,4 +40,5 @@ When Neon is the primary agent:
 
 - **Opus spot-check:** Use the `claude` CLI (`claude -p --model opus --no-session-persistence`) to review substantive changes (C/Python wrapper code, model/loss/eval logic, and experiment conclusions) for accuracy, edge cases, and thoroughness. Chat-only responses don't need a spot-check unless Jez asks.
 - **Fable brainstorming:** Use the `claude` CLI (`claude -p --model fable --no-session-persistence`) to generate deeper ideas on complex topics (RL training dynamics, architecture tradeoffs, interpretability probes, diagnosing stalled runs).
-- **Auth errors:** If the `claude` CLI fails because the token needs refreshing (or any other auth error), flag it to Jez rather than silently skipping the check or consultation.
+- **Astra 6.3 advisor:** Use the `codex` CLI (`codex exec -m gpt-6.3-astra -s read-only --ephemeral`) as a second independent advisor alongside Fable for strategic critiques, architecture/scaling reviews, and diagnosing training or ceiling bottlenecks.
+- **Auth errors:** If the `claude` or `codex` CLI fails because a token needs refreshing (or any other auth error), flag it to Jez rather than silently skipping the check or consultation.
