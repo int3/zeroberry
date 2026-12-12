@@ -40,10 +40,9 @@ from zeroberry.models.qnet import (
 )
 from zeroberry.train import (
     _ModelEMA,
-    _init_wandb,
     append_run_index,
     git_short_sha,
-    load_wandb_api_key,
+    init_wandb_safe,
     repo_root,
 )
 
@@ -268,22 +267,23 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         wb_run = None
-        if is_main and (not args.no_wandb) and load_wandb_api_key():
-            wb_run = _init_wandb(
+        if is_main:
+            wb_run = init_wandb_safe(
                 args.run_id,
                 {"model_type": "ZeroBerryASNet", "model_config": mcfg.to_dict(), "args": vars(args)},
-                ("rung4", "afterstate", "crn_distill"),
+                tags=["rung4", "afterstate", "crn_distill"],
+                enabled=not args.no_wandb,
             )
 
         def _save_ckpt(path: Path, step: int, use_ema: bool = True) -> None:
-            src_m = ema.ema if use_ema else model
+            sd = ema.state_dict_for_model(model) if use_ema else model.state_dict()
             torch.save(
                 {
                     "run_id": args.run_id,
                     "step": step,
                     "model_type": "ZeroBerryASNet",
                     "model_config": mcfg.to_dict(),
-                    "model_state_dict": {k: v.detach().cpu() for k, v in src_m.state_dict().items()},
+                    "model_state_dict": {k: v.detach().cpu() for k, v in sd.items()},
                     "train_config": {
                         "rank_mode": args.rank_mode,
                         "hybrid_bag_threshold": args.hybrid_bag_threshold,
@@ -298,6 +298,7 @@ def main(argv: list[str] | None = None) -> int:
         # Preload proposal policy and persistent AS reranker on rank 0 so EMA model is compiled ONCE
         val_prop_pol = None
         val_as_pol = None
+        eval_as_model = None
         if is_main and (args.eval_val_pairs > 0 or args.final_eval_split != "none"):
             val_prop_pol = NeuralQPolicy.from_checkpoint(
                 args.proposal_checkpoint,
@@ -310,10 +311,16 @@ def main(argv: list[str] | None = None) -> int:
                 compile_model=not args.no_compile,
             )
             if args.eval_val_pairs > 0:
+                eval_as_model = ZeroBerryASNet(
+                    config=mcfg,
+                    bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
+                    tile_counts=ctx.tile_counts,
+                    tile_scores=ctx.tile_scores,
+                ).to(device).eval()
                 val_as_pol = AfterStateRerankerPolicy(
                     ctx=ctx,
                     proposal_policy=val_prop_pol,
-                    as_model=ema.ema,
+                    as_model=eval_as_model,
                     top_k=args.as_top_k,
                     num_threads=args.num_threads,
                     device=device,
@@ -497,7 +504,7 @@ def main(argv: list[str] | None = None) -> int:
 
                 gnorm = float(nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip).item())
                 optimizer.step()
-                ema.update(model)
+                ema.update(model, step)
                 last_loss = float(loss.item())
 
                 if is_main and (step == 1 or step % 50 == 0 or step == total_steps):
@@ -558,12 +565,16 @@ def main(argv: list[str] | None = None) -> int:
                             flush=True,
                         )
 
-                if eval_every > 0 and (step % eval_every == 0 or step == total_steps):
+                if eval_every > 0 and (
+                    (step % eval_every == 0 and (total_steps - step) >= (eval_every // 2))
+                    or step == total_steps
+                ):
                     if is_ddp:
                         dist.barrier()
                     if is_main:
                         te0 = time.perf_counter()
-                        assert val_as_pol is not None
+                        assert val_as_pol is not None and eval_as_model is not None
+                        ema.apply_to(eval_as_model)
                         r_h = evaluate_python_policy_paired_csr(
                             ctx,
                             val_as_pol,
@@ -579,7 +590,7 @@ def main(argv: list[str] | None = None) -> int:
                         t_eval_total += time.perf_counter() - te0
                         print(
                             f"[as:{args.run_id} VAL@{step}] vs Hasty ({args.eval_val_pairs}p): "
-                            f"{r_h.win_rate*100:.2f}% ± {r_h.win_rate_ci95*100:.2f}% "
+                            f"{r_h.win_rate*100:.2f}% ± {1.96*r_h.win_rate_se*100:.2f}% "
                             f"sp={r_h.mean_spread:+.2f} ({r_h.games_per_sec:.1f} g/s) "
                             f"exch={r_h.behavior.exchange_rate*100:.2f}% bingo={r_h.behavior.bingo_rate*100:.2f}%",
                             flush=True,
