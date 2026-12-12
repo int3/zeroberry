@@ -27,9 +27,17 @@ Living queue for `zeroberry`. Keep this file short (<100 lines); experiment hist
 - [x] Rung 3 Gen 2 (`2026-12-11-r3-gen2-1.78M` + `2026-12-11-r3-gen2-best-test`): **Held-out `TEST_SEED=42` (10k pairs = 20k games): `53.16% ± 0.57%` (`[52.59%, 53.73%]`, `+10.9σ`), `+6.56 ± 0.97` pts (`[+5.59, +7.52]`, `+13.3σ`) vs Classic HastyBot at `141.6 games/s`; `69.88% (+47.18)` vs Greedy; `50.91% (+1.44 pts, +3.5σ)` vs Gen 1!**
 - [x] Leave-preserving offline CRN A/B (`2026-12-11-r3-gen2-1.78M-leavepres`): **VAL 10k `53.39% ± 0.56% (+6.37 ± 0.96)` vs HastyBot (`+0.41 pp / +0.72 pts`, ~`1σ` lean, `-0.64` Hasty score), `70.19% (+47.13)` vs Greedy, `50.14% (+0.48 ± 0.78, +1.2σ` spread) h2h vs uniform Gen 2** -> adopted `PRESERVE_OPP_LEAVE=1` for 8×H100!
 
-## Parking Lot — 8×H100 Sprint & Beyond
+## Active — Rung 4 (8×H100 Sprint: `ZeroBerry-AS` + AS-to-Q Flywheel) — COMPLETE
 
-- [ ] Execute 8×H100 sprint (`notes/h100-scaling-readiness.md`): refresh replay buffer (`35%` Gen 0 + `65%` `53%+` neural), generate `1.5M–2M` CRN states/gen (`K=8, R=16`, 4-ply `bag<=10`), pilot `4.30M` (`6L d=256`) + LR before scaling to `8L d=384` (`14M`) across Gen 3 → Gen 5 (realistic target `~54.5–56%+`, stretch `56–60%`).
-- [ ] Re-run concept-emergence probes & disagreement mining on `2026-12-10-r3-01-crn-distill` to see how KLV2 `R²` and pre-endgame blind spots evolved.
+- [x] Execute 8×H100 sprint (`notes/h100-sprint-report.md`): 4.3× H100 CRN throughput optimization (`14.6 -> 63.2 states/s/GPU` + `WORKERS_PER_GPU=2` pipelining -> `600 states/s` aggregate); Phase 1 teacher audit (`K=4, R=64, 4ply<=5` reached **`58.75% ± 1.77% / +16.80 pts`** lower-bound headroom; diagnosed `K=16, R=8` online winner's curse); refreshed `5.0M` replay (`gen0` + fresh neural); 3 iterated `2.0M`-state CRN generations (`GEN=20, 21, 22`, `6.0M` total states); validated `--sq-tile-interaction` (`+3.8σ` WR H2H), confirmed pre-move `4.30M` trunk saturation (`-0.14 pp`, `50.27%` H2H) vs post-move **`ZeroBerry-AS`** scaling (`+1.15 pp / +2.77 pts` from `4L192 -> 6L256`), and built AS→Q distillation.
+- [x] Held-out `TEST_SEED=42` (10k pairs = 20k games) Rung 4 milestones:
+  - **Track 1 (Single-Pass `ZeroBerry-Q`, `1.78M`, `425.1 g/s`):** **`55.43% ± 0.55%`** (`+10.05 ± 0.95` pts) vs Classic HastyBot, `72.35% (+50.86)` vs Greedy, **`52.80% ± 0.54% (+10.1σ WR, +3.98 pts / +8.9σ spread)`** H2H vs Spark Gen-2 TEST champion!
+  - **Track 2 (2-Stage `ZeroBerry-AS`, `4.50M` top-12 reranker, `113.2 g/s`, zero search):** **`57.16% ± 0.55%`** (`+11.35 ± 0.95` pts) vs Classic HastyBot, `72.25% (+51.05)` vs Greedy, **`51.20% ± 0.54% (+4.4σ WR, +0.86 ± 0.86 pts)`** H2H vs Track 1 single-pass!
+
+## Parking Lot — Beyond 57.2% (Next Structural Levers)
+
+- [ ] Wrap MAGPIE's exact pure-rules `bag == 0` endgame solver (`third_party/MAGPIE/src/impl/endgame.c`) for exact endgame labels & `bag == 0` policy-regret diagnostics (Astra #4).
+- [ ] Add public 2–4 turn action history + learned zero-prior opponent-rack belief head `P(R_opp | H_t, x_t)` + draw-luck control variate (Astra §11).
+- [ ] Re-run concept-emergence probes & disagreement mining on `h100-r4-gen5-1.78M-asdistill` and `h100-r4-gen5-as-6L256`.
 - [ ] Distill best teacher net into quantized C NNUE inside MAGPIE's rollouts.
 - [ ] Public Eric-Jang-style interactive writeup & playable browser demo.

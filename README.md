@@ -21,9 +21,11 @@ All evaluations use paired seeds (`scripts/eval_paired.py`) against Classic Hast
 | Rung 2b (`r2b-all54m-trans-oppreply`) | `1.78M` | `50.38% (-1.09)` | — | `5.4M` diverse shards + main-diagonal transpose aug + `opp_reply_score` aux + `hybrid bag>21` |
 | Rung 3 Gen 1 (`r3-01-crn-distill`) | `1.78M` | `52.45% (+4.25)` | **`52.64% ± 0.57% (+5.04 ± 0.97)`** | `100k` zero-prior 2-ply CRN (`K=6, R=12`) multi-move distillation |
 | Rung 3 Gen 2 (`r3-gen2-1.78M`) | `1.78M` | `52.98% (+5.65)` | **`53.16% ± 0.57% (+6.56 ± 0.97)`** | `120k` Gen-2 CRN w/ 4-ply for `bag <= 7` (`141.6 games/s`, `69.88%` vs Greedy, `+3.5σ` vs Gen 1) |
-| Rung 3 Gen 2 Leave-Pres (`r3-gen2-1.78M-leavepres`) | `1.78M` | **`53.39% (+6.37)`** | — | Leave-preserving offline CRN (`preserve_opp_leave=1`; `70.19%` vs Greedy) |
+| Rung 3 Gen 2 Leave-Pres (`r3-gen2-1.78M-leavepres`) | `1.78M` | `53.39% (+6.37)` | — | Leave-preserving offline CRN (`preserve_opp_leave=1`; `70.19%` vs Greedy) |
+| Rung 4 Gen 5 Single-Pass (`h100-r4-gen5-1.78M-asdistill`) | `1.78M` | **`56.16% (+10.13)`** | **`55.43% ± 0.55% (+10.05 ± 0.95)`** | 8×H100 Gen 3–5 (`6M` CRN states) + sq-tile interaction + noiseless AS→Q distill (`425 g/s`, `72.35%` vs Greedy, **`52.80% / +10.1σ` H2H vs Spark Gen 2**) |
+| Rung 4 Gen 5 After-State (`h100-r4-gen5-as-6L256`, 2-stage top-12) | `4.50M` (+ `1.78M` prop) | **`57.12% (+11.32)`** | **`57.16% ± 0.55% (+11.35 ± 0.95)`** | Zero-prior `ZeroBerry-AS` post-move Transformer (exact post-move board/cross-checks/anchors, zero search, `113 g/s`, `72.25%` vs Greedy, **`51.20% / +4.4σ` H2H vs single-pass**) |
 
-See [runs/index.jsonl](runs/index.jsonl) for the full 24-run ledger, [notes/beating-hastybot-log.md](notes/beating-hastybot-log.md) for the experimental narrative, and [notes/h100-scaling-readiness.md](notes/h100-scaling-readiness.md) for the multi-GPU scaling study.
+See [runs/index.jsonl](runs/index.jsonl) for the full 37-run ledger, [notes/h100-sprint-report.md](notes/h100-sprint-report.md) for the 8×H100 sprint report, [notes/beating-hastybot-log.md](notes/beating-hastybot-log.md) for the Spark experimental narrative, and [notes/astra-6.3-audit.md](notes/astra-6.3-audit.md) for the pre-H100 architecture audit.
 
 ---
 
@@ -45,7 +47,8 @@ ZeroBerry/
 │   ├── env.py                      # GameContext, CrosswordGame, VecGameEnv (padded + CSR + CRN)
 │   ├── eval.py                     # Disjoint-seed paired evaluator (TEST_SEED=42, VAL_SEED=100_000)
 │   ├── models/
-│   │   ├── qnet.py                 # Encode-once ZeroBerryQNet Transformer + spatial/opp-reply aux
+│   │   ├── qnet.py                 # Encode-once ZeroBerryQNet Transformer + sq-tile interaction + aux
+│   │   ├── afterstate.py           # ZeroBerry-AS post-move Transformer + 2-stage reranker policy
 │   │   └── policy.py               # Batched NeuralQPolicy (strictly zero-prior)
 │   ├── replay.py                   # Self-play replay dataset writer & loader
 │   ├── train.py                    # Rung 1–2 outcome + spatial-aux training loop
@@ -68,7 +71,7 @@ ZeroBerry/
 │   └── gpu_lock.sh                 # flock guard for single-GPU hosts
 ├── runs/                           # Append-only experiment ledger, configs, metrics, evals & notes
 ├── notes/                          # Deep dives (Rung 0 report, experiment log, H100 scaling report)
-├── tests/                          # 38 unit tests (C ABI, CSR parity, zero-prior & CRN invariants)
+├── tests/                          # 43 unit tests (C ABI, CSR parity, zero-prior, CRN & afterstate invariants)
 └── third_party/
     └── MAGPIE/                     # Gitignored; created by scripts/setup_magpie.sh
 ```
