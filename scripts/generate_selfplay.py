@@ -34,6 +34,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--device", default="cuda")
     p.add_argument("--no-bf16", action="store_true")
     p.add_argument("--compile", action="store_true")
+    p.add_argument("--endgame-solver", action="store_true", help="Solve bag==0 turns with pure-rules MAGPIE endgame solver.")
+    p.add_argument("--eg-soft-ms", type=float, default=15.0)
+    p.add_argument("--eg-hard-ms", type=float, default=40.0)
+    p.add_argument("--eg-exact-spread", action="store_true", help="Solve exact spread instead of first_win window.")
+    p.add_argument("--eg-margin", type=int, default=100)
     p.add_argument("--log-every", type=int, default=50_000)
     return p.parse_args(argv)
 
@@ -86,6 +91,11 @@ def main(argv: list[str] | None = None) -> int:
             num_threads=args.num_threads,
             shard_size=args.shard_size,
             log_every_games=args.log_every,
+            use_endgame_solver=args.endgame_solver,
+            eg_soft_sec=args.eg_soft_ms / 1000.0,
+            eg_hard_sec=args.eg_hard_ms / 1000.0,
+            eg_first_win=not args.eg_exact_spread,
+            eg_margin=args.eg_margin,
         )
         print(
             f"[selfplay] Done: {summary.num_games:,} games -> {summary.num_samples:,} samples "

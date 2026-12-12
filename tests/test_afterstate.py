@@ -280,3 +280,74 @@ def test_afterstate_reranker_permutation_invariance_partial_live(ctx: GameContex
                 assert act1[b] == -1 and act2[b] == -1
         np.testing.assert_allclose(sp1, sp2, atol=1e-4)
         np.testing.assert_allclose(wdl1, wdl2, atol=1e-5)
+
+
+def test_afterstate_playable_cs_zero_init_warmstart_and_grads(ctx: GameContext):
+    """`use_playable_cs=True` warm-started from a baseline model is bit-identical at step 0 and receives non-zero gradients."""
+    torch.manual_seed(123)
+    bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+    base_cfg = AfterstateModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64, use_playable_cs=False)
+    pcs_cfg = AfterstateModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64, use_playable_cs=True)
+    m_base = ZeroBerryASNet(base_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+    m_pcs = ZeroBerryASNet(pcs_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+
+    incompat = m_pcs.load_state_dict(m_base.state_dict(), strict=False)
+    assert incompat.missing_keys == ["playable_cs_proj.weight"]
+    assert incompat.unexpected_keys == []
+    assert float(m_pcs.playable_cs_proj.weight.abs().max().item()) == 0.0
+
+    # Synthetic post-move batch including a dead 'S'-hook (unseen['S']==0 & unseen['?']==0)
+    N = 4
+    board_tiles = torch.zeros((N, 225), dtype=torch.long)
+    board_is_blank = torch.zeros((N, 225), dtype=torch.uint8)
+    cross_sets = torch.zeros((N, 225, 2), dtype=torch.int32)
+    cross_sets[:, 112, 0] = 1 << 19  # only 'S' legal at center
+    cross_sets[:, 113, 1] = 0x7FFFFFE  # all A..Z legal
+    cross_scores = torch.zeros((N, 225, 2), dtype=torch.int16)
+    anchors = torch.zeros((N, 225, 2), dtype=torch.uint8)
+    newly_placed = torch.zeros((N, 225), dtype=torch.uint8)
+    leave_counts = torch.zeros((N, 27), dtype=torch.uint8)
+    leave_counts[:, 19] = 1  # we hold an S
+    unseen_counts = torch.zeros((N, 27), dtype=torch.uint8)
+    unseen_counts[:, 5] = 4  # unseen has E's only, no S and no blank -> hook at 112 is dead for opp!
+    pre_scalars = torch.tensor([[100, 90, 40, 7, 0, 5]] * N, dtype=torch.int16)
+    move_type = torch.zeros((N,), dtype=torch.uint8)
+    move_score = torch.full((N,), 24, dtype=torch.int16)
+    tiles_played = torch.full((N,), 3, dtype=torch.uint8)
+    is_bingo = torch.zeros((N,), dtype=torch.uint8)
+
+    with torch.no_grad():
+        w0, s0, o0 = m_base(board_tiles, board_is_blank, cross_sets, cross_scores, anchors, newly_placed,
+                            leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo)
+        w1, s1, o1 = m_pcs(board_tiles, board_is_blank, cross_sets, cross_scores, anchors, newly_placed,
+                           leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo)
+    assert torch.allclose(w0, w1, atol=1e-6)
+    assert torch.allclose(s0, s1, atol=1e-6)
+    assert o0 is not None and o1 is not None and torch.allclose(o0, o1, atol=1e-6)
+
+    # Verify non-zero gradient flows into playable_cs_proj.weight
+    m_pcs.train()
+    w_g, s_g, _ = m_pcs(board_tiles, board_is_blank, cross_sets, cross_scores, anchors, newly_placed,
+                        leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo)
+    (w_g.sum() + s_g.sum()).backward()
+    assert m_pcs.playable_cs_proj.weight.grad is not None
+    assert float(m_pcs.playable_cs_proj.weight.grad.abs().sum().item()) > 0.0
+
+    # Occupied squares must produce all-zero playable_cs features even if cross_sets bits are non-zero
+    m_pcs.eval()
+    with torch.no_grad():
+        m_pcs.playable_cs_proj.weight.fill_(0.1)
+        m_pcs.sq_feat_proj.weight.zero_()
+        m_pcs.sq_feat_proj.bias.zero_()
+        bt_occ = board_tiles.clone()
+        bt_occ[:, 50] = 5  # occupied square
+        cs_a = cross_sets.clone()
+        cs_b = cross_sets.clone()
+        cs_a[:, 50, :] = 0
+        cs_b[:, 50, :] = 0x7FFFFFE
+        wa, sa, _ = m_pcs(bt_occ, board_is_blank, cs_a, cross_scores, anchors, newly_placed,
+                          leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo)
+        wb, sb, _ = m_pcs(bt_occ, board_is_blank, cs_b, cross_scores, anchors, newly_placed,
+                          leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo)
+    assert torch.allclose(wa, wb, atol=1e-6)
+    assert torch.allclose(sa, sb, atol=1e-6)

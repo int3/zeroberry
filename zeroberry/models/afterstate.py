@@ -44,6 +44,7 @@ class AfterstateModelConfig:
     dropout: float = 0.0
     residual_spread: bool = True
     use_opp_reply_aux: bool = True
+    use_playable_cs: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -115,6 +116,12 @@ class ZeroBerryASNet(nn.Module):
         # Per-square features: is_blank(1) + occupied(1) + newly_placed(1) + anchors(2) +
         # cross_scores(2) + cross_sets H(27) + cross_sets V(27) + cross_sets popcounts(2) = 63
         self.sq_feat_proj = nn.Linear(63, d)
+        # Optional zero-prior playable cross-set features (opp unseen & my leave fit per square):
+        # opp_playable_cs(52) + opp_fit_frac(2) + opp_fit_norm(2) + opp_hook_dead(2) + opp_max_sc(2) +
+        # my_fit_frac(2) + my_has_fit(2) + my_max_sc(2) = 66. Zero-init for bit-identical warm-start.
+        self.playable_cs_proj: nn.Linear | None = (
+            nn.Linear(66, d, bias=False) if c.use_playable_cs else None
+        )
 
         # 3) Retained leave + unseen tile-type tokens (27)
         self.tile_token_emb = nn.Parameter(torch.randn(1, ALPHABET_SIZE, d) * 0.02)
@@ -153,6 +160,8 @@ class ZeroBerryASNet(nn.Module):
         nn.init.zeros_(self.spread_head.bias)
         if self.opp_reply_score_head is not None:
             nn.init.constant_(self.opp_reply_score_head.bias, 0.64)
+        if self.playable_cs_proj is not None:
+            nn.init.zeros_(self.playable_cs_proj.weight)
 
     @property
     def num_parameters(self) -> int:
@@ -272,6 +281,48 @@ class ZeroBerryASNet(nn.Module):
             + self.sq_pos_emb
             + self.sq_feat_proj(sq_feats)
         )
+        if self.playable_cs_proj is not None:
+            empty_sq = (bt == 0).to(dtype).view(n, BOARD_SQUARES, 1, 1)
+            cs_letters = cs_bits[:, :, :, 1:] * empty_sq  # [N, 225, 2, 26], zero on occupied sqs
+            cs_any = (cs_letters.sum(dim=-1) > 0.5).to(dtype)  # [N, 225, 2]
+            tile_sc_26 = self.tile_scores_norm[1:].to(dtype).view(1, 1, 1, 26)
+
+            opp_has_bl = (unseen_f[:, 0:1] > 0.5).to(dtype)
+            opp_let_av = (unseen_f[:, 1:] > 0.5).to(dtype)
+            opp_av_26 = torch.maximum(opp_let_av, opp_has_bl).view(n, 1, 1, 26)
+            opp_play_cs = (cs_letters * opp_av_26).reshape(n, BOARD_SQUARES, 52)
+            opp_fit_cnt = (
+                (cs_letters * unseen_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
+                + cs_any * unseen_f[:, 0].view(n, 1, 1)
+            )
+            opp_fit_frac = opp_fit_cnt / unseen_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
+            opp_fit_norm = opp_fit_cnt / 20.0
+            opp_hook_dead = ((cs_any > 0.5) & (opp_fit_cnt <= 0.5)).to(dtype)
+            opp_max_sc = (cs_letters * opp_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+
+            my_let_av = (leave_f[:, 1:] > 0.5).to(dtype)
+            my_fit_cnt = (
+                (cs_letters * leave_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
+                + cs_any * leave_f[:, 0].view(n, 1, 1)
+            )
+            my_fit_frac = my_fit_cnt / leave_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
+            my_has_fit = (my_fit_cnt > 0.5).to(dtype)
+            my_max_sc = (cs_letters * my_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+
+            pcs_feats = torch.cat(
+                [
+                    opp_play_cs,
+                    opp_fit_frac,
+                    opp_fit_norm,
+                    opp_hook_dead,
+                    opp_max_sc,
+                    my_fit_frac,
+                    my_has_fit,
+                    my_max_sc,
+                ],
+                dim=-1,
+            )  # [N, 225, 66]
+            board_tok = board_tok + self.playable_cs_proj(pcs_feats)
 
         # 3) Leave + unseen tile-type tokens [N, 27, d]
         init_c = self.tile_init_counts.to(dtype).unsqueeze(0).expand(n, -1)
@@ -437,6 +488,187 @@ class AfterStateRerankerPolicy:
             seed=seed,
             compile_as=compile_models,
         )
+
+    @torch.inference_mode()
+    def score_top_k(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        live_mask: np.ndarray,
+        top_k: int | None = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
+
+        Returns `(live_envs [L], cand_local [L, K], cand_wp [L, K], cand_sp [L, K], num_cands [L])`,
+        with each row sorted descending by `rank_score` (or `sp` in spread/hybrid-early mode).
+        """
+        K = int(self.top_k if top_k is None else top_k)
+        live_envs = np.flatnonzero(live_mask).astype(np.int32)
+        L = int(live_envs.size)
+        cand_local = np.full((L, K), -1, dtype=np.int32)
+        cand_wp = np.zeros((L, K), dtype=np.float32)
+        cand_sp = np.zeros((L, K), dtype=np.float32)
+        num_cands = np.zeros((L,), dtype=np.int32)
+        if L == 0:
+            return live_envs, cand_local, cand_wp, cand_sp, num_cands
+
+        rank_t, _, sp_pts_t, _, ei_compact, valid_mask = (
+            self.proposal_policy._score_csr_tensors_with_probs(obs, csr, live_envs)
+        )
+        n_sel = int(ei_compact.shape[0])
+        if n_sel == 0:
+            return live_envs, cand_local, cand_wp, cand_sp, num_cands
+
+        if self.proposal_policy.rank_mode == "spread":
+            base_t = sp_pts_t
+        elif self.proposal_policy.rank_mode == "hybrid":
+            bag_gt = torch.from_numpy(
+                obs.bag_size[live_envs] > self.proposal_policy.hybrid_bag_threshold
+            ).to(self.device)
+            base_t = torch.where(bag_gt[ei_compact], sp_pts_t, rank_t)
+        else:
+            base_t = rank_t
+
+        jitter = (
+            torch.rand((n_sel,), generator=self.proposal_policy._torch_gen, device=self.device, dtype=torch.float32)
+            * self.tie_tol
+        )
+        scores_sel = (base_t + jitter).cpu().numpy()
+
+        offsets = csr.move_offsets
+        if valid_mask is None:
+            seg_starts = offsets[live_envs]
+        else:
+            counts_c = np.bincount(ei_compact.cpu().numpy(), minlength=L)
+            c_offs = np.zeros((L + 1,), dtype=np.int64)
+            np.cumsum(counts_c, out=c_offs[1:])
+            seg_starts = c_offs[:-1]
+
+        cand_flat_list: list[np.ndarray] = []
+        cand_local_list: list[np.ndarray] = []
+        cand_parent_ci: list[np.ndarray] = []
+        cand_counts = np.zeros((L,), dtype=np.int32)
+
+        for ci, env_i in enumerate(live_envs):
+            lo = int(offsets[env_i])
+            hi = int(offsets[env_i + 1])
+            n = hi - lo
+            if n <= 0:
+                continue
+            seg = scores_sel[int(seg_starts[ci]) : int(seg_starts[ci]) + n]
+            if n <= K:
+                top_local = np.arange(n, dtype=np.int32)
+            else:
+                top_local = np.argpartition(seg, n - K)[n - K :].astype(np.int32)
+            cand_counts[ci] = top_local.size
+            cand_local_list.append(top_local)
+            cand_flat_list.append(lo + top_local)
+            cand_parent_ci.append(np.full((top_local.size,), ci, dtype=np.int32))
+
+        if not cand_flat_list:
+            return live_envs, cand_local, cand_wp, cand_sp, num_cands
+
+        flat_idx = np.concatenate(cand_flat_list)
+        local_idx = np.concatenate(cand_local_list)
+        parent_ci = np.concatenate(cand_parent_ci)
+        n_items = int(flat_idx.size)
+
+        pre_bt = obs.board_tiles[live_envs].reshape(L, BOARD_SQUARES)
+        pre_bb = obs.board_is_blank[live_envs].reshape(L, BOARD_SQUARES)
+        as_view = self._pool.compute(
+            pre_board_tiles=pre_bt,
+            pre_board_is_blank=pre_bb,
+            parent_idx=parent_ci,
+            move_type=csr.move_type[flat_idx],
+            row=csr.row[flat_idx],
+            col=csr.col[flat_idx],
+            direction=csr.dir[flat_idx],
+            tiles_length=csr.tiles_length[flat_idx],
+            tiles=csr.tiles[flat_idx],
+            tile_is_blank=csr.tile_is_blank[flat_idx],
+            copy_output=False,
+        )
+
+        pre_unseen = obs.unseen_counts[live_envs]
+        pre_rack = obs.my_rack[live_envs]
+        pre_sc = obs.scalars[live_envs, :6]
+        mt_arr = csr.move_type[flat_idx]
+        ms_arr = csr.score[flat_idx]
+        tp_arr = csr.tiles_played[flat_idx]
+        bg_arr = csr.is_bingo[flat_idx]
+        lv_arr = csr.leave_counts[flat_idx]
+        exch_mask = mt_arr == 1
+        unseen_after_arr = pre_unseen[parent_ci].copy()
+        if np.any(exch_mask):
+            returned = (
+                pre_rack[parent_ci[exch_mask]].astype(np.int16)
+                - lv_arr[exch_mask].astype(np.int16)
+            )
+            unseen_after_arr[exch_mask] = np.clip(
+                unseen_after_arr[exch_mask].astype(np.int16) + returned, 0, 255
+            ).astype(np.uint8)
+
+        wdl_probs_all = np.empty((n_items, 3), dtype=np.float32)
+        sp_pts_all = np.empty((n_items,), dtype=np.float32)
+
+        def _t(a: np.ndarray) -> torch.Tensor:
+            if not a.flags["C_CONTIGUOUS"]:
+                a = np.ascontiguousarray(a)
+            return torch.from_numpy(a).to(self.device, non_blocking=True)
+
+        for s in range(0, n_items, self.as_batch_size):
+            e = min(s + self.as_batch_size, n_items)
+            p_sub = parent_ci[s:e]
+            bt_t = _t(as_view.board_tiles[s:e])
+            bb_t = _t(as_view.board_is_blank[s:e])
+            cs_t = _t(as_view.cross_sets[s:e].astype(np.int32, copy=False))
+            csc_t = _t(as_view.cross_scores[s:e])
+            anc_t = _t(as_view.anchors[s:e])
+            np_t = _t(as_view.newly_placed[s:e])
+            lv_t = _t(lv_arr[s:e])
+            un_t = _t(unseen_after_arr[s:e])
+            sc_t = _t(pre_sc[p_sub])
+            mt_t = _t(mt_arr[s:e])
+            ms_t = _t(ms_arr[s:e])
+            tp_t = _t(tp_arr[s:e])
+            bg_t = _t(bg_arr[s:e])
+
+            with torch.amp.autocast(
+                device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
+            ):
+                w_log, sp_norm, _ = self._as_forward(
+                    bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                )
+            probs = torch.softmax(w_log.float(), dim=-1)
+            sp_f = sp_norm.float()
+            wdl_probs_all[s:e] = probs.cpu().numpy()
+            sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
+
+        wp_all = wdl_probs_all[:, 2] + 0.5 * wdl_probs_all[:, 1]
+        rank_all = compute_rank_score_from_wp(
+            torch.from_numpy(wp_all), torch.from_numpy(sp_pts_all / 100.0)
+        ).numpy()
+
+        pos = 0
+        for ci, env_i in enumerate(live_envs):
+            cnt = int(cand_counts[ci])
+            if cnt <= 0:
+                continue
+            sl = slice(pos, pos + cnt)
+            if self.rank_mode == "spread" or (
+                self.rank_mode == "hybrid" and int(obs.bag_size[env_i]) > self.hybrid_bag_threshold
+            ):
+                key_c = sp_pts_all[sl] + self._rng.uniform(0.0, self.tie_tol, size=cnt)
+            else:
+                key_c = rank_all[sl] + self._rng.uniform(0.0, self.tie_tol, size=cnt)
+            ord_c = np.argsort(-key_c)
+            cand_local[ci, :cnt] = local_idx[sl][ord_c]
+            cand_wp[ci, :cnt] = wp_all[sl][ord_c]
+            cand_sp[ci, :cnt] = sp_pts_all[sl][ord_c]
+            num_cands[ci] = cnt
+            pos += cnt
+
+        return live_envs, cand_local, cand_wp, cand_sp, num_cands
 
     @torch.inference_mode()
     def best_move_values(

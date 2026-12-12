@@ -546,6 +546,12 @@ class MacondoSIUClient:
 
         if spec.kind == "auto":
             parts = ["go auto", f"seed {int(sim_seed)}"]
+            if spec.sim_candidates > 0:
+                parts.append(f"candidates {int(spec.sim_candidates)}")
+            if spec.sim_cap > 0:
+                parts.append(f"cap {int(spec.sim_cap)}")
+            if spec.sim_bestcap > 0:
+                parts.append(f"bestcap {int(spec.sim_bestcap)}")
             if spec.movetime_ms > 0:
                 parts.append(f"movetime {int(spec.movetime_ms)}")
             if spec.infer_budget >= 0:

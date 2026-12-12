@@ -906,6 +906,42 @@ class VecGameEnv:
         )
         return self._scores0.copy(), self._scores1.copy()
 
+    def solve_endgame(
+        self,
+        env_mask: np.ndarray | None = None,
+        *,
+        plies: int = 0,
+        soft_time_limit: float = 0.05,
+        hard_time_limit: float = 0.15,
+        first_win: bool = False,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Solve exact pure-rules bag==0 endgames for active envs in parallel.
+
+        Strictly zero-prior (`static_leaf_playouts = false`; never touches KLV2).
+        Returns `(best_move_idx [B], spread_delta [B], depth [B])`. Envs that are
+        not masked, have `bag > 0`, are terminal, or did not finish depth 1 return
+        `best_move_idx == -1` and `depth == -1`.
+        """
+        mask = self._as_mask(env_mask)
+        best_idx = np.full((self.batch_size,), -1, dtype=np.int32)
+        spread_delta = np.zeros((self.batch_size,), dtype=np.int32)
+        depth = np.full((self.batch_size,), -1, dtype=np.int32)
+        check_status(
+            self._lib.mrl_vec_solve_endgame(
+                self.handle,
+                u8_ptr(mask),
+                int(plies),
+                float(soft_time_limit),
+                float(hard_time_limit),
+                int(bool(first_win)),
+                i32_ptr(best_idx),
+                i32_ptr(spread_delta),
+                i32_ptr(depth),
+            ),
+            "mrl_vec_solve_endgame",
+        )
+        return best_idx, spread_delta, depth
+
     def close(self) -> None:
         if getattr(self, "_handle", None):
             self._lib.mrl_vec_destroy(self._handle)

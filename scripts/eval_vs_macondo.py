@@ -91,7 +91,33 @@ def _build_macondo_spec(args: argparse.Namespace, triton_url: str) -> MacondoBot
     if bot == "macondo-auto":
         return MacondoBotSpec(
             kind="auto",
-            movetime_ms=args.macondo_movetime_ms or 500,
+            sim_candidates=args.macondo_sim_candidates or 100,
+            sim_cap=args.macondo_sim_cap,
+            sim_bestcap=args.macondo_sim_bestcap,
+            movetime_ms=args.macondo_movetime_ms,
+            infer_budget=args.macondo_infer_budget,
+            threads=args.macondo_threads,
+        )
+    if bot == "bestbot":
+        # Macondo's official BestBot (SIMMING_BOT): 5-ply midgame / up to 14-ply late,
+        # top-100 plays, Stop99 (cap=1000, bestcap=10000), PEG + exact endgame, no inference.
+        return MacondoBotSpec(
+            kind="auto",
+            sim_candidates=args.macondo_sim_candidates or 100,
+            sim_cap=args.macondo_sim_cap,
+            sim_bestcap=args.macondo_sim_bestcap,
+            movetime_ms=args.macondo_movetime_ms,  # 0 = uncapped Stop99 (default)
+            infer_budget=0,
+            threads=args.macondo_threads,
+        )
+    if bot == "bestbot-infer":
+        # Macondo's elite SIMMING_INFER_BOT: BestBot + Bayesian rack inference (default budget=200).
+        return MacondoBotSpec(
+            kind="auto",
+            sim_candidates=args.macondo_sim_candidates or 100,
+            sim_cap=args.macondo_sim_cap,
+            sim_bestcap=args.macondo_sim_bestcap,
+            movetime_ms=args.macondo_movetime_ms,  # 0 = uncapped Stop99 (default)
             infer_budget=args.macondo_infer_budget,
             threads=args.macondo_threads,
         )
@@ -150,6 +176,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 top_k=int(cfg["as_top_k"]),
                 device=device,
                 use_bf16=True,
+                rank_mode=str(cfg["rank_mode"]),
+                hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
                 compile_models=bool(cfg["compile"]),
                 num_threads=2,
             )
@@ -161,8 +189,40 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 agent_str,
                 device=device,
                 use_bf16=True,
+                rank_mode=str(cfg["rank_mode"]),
+                hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
                 compile_model=bool(cfg["compile"]),
             )
+
+        search_ctx = None
+        if cfg.get("use_search", False):
+            if as_pol_ctx is None:
+                raise ValueError("--search requires --as-checkpoint")
+            from zeroberry.search import OnlineASSearchPolicy, SearchConfig
+
+            s_cfg = SearchConfig(
+                prop_k=int(cfg["as_top_k"]),
+                search_m=int(cfg["search_m"]),
+                worlds_r1=int(cfg["search_r1"]),
+                halve_m2=int(cfg["search_halve_m2"]),
+                worlds_r2=int(cfg["search_r2"]),
+                leaf_mode=str(cfg["search_leaf_mode"]),
+                opp_as_k=int(cfg["search_opp_as_k"]),
+                late_bag_thresh=int(cfg["search_late_bag"]),
+                prior_tau_wp=float(cfg["search_tau_wp"]),
+                early_exit_wp_gap=float(cfg["search_early_gap"]),
+                prune_wp_gap=float(cfg["search_prune_gap"]),
+                use_endgame_solver=bool(cfg["endgame_solver"]),
+                eg_plies=int(cfg["eg_plies"]),
+                eg_soft_sec=float(cfg["eg_soft_ms"]) / 1000.0,
+                eg_hard_sec=float(cfg["eg_hard_ms"]) / 1000.0,
+                eg_first_win=bool(cfg["eg_first_win"]),
+                eg_margin=int(cfg["eg_margin"]),
+                late_eg_solve=bool(cfg["search_late_eg_solve"]),
+                num_threads=int(cfg["search_threads"]),
+                seed=20261212 + gpu_id * 997,
+            )
+            search_ctx = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol_ctx, cfg=s_cfg)
 
         spec = MacondoBotSpec(**cfg["macondo_spec"])
         pair_indices: list[int] = cfg["pair_indices"]
@@ -182,6 +242,19 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
         agent_lat_ms: list[float] = []
         agent_policy_lat_ms: list[float] = []
         mac_lat_ms: list[float] = []
+        eg_calls = 0
+        eg_hits = 0
+        eg_lat_ms: list[float] = []
+        # Phase diagnostics (Fable + Astra #0): lead at first bag==0 vs final result
+        bag0_leads: list[int] = []
+        bag0_wins: list[float] = []
+
+        use_eg = bool(cfg.get("endgame_solver", False))
+        eg_plies = int(cfg.get("eg_plies", 0))
+        eg_soft_sec = float(cfg.get("eg_soft_ms", 25.0)) / 1000.0
+        eg_hard_sec = float(cfg.get("eg_hard_ms", 60.0)) / 1000.0
+        eg_first_win = bool(cfg.get("eg_first_win", False))
+        eg_margin = int(cfg.get("eg_margin", 0))
 
         live1 = np.array([True], dtype=np.bool_)
 
@@ -199,7 +272,10 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         np.array([0], dtype=np.int32),
                     )
                     w_obs, w_csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
-                    _ = policy_fn(w_obs, w_csr, live1)
+                    if search_ctx is not None:
+                        _ = search_ctx.choose_move(vec, w_obs, w_csr, det_seed=1)
+                    else:
+                        _ = policy_fn(w_obs, w_csr, live1)
                     if device.startswith("cuda"):
                         import torch
                         torch.cuda.synchronize(device)
@@ -226,10 +302,18 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         last_move_score: int | None = None
                         turns_since_bingo = [0, 0]
                         ply = 0
+                        seen_bag0 = False
+                        game_bag0_lead: int | None = None
 
                         while not bool(obs.game_over[0]):
                             mover = int(obs.player_on_turn[0])
                             is_agent = mover == 0
+                            bag_sz_now = int(obs.bag_size[0])
+                            if not seen_bag0 and bag_sz_now == 0:
+                                seen_bag0 = True
+                                cur_my = int(obs.my_score[0])
+                                cur_opp = int(obs.opp_score[0])
+                                game_bag0_lead = (cur_my - cur_opp) if is_agent else (cur_opp - cur_my)
 
                             lo = int(csr.move_offsets[0])
                             hi = int(csr.move_offsets[1])
@@ -240,12 +324,42 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
 
                             if is_agent:
                                 t0 = time.perf_counter()
-                                acts = policy_fn(obs, csr, live1)
-                                if device.startswith("cuda"):
-                                    import torch
-                                    torch.cuda.synchronize(device)
+                                if search_ctx is not None:
+                                    det_s = ((seed * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
+                                    move_local = search_ctx.choose_move(vec, obs, csr, det_seed=max(1, det_s))
+                                    if device.startswith("cuda"):
+                                        import torch
+                                        torch.cuda.synchronize(device)
+                                else:
+                                    solved_idx = -1
+                                    if (
+                                        use_eg
+                                        and bag_sz_now == 0
+                                        and (eg_margin <= 0 or abs(int(obs.my_score[0]) - int(obs.opp_score[0])) <= eg_margin)
+                                    ):
+                                        eg_calls += 1
+                                        t_eg0 = time.perf_counter()
+                                        b_idx, _, b_dep = vec.solve_endgame(
+                                            plies=eg_plies,
+                                            soft_time_limit=eg_soft_sec,
+                                            hard_time_limit=eg_hard_sec,
+                                            first_win=eg_first_win,
+                                        )
+                                        eg_lat_ms.append((time.perf_counter() - t_eg0) * 1000.0)
+                                        if int(b_idx[0]) >= 0 and int(b_dep[0]) >= 2:
+                                            solved_idx = int(b_idx[0])
+                                            eg_hits += 1
+
+                                    if solved_idx >= 0:
+                                        move_local = solved_idx
+                                    else:
+                                        acts = policy_fn(obs, csr, live1)
+                                        if device.startswith("cuda"):
+                                            import torch
+                                            torch.cuda.synchronize(device)
+                                        move_local = int(acts[0])
+
                                 pol_ms = (time.perf_counter() - t0) * 1000.0
-                                move_local = int(acts[0])
                                 move_idx = lo + move_local
                                 agent_policy_lat_ms.append(pol_ms)
                                 agent_lat_ms.append(pol_ms + last_movegen_ms)
@@ -314,12 +428,18 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         mac_scores.append(m_sc)
                         sp = a_sc - m_sc
                         w = 1.0 if sp > 0 else (0.5 if sp == 0 else 0.0)
+                        if game_bag0_lead is not None:
+                            bag0_leads.append(game_bag0_lead)
+                            bag0_wins.append(w)
                         p_win_sum += w
                         p_sp_sum += float(sp)
 
                     pair_wins.append(0.5 * p_win_sum)
                     pair_spreads.append(0.5 * p_sp_sum)
         finally:
+            if search_ctx is not None:
+                eg_hits += search_ctx.eg_solved_moves
+                search_ctx.close()
             if as_pol_ctx is not None:
                 as_pol_ctx.close()
 
@@ -337,6 +457,11 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
         "agent_lat_ms": agent_lat_ms,
         "agent_policy_lat_ms": agent_policy_lat_ms,
         "mac_lat_ms": mac_lat_ms,
+        "eg_calls": eg_calls,
+        "eg_hits": eg_hits,
+        "eg_lat_ms": eg_lat_ms,
+        "bag0_leads": bag0_leads,
+        "bag0_wins": bag0_wins,
     }
 
 
@@ -383,10 +508,41 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--agent", required=True, help="'hasty', 'greedy', or path to ZeroBerry-Q .pt checkpoint.")
     p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to rerank --agent's top-K.")
     p.add_argument("--as-top-k", type=int, default=12, help="Top-K candidates for ZeroBerry-AS (default: 12).")
+    p.add_argument("--rank-mode", choices=["hybrid", "wp", "spread"], default="hybrid")
+    p.add_argument("--hybrid-bag-threshold", type=int, default=21)
+    p.add_argument("--endgame-solver", action="store_true", help="Use pure-rules MAGPIE exact bag==0 solver for agent.")
+    p.add_argument("--eg-plies", type=int, default=0, help="Endgame solver max plies (0 = auto).")
+    p.add_argument("--eg-soft-ms", type=float, default=25.0, help="Endgame solver soft time limit (ms).")
+    p.add_argument("--eg-hard-ms", type=float, default=60.0, help="Endgame solver hard time limit (ms).")
+    p.add_argument("--eg-first-win", action="store_true", help="Use [-1,+1] win/loss/draw window in endgame solver.")
+    p.add_argument("--eg-margin", type=int, default=0, help="If >0, only invoke endgame solver when |spread| <= margin.")
+    # Online GPU CRN search wrapping ZeroBerry-AS
+    p.add_argument("--search", action="store_true", help="Enable OnlineASSearchPolicy (requires --as-checkpoint).")
+    p.add_argument("--search-m", type=int, default=4, help="Stage 2 contender width M.")
+    p.add_argument("--search-r1", type=int, default=16, help="Stage 2a CRN shared worlds R1.")
+    p.add_argument("--search-halve-m2", type=int, default=0, help="Stage 2b sequential halving contenders M2 (0=off).")
+    p.add_argument("--search-r2", type=int, default=0, help="Stage 2b additional shared worlds R2.")
+    p.add_argument("--search-leaf-mode", choices=["q_ply2", "as_ply2", "as_ply1"], default="q_ply2")
+    p.add_argument("--search-opp-as-k", type=int, default=4, help="Opponent Q proposals scored by AS in as_ply1 mode.")
+    p.add_argument("--search-late-bag", type=int, default=7, help="Bag threshold for terminal Q playouts.")
+    p.add_argument("--search-tau-wp", type=float, default=0.045, help="Bayesian shrinkage prior std in WP units.")
+    p.add_argument("--search-early-gap", type=float, default=0.08, help="Early-exit AS WP gap.")
+    p.add_argument("--search-prune-gap", type=float, default=0.07, help="Prune contenders >gap below AS #1.")
+    p.add_argument("--search-late-eg-solve", action="store_true", help="Solve bag==0 leaves inside late rollouts.")
+    p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
         "--macondo-bot",
         required=True,
-        choices=["macondo-hasty", "macondo-tf", "macondo-tf-selfplay", "macondo-sim2", "macondo-sim5", "macondo-auto"],
+        choices=[
+            "macondo-hasty",
+            "macondo-tf",
+            "macondo-tf-selfplay",
+            "macondo-sim2",
+            "macondo-sim5",
+            "macondo-auto",
+            "bestbot",
+            "bestbot-infer",
+        ],
     )
     p.add_argument("--split", choices=["val", "test"], default="val")
     p.add_argument("--pairs", type=int, default=500, help="Number of paired seeds (2 * pairs games).")
@@ -444,6 +600,27 @@ def main(argv: list[str] | None = None) -> int:
                 "agent": args.agent,
                 "as_checkpoint": args.as_checkpoint,
                 "as_top_k": args.as_top_k,
+                "rank_mode": args.rank_mode,
+                "hybrid_bag_threshold": args.hybrid_bag_threshold,
+                "endgame_solver": args.endgame_solver,
+                "eg_plies": args.eg_plies,
+                "eg_soft_ms": args.eg_soft_ms,
+                "eg_hard_ms": args.eg_hard_ms,
+                "eg_first_win": args.eg_first_win,
+                "eg_margin": args.eg_margin,
+                "use_search": args.search,
+                "search_m": args.search_m,
+                "search_r1": args.search_r1,
+                "search_halve_m2": args.search_halve_m2,
+                "search_r2": args.search_r2,
+                "search_leaf_mode": args.search_leaf_mode,
+                "search_opp_as_k": args.search_opp_as_k,
+                "search_late_bag": args.search_late_bag,
+                "search_tau_wp": args.search_tau_wp,
+                "search_early_gap": args.search_early_gap,
+                "search_prune_gap": args.search_prune_gap,
+                "search_late_eg_solve": args.search_late_eg_solve,
+                "search_threads": args.search_threads,
                 "compile": args.compile,
                 "macondo_spec": spec.__dict__,
                 "macondo_dir": args.macondo_dir,
@@ -480,6 +657,32 @@ def main(argv: list[str] | None = None) -> int:
         m_bingos = sum(int(r["mac_bingos"]) for r in results)
         a_ex = sum(int(r["agent_exchanges"]) for r in results)
         m_ex = sum(int(r["mac_exchanges"]) for r in results)
+        eg_calls = sum(int(r["eg_calls"]) for r in results)
+        eg_hits = sum(int(r["eg_hits"]) for r in results)
+        eg_lat = np.concatenate([np.asarray(r["eg_lat_ms"], dtype=np.float64) for r in results]) if eg_calls > 0 else np.array([], dtype=np.float64)
+        bag0_leads = np.concatenate([np.asarray(r["bag0_leads"], dtype=np.float64) for r in results])
+        bag0_wins = np.concatenate([np.asarray(r["bag0_wins"], dtype=np.float64) for r in results])
+        game_margins = agent_scores - mac_scores
+        win_margins = game_margins[game_margins > 0]
+        loss_margins = -game_margins[game_margins < 0]
+        close_mask = np.abs(game_margins) <= 10
+        close_wr = float(((game_margins[close_mask] > 0).astype(np.float64) + 0.5 * (game_margins[close_mask] == 0)).mean()) if np.any(close_mask) else float("nan")
+        bag0_lead_pos = bag0_leads > 0
+        bag0_lead_neg = bag0_leads < 0
+        diagnostics = {
+            "median_margin": float(np.median(game_margins)),
+            "mean_win_margin": float(win_margins.mean()) if win_margins.size else 0.0,
+            "mean_loss_margin": float(loss_margins.mean()) if loss_margins.size else 0.0,
+            "close_games_le10_count": int(close_mask.sum()),
+            "close_games_le10_wr": close_wr,
+            "bag0_lead_frac": float((bag0_leads > 0).mean() + 0.5 * (bag0_leads == 0).mean()) if bag0_leads.size else float("nan"),
+            "bag0_mean_lead": float(bag0_leads.mean()) if bag0_leads.size else 0.0,
+            "wr_given_bag0_lead": float(bag0_wins[bag0_lead_pos].mean()) if np.any(bag0_lead_pos) else float("nan"),
+            "wr_given_bag0_trail": float(bag0_wins[bag0_lead_neg].mean()) if np.any(bag0_lead_neg) else float("nan"),
+            "eg_calls": eg_calls,
+            "eg_hits": eg_hits,
+            "eg_mean_ms": float(eg_lat.mean()) if eg_lat.size else 0.0,
+        }
 
         summary = {
             "git_sha": _git_sha(),
@@ -506,6 +709,8 @@ def main(argv: list[str] | None = None) -> int:
             "macondo_bingo_rate": m_bingos / max(m_turns, 1),
             "agent_exchange_rate": a_ex / max(a_turns, 1),
             "macondo_exchange_rate": m_ex / max(m_turns, 1),
+            "endgame_solver": bool(args.endgame_solver),
+            "diagnostics": diagnostics,
             "agent_ms_per_move": {
                 "mean": float(agent_lat.mean()),
                 "p50": float(np.percentile(agent_lat, 50)),
@@ -534,7 +739,11 @@ def main(argv: list[str] | None = None) -> int:
             f"Exch: agent={summary['agent_exchange_rate']*100:.2f}% vs macondo={summary['macondo_exchange_rate']*100:.2f}%\n"
             f"  Latency: agent_total={summary['agent_ms_per_move']['mean']:.2f} ms/mv (p50={summary['agent_ms_per_move']['p50']:.2f}, p95={summary['agent_ms_per_move']['p95']:.2f}) "
             f"[policy={summary['agent_policy_ms_per_move']['p50']:.2f}ms] | "
-            f"macondo={summary['macondo_ms_per_move']['mean']:.2f} ms/mv (p50={summary['macondo_ms_per_move']['p50']:.2f}, p95={summary['macondo_ms_per_move']['p95']:.2f})",
+            f"macondo={summary['macondo_ms_per_move']['mean']:.2f} ms/mv (p50={summary['macondo_ms_per_move']['p50']:.2f}, p95={summary['macondo_ms_per_move']['p95']:.2f})\n"
+            f"  Diag:    median_sp={diagnostics['median_margin']:+.1f} | win/loss_margin={diagnostics['mean_win_margin']:.1f}/{diagnostics['mean_loss_margin']:.1f} | "
+            f"close(<=10)={diagnostics['close_games_le10_wr']*100:.1f}% ({diagnostics['close_games_le10_count']}g) | "
+            f"bag0_lead={diagnostics['bag0_lead_frac']*100:.1f}% ({diagnostics['bag0_mean_lead']:+.1f}pt) -> WR|lead={diagnostics['wr_given_bag0_lead']*100:.1f}%, WR|trail={diagnostics['wr_given_bag0_trail']*100:.1f}%"
+            + (f" | EG={eg_hits}/{eg_calls} ({diagnostics['eg_mean_ms']:.1f}ms)" if eg_calls > 0 else ""),
             flush=True,
         )
 

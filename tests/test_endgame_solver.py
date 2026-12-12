@@ -1,0 +1,131 @@
+"""Unit tests & exact self-consistency verification for `VecGameEnv.solve_endgame`."""
+
+from __future__ import annotations
+
+import time
+import numpy as np
+
+from zeroberry.env import GameContext, Policy, VecGameEnv
+
+
+def test_solve_endgame_skips_nonempty_bag():
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=4, num_threads=2) as vec:
+        vec.reset_paired(
+            np.array([100_001, 100_002, 100_003, 100_004], dtype=np.uint64),
+            np.array([0, 0, 0, 0], dtype=np.int32),
+        )
+        obs, _ = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        assert np.all(obs.bag_size > 0)
+        best_idx, delta, depth = vec.solve_endgame(soft_time_limit=0.05, hard_time_limit=0.15)
+        assert np.all(best_idx == -1)
+        assert np.all(depth == -1)
+        assert np.all(delta == 0)
+
+
+def test_solve_endgame_exact_self_play_consistency_and_speed():
+    """When both sides play exact `solve_endgame` from bag==0, realized final spread == lead + delta."""
+    n_solved = 0
+    lat_ms: list[float] = []
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        for seed in range(100_010, 100_022):
+            vec.reset_paired(np.array([seed], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            # Play fast greedy until bag == 0
+            while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > 0:
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                pick = int(np.argmax(csr.score[lo:hi]))
+                obs, csr = vec.step_obs_gen_csr(
+                    np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                )
+            if bool(obs.game_over[0]):
+                continue
+
+            # Record first bag==0 exact prediction from solver's perspective
+            first_mover = int(obs.player_on_turn[0])
+            init_lead = int(obs.my_score[0]) - int(obs.opp_score[0])
+
+            t0 = time.perf_counter()
+            best_idx, delta, depth = vec.solve_endgame(
+                plies=20, soft_time_limit=0.5, hard_time_limit=1.0, first_win=False
+            )
+            lat_ms.append((time.perf_counter() - t0) * 1000.0)
+            assert int(best_idx[0]) >= 0 and int(depth[0]) >= 1
+            expected_final_spread = init_lead + int(delta[0])
+            n_solved += 1
+
+            # Now play BOTH sides with exact solve_endgame to terminal
+            obs, csr = vec.step_obs_gen_csr(
+                np.array([int(best_idx[0])], dtype=np.int32),
+                sort_moves=False,
+                sort_by_equity=False,
+            )
+            while not bool(obs.game_over[0]):
+                b_i, _, d_i = vec.solve_endgame(
+                    plies=20, soft_time_limit=0.5, hard_time_limit=1.0, first_win=False
+                )
+                assert int(b_i[0]) >= 0 and int(d_i[0]) >= 1
+                obs, csr = vec.step_obs_gen_csr(
+                    np.array([int(b_i[0])], dtype=np.int32),
+                    sort_moves=False,
+                    sort_by_equity=False,
+                )
+
+            s0, s1 = vec.get_scores()
+            realized_spread = int(s0[0] - s1[0]) if first_mover == 0 else int(s1[0] - s0[0])
+            assert realized_spread == expected_final_spread, (
+                f"Seed {seed}: exact endgame predicted final spread {expected_final_spread}, "
+                f"realized {realized_spread}"
+            )
+
+    assert n_solved >= 6
+    print(
+        f"Exact endgame verified on {n_solved} bag==0 games: "
+        f"mean={np.mean(lat_ms):.2f} ms, p50={np.median(lat_ms):.2f} ms, max={np.max(lat_ms):.2f} ms"
+    )
+
+
+def test_solve_endgame_parallel_matches_single():
+    """Multi-threaded batch solve produces identical deltas to single-env solves."""
+    seeds = np.array([100_050, 100_051, 100_052, 100_053, 100_054, 100_055], dtype=np.uint64)
+    B = len(seeds)
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=B, num_threads=4) as vec_p, VecGameEnv(
+        ctx, batch_size=1, num_threads=1
+    ) as vec_s:
+        vec_p.reset_paired(seeds, np.zeros(B, dtype=np.int32))
+        obs_p, csr_p = vec_p.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        # Advance each env individually via greedy until bag == 0
+        for _ in range(40):
+            need = (obs_p.game_over == 0) & (obs_p.bag_size > 0)
+            if not np.any(need):
+                break
+            acts = np.full(B, -1, dtype=np.int32)
+            for b in np.flatnonzero(need):
+                lo, hi = int(csr_p.move_offsets[b]), int(csr_p.move_offsets[b + 1])
+                acts[b] = int(np.argmax(csr_p.score[lo:hi]))
+            obs_p, csr_p = vec_p.step_obs_gen_csr(
+                acts, env_mask=need.astype(np.uint8), sort_moves=False, sort_by_equity=False
+            )
+
+        b_idx_p, delta_p, depth_p = vec_p.solve_endgame(
+            plies=16, soft_time_limit=0.3, hard_time_limit=0.6
+        )
+
+        # Replay each seed identically in batch=1 and verify identical spread delta
+        for b in range(B):
+            if bool(obs_p.game_over[b]) or int(obs_p.bag_size[b]) != 0:
+                continue
+            vec_s.reset_paired(np.array([seeds[b]], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs_s, csr_s = vec_s.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            while not bool(obs_s.game_over[0]) and int(obs_s.bag_size[0]) > 0:
+                lo, hi = int(csr_s.move_offsets[0]), int(csr_s.move_offsets[1])
+                pick = int(np.argmax(csr_s.score[lo:hi]))
+                obs_s, csr_s = vec_s.step_obs_gen_csr(
+                    np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                )
+            b_idx_s, delta_s, depth_s = vec_s.solve_endgame(
+                plies=16, soft_time_limit=0.3, hard_time_limit=0.6
+            )
+            assert int(delta_p[b]) == int(delta_s[0]), (
+                f"Parallel delta {delta_p[b]} != single {delta_s[0]} on seed {seeds[b]}"
+            )
+            assert int(b_idx_p[b]) >= 0 and int(depth_p[b]) >= 1

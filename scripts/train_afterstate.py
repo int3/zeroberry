@@ -16,9 +16,11 @@ import numpy as np
 import torch
 import torch.distributed as dist
 import torch.nn as nn
+import torch.nn.functional as F
 import yaml
 
 from zeroberry.distill import InMemorySimDistillDataset, compute_sim_distill_losses
+from zeroberry.replay import InMemoryReplayDataset
 from zeroberry.env import AfterstatePool, GameContext
 from zeroberry.eval import (
     VAL_SEED,
@@ -71,6 +73,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--gen", type=int, required=True)
     p.add_argument("--parent-run", default=None)
     p.add_argument("--sim-shards", nargs="+", required=True)
+    p.add_argument("--replay-shards", nargs="*", default=None, help="Optional real-outcome replay shards for WDL/spread co-training.")
+    p.add_argument("--max-replay-samples", type=int, default=None)
+    p.add_argument("--replay-batch-size", type=int, default=512, help="Real-outcome replay after-states per rank per step.")
+    p.add_argument("--replay-wdl-weight", type=float, default=1.0, help="Weight on real-outcome terminal WDL cross-entropy.")
+    p.add_argument("--replay-spread-weight", type=float, default=1.0, help="Weight on real-outcome terminal spread SmoothL1.")
+    p.add_argument("--crn-wdl-weight", type=float, default=1.0, help="Weight on CRN bootstrapped WDL KL loss (lower when co-training real outcomes).")
     p.add_argument("--proposal-checkpoint", required=True, help="ZeroBerry-Q checkpoint for top-K proposal during eval.")
     p.add_argument("--init-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to warm-start from.")
     p.add_argument("--prev-checkpoint", default=None, help="Optional single-pass Q checkpoint for H2H vs_prev eval.")
@@ -81,6 +89,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--n-layers", type=int, default=4)
     p.add_argument("--d-ff", type=int, default=576)
     p.add_argument("--d-head-hidden", type=int, default=256)
+    p.add_argument("--use-playable-cs", action="store_true", help="Enable zero-prior unseen/leave playable cross-set square features (zero-init on warm-start).")
     p.add_argument("--epochs", type=float, default=4.0)
     p.add_argument("--max-steps", type=int, default=None)
     p.add_argument("--lr", type=float, default=5e-4)
@@ -175,10 +184,44 @@ def main(argv: list[str] | None = None) -> int:
             f"Rank-local sim dataset ({n_sim_min_local}) is smaller than --sim-batch-size ({args.sim_batch_size})"
         )
 
+    replay_ds: InMemoryReplayDataset | None = None
+    n_rep_local = 0
+    n_rep_global = 0
+    if args.replay_shards:
+        rep_paths = _expand_shards(args.replay_shards)
+        if not rep_paths:
+            raise SystemExit(f"No replay shards found matching {args.replay_shards}")
+        replay_ds = InMemoryReplayDataset(
+            rep_paths,
+            max_samples=args.max_replay_samples,
+            include_opp_reply=True,
+            device=None,
+            rank=rank if is_ddp else 0,
+            world_size=world_size if is_ddp else 1,
+        )
+        n_rep_local = len(replay_ds)
+        if is_ddp:
+            rt = torch.tensor([n_rep_local], device=device, dtype=torch.int64)
+            dist.all_reduce(rt, op=dist.ReduceOp.SUM)
+            n_rep_global = int(rt.item())
+            rm = torch.tensor([n_rep_local], device=device, dtype=torch.int64)
+            dist.all_reduce(rm, op=dist.ReduceOp.MIN)
+            n_rep_min_local = int(rm.item())
+        else:
+            n_rep_global = n_rep_local
+            n_rep_min_local = n_rep_local
+        if n_rep_min_local < args.replay_batch_size:
+            raise ValueError(
+                f"Rank-local replay dataset ({n_rep_min_local}) < --replay-batch-size ({args.replay_batch_size})"
+            )
+
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
         if args.init_checkpoint is not None:
             payload = torch.load(args.init_checkpoint, map_location="cpu", weights_only=False)
-            mcfg = AfterstateModelConfig.from_dict(payload["model_config"])
+            mcfg_dict = dict(payload["model_config"])
+            if args.use_playable_cs:
+                mcfg_dict["use_playable_cs"] = True
+            mcfg = AfterstateModelConfig.from_dict(mcfg_dict)
         else:
             mcfg = AfterstateModelConfig(
                 d_model=args.d_model,
@@ -188,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
                 d_head_hidden=args.d_head_hidden,
                 residual_spread=True,
                 use_opp_reply_aux=True,
+                use_playable_cs=bool(args.use_playable_cs),
             )
 
         model = ZeroBerryASNet(
@@ -198,9 +242,20 @@ def main(argv: list[str] | None = None) -> int:
         ).to(device)
         if args.init_checkpoint is not None:
             payload = torch.load(args.init_checkpoint, map_location="cpu", weights_only=False)
-            model.load_state_dict(payload["model_state_dict"], strict=True)
+            incompat = model.load_state_dict(payload["model_state_dict"], strict=False)
+            allowed_missing = {"playable_cs_proj.weight"} if args.use_playable_cs else set()
+            bad_missing = set(incompat.missing_keys) - allowed_missing
+            if bad_missing or incompat.unexpected_keys:
+                raise RuntimeError(
+                    f"Checkpoint mismatch on warm-start: missing={sorted(bad_missing)}, "
+                    f"unexpected={incompat.unexpected_keys}"
+                )
             if is_main:
-                print(f"[afterstate] Warm-started from {args.init_checkpoint}", flush=True)
+                print(
+                    f"[afterstate] Warm-started from {args.init_checkpoint}"
+                    + (f" (zero-init new keys: {incompat.missing_keys})" if incompat.missing_keys else ""),
+                    flush=True,
+                )
 
         if is_ddp:
             for p in model.parameters():
@@ -335,10 +390,14 @@ def main(argv: list[str] | None = None) -> int:
         rng_np = np.random.default_rng(args.seed + rank * 7919)
         sim_perm = rng_np.permutation(n_sim_local)
         sim_ptr = 0
+        rep_perm = rng_np.permutation(n_rep_local) if replay_ds is not None else None
+        rep_ptr = 0
 
         # Precompute parent index mapping [B*K] -> [0..B-1]
         bs = int(args.sim_batch_size)
+        rbs = int(args.replay_batch_size) if replay_ds is not None else 0
         parent_idx_bk = np.repeat(np.arange(bs, dtype=np.int32), k_cands)
+        parent_idx_rep = np.arange(rbs, dtype=np.int32) if rbs > 0 else None
 
         # Thread pool per rank: divide host CPUs cleanly across ranks
         total_cpus = os.cpu_count() or 28
@@ -358,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
                 arr = np.ascontiguousarray(arr)
             return torch.from_numpy(arr).to(device, non_blocking=True)
 
-        with AfterstatePool(ctx, num_threads=pool_threads, initial_capacity=bs * k_cands) as as_pool:
+        with AfterstatePool(ctx, num_threads=pool_threads, initial_capacity=max(bs * k_cands, rbs)) as as_pool:
             for step in range(1, total_steps + 1):
                 lr_now = _lr_for_step(step - 1)
                 for pg in optimizer.param_groups:
@@ -479,13 +538,127 @@ def main(argv: list[str] | None = None) -> int:
                         sim_has_opp_reply=sim_has_opp_t,
                     )
                     loss = (
-                        losses["wdl"]
+                        args.crn_wdl_weight * losses["wdl"]
                         + args.distill_spread_weight * losses["spread"]
                         + args.pair_spread_weight * losses["pair_spread"]
                         + args.pair_wp_weight * losses["pair_wp"]
                     )
                     if "opp_reply" in losses:
                         loss = loss + args.opp_reply_weight * losses["opp_reply"]
+
+                # Optional real-outcome replay batch (grounds WDL head in real terminal game outcomes
+                # and widens move-rank coverage beyond CRN top-K to eliminate OOD tail exploitation)
+                rep_wdl_loss: torch.Tensor | None = None
+                rep_sp_loss: torch.Tensor | None = None
+                if replay_ds is not None and rbs > 0:
+                    assert rep_perm is not None and parent_idx_rep is not None
+                    if rep_ptr + rbs > n_rep_local:
+                        rep_perm = rng_np.permutation(n_rep_local)
+                        rep_ptr = 0
+                    ridx = rep_perm[rep_ptr : rep_ptr + rbs]
+                    rep_ptr += rbs
+
+                    r_pre_bt = replay_ds.data["board_tiles"][ridx]
+                    r_pre_bb = replay_ds.data["board_is_blank"][ridx]
+                    r_pre_rack = replay_ds.data["my_rack"][ridx]
+                    r_pre_unseen = replay_ds.data["unseen_counts"][ridx]
+                    r_pre_sc = replay_ds.data["scalars"][ridx]
+                    r_mt = replay_ds.data["move_type"][ridx]
+                    r_rw = replay_ds.data["row"][ridx]
+                    r_cl = replay_ds.data["col"][ridx]
+                    r_dr = replay_ds.data["dir"][ridx]
+                    r_tl = replay_ds.data["tiles_length"][ridx]
+                    r_tp = replay_ds.data["tiles_played"][ridx]
+                    r_ti = replay_ds.data["tiles"][ridx]
+                    r_tb = replay_ds.data["tile_is_blank"][ridx]
+                    r_ms = replay_ds.data["score"][ridx]
+                    r_lv = replay_ds.data["leave_counts"][ridx]
+                    r_bg = replay_ds.data["is_bingo"][ridx]
+
+                    r_as = as_pool.compute(
+                        pre_board_tiles=r_pre_bt,
+                        pre_board_is_blank=r_pre_bb,
+                        parent_idx=parent_idx_rep,
+                        move_type=r_mt,
+                        row=r_rw,
+                        col=r_cl,
+                        direction=r_dr,
+                        tiles_length=r_tl,
+                        tiles=r_ti,
+                        tile_is_blank=r_tb,
+                        copy_output=False,
+                    )
+                    r_un_after = r_pre_unseen.copy()
+                    r_exch = r_mt == 1
+                    if np.any(r_exch):
+                        ret = r_pre_rack[r_exch].astype(np.int16) - r_lv[r_exch].astype(np.int16)
+                        r_un_after[r_exch] = np.clip(
+                            r_un_after[r_exch].astype(np.int16) + ret, 0, 255
+                        ).astype(np.uint8)
+
+                    r_bt_t = _to_dev(r_as.board_tiles)
+                    r_bb_t = _to_dev(r_as.board_is_blank)
+                    r_cs_t = _to_dev(r_as.cross_sets.astype(np.int32, copy=False))
+                    r_csc_t = _to_dev(r_as.cross_scores)
+                    r_anc_t = _to_dev(r_as.anchors)
+                    r_np_t = _to_dev(r_as.newly_placed)
+                    r_lv_t = _to_dev(r_lv)
+                    r_un_t = _to_dev(r_un_after)
+                    r_sc_t = _to_dev(r_pre_sc)
+                    r_mt_t = _to_dev(r_mt)
+                    r_ms_t = _to_dev(r_ms)
+                    r_tp_t = _to_dev(r_tp)
+                    r_bg_t = _to_dev(r_bg)
+
+                    r_flip = torch.rand((rbs,), device=device) < 0.5
+                    if torch.any(r_flip):
+                        r_bt_t = torch.where(r_flip.unsqueeze(1), r_bt_t[:, sq_perm], r_bt_t)
+                        r_bb_t = torch.where(r_flip.unsqueeze(1), r_bb_t[:, sq_perm], r_bb_t)
+                        r_np_t = torch.where(r_flip.unsqueeze(1), r_np_t[:, sq_perm], r_np_t)
+                        r_cs_t = torch.where(r_flip.view(-1, 1, 1), r_cs_t[:, sq_perm].flip(-1), r_cs_t)
+                        r_csc_t = torch.where(r_flip.view(-1, 1, 1), r_csc_t[:, sq_perm].flip(-1), r_csc_t)
+                        r_anc_t = torch.where(r_flip.view(-1, 1, 1), r_anc_t[:, sq_perm].flip(-1), r_anc_t)
+
+                    r_wdl_y = _to_dev(replay_ds.data["wdl"][ridx]).long()
+                    r_sp_y = _to_dev(replay_ds.data["spread"][ridx]).float() / 100.0
+                    has_opp_fields = (
+                        "opp_reply_score" in replay_ds.data and "has_opp_reply" in replay_ds.data
+                    )
+                    r_opp_y = (
+                        _to_dev(replay_ds.data["opp_reply_score"][ridx]).float() / 50.0
+                        if has_opp_fields
+                        else None
+                    )
+                    r_has_opp = (
+                        _to_dev(replay_ds.data["has_opp_reply"][ridx]).float()
+                        if has_opp_fields
+                        else None
+                    )
+
+                    with torch.amp.autocast(
+                        device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16
+                    ):
+                        r_wdl_log, r_sp_pred, r_opp_pred = train_model(
+                            r_bt_t, r_bb_t, r_cs_t, r_csc_t, r_anc_t, r_np_t,
+                            r_lv_t, r_un_t, r_sc_t, r_mt_t, r_ms_t, r_tp_t, r_bg_t,
+                        )
+                        rep_wdl_loss = F.cross_entropy(r_wdl_log.float(), r_wdl_y)
+                        rep_sp_loss = F.smooth_l1_loss(r_sp_pred.float(), r_sp_y, beta=1.0)
+                        rep_loss = (
+                            args.replay_wdl_weight * rep_wdl_loss
+                            + args.replay_spread_weight * rep_sp_loss
+                        )
+                        if (
+                            r_opp_pred is not None
+                            and r_opp_y is not None
+                            and r_has_opp is not None
+                        ):
+                            opp_elem = F.smooth_l1_loss(
+                                r_opp_pred.float(), r_opp_y, beta=0.5, reduction="none"
+                            )
+                            rep_opp_loss = (opp_elem * r_has_opp).sum() / r_has_opp.sum().clamp_min(1.0)
+                            rep_loss = rep_loss + args.opp_reply_weight * rep_opp_loss
+                        loss = loss + rep_loss
 
                 loss.backward()
 
@@ -536,9 +709,17 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     wall = time.perf_counter() - t_start - t_eval_total
                     sps = step / max(wall, 1e-6)
+                    rep_wdl_val = float(rep_wdl_loss.item()) if rep_wdl_loss is not None else 0.0
+                    rep_sp_val = float(rep_sp_loss.item()) if rep_sp_loss is not None else 0.0
+                    rep_ep = (
+                        round((step * rbs) / max(n_rep_local, 1), 3)
+                        if replay_ds is not None and rbs > 0
+                        else 0.0
+                    )
                     rec = {
                         "step": step,
                         "epoch": round(step / steps_per_epoch, 3),
+                        "replay_epoch": rep_ep,
                         "wall_sec": round(wall, 2),
                         "steps_per_sec": round(sps, 2),
                         "lr": lr_now,
@@ -548,6 +729,8 @@ def main(argv: list[str] | None = None) -> int:
                         "loss_pair_spread": float(losses["pair_spread"].item()),
                         "loss_pair_wp": float(losses["pair_wp"].item()),
                         "loss_opp_reply": float(losses["opp_reply"].item()) if "opp_reply" in losses else 0.0,
+                        "loss_rep_wdl": rep_wdl_val,
+                        "loss_rep_spread": rep_sp_val,
                         "distill_top1_acc": top1_agree,
                         "grad_norm": gnorm,
                     }
@@ -557,10 +740,15 @@ def main(argv: list[str] | None = None) -> int:
                     if wb_run is not None:
                         wb_run.log(rec, step=step)
                     if step == 1 or step % 200 == 0 or step == total_steps:
+                        rep_str = (
+                            f" rep_wdl={rep_wdl_val:.3f} rep_sp={rep_sp_val:.3f}"
+                            if replay_ds is not None and rbs > 0
+                            else ""
+                        )
                         print(
                             f"[as:{args.run_id}] step {step:5d}/{total_steps} (ep {rec['epoch']:.2f}) "
                             f"loss={last_loss:.4f} (wdl={rec['loss_wdl']:.3f} sp={rec['loss_spread']:.3f} "
-                            f"psp={rec['loss_pair_spread']:.4f} pwp={rec['loss_pair_wp']:.4f}) "
+                            f"psp={rec['loss_pair_spread']:.4f} pwp={rec['loss_pair_wp']:.4f}{rep_str}) "
                             f"top1={top1_agree*100:.1f}% {sps:.1f} step/s",
                             flush=True,
                         )

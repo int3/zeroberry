@@ -297,6 +297,19 @@ int mrl_vec_fork_crn_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
 int mrl_vec_get_scores(const MRLVecEnv *vec, int32_t *out_score0,
                        int32_t *out_score1);
 
+/*
+ * Pure-rules exact bag==0 endgame solver over MAGPIE's `endgame_solve_inline`.
+ * Strictly zero-prior (`static_leaf_playouts = false`; never reads KLV2).
+ * Only solves envs with `env_mask[b] != 0` (or all if NULL), `bag == 0`,
+ * and `!game_over`. Unsolved/skipped envs return `out_best_move_idx[b] = -1`,
+ * `out_depth[b] = -1`.
+ */
+int mrl_vec_solve_endgame(MRLVecEnv *vec, const uint8_t *env_mask,
+                          int32_t plies, double soft_time_limit_sec,
+                          double hard_time_limit_sec, int32_t first_win,
+                          int32_t *out_best_move_idx,
+                          int32_t *out_spread_delta, int32_t *out_depth);
+
 /* -------- Deterministic zero-prior after-state batch extractor -------- */
 
 typedef struct MRLAfterstatePool MRLAfterstatePool;

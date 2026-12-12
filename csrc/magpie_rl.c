@@ -9,10 +9,12 @@
 #include "def/move_defs.h"
 #include "def/players_data_defs.h"
 #include "def/rack_defs.h"
+#include "compat/ctime.h"
 #include "ent/bag.h"
 #include "ent/board.h"
 #include "ent/board_layout.h"
 #include "ent/bonus_square.h"
+#include "ent/endgame_results.h"
 #include "ent/equity.h"
 #include "ent/game.h"
 #include "ent/klv.h"
@@ -21,7 +23,10 @@
 #include "ent/player.h"
 #include "ent/players_data.h"
 #include "ent/rack.h"
+#include "ent/thread_control.h"
+#include "ent/transposition_table.h"
 #include "ent/xoshiro.h"
+#include "impl/endgame.h"
 #include "impl/gameplay.h"
 #include "impl/move_gen.h"
 #include "str/move_string.h"
@@ -1083,6 +1088,14 @@ static void pool_dispatch(MRLThreadPool *pool, MRLTaskFn fn, void *job_ctx,
 
 static _Atomic uint64_t g_next_vec_lock_id = 1;
 
+typedef struct MRLEndgameSlot {
+  _Atomic int in_use;
+  EndgameCtx *ctx;
+  EndgameResults *res;
+  ThreadControl *tc;
+  TranspositionTable *tt;
+} MRLEndgameSlot;
+
 struct MRLVecEnv {
   const MRLContext *ctx;
   uint64_t lock_id;
@@ -1091,6 +1104,8 @@ struct MRLVecEnv {
   _Atomic int busy;
   MRLGame *games;
   MRLThreadPool pool;
+  MRLEndgameSlot *eg_slots;
+  int num_eg_slots;
 };
 
 static int vec_acquire(MRLVecEnv *vec) {
@@ -1168,6 +1183,25 @@ void mrl_vec_destroy(MRLVecEnv *vec) {
     free(vec->pool.threads);
     vec->pool.threads = NULL;
     vec->pool.num_workers = 0;
+  }
+  if (vec->eg_slots) {
+    for (int i = 0; i < vec->num_eg_slots; i++) {
+      if (vec->eg_slots[i].ctx) {
+        endgame_ctx_destroy(vec->eg_slots[i].ctx);
+      }
+      if (vec->eg_slots[i].res) {
+        endgame_results_destroy(vec->eg_slots[i].res);
+      }
+      if (vec->eg_slots[i].tc) {
+        thread_control_destroy(vec->eg_slots[i].tc);
+      }
+      if (vec->eg_slots[i].tt) {
+        transposition_table_destroy(vec->eg_slots[i].tt);
+      }
+    }
+    free(vec->eg_slots);
+    vec->eg_slots = NULL;
+    vec->num_eg_slots = 0;
   }
   for (int i = 0; i < vec->batch_size; i++) {
     destroy_game_internal(&vec->games[i]);
@@ -1905,6 +1939,234 @@ int mrl_vec_get_scores(const MRLVecEnv *vec, int32_t *out_score0,
           equity_points_int(player_get_score(game_get_player(game, 1)));
     }
   }
+  return MRL_OK;
+}
+
+/* -------- Pure-rules exact bag==0 endgame solver (zero-prior) -------- */
+
+static int extract_placed_tiles(const Board *board, const Move *m,
+                                uint32_t out_keys[RACK_SIZE]) {
+  int n = 0;
+  const int r0 = move_get_row_start(m);
+  const int c0 = move_get_col_start(m);
+  const int dir = move_get_dir(m);
+  const int tlen = move_get_tiles_length(m);
+  for (int k = 0; k < tlen; k++) {
+    const int r = r0 + (dir ? k : 0);
+    const int c = c0 + (dir ? 0 : k);
+    if (board_get_letter(board, r, c) == 0) {
+      const MachineLetter ml = move_get_tile(m, k);
+      if (ml != 0 && n < RACK_SIZE) {
+        /* Pack (r, c, ml) uniquely into uint32 */
+        out_keys[n++] = (uint32_t)(((r * BOARD_DIM + c) << 8) | (uint8_t)ml);
+      }
+    }
+  }
+  /* Simple insertion sort so orientation / order differences never mismatch */
+  for (int i = 1; i < n; i++) {
+    uint32_t key = out_keys[i];
+    int j = i - 1;
+    while (j >= 0 && out_keys[j] > key) {
+      out_keys[j + 1] = out_keys[j];
+      j--;
+    }
+    out_keys[j + 1] = key;
+  }
+  return n;
+}
+
+static int match_move_in_list(const Board *board, const MoveList *ml,
+                              const Move *target) {
+  const int count = move_list_get_count(ml);
+  const game_event_t ttype = move_get_type(target);
+  if (ttype == GAME_EVENT_PASS) {
+    for (int i = 0; i < count; i++) {
+      if (move_get_type(move_list_get_move(ml, i)) == GAME_EVENT_PASS) {
+        return i;
+      }
+    }
+    return -1;
+  }
+  if (ttype != GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    return -1;
+  }
+  uint32_t want[RACK_SIZE];
+  const int n_want = extract_placed_tiles(board, target, want);
+  if (n_want <= 0) {
+    return -1;
+  }
+  uint32_t got[RACK_SIZE];
+  for (int i = 0; i < count; i++) {
+    const Move *cand = move_list_get_move(ml, i);
+    if (move_get_type(cand) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      continue;
+    }
+    if (move_get_tiles_played(cand) != n_want) {
+      continue;
+    }
+    const int n_got = extract_placed_tiles(board, cand, got);
+    if (n_got == n_want &&
+        memcmp(want, got, (size_t)n_want * sizeof(uint32_t)) == 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+typedef struct VecEndgameJob {
+  MRLVecEnv *vec;
+  const uint8_t *env_mask;
+  int32_t plies;
+  double soft_time_limit_sec;
+  double hard_time_limit_sec;
+  int32_t first_win;
+  int32_t *out_best_move_idx;
+  int32_t *out_spread_delta;
+  int32_t *out_depth;
+} VecEndgameJob;
+
+static void vec_solve_endgame_item(void *arg, int b) {
+  VecEndgameJob *j = (VecEndgameJob *)arg;
+  j->out_best_move_idx[b] = -1;
+  j->out_spread_delta[b] = 0;
+  j->out_depth[b] = -1;
+
+  if (j->env_mask && !j->env_mask[b]) {
+    return;
+  }
+  MRLGame *gw = &j->vec->games[b];
+  Game *g = gw->game;
+  if (!g || game_get_game_end_reason(g) != GAME_END_REASON_NONE) {
+    return;
+  }
+  if (bag_get_letters(game_get_bag(g)) != 0) {
+    return;
+  }
+  const MoveList *ml = gw->ml;
+  if (!gw->last_gen_valid || !ml || move_list_get_count(ml) <= 0) {
+    return;
+  }
+
+  /* Acquire a thread-exclusive reusable solver slot */
+  MRLEndgameSlot *slot = NULL;
+  const int n_slots = j->vec->num_eg_slots;
+  for (int attempt = 0; !slot; attempt++) {
+    int idx = (b + attempt) % n_slots;
+    int expected = 0;
+    if (atomic_compare_exchange_strong_explicit(
+            &j->vec->eg_slots[idx].in_use, &expected, 1, memory_order_acquire,
+            memory_order_relaxed)) {
+      slot = &j->vec->eg_slots[idx];
+    }
+  }
+
+  transposition_table_reset(slot->tt);
+  endgame_results_reset(slot->res);
+  thread_control_set_status(slot->tc, THREAD_CONTROL_STATUS_STARTED);
+
+  int eff_plies = j->plies;
+  if (eff_plies <= 0) {
+    const int n0 = rack_get_total_letters(player_get_rack(game_get_player(g, 0)));
+    const int n1 = rack_get_total_letters(player_get_rack(game_get_player(g, 1)));
+    /* Account for forced passes / 6-scoreless-turn rule; IDS exits early once exact */
+    eff_plies = n0 + n1 + 5;
+    if (eff_plies > 24) {
+      eff_plies = 24;
+    }
+  }
+
+  EndgameArgs ea;
+  endgame_args_fill(
+      slot->tc, g, /*tt_fraction_of_mem=*/0.0, eff_plies,
+      DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE, /*num_threads=*/1,
+      /*use_heuristics=*/true, /*num_top_moves=*/1,
+      /*per_ply_callback=*/NULL, /*per_ply_callback_data=*/NULL,
+      /*before_search_callback=*/NULL, /*before_search_callback_data=*/NULL,
+      /*per_root_move_callback=*/NULL, /*per_root_move_callback_data=*/NULL,
+      DUAL_LEXICON_MODE_IGNORANT, /*forced_pass_bypass=*/true,
+      /*incremental_movegen=*/true, /*disable_best_reply_shortcuts=*/false,
+      /*enable_pv_display=*/false,
+      j->soft_time_limit_sec > 0.0 ? j->soft_time_limit_sec : 0.0,
+      j->hard_time_limit_sec > 0.0 ? j->hard_time_limit_sec : 0.0,
+      /*seed=*/0x5EED1234ULL,
+      /*skip_word_pruning=*/false, slot->tt, /*max_workers=*/0,
+      /*first_win=*/j->first_win != 0, /*first_win_fallback_moves=*/0,
+      /*use_initial_window=*/false, /*initial_alpha=*/0, /*initial_beta=*/0,
+      /*external_deadline_ns=*/0, /*actual_move=*/NULL, &ea);
+  /* Strictly zero-prior: pure score + going-out end-of-game rules only */
+  ea.static_leaf_playouts = false;
+
+  endgame_solve_inline(&slot->ctx, &ea, slot->res);
+
+  const int depth = endgame_results_get_depth(slot->res, ENDGAME_RESULT_BEST);
+  if (depth >= 1) {
+    const PVLine *pv =
+        endgame_results_get_pvline(slot->res, ENDGAME_RESULT_BEST);
+    if (pv && pv->num_moves > 0) {
+      Move best_mv;
+      memset(&best_mv, 0, sizeof(best_mv));
+      small_move_to_move(&best_mv, &pv->moves[0], game_get_board(g));
+      const int matched = match_move_in_list(game_get_board(g), ml, &best_mv);
+      if (matched >= 0) {
+        j->out_best_move_idx[b] = matched;
+        j->out_spread_delta[b] =
+            endgame_results_get_value(slot->res, ENDGAME_RESULT_BEST);
+        j->out_depth[b] = depth;
+      }
+    }
+  }
+
+  atomic_store_explicit(&slot->in_use, 0, memory_order_release);
+}
+
+int mrl_vec_solve_endgame(MRLVecEnv *vec, const uint8_t *env_mask,
+                          int32_t plies, double soft_time_limit_sec,
+                          double hard_time_limit_sec, int32_t first_win,
+                          int32_t *out_best_move_idx,
+                          int32_t *out_spread_delta, int32_t *out_depth) {
+  if (!vec || !out_best_move_idx || !out_spread_delta || !out_depth) {
+    return MRL_ERR_INVALID_ARG;
+  }
+  int lock_rc = vec_acquire(vec);
+  if (lock_rc != MRL_OK) {
+    return lock_rc;
+  }
+
+  /* Lazily allocate one solver slot per thread in the vec's pool (4 MB TT each) */
+  if (!vec->eg_slots) {
+    const int n_slots = vec->pool.num_workers + 1;
+    MRLEndgameSlot *slots =
+        (MRLEndgameSlot *)calloc((size_t)n_slots, sizeof(MRLEndgameSlot));
+    if (!slots) {
+      vec_release(vec);
+      return MRL_ERR_INTERNAL;
+    }
+    for (int i = 0; i < n_slots; i++) {
+      atomic_init(&slots[i].in_use, 0);
+      slots[i].ctx = NULL; /* lazily initialized by endgame_solve_inline */
+      slots[i].res = endgame_results_create();
+      slots[i].tc = thread_control_create();
+      /* 2^18 entries * 16 bytes = 4 MiB fixed per slot (independent of host RAM) */
+      slots[i].tt = transposition_table_create_with_threads(0.0, 18, 1);
+    }
+    vec->eg_slots = slots;
+    vec->num_eg_slots = n_slots;
+  }
+
+  VecEndgameJob job = {
+      .vec = vec,
+      .env_mask = env_mask,
+      .plies = plies,
+      .soft_time_limit_sec = soft_time_limit_sec,
+      .hard_time_limit_sec = hard_time_limit_sec,
+      .first_win = first_win,
+      .out_best_move_idx = out_best_move_idx,
+      .out_spread_delta = out_spread_delta,
+      .out_depth = out_depth,
+  };
+  pool_dispatch(&vec->pool, vec_solve_endgame_item, &job, vec->batch_size);
+
+  vec_release(vec);
   return MRL_OK;
 }
 

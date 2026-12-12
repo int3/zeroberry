@@ -138,6 +138,7 @@ class InMemoryReplayDataset:
         shard_paths: list[Path | str],
         max_samples: int | None = None,
         include_rung2_masks: bool = False,
+        include_opp_reply: bool = False,
         device: str | torch.device | None = None,
         subsample_seed: int = 0,
         rank: int = 0,
@@ -150,7 +151,8 @@ class InMemoryReplayDataset:
         keys = [
             k
             for k in REPLAY_FIELDS
-            if include_rung2_masks or k not in ("my_placed_mask", "opp_reply_mask", "has_opp_reply", "opp_reply_score")
+            if include_rung2_masks
+            or (k not in ("my_placed_mask", "opp_reply_mask") and (include_opp_reply or k not in ("has_opp_reply", "opp_reply_score")))
         ]
 
         # Pass 1: count samples per shard so we allocate exact contiguous arrays once
@@ -347,6 +349,11 @@ def generate_selfplay_data(
     shard_size: int = 250_000,
     sample_seed: int | None = None,
     log_every_games: int = 50_000,
+    use_endgame_solver: bool = False,
+    eg_soft_sec: float = 0.015,
+    eg_hard_sec: float = 0.040,
+    eg_first_win: bool = True,
+    eg_margin: int = 100,
 ) -> SelfPlaySummary:
     """Generate `num_games` self-play games and save compact Rung-2-ready `.npz` shards.
 
@@ -409,12 +416,29 @@ def generate_selfplay_data(
             live_bool = active == 1
             live_envs = np.flatnonzero(live_bool)
             actions = np.full((eff_batch,), -1, dtype=np.int32)
-            chosen = np.asarray(policy_fn(obs, csr, live_bool), dtype=np.int32)
-            live_choices = chosen[live_bool]
+            need_policy = live_bool
+            if use_endgame_solver:
+                eg_mask = live_bool & (obs.bag_size == 0)
+                if eg_margin > 0:
+                    eg_mask = eg_mask & (np.abs(obs.my_score - obs.opp_score) <= eg_margin)
+                if np.any(eg_mask):
+                    eg_idx, _, eg_dep = vec.solve_endgame(
+                        env_mask=eg_mask.astype(np.uint8),
+                        soft_time_limit=eg_soft_sec,
+                        hard_time_limit=eg_hard_sec,
+                        first_win=eg_first_win,
+                    )
+                    solved = eg_mask & (eg_idx >= 0) & (eg_dep >= 1)
+                    if np.any(solved):
+                        actions[solved] = eg_idx[solved]
+                        need_policy = live_bool & (~solved)
+            if np.any(need_policy):
+                chosen = np.asarray(policy_fn(obs, csr, need_policy), dtype=np.int32)
+                actions[need_policy] = chosen[need_policy]
+            live_choices = actions[live_bool]
             live_counts = csr.num_moves[live_bool]
             if np.any(live_choices < 0) or np.any(live_choices >= live_counts):
                 raise ValueError("Self-play policy returned out-of-range move index")
-            actions[live_bool] = live_choices
 
             offsets = csr.move_offsets
             flat_chosen = offsets[live_envs] + live_choices
