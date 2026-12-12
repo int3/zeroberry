@@ -73,9 +73,12 @@ class NeuralQPolicy:
         self._torch_gen.manual_seed(int(seed) + 12345)
 
         if compile_model and self.device.type == "cuda":
-            self._encode_fn = torch.compile(self.model.encode_board_with_perim)
-            self._score_chunk_fn = torch.compile(self.model._score_moves_chunk)
+            torch.set_float32_matmul_precision("high")
+            self._encode_fn = torch.compile(self.model.encode_board_with_perim, dynamic=True)
+            self._score_chunk_fn = torch.compile(self.model._score_moves_chunk, dynamic=True)
         else:
+            if self.device.type == "cuda":
+                torch.set_float32_matmul_precision("high")
             self._encode_fn = self.model.encode_board_with_perim
             self._score_chunk_fn = self.model._score_moves_chunk
 
@@ -126,27 +129,45 @@ class NeuralQPolicy:
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray | None]:
         """Like `_score_csr_tensors`, also returning FP32 `[N_sel, 3]` calibrated WDL probs."""
         b_all = int(obs.board_tiles.shape[0])
-        compact_map = np.full((b_all,), -1, dtype=np.int32)
-        compact_map[live_envs] = np.arange(live_envs.size, dtype=np.int32)
-
-        env_idx_compact = compact_map[csr.move_env_idx]
-        valid_move_mask = env_idx_compact >= 0
-        all_valid = bool(np.all(valid_move_mask))
+        all_live = int(live_envs.size) == b_all
+        if all_live:
+            env_idx_compact = csr.move_env_idx
+            valid_move_mask = None
+            all_valid = True
+        else:
+            compact_map = np.full((b_all,), -1, dtype=np.int32)
+            compact_map[live_envs] = np.arange(live_envs.size, dtype=np.int32)
+            env_idx_compact = compact_map[csr.move_env_idx]
+            valid_move_mask = env_idx_compact >= 0
+            all_valid = bool(np.all(valid_move_mask))
 
         def _t(arr: np.ndarray) -> torch.Tensor:
-            return torch.from_numpy(np.ascontiguousarray(arr)).to(self.device, non_blocking=True)
+            if not arr.flags["C_CONTIGUOUS"]:
+                arr = np.ascontiguousarray(arr)
+            return torch.from_numpy(arr).to(self.device, non_blocking=True)
 
-        cs_i32 = obs.cross_sets[live_envs].astype(np.int32, copy=False)
-        cur_lead_t = _t((obs.my_score[live_envs] - obs.opp_score[live_envs]).astype(np.float32))
-
-        bt_t = _t(obs.board_tiles[live_envs]).reshape(live_envs.size, 225)
-        bb_t = _t(obs.board_is_blank[live_envs]).reshape(live_envs.size, 225)
-        cs_t = _t(cs_i32).reshape(live_envs.size, 225, 2)
-        csc_t = _t(obs.cross_scores[live_envs]).reshape(live_envs.size, 225, 2)
-        anc_t = _t(obs.anchors[live_envs]).reshape(live_envs.size, 225, 2)
-        rack_t = _t(obs.my_rack[live_envs])
-        unseen_t = _t(obs.unseen_counts[live_envs])
-        sc_t = _t(obs.scalars[live_envs, :6])
+        if all_live:
+            cs_i32 = obs.cross_sets.astype(np.int32, copy=False)
+            cur_lead_t = _t((obs.my_score - obs.opp_score).astype(np.float32))
+            bt_t = _t(obs.board_tiles).reshape(b_all, 225)
+            bb_t = _t(obs.board_is_blank).reshape(b_all, 225)
+            cs_t = _t(cs_i32).reshape(b_all, 225, 2)
+            csc_t = _t(obs.cross_scores).reshape(b_all, 225, 2)
+            anc_t = _t(obs.anchors).reshape(b_all, 225, 2)
+            rack_t = _t(obs.my_rack)
+            unseen_t = _t(obs.unseen_counts)
+            sc_t = _t(obs.scalars[:, :6])
+        else:
+            cs_i32 = obs.cross_sets[live_envs].astype(np.int32, copy=False)
+            cur_lead_t = _t((obs.my_score[live_envs] - obs.opp_score[live_envs]).astype(np.float32))
+            bt_t = _t(obs.board_tiles[live_envs]).reshape(live_envs.size, 225)
+            bb_t = _t(obs.board_is_blank[live_envs]).reshape(live_envs.size, 225)
+            cs_t = _t(cs_i32).reshape(live_envs.size, 225, 2)
+            csc_t = _t(obs.cross_scores[live_envs]).reshape(live_envs.size, 225, 2)
+            anc_t = _t(obs.anchors[live_envs]).reshape(live_envs.size, 225, 2)
+            rack_t = _t(obs.my_rack[live_envs])
+            unseen_t = _t(obs.unseen_counts[live_envs])
+            sc_t = _t(obs.scalars[live_envs, :6])
 
         if all_valid:
             ei = _t(env_idx_compact)
@@ -313,19 +334,16 @@ class NeuralQPolicy:
         best_sel_np = best_sel_pos.cpu().numpy()
 
         offsets = csr.move_offsets
-        if valid_mask is None:
-            for ci, env_i in enumerate(live_envs):
-                if has_move[ci]:
-                    actions[env_i] = int(best_sel_np[ci] - offsets[env_i])
-                    wdl_out[env_i] = best_wdl_np[ci]
-                    sp_out[env_i] = best_sp_np[ci]
-        else:
-            valid_flat = np.flatnonzero(valid_mask)
-            for ci, env_i in enumerate(live_envs):
-                if has_move[ci]:
-                    actions[env_i] = int(valid_flat[best_sel_np[ci]] - offsets[env_i])
-                    wdl_out[env_i] = best_wdl_np[ci]
-                    sp_out[env_i] = best_sp_np[ci]
+        ok = has_move
+        if np.any(ok):
+            env_ok = live_envs[ok]
+            if valid_mask is None:
+                actions[env_ok] = (best_sel_np[ok] - offsets[env_ok]).astype(np.int32)
+            else:
+                valid_flat = np.flatnonzero(valid_mask)
+                actions[env_ok] = (valid_flat[best_sel_np[ok]] - offsets[env_ok]).astype(np.int32)
+            wdl_out[env_ok] = best_wdl_np[ok]
+            sp_out[env_ok] = best_sp_np[ok]
         return actions, wdl_out, sp_out
 
     @torch.inference_mode()

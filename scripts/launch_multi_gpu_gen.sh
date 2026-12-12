@@ -12,13 +12,15 @@ GEN="${GEN:?Set GEN (disjoint training generation index)}"
 STATES_PER_GPU="${STATES_PER_GPU:-250000}"
 CKPT="${CKPT:?Set CKPT (path to zero-prior checkpoint)}"
 OUT_DIR="${OUT_DIR:?Set OUT_DIR (output shard directory)}"
-TOP_K="${TOP_K:-6}"
+TOP_K="${TOP_K:-8}"
 NUM_WORLDS="${NUM_WORLDS:-16}"
-SIM_BATCH="${SIM_BATCH:-2048}"
-PARENT_BATCH="${PARENT_BATCH:-128}"
+SIM_BATCH="${SIM_BATCH:-8192}"
+PARENT_BATCH="${PARENT_BATCH:-512}"
 ENDGAME_4PLY="${ENDGAME_4PLY:-7}"
 PRESERVE_OPP_LEAVE="${PRESERVE_OPP_LEAVE:-0}"
 CANDIDATE_MODE="${CANDIDATE_MODE:-neural_plus_explore}"
+COMPILE="${COMPILE:-1}"
+CHUNK_SIZE="${CHUNK_SIZE:-262144}"
 PYTHON="${PYTHON:-.venv/bin/python}"
 
 TOTAL_CPUS="$(nproc)"
@@ -35,13 +37,22 @@ EXTRA_FLAGS=()
 if [ "$PRESERVE_OPP_LEAVE" = "1" ]; then
   EXTRA_FLAGS+=(--preserve-opp-leave)
 fi
+if [ "$COMPILE" = "1" ]; then
+  EXTRA_FLAGS+=(--compile)
+fi
 
 PIDS=()
 for ((w = 0; w < NUM_GPUS; w++)); do
   LOG="artifacts/tmp/gen_g${GEN}_w${w}.log"
+  CPU_LO=$(( w * THREADS_PER_GPU ))
+  CPU_HI=$(( CPU_LO + THREADS_PER_GPU - 1 ))
+  TASKSET_PREFIX=()
+  if command -v taskset >/dev/null 2>&1 && [ "$CPU_HI" -lt "$TOTAL_CPUS" ]; then
+    TASKSET_PREFIX=(taskset -c "${CPU_LO}-${CPU_HI}")
+  fi
   CUDA_VISIBLE_DEVICES="$w" \
   OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
-  "$PYTHON" scripts/generate_sim_distill.py \
+  "${TASKSET_PREFIX[@]}" "$PYTHON" scripts/generate_sim_distill.py \
     --checkpoint "$CKPT" \
     --out-dir "$OUT_DIR" \
     --gen "$GEN" --worker "$w" \
@@ -49,6 +60,7 @@ for ((w = 0; w < NUM_GPUS; w++)); do
     --top-k "$TOP_K" --num-worlds "$NUM_WORLDS" \
     --sim-batch-size "$SIM_BATCH" --parent-batch-size "$PARENT_BATCH" \
     --num-threads "$THREADS_PER_GPU" \
+    --chunk-size "$CHUNK_SIZE" \
     --shard-size 50000 \
     --rank-mode hybrid --hybrid-bag-threshold 21 \
     --endgame-4ply-bag-thresh "$ENDGAME_4PLY" \
@@ -57,7 +69,7 @@ for ((w = 0; w < NUM_GPUS; w++)); do
     --log-every 10000 \
     > "$LOG" 2>&1 &
   PIDS+=($!)
-  echo "  worker $w (GPU $w) -> PID ${PIDS[-1]} (log: $LOG)"
+  echo "  worker $w (GPU $w, CPUs ${CPU_LO}-${CPU_HI}) -> PID ${PIDS[-1]} (log: $LOG)"
 done
 
 FAIL=0

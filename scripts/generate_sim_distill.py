@@ -42,6 +42,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--log-every", type=int, default=5_000)
     p.add_argument("--device", default="cuda")
     p.add_argument("--no-bf16", action="store_true")
+    p.add_argument("--compile", action="store_true", help="Enable torch.compile(dynamic=True) for faster GPU inference.")
+    p.add_argument("--chunk-size", type=int, default=262144, help="Max CSR moves per Q-head chunk.")
     return p.parse_args(argv)
 
 
@@ -58,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
             rank_mode=args.rank_mode,
             hybrid_bag_threshold=args.hybrid_bag_threshold,
             seed=seed + 11,
+            chunk_size=args.chunk_size,
+            compile_model=args.compile,
         )
         # Mildly exploratory actor policy sharing the same GPU model for diverse state visitation
         actor_pol = NeuralQPolicy(
@@ -72,7 +76,12 @@ def main(argv: list[str] | None = None) -> int:
             exchange_boost=args.actor_exch_boost,
             random_opening_plies=args.actor_open_plies,
             seed=seed + 29,
+            chunk_size=args.chunk_size,
+            compile_model=False,
         )
+        if args.compile:
+            actor_pol._encode_fn = sim_pol._encode_fn
+            actor_pol._score_chunk_fn = sim_pol._score_chunk_fn
         with CRN2PlyEvaluator(
             ctx=ctx,
             policy=sim_pol,

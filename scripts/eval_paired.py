@@ -70,6 +70,8 @@ def _load_checkpoint_policy(
     rank_mode: str = "wp",
     hybrid_bag_threshold: int = 7,
     tta_transpose: bool = False,
+    compile_model: bool = False,
+    chunk_size: int = 262144,
 ):
     from zeroberry.models.policy import NeuralQPolicy
 
@@ -82,6 +84,8 @@ def _load_checkpoint_policy(
         rank_mode=rank_mode,
         hybrid_bag_threshold=hybrid_bag_threshold,
         tta_transpose=tta_transpose,
+        compile_model=compile_model,
+        chunk_size=chunk_size,
     )
 
 
@@ -127,6 +131,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--crn-candidate-mode", choices=["neural_topk", "neural_plus_explore", "legacy_reserved"], default="neural_topk", help="Root candidate mode when --crn-top-k>0 (default: neural_topk).")
     p.add_argument("--crn-endgame-4ply", type=int, default=-1, help="Enable 4-ply CRN for bag <= threshold when --crn-top-k>0.")
     p.add_argument("--no-bf16", action="store_true")
+    p.add_argument("--compile", action="store_true", help="Enable torch.compile(dynamic=True) for faster GPU eval.")
+    p.add_argument("--chunk-size", type=int, default=262144)
     p.add_argument("--tie-seed", type=int, default=0)
     p.add_argument("--lexicon", default="NWL23")
     p.add_argument("--run-id", default=None)
@@ -162,6 +168,8 @@ def main(argv: list[str] | None = None) -> int:
                 rank_mode=args.rank_mode,
                 hybrid_bag_threshold=args.hybrid_bag_threshold,
                 tta_transpose=args.tta_transpose,
+                compile_model=args.compile,
+                chunk_size=args.chunk_size,
             )
         )
 
