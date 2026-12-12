@@ -72,6 +72,10 @@ def test_online_search_runs_full_game_as_ply1_and_halving():
             leaf_mode="as_ply2",
             opp_as_k=2,
             late_bag_thresh=5,
+            late_worlds_cap=2,
+            late_eg_solve=True,
+            late_eg_soft_sec=0.015,
+            late_eg_hard_sec=0.04,
             early_exit_wp_gap=0.5,  # force Stage 2 on nearly every turn
             use_endgame_solver=True,
             eg_soft_sec=0.05,

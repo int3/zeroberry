@@ -20,6 +20,7 @@ PARENT_BATCH="${PARENT_BATCH:-512}"
 ENDGAME_4PLY="${ENDGAME_4PLY:-7}"
 PRESERVE_OPP_LEAVE="${PRESERVE_OPP_LEAVE:-0}"
 CANDIDATE_MODE="${CANDIDATE_MODE:-neural_plus_explore}"
+RANK_MODE="${RANK_MODE:-hybrid}"
 COMPILE="${COMPILE:-1}"
 CHUNK_SIZE="${CHUNK_SIZE:-262144}"
 PYTHON="${PYTHON:-.venv/bin/python}"
@@ -66,7 +67,7 @@ for ((w = 0; w < TOTAL_WORKERS; w++)); do
     --num-threads "$THREADS_PER_WORKER" \
     --chunk-size "$CHUNK_SIZE" \
     --shard-size 50000 \
-    --rank-mode hybrid --hybrid-bag-threshold 21 \
+    --rank-mode "$RANK_MODE" --hybrid-bag-threshold 21 \
     --endgame-4ply-bag-thresh "$ENDGAME_4PLY" \
     --candidate-mode "$CANDIDATE_MODE" \
     ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \

@@ -45,9 +45,10 @@ class SearchConfig:
     worlds_r1: int = 16
     halve_m2: int = 0
     worlds_r2: int = 0
-    leaf_mode: str = "q_ply2"  # "q_ply2" or "as_ply2" (even-ply leaves preserve mover's leave!)
+    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", or "as_ply2" (even-ply leaves preserve mover's leave!)
     opp_as_k: int = 4  # top-K ply-2 mover moves scored by AS in "as_ply2" mode
     late_bag_thresh: int = 7
+    late_worlds_cap: int = 0  # if >0, cap R1/R2 on bag <= late_bag_thresh to control p95 latency
     late_max_plies: int = 20
     prior_tau_wp: float = 0.045
     se_floor_wp: float = 0.005
@@ -62,6 +63,8 @@ class SearchConfig:
     eg_margin: int = 100
     eg_min_depth: int = 2
     late_eg_solve: bool = False
+    late_eg_soft_sec: float = 0.008
+    late_eg_hard_sec: float = 0.025
     num_threads: int = 4
     seed: int = 20261212
 
@@ -75,7 +78,7 @@ class OnlineASSearchPolicy:
         as_policy: AfterStateRerankerPolicy,
         cfg: SearchConfig,
     ) -> None:
-        if cfg.leaf_mode not in ("q_ply2", "as_ply2", "as_ply1"):
+        if cfg.leaf_mode not in ("q_ply2", "q_ply4", "as_ply2", "as_ply1"):
             raise ValueError(f"Unsupported leaf_mode: {cfg.leaf_mode!r}")
         self.ctx = ctx
         self.as_policy = as_policy
@@ -183,26 +186,51 @@ class OnlineASSearchPolicy:
             if np.any(live1):
                 if is_late:
                     # Late game (bag <= late_bag_thresh): roll out live worlds to terminal with fast Q
-                    # (and optional exact bag==0 first_win solve in deep BestBot tier).
-                    obs_cur, csr_cur, live_cur = obs1, csr1, live1
+                    # (and optional 1-shot exact bag==0 first_win solve in deep BestBot tier).
+                    obs_cur, csr_cur, live_cur = obs1, csr1, live1.copy()
                     for _ply in range(self.cfg.late_max_plies):
                         if not np.any(live_cur):
                             break
                         acts_cur = np.full((S,), -1, dtype=np.int32)
-                        need_q = live_cur
+                        need_q = live_cur.copy()
                         if self.cfg.late_eg_solve:
                             eg_m = live_cur & (obs_cur.bag_size == 0)
                             if np.any(eg_m):
-                                eb_i, _, eb_d = self._sim_vec.solve_endgame(
+                                eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
                                     env_mask=eg_m.astype(np.uint8),
-                                    soft_time_limit=0.004,
-                                    hard_time_limit=0.012,
+                                    soft_time_limit=self.cfg.late_eg_soft_sec,
+                                    hard_time_limit=self.cfg.late_eg_hard_sec,
                                     first_win=True,
                                 )
-                                solved = eg_m & (eb_i >= 0) & (eb_d >= 2)
-                                if np.any(solved):
-                                    acts_cur[solved] = eb_i[solved]
-                                    need_q = live_cur & (~solved)
+                                for b_i in np.flatnonzero(eg_m):
+                                    bi = int(b_i)
+                                    if int(eb_i[bi]) < 0:
+                                        continue
+                                    n_r0 = int(obs_cur.my_rack[bi].sum())
+                                    n_r1 = int(obs_cur.opp_rack_size[bi])
+                                    eff_pl = min(24, n_r0 + n_r1 + 5)
+                                    if int(eb_d[bi]) >= eff_pl:
+                                        # Proven exact win/draw/loss via 1-shot first_win solve (pure-rules PEG!)
+                                        fin_mover_sp = (
+                                            int(obs_cur.my_score[bi])
+                                            - int(obs_cur.opp_score[bi])
+                                            + int(eb_sp[bi])
+                                        )
+                                        root_sp = (
+                                            fin_mover_sp
+                                            if int(obs_cur.player_on_turn[bi]) == root_mover
+                                            else -fin_mover_sp
+                                        )
+                                        wp_chunk[bi] = (
+                                            1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
+                                        )
+                                        live_cur[bi] = False
+                                        need_q[bi] = False
+                                    elif int(eb_d[bi]) >= 2:
+                                        acts_cur[bi] = int(eb_i[bi])
+                                        need_q[bi] = False
+                        if not np.any(live_cur):
+                            break
                         if np.any(need_q):
                             q_acts = self.q_policy(obs_cur, csr_cur, need_q)
                             acts_cur[need_q] = q_acts[need_q]
@@ -260,22 +288,30 @@ class OnlineASSearchPolicy:
                             best_opp_wp = float(np.max(opp_wp[row_i, :nc_i]))
                             wp_chunk[env_i] = 1.0 - best_opp_wp
                 else:
-                    # q_ply2: opponent plays Q best reply, root evaluates ply-2 with Q
-                    opp_acts = self.q_policy(obs1, csr1, live1)
-                    obs2, csr2 = self._sim_vec.step_obs_gen_csr(
-                        move_indices=opp_acts,
-                        auto_reply_policy=Policy.NONE,
-                        env_mask=live1.astype(np.uint8),
-                        sort_by_equity=False,
-                        sort_moves=False,
-                    )
-                    term2 = live1 & (obs2.game_over == 1)
-                    live2 = live1 & (obs2.game_over == 0)
-                    _terminal_wp_for_mask(term2, wp_chunk)
-                    if np.any(live2):
-                        _, wdl2, _ = self.q_policy.best_move_values(obs2, csr2, live2)
-                        l2_idx = np.flatnonzero(live2)
-                        wp_chunk[l2_idx] = wdl2[l2_idx, 2] + 0.5 * wdl2[l2_idx, 1]
+                    # Even-ply Q rollouts ("q_ply2" = 1 step, "q_ply4" = 3 steps):
+                    # evaluates from root's perspective with refilled rack (preserves leave & bingos!).
+                    n_roll_steps = 3 if self.cfg.leaf_mode == "q_ply4" else 1
+                    obs_c, csr_c, live_c = obs1, csr1, live1.copy()
+                    for _step in range(n_roll_steps):
+                        if not np.any(live_c):
+                            break
+                        acts_c = self.q_policy(obs_c, csr_c, live_c)
+                        obs_c, csr_c = self._sim_vec.step_obs_gen_csr(
+                            move_indices=acts_c,
+                            auto_reply_policy=Policy.NONE,
+                            env_mask=live_c.astype(np.uint8),
+                            sort_by_equity=False,
+                            sort_moves=False,
+                        )
+                        term_now = live_c & (obs_c.game_over == 1)
+                        _terminal_wp_for_mask(term_now, wp_chunk)
+                        live_c = live_c & (obs_c.game_over == 0)
+                    if np.any(live_c):
+                        _, wdl_l, _ = self.q_policy.best_move_values(obs_c, csr_c, live_c)
+                        l_idx = np.flatnonzero(live_c)
+                        wp_mover = wdl_l[l_idx, 2] + 0.5 * wdl_l[l_idx, 1]
+                        same_side = obs_c.player_on_turn[l_idx] == root_mover
+                        wp_chunk[l_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
 
             out_wp[m_ids, w_ids] = wp_chunk
 
@@ -302,7 +338,8 @@ class OnlineASSearchPolicy:
             if deterministic_world:
                 s2 = se_floor2
             elif R > 1:
-                s2 = max(float(diffs.var(ddof=1)) / R, se_floor2)
+                # 1/R variance floor prevents small-R zero-variance collapse on discrete 0/0.5/1 outcomes
+                s2 = max(float(diffs.var(ddof=1)) / R, 0.01 / R, se_floor2)
             else:
                 s2 = max(0.04, se_floor2)
             w_emp = tau2 / (tau2 + s2)
@@ -399,7 +436,10 @@ class OnlineASSearchPolicy:
         root_mover = int(obs.player_on_turn[0])
 
         rng = np.random.default_rng(det_seed) if det_seed is not None else self._rng
+        is_late_root = (bag_sz > 0) and (bag_sz <= self.cfg.late_bag_thresh)
         R1 = 1 if bag_sz == 0 else int(self.cfg.worlds_r1)
+        if is_late_root and self.cfg.late_worlds_cap > 0:
+            R1 = min(R1, int(self.cfg.late_worlds_cap))
         seeds_r1 = rng.integers(1, (1 << 63) - 1, size=R1, dtype=np.uint64)
 
         self.searched_moves += 1
@@ -424,7 +464,10 @@ class OnlineASSearchPolicy:
             top_sub = [0] + [i for i in top_sub if i != 0]
             sub_idx = np.asarray(top_sub, dtype=np.int32)
 
-            seeds_r2 = rng.integers(1, (1 << 63) - 1, size=int(self.cfg.worlds_r2), dtype=np.uint64)
+            R2 = int(self.cfg.worlds_r2)
+            if is_late_root and self.cfg.late_worlds_cap > 0:
+                R2 = min(R2, int(self.cfg.late_worlds_cap))
+            seeds_r2 = rng.integers(1, (1 << 63) - 1, size=R2, dtype=np.uint64)
             wp_r2 = self._eval_worlds_for_cands(
                 parent_vec, root_mover, bag_sz, c_loc_m[sub_idx], seeds_r2
             )
