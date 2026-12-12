@@ -1,5 +1,7 @@
 # ZeroBerry 8×H100 Self-Contained Execution Runbook
 
+> **Status: COMPLETED (2026-12-12).** Kept as an operational/historical reference (bootstrap, Dropbox sync, multi-GPU CRN launch). See [notes/h100-sprint-report.md](notes/h100-sprint-report.md) for Rung 4 results, [notes/README.md](notes/README.md) for the chronological index, and [notes/roadmap.md](notes/roadmap.md) for the active Rung 5 plan.
+
 **For the agent resuming on the 8×H100 VM:** Everything you need to pick up cleanly from the DGX Spark phase, execute the Astra-upgraded 8×H100 sprint, and safely exfiltrate all artifacts before VM shutdown is in this repo (`AGENTS.md`, `notes/h100-scaling-readiness.md`, `notes/astra-6.3-audit.md`, `runs/index.jsonl`, and this runbook).
 
 ---

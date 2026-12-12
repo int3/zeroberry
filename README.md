@@ -2,13 +2,16 @@
 
 **Zero-prior self-play crossword board-game AI + concept-emergence study.**
 
-ZeroBerry trains a single-forward-pass `ZeroBerryQNet` Transformer from scratch using **only game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, zero hand-crafted strategy features, and a permutation-invariant `Q(s, a)` head verified by unit test.
+ZeroBerry trains neural crossword board-game models (`ZeroBerryQNet` single-pass, `ZeroBerry-AS` post-move after-state evaluator, and zero-prior CRN search) from scratch using **only game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, zero hand-crafted strategy features, and permutation-invariant move scoring verified by unit tests.
 
-Built on an NVIDIA DGX Spark (GB10 GPU, 20 Arm64 Grace cores, 128 GB unified memory) on top of [MAGPIE](https://github.com/jvc56/MAGPIE) via a zero-copy C wrapper (`build/libmagpie_rl.so`).
+Built across NVIDIA DGX Spark (GB10) and 8×H100 nodes on top of [MAGPIE](https://github.com/jvc56/MAGPIE) via a zero-copy C wrapper (`build/libmagpie_rl.so`).
+
+- **Chronological project log & notes index:** [notes/README.md](notes/README.md)
+- **Active Rung 5 weekend roadmap (beating `macondo-tf` & Macondo sim bots):** [notes/roadmap.md](notes/roadmap.md)
 
 ---
 
-## Results (Strictly Zero-Prior, Single Forward Pass)
+## Results (Strictly Zero-Prior, Zero Search)
 
 All evaluations use paired seeds (`scripts/eval_paired.py`) against Classic HastyBot (KLV2 static equity, without PAT/pegadjust/poolshift) on NWL23. `TEST_SEED=42` (10,000 paired seeds = 20,000 games) is strictly held out for milestone evaluations only.
 
@@ -25,7 +28,7 @@ All evaluations use paired seeds (`scripts/eval_paired.py`) against Classic Hast
 | Rung 4 Gen 5 Single-Pass (`h100-r4-gen5-1.78M-asdistill`) | `1.78M` | **`56.16% (+10.13)`** | **`55.43% ± 0.55% (+10.05 ± 0.95)`** | 8×H100 Gen 3–5 (`6M` CRN states) + sq-tile interaction + noiseless AS→Q distill (`425 g/s`, `72.35%` vs Greedy, **`52.80% / +10.1σ` H2H vs Spark Gen 2**) |
 | Rung 4 Gen 5 After-State (`h100-r4-gen5-as-6L256`, 2-stage top-12) | `4.50M` (+ `1.78M` prop) | **`57.12% (+11.32)`** | **`57.16% ± 0.55% (+11.35 ± 0.95)`** | Zero-prior `ZeroBerry-AS` post-move Transformer (exact post-move board/cross-checks/anchors, zero search, `113 g/s`, `72.25%` vs Greedy, **`51.20% / +4.4σ` H2H vs single-pass**) |
 
-See [runs/index.jsonl](runs/index.jsonl) for the full 37-run ledger, [notes/h100-sprint-report.md](notes/h100-sprint-report.md) for the 8×H100 sprint report, [notes/beating-hastybot-log.md](notes/beating-hastybot-log.md) for the Spark experimental narrative, and [notes/astra-6.3-audit.md](notes/astra-6.3-audit.md) for the pre-H100 architecture audit.
+See [notes/README.md](notes/README.md) for the full chronological timeline & notes index, [notes/roadmap.md](notes/roadmap.md) for the active Rung 5 weekend plan, [runs/index.jsonl](runs/index.jsonl) for the full 37-run ledger, [notes/h100-sprint-report.md](notes/h100-sprint-report.md) for the 8×H100 sprint report, and [notes/astra-6.3-audit.md](notes/astra-6.3-audit.md) for the pre-H100 architecture audit.
 
 ---
 
@@ -71,7 +74,7 @@ ZeroBerry/
 │   └── gpu_lock.sh                 # flock guard for single-GPU hosts
 ├── runs/                           # Append-only experiment ledger, configs, metrics, evals & notes
 ├── notes/                          # Deep dives (Rung 0 report, experiment log, H100 scaling report)
-├── tests/                          # 43 unit tests (C ABI, CSR parity, zero-prior, CRN & afterstate invariants)
+├── tests/                          # 47 unit tests (C ABI, CSR parity, zero-prior, CRN, afterstate & Macondo bridge)
 └── third_party/
     └── MAGPIE/                     # Gitignored; created by scripts/setup_magpie.sh
 ```
@@ -84,7 +87,7 @@ ZeroBerry/
 ```bash
 ./scripts/bootstrap_h100.sh
 ```
-This creates `.venv`, installs CUDA PyTorch + `zeroberry[dev,train,web]`, builds pinned MAGPIE (`b94dae9`, `NWL23.wmp`, `libmagpie_core.a`) and `build/libmagpie_rl.so`, checks GPU visibility, and runs all 38 CPU unit tests.
+This creates `.venv`, installs CUDA PyTorch + `zeroberry[dev,train,web]`, builds pinned MAGPIE (`b94dae9`, `NWL23.wmp`, `libmagpie_core.a`) and `build/libmagpie_rl.so`, checks GPU visibility, and runs all 47 CPU unit tests.
 
 ### Manual Setup (CPU-only or Custom PyTorch)
 ```bash
@@ -98,7 +101,7 @@ uv pip install --python .venv/bin/python -e ".[dev,train,web]"
 # 3. Build libmagpie_rl.so
 make all
 
-# 4. Run full unit-test suite (38 tests)
+# 4. Run full unit-test suite (47 tests)
 CUDA_VISIBLE_DEVICES="" .venv/bin/pytest -q
 
 # 5. Launch local experiment dashboard on :8000

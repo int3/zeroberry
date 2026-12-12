@@ -1,0 +1,59 @@
+{
+  "git_sha": "5348f24",
+  "split": "val",
+  "base_seed": 100000,
+  "pairs": 2000,
+  "games": 4000,
+  "elapsed_sec": 64.56,
+  "games_per_sec": 61.96,
+  "agent": "artifacts/checkpoints/h100-r4-gen4-1.78M-asdistill/ckpt_best.pt",
+  "as_checkpoint": "artifacts/checkpoints/h100-r4-gen5-as-6L256/ckpt_best.pt",
+  "as_top_k": 12,
+  "macondo_bot": "macondo-tf-selfplay",
+  "macondo_spec": {
+    "kind": "ml",
+    "model": "macondo-tf-selfplay",
+    "ml_candidates": 50,
+    "quick_eg_plies": 0,
+    "quick_eg_margin": 60,
+    "sim_depth": 2,
+    "sim_candidates": 50,
+    "sim_iterations": 0,
+    "sim_cap": 1000,
+    "sim_bestcap": 10000,
+    "sim_stopcondition": "99",
+    "sim_no_eg_leaves": false,
+    "movetime_ms": 0,
+    "infer_budget": 200,
+    "threads": 1,
+    "triton_url": "http://127.0.0.1:8095",
+    "lexicon": "NWL23"
+  },
+  "win_rate": 0.495625,
+  "win_rate_ci95": 0.011743492431757574,
+  "win_rate_z": -0.7301916401641236,
+  "spread": 1.68225,
+  "spread_ci95": 2.0284019431141758,
+  "spread_z": 1.6255210221983132,
+  "agent_mean_score": 425.13425,
+  "macondo_mean_score": 423.452,
+  "agent_bingo_rate": 0.16073324079366375,
+  "macondo_bingo_rate": 0.1622009177318912,
+  "agent_exchange_rate": 0.026639176941291746,
+  "macondo_exchange_rate": 0.017596689609963946,
+  "agent_ms_per_move": {
+    "mean": 18.083339186570733,
+    "p50": 16.273059005470714,
+    "p95": 21.749713649478508
+  },
+  "agent_policy_ms_per_move": {
+    "mean": 17.577807346988223,
+    "p50": 15.847060996748041,
+    "p95": 20.796521995362127
+  },
+  "macondo_ms_per_move": {
+    "mean": 11.069046600180942,
+    "p50": 11.637019502813928,
+    "p95": 16.07698624684417
+  }
+}
