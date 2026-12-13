@@ -16,6 +16,8 @@ from zeroberry.models.policy import NeuralQPolicy
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Generate 2-ply CRN multi-move distillation shards.")
     p.add_argument("--checkpoint", required=True, help="Zero-prior Q checkpoint for 2-ply CRN.")
+    p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint for double-estimator AS ply-2/4 leaf & broad root proposals.")
+    p.add_argument("--as-prop-k", type=int, default=48, help="Q proposal width scored by AS in candidate-mode=as_broad.")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--gen", type=int, required=True)
     p.add_argument("--worker", type=int, default=0)
@@ -38,7 +40,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--endgame-bag-thresh", type=int, default=10)
     p.add_argument("--endgame-4ply-bag-thresh", type=int, default=-1, help="Extend CRN rollouts to 4 plies whenever root bag_size <= this threshold (e.g. 7).")
     p.add_argument("--preserve-opp-leave", action="store_true", help="Offline self-play only: preserve opponent's real kept leave during CRN resampling (only resample random refill + bag).")
-    p.add_argument("--candidate-mode", choices=["neural_topk", "neural_plus_explore", "legacy_reserved"], default="neural_plus_explore", help="Root candidate selection mode (default: neural_plus_explore).")
+    p.add_argument("--candidate-mode", choices=["neural_topk", "neural_plus_explore", "legacy_reserved", "as_broad"], default="neural_plus_explore", help="Root candidate selection mode (default: neural_plus_explore).")
     p.add_argument("--log-every", type=int, default=5_000)
     p.add_argument("--device", default="cuda")
     p.add_argument("--no-bf16", action="store_true")
@@ -82,34 +84,73 @@ def main(argv: list[str] | None = None) -> int:
         if args.compile:
             actor_pol._encode_fn = sim_pol._encode_fn
             actor_pol._score_chunk_fn = sim_pol._score_chunk_fn
-        with CRN2PlyEvaluator(
-            ctx=ctx,
-            policy=sim_pol,
-            top_k=args.top_k,
-            num_worlds=args.num_worlds,
-            sim_batch_size=args.sim_batch_size,
-            num_threads=args.num_threads,
-            seed=seed + 47,
-            candidate_mode=args.candidate_mode,
-            endgame_4ply_bag_thresh=args.endgame_4ply_bag_thresh,
-            preserve_opp_leave=args.preserve_opp_leave,
-        ) as crn_eval:
-            summary = generate_sim_distill_data(
-                ctx=ctx,
-                actor_policy=actor_pol,
-                crn_eval=crn_eval,
-                out_dir=Path(args.out_dir),
-                target_states=args.states,
-                gen=args.gen,
-                worker=args.worker,
-                parent_batch_size=args.parent_batch_size,
-                num_threads=args.num_threads,
-                shard_size=args.shard_size,
-                p_sample_midgame=args.p_midgame,
-                p_sample_endgame=args.p_endgame,
-                endgame_bag_thresh=args.endgame_bag_thresh,
-                log_every_states=args.log_every,
+
+        as_leaf_pol = None
+        if args.as_checkpoint is not None:
+            import torch
+            from zeroberry.models.afterstate import (
+                AfterStateRerankerPolicy,
+                AfterstateModelConfig,
+                ZeroBerryASNet,
             )
+            from zeroberry.models.qnet import encode_bonus_types
+
+            payload = torch.load(str(args.as_checkpoint), map_location="cpu", weights_only=False)
+            as_cfg = AfterstateModelConfig.from_dict(payload["model_config"])
+            as_model = ZeroBerryASNet(
+                config=as_cfg,
+                bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
+                tile_counts=ctx.tile_counts,
+                tile_scores=ctx.tile_scores,
+            )
+            as_model.load_state_dict(payload["model_state_dict"])
+            as_leaf_pol = AfterStateRerankerPolicy(
+                ctx=ctx,
+                proposal_policy=sim_pol,
+                as_model=as_model,
+                top_k=max(args.top_k, args.as_prop_k),
+                num_threads=args.num_threads,
+                device=args.device,
+                use_bf16=not args.no_bf16,
+                rank_mode=args.rank_mode,
+                hybrid_bag_threshold=args.hybrid_bag_threshold,
+                seed=seed + 71,
+                compile_as=args.compile,
+            )
+        try:
+            with CRN2PlyEvaluator(
+                ctx=ctx,
+                policy=sim_pol,
+                top_k=args.top_k,
+                num_worlds=args.num_worlds,
+                sim_batch_size=args.sim_batch_size,
+                num_threads=args.num_threads,
+                seed=seed + 47,
+                candidate_mode=args.candidate_mode,
+                endgame_4ply_bag_thresh=args.endgame_4ply_bag_thresh,
+                preserve_opp_leave=args.preserve_opp_leave,
+                as_leaf_policy=as_leaf_pol,
+                as_prop_k=args.as_prop_k,
+            ) as crn_eval:
+                summary = generate_sim_distill_data(
+                    ctx=ctx,
+                    actor_policy=actor_pol,
+                    crn_eval=crn_eval,
+                    out_dir=Path(args.out_dir),
+                    target_states=args.states,
+                    gen=args.gen,
+                    worker=args.worker,
+                    parent_batch_size=args.parent_batch_size,
+                    num_threads=args.num_threads,
+                    shard_size=args.shard_size,
+                    p_sample_midgame=args.p_midgame,
+                    p_sample_endgame=args.p_endgame,
+                    endgame_bag_thresh=args.endgame_bag_thresh,
+                    log_every_states=args.log_every,
+                )
+        finally:
+            if as_leaf_pol is not None:
+                as_leaf_pol.close()
     print(
         f"Done: {summary.num_states:,} states ({summary.states_per_sec:.1f} states/s, "
         f"bag<=7={summary.frac_bag_le7*100:.1f}%, bag==0={summary.frac_bag_eq0*100:.1f}%, "

@@ -206,6 +206,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 worlds_r1=int(cfg["search_r1"]),
                 halve_m2=int(cfg["search_halve_m2"]),
                 worlds_r2=int(cfg["search_r2"]),
+                halve_m3=int(cfg["search_halve_m3"]),
+                worlds_r3=int(cfg["search_r3"]),
                 leaf_mode=str(cfg["search_leaf_mode"]),
                 stage1_leaf_mode=str(cfg["search_stage1_leaf_mode"]),
                 opp_as_k=int(cfg["search_opp_as_k"]),
@@ -338,7 +340,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                             if is_agent:
                                 t0 = time.perf_counter()
                                 if search_ctx is not None:
-                                    det_s = ((seed * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
+                                    # Independent reproducible search RNG stream (never hashes the deal seed)
+                                    det_s = (0x5A42A6E7 ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
                                     move_local = search_ctx.choose_move(vec, obs, csr, det_seed=max(1, det_s))
                                     if device.startswith("cuda"):
                                         import torch
@@ -392,7 +395,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                 )
                                 spread_now = int(obs.my_score[0]) - int(obs.opp_score[0])
                                 bag_sz = int(obs.bag_size[0])
-                                det_sim_seed = ((seed * 1000003) ^ (start_seat * 9176) ^ (ply * 7919)) & 0x7FFFFFFF
+                                det_sim_seed = (0x4D41434F ^ (p_idx * 1000003) ^ (start_seat * 9176) ^ (ply * 7919)) & 0x7FFFFFFF
                                 siu_mv, dt_ms = mac.choose_move(
                                     cgp,
                                     spread_now=spread_now,
@@ -536,6 +539,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-r1", type=int, default=16, help="Stage 2a CRN shared worlds R1.")
     p.add_argument("--search-halve-m2", type=int, default=0, help="Stage 2b sequential halving contenders M2 (0=off).")
     p.add_argument("--search-r2", type=int, default=0, help="Stage 2b additional shared worlds R2.")
+    p.add_argument("--search-halve-m3", type=int, default=0, help="Stage 2c final shootout contenders M3 (0=off).")
+    p.add_argument("--search-r3", type=int, default=0, help="Stage 2c additional shared worlds R3.")
     p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply1"], default="q_ply2")
     p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply1"], default="")
     p.add_argument("--search-opp-as-k", type=int, default=4, help="Opponent Q proposals scored by AS in as_ply1 mode.")
@@ -640,6 +645,8 @@ def main(argv: list[str] | None = None) -> int:
                 "search_r1": args.search_r1,
                 "search_halve_m2": args.search_halve_m2,
                 "search_r2": args.search_r2,
+                "search_halve_m3": args.search_halve_m3,
+                "search_r3": args.search_r3,
                 "search_leaf_mode": args.search_leaf_mode,
                 "search_stage1_leaf_mode": args.search_stage1_leaf_mode,
                 "search_opp_as_k": args.search_opp_as_k,

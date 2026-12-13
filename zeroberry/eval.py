@@ -434,18 +434,13 @@ def evaluate_python_policy_paired(
         seed_arr = np.ascontiguousarray(seeds, dtype=np.uint64)
         num_pairs = int(seed_arr.shape[0])
 
-    # Build the 2*num_pairs game schedule:
-    #   even index 2*i:   seed[i], starting_player=0 (agent moves first)
-    #   odd  index 2*i+1: seed[i], starting_player=1 (opponent moves first)
-    total_games = num_pairs * 2
-    game_seeds = np.repeat(seed_arr, 2)
-    game_starts = np.tile(np.array([0, 1], dtype=np.int32), num_pairs)
-
-    p0_scores = np.zeros((total_games,), dtype=np.int32)
-    p1_scores = np.zeros((total_games,), dtype=np.int32)
+    # Schedule starting_player=0 legs and starting_player=1 legs in separate passes so
+    # paired opposite-seat racks from the same deal never coexist in the same batch.
+    p0_scores = np.zeros((num_pairs, 2), dtype=np.int32)
+    p1_scores = np.zeros((num_pairs, 2), dtype=np.int32)
     total_turns = 0
 
-    eff_batch = min(batch_size, total_games)
+    eff_batch = min(batch_size, num_pairs)
     t0 = time.perf_counter()
 
     with VecGameEnv(
@@ -455,54 +450,53 @@ def evaluate_python_policy_paired(
         max_moves=max_moves,
         include_diagnostics=include_diagnostics,
     ) as vec:
-        for offset in range(0, total_games, eff_batch):
-            chunk = min(eff_batch, total_games - offset)
-            active = np.zeros((eff_batch,), dtype=np.uint8)
-            active[:chunk] = 1
+        for start_p in (0, 1):
+            for offset in range(0, num_pairs, eff_batch):
+                chunk = min(eff_batch, num_pairs - offset)
+                active = np.zeros((eff_batch,), dtype=np.uint8)
+                active[:chunk] = 1
 
-            chunk_seeds = np.zeros((eff_batch,), dtype=np.uint64)
-            chunk_starts = np.zeros((eff_batch,), dtype=np.int32)
-            chunk_seeds[:chunk] = game_seeds[offset : offset + chunk]
-            chunk_starts[:chunk] = game_starts[offset : offset + chunk]
+                chunk_seeds = np.zeros((eff_batch,), dtype=np.uint64)
+                chunk_starts = np.full((eff_batch,), start_p, dtype=np.int32)
+                chunk_seeds[:chunk] = seed_arr[offset : offset + chunk]
 
-            vec.reset_paired(chunk_seeds, chunk_starts, env_mask=active)
+                vec.reset_paired(chunk_seeds, chunk_starts, env_mask=active)
 
-            # For games where opponent starts (starting_player == 1), let opponent take opening turn
-            opp_first_mask = (chunk_starts == 1).astype(np.uint8) & active
-            if np.any(opp_first_mask):
-                vec.play_policy(opponent_policy, env_mask=opp_first_mask)
+                # For games where opponent starts (starting_player == 1), let opponent take opening turn
+                if start_p == 1:
+                    vec.play_policy(opponent_policy, env_mask=active)
 
-            obs, moves, num_moves = vec.observe_and_gen(
-                env_mask=active,
-                sort_by_equity=sort_by_equity,
-                sort_moves=sort_moves,
-            )
-
-            while True:
-                live = (active == 1) & (obs.game_over == 0)
-                if not np.any(live):
-                    break
-                actions = np.full((eff_batch,), -1, dtype=np.int32)
-                chosen = np.asarray(policy_fn(obs, moves, num_moves, live), dtype=np.int32)
-                actions[live] = chosen[live]
-
-                obs, moves, num_moves = vec.step_obs_gen(
-                    move_indices=actions,
-                    auto_reply_policy=opponent_policy,
-                    env_mask=live.astype(np.uint8),
+                obs, moves, num_moves = vec.observe_and_gen(
+                    env_mask=active,
                     sort_by_equity=sort_by_equity,
                     sort_moves=sort_moves,
                 )
 
-            s0, s1 = vec.get_scores()
-            p0_scores[offset : offset + chunk] = s0[:chunk]
-            p1_scores[offset : offset + chunk] = s1[:chunk]
-            total_turns += int(obs.turn_number[:chunk].sum())
+                while True:
+                    live = (active == 1) & (obs.game_over == 0)
+                    if not np.any(live):
+                        break
+                    actions = np.full((eff_batch,), -1, dtype=np.int32)
+                    chosen = np.asarray(policy_fn(obs, moves, num_moves, live), dtype=np.int32)
+                    actions[live] = chosen[live]
+
+                    obs, moves, num_moves = vec.step_obs_gen(
+                        move_indices=actions,
+                        auto_reply_policy=opponent_policy,
+                        env_mask=live.astype(np.uint8),
+                        sort_by_equity=sort_by_equity,
+                        sort_moves=sort_moves,
+                    )
+
+                s0, s1 = vec.get_scores()
+                p0_scores[offset : offset + chunk, start_p] = s0[:chunk]
+                p1_scores[offset : offset + chunk, start_p] = s1[:chunk]
+                total_turns += int(obs.turn_number[:chunk].sum())
 
     elapsed = time.perf_counter() - t0
     return summarize_paired_scores(
-        p0_scores,
-        p1_scores,
+        p0_scores.reshape(-1),
+        p1_scores.reshape(-1),
         total_turns=total_turns,
         elapsed_sec=elapsed,
         keep_scores=return_scores,
@@ -537,16 +531,14 @@ def evaluate_python_policy_paired_csr(
         seed_arr = np.ascontiguousarray(seeds, dtype=np.uint64)
         num_pairs = int(seed_arr.shape[0])
 
-    total_games = num_pairs * 2
-    game_seeds = np.repeat(seed_arr, 2)
-    game_starts = np.tile(np.array([0, 1], dtype=np.int32), num_pairs)
-
-    p0_scores = np.zeros((total_games,), dtype=np.int32)
-    p1_scores = np.zeros((total_games,), dtype=np.int32)
+    # Schedule starting_player=0 legs and starting_player=1 legs in separate passes so
+    # paired opposite-seat racks from the same deal never coexist in the same batch.
+    p0_scores = np.zeros((num_pairs, 2), dtype=np.int32)
+    p1_scores = np.zeros((num_pairs, 2), dtype=np.int32)
     total_turns = 0
     beh = _BehaviorAccumulator()
 
-    eff_batch = min(batch_size, total_games)
+    eff_batch = min(batch_size, num_pairs)
     t0 = time.perf_counter()
 
     with VecGameEnv(
@@ -555,60 +547,59 @@ def evaluate_python_policy_paired_csr(
         num_threads=num_threads,
         include_diagnostics=include_diagnostics,
     ) as vec:
-        for offset in range(0, total_games, eff_batch):
-            chunk = min(eff_batch, total_games - offset)
-            active = np.zeros((eff_batch,), dtype=np.uint8)
-            active[:chunk] = 1
+        for start_p in (0, 1):
+            for offset in range(0, num_pairs, eff_batch):
+                chunk = min(eff_batch, num_pairs - offset)
+                active = np.zeros((eff_batch,), dtype=np.uint8)
+                active[:chunk] = 1
 
-            chunk_seeds = np.zeros((eff_batch,), dtype=np.uint64)
-            chunk_starts = np.zeros((eff_batch,), dtype=np.int32)
-            chunk_seeds[:chunk] = game_seeds[offset : offset + chunk]
-            chunk_starts[:chunk] = game_starts[offset : offset + chunk]
+                chunk_seeds = np.zeros((eff_batch,), dtype=np.uint64)
+                chunk_starts = np.full((eff_batch,), start_p, dtype=np.int32)
+                chunk_seeds[:chunk] = seed_arr[offset : offset + chunk]
 
-            vec.reset_paired(chunk_seeds, chunk_starts, env_mask=active)
+                vec.reset_paired(chunk_seeds, chunk_starts, env_mask=active)
 
-            opp_first_mask = (chunk_starts == 1).astype(np.uint8) & active
-            if np.any(opp_first_mask):
-                vec.play_policy(opponent_policy, env_mask=opp_first_mask)
+                if start_p == 1:
+                    vec.play_policy(opponent_policy, env_mask=active)
 
-            obs, csr = vec.observe_and_gen_csr(
-                env_mask=active,
-                sort_by_equity=sort_by_equity,
-                sort_moves=sort_moves,
-            )
-
-            while True:
-                live = (active == 1) & (obs.game_over == 0)
-                if not np.any(live):
-                    break
-                actions = np.full((eff_batch,), -1, dtype=np.int32)
-                chosen = np.asarray(policy_fn(obs, csr, live), dtype=np.int32)
-                if chosen.shape != (eff_batch,):
-                    raise ValueError(f"policy_fn returned shape {chosen.shape}, expected ({eff_batch},)")
-                live_choices = chosen[live]
-                live_counts = csr.num_moves[live]
-                if np.any(live_choices < 0) or np.any(live_choices >= live_counts):
-                    raise ValueError("policy_fn returned out-of-range move index for a live env")
-                actions[live] = live_choices
-                beh.update_csr(csr, actions, live)
-
-                obs, csr = vec.step_obs_gen_csr(
-                    move_indices=actions,
-                    auto_reply_policy=opponent_policy,
-                    env_mask=live.astype(np.uint8),
+                obs, csr = vec.observe_and_gen_csr(
+                    env_mask=active,
                     sort_by_equity=sort_by_equity,
                     sort_moves=sort_moves,
                 )
 
-            s0, s1 = vec.get_scores()
-            p0_scores[offset : offset + chunk] = s0[:chunk]
-            p1_scores[offset : offset + chunk] = s1[:chunk]
-            total_turns += int(obs.turn_number[:chunk].sum())
+                while True:
+                    live = (active == 1) & (obs.game_over == 0)
+                    if not np.any(live):
+                        break
+                    actions = np.full((eff_batch,), -1, dtype=np.int32)
+                    chosen = np.asarray(policy_fn(obs, csr, live), dtype=np.int32)
+                    if chosen.shape != (eff_batch,):
+                        raise ValueError(f"policy_fn returned shape {chosen.shape}, expected ({eff_batch},)")
+                    live_choices = chosen[live]
+                    live_counts = csr.num_moves[live]
+                    if np.any(live_choices < 0) or np.any(live_choices >= live_counts):
+                        raise ValueError("policy_fn returned out-of-range move index for a live env")
+                    actions[live] = live_choices
+                    beh.update_csr(csr, actions, live)
+
+                    obs, csr = vec.step_obs_gen_csr(
+                        move_indices=actions,
+                        auto_reply_policy=opponent_policy,
+                        env_mask=live.astype(np.uint8),
+                        sort_by_equity=sort_by_equity,
+                        sort_moves=sort_moves,
+                    )
+
+                s0, s1 = vec.get_scores()
+                p0_scores[offset : offset + chunk, start_p] = s0[:chunk]
+                p1_scores[offset : offset + chunk, start_p] = s1[:chunk]
+                total_turns += int(obs.turn_number[:chunk].sum())
 
     elapsed = time.perf_counter() - t0
     return summarize_paired_scores(
-        p0_scores,
-        p1_scores,
+        p0_scores.reshape(-1),
+        p1_scores.reshape(-1),
         total_turns=total_turns,
         elapsed_sec=elapsed,
         keep_scores=return_scores,

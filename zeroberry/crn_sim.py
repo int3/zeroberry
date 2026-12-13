@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import torch
@@ -67,13 +68,21 @@ class CRN2PlyEvaluator:
         candidate_mode: str = "neural_topk",
         endgame_4ply_bag_thresh: int = -1,
         preserve_opp_leave: bool = False,
+        as_leaf_policy: Any = None,
+        as_prop_k: int = 48,
     ) -> None:
         if top_k < 1 or num_worlds < 1:
             raise ValueError("top_k and num_worlds must be >= 1")
         if include_greedy_and_exch is True and candidate_mode == "neural_topk":
             candidate_mode = "legacy_reserved"
-        if candidate_mode not in ("neural_topk", "neural_plus_explore", "legacy_reserved"):
+        if candidate_mode not in ("neural_topk", "neural_plus_explore", "legacy_reserved", "as_broad"):
             raise ValueError(f"Unsupported candidate_mode: {candidate_mode!r}")
+        if candidate_mode == "as_broad" and as_leaf_policy is None:
+            raise ValueError("candidate_mode='as_broad' requires as_leaf_policy")
+        if candidate_mode == "as_broad" and top_k < 6:
+            raise ValueError("candidate_mode='as_broad' requires top_k >= 6")
+        if as_prop_k < 1:
+            raise ValueError("as_prop_k must be >= 1")
         min_slots = top_k * num_worlds
         if sim_batch_size < min_slots:
             sim_batch_size = min_slots
@@ -86,6 +95,8 @@ class CRN2PlyEvaluator:
         self.include_greedy_and_exch = self.candidate_mode == "legacy_reserved"
         self.endgame_4ply_bag_thresh = int(endgame_4ply_bag_thresh)
         self.preserve_opp_leave = bool(preserve_opp_leave)
+        self.as_leaf_policy = as_leaf_policy
+        self.as_prop_k = int(as_prop_k)
         self._rng = np.random.default_rng(seed)
         self._sim_vec = VecGameEnv(
             ctx,
@@ -157,6 +168,16 @@ class CRN2PlyEvaluator:
             seg_starts = c_offs[:-1]
             seg_ends = c_offs[1:]
 
+        # Optional AS-broad root candidate scoring (scores Q's top as_prop_k with AS)
+        as_cand_loc: np.ndarray | None = None
+        as_num_cands: np.ndarray | None = None
+        if self.candidate_mode == "as_broad" and self.as_leaf_policy is not None and L > 0:
+            live_mask_l = np.zeros((parent_obs.board_tiles.shape[0],), dtype=bool)
+            live_mask_l[live_envs] = True
+            _, as_cand_loc, _, _, as_num_cands = self.as_leaf_policy.score_top_k(
+                parent_obs, parent_csr, live_mask_l, top_k=max(K, self.as_prop_k)
+            )
+
         for ci, env_i in enumerate(live_envs):
             lo = int(offsets[env_i])
             hi = int(offsets[env_i + 1])
@@ -165,9 +186,14 @@ class CRN2PlyEvaluator:
                 continue
             seg = scores_sel[int(seg_starts[ci]) : int(seg_ends[ci])]
             if n <= K:
-                order = np.argsort(-seg)
-                cand_local[ci, :n] = order.astype(np.int32)
-                num_cands[ci] = n
+                if self.candidate_mode == "as_broad" and as_cand_loc is not None and int(as_num_cands[ci]) > 0:
+                    nc_a = int(as_num_cands[ci])
+                    cand_local[ci, :nc_a] = as_cand_loc[ci, :nc_a]
+                    num_cands[ci] = nc_a
+                else:
+                    order = np.argsort(-seg)
+                    cand_local[ci, :n] = order.astype(np.int32)
+                    num_cands[ci] = n
                 continue
 
             # Top-K sorted descending by base_score
@@ -177,7 +203,57 @@ class CRN2PlyEvaluator:
             selected: list[int] = []
             used: set[int] = set()
 
-            if self.candidate_mode == "legacy_reserved" and K >= 3:
+            if self.candidate_mode == "as_broad" and as_cand_loc is not None and K >= 6:
+                # Broad zero-prior coverage: top (K-4) AS from Q top-48 + up to 2 Q-disagreement
+                # moves + best neural exchange + 1 lower-rank exploratory move.
+                nc_a = int(as_num_cands[ci])
+                as_row = as_cand_loc[ci, :nc_a]
+                n_as_core = K - 4
+                for idx in as_row[:n_as_core]:
+                    ii = int(idx)
+                    if ii >= 0 and ii not in used:
+                        selected.append(ii)
+                        used.add(ii)
+                q_added = 0
+                for idx in top_sorted:
+                    if q_added >= 2 or len(selected) >= K:
+                        break
+                    ii = int(idx)
+                    if ii not in used:
+                        selected.append(ii)
+                        used.add(ii)
+                        q_added += 1
+                if len(selected) < K:
+                    exch_local = np.flatnonzero(mtypes_all[lo:hi] == int(MoveType.EXCHANGE))
+                    if exch_local.size > 0:
+                        best_ex = int(exch_local[int(np.argmax(seg[exch_local]))])
+                        if best_ex not in used:
+                            selected.append(best_ex)
+                            used.add(best_ex)
+                if len(selected) < K:
+                    pool_k = min(n, max(48, K + 16))
+                    if pool_k > K:
+                        wide = np.argpartition(seg, n - pool_k)[n - pool_k :]
+                        pool = [int(i) for i in wide if int(i) not in used]
+                        if pool:
+                            pick = int(self._rng.choice(pool))
+                            selected.append(pick)
+                            used.add(pick)
+                for idx in as_row:
+                    if len(selected) >= K:
+                        break
+                    ii = int(idx)
+                    if ii >= 0 and ii not in used:
+                        selected.append(ii)
+                        used.add(ii)
+                for idx in top_sorted:
+                    if len(selected) >= K:
+                        break
+                    ii = int(idx)
+                    if ii not in used:
+                        selected.append(ii)
+                        used.add(ii)
+            elif self.candidate_mode == "legacy_reserved" and K >= 3:
                 # Legacy mode: reserve up to 2 slots (best legal exchange + highest raw-score play)
                 n_core = K - 2
                 for idx in top_sorted[:n_core]:
@@ -399,8 +475,15 @@ class CRN2PlyEvaluator:
                         e2_idx = np.flatnonzero(eval_2ply)
                         if not np.all(obs2.player_on_turn[e2_idx] == slot_mover[e2_idx]):
                             raise RuntimeError("Perspective mismatch at ply-2 leaf")
-                        leaf_sp[e2_idx] = sp2[e2_idx]
-                        leaf_wdl[e2_idx] = wdl2[e2_idx]
+                        if self.as_leaf_policy is not None:
+                            _, as_wdl2, as_sp2 = self.as_leaf_policy.score_selected_moves(
+                                obs2, csr2, eval_2ply, act2
+                            )
+                            leaf_sp[e2_idx] = as_sp2
+                            leaf_wdl[e2_idx] = as_wdl2
+                        else:
+                            leaf_sp[e2_idx] = sp2[e2_idx]
+                            leaf_wdl[e2_idx] = wdl2[e2_idx]
 
                     if np.any(step_4ply):
                         # Extend pre-endgame / endgame slots 2 more plies (Ply 3 mover -> Ply 4 opp -> leaf)
@@ -435,12 +518,19 @@ class CRN2PlyEvaluator:
                             _record_terminal(term4, leaf_sp, leaf_wdl, is_term)
 
                             if np.any(live4):
-                                _, wdl4, sp4 = self.policy.best_move_values(obs4, csr4, live4)
+                                act4, wdl4, sp4 = self.policy.best_move_values(obs4, csr4, live4)
                                 l4_idx = np.flatnonzero(live4)
                                 if not np.all(obs4.player_on_turn[l4_idx] == slot_mover[l4_idx]):
                                     raise RuntimeError("Perspective mismatch at ply-4 leaf")
-                                leaf_sp[l4_idx] = sp4[l4_idx]
-                                leaf_wdl[l4_idx] = wdl4[l4_idx]
+                                if self.as_leaf_policy is not None:
+                                    _, as_wdl4, as_sp4 = self.as_leaf_policy.score_selected_moves(
+                                        obs4, csr4, live4, act4
+                                    )
+                                    leaf_sp[l4_idx] = as_sp4
+                                    leaf_wdl[l4_idx] = as_wdl4
+                                else:
+                                    leaf_sp[l4_idx] = sp4[l4_idx]
+                                    leaf_wdl[l4_idx] = wdl4[l4_idx]
 
             # Vectorized scatter reduction into (ci, k) + exact within-world CRN diff moments
             ci_u = slot_ci[:n_used]
@@ -588,87 +678,86 @@ def evaluate_crn_2ply_paired(
     num_threads: int = 20,
 ) -> PairedEvalSummary:
     """Evaluate `CRN2PlyEvaluator` directly against a built-in C opponent using paired seeds."""
+    if crn_eval.preserve_opp_leave:
+        raise ValueError(
+            "evaluate_crn_2ply_paired forbids preserve_opp_leave=True (privileged offline teacher mode)"
+        )
     seeds = ctx.xoshiro_seeds(master_seed, num_pairs)
-    total_games = 2 * num_pairs
-    game_seeds = np.repeat(seeds, 2)
-    game_starts = np.tile(np.array([0, 1], dtype=np.int32), num_pairs)
-
-    p0_scores = np.zeros((total_games,), dtype=np.int32)
-    p1_scores = np.zeros((total_games,), dtype=np.int32)
+    # Schedule all starting_player=0 legs before starting_player=1 legs so paired opposite-seat
+    # racks from the same deal never coexist in the same batch.
+    p0_scores = np.zeros((num_pairs, 2), dtype=np.int32)
+    p1_scores = np.zeros((num_pairs, 2), dtype=np.int32)
     beh_acc = _BehaviorAccumulator()
 
-    eff_batch = min(int(parent_batch_size), total_games)
-    active = np.ones((eff_batch,), dtype=np.uint8)
-    slot_gid = np.arange(eff_batch, dtype=np.int64)
-    next_gid = eff_batch
-
+    eff_batch = min(int(parent_batch_size), num_pairs)
     t0 = time.perf_counter()
     with VecGameEnv(
         ctx, batch_size=eff_batch, num_threads=num_threads, include_diagnostics=False
     ) as parent_vec:
-        parent_vec.reset_paired(game_seeds[:eff_batch], game_starts[:eff_batch], env_mask=active)
-        opp_first = (game_starts[:eff_batch] == 1).astype(np.uint8)
-        if np.any(opp_first):
-            parent_vec.play_policy(opponent_policy, env_mask=opp_first)
-        obs, csr = parent_vec.observe_and_gen_csr(
-            env_mask=active, sort_by_equity=False, sort_moves=False
-        )
+        for start_p in (0, 1):
+            active = np.ones((eff_batch,), dtype=np.uint8)
+            slot_pid = np.arange(eff_batch, dtype=np.int64)
+            next_pid = eff_batch
+            init_starts = np.full((eff_batch,), start_p, dtype=np.int32)
 
-        while np.any(active):
-            live_bool = (active == 1) & (obs.game_over == 0)
-            actions = np.full((eff_batch,), -1, dtype=np.int32)
-            if np.any(live_bool):
-                res_batch = crn_eval.evaluate_batch(parent_vec, obs, csr, live_bool)
-                actions[res_batch.live_envs] = res_batch.best_local_action
-                beh_acc.update_csr(csr, actions, live_bool)
-
-            obs, csr = parent_vec.step_obs_gen_csr(
-                move_indices=actions,
-                auto_reply_policy=opponent_policy,
-                env_mask=active,
-                sort_by_equity=False,
-                sort_moves=False,
+            parent_vec.reset_paired(seeds[:eff_batch], init_starts, env_mask=active)
+            if start_p == 1:
+                parent_vec.play_policy(opponent_policy, env_mask=active)
+            obs, csr = parent_vec.observe_and_gen_csr(
+                env_mask=active, sort_by_equity=False, sort_moves=False
             )
 
-            finished = (active == 1) & (obs.game_over == 1)
-            if np.any(finished):
-                s0, s1 = parent_vec.get_scores()
-                reset_mask = np.zeros((eff_batch,), dtype=np.uint8)
-                opp_first_reset = np.zeros((eff_batch,), dtype=np.uint8)
-                new_seeds = np.zeros((eff_batch,), dtype=np.uint64)
-                new_starts = np.zeros((eff_batch,), dtype=np.int32)
+            while np.any(active):
+                live_bool = (active == 1) & (obs.game_over == 0)
+                actions = np.full((eff_batch,), -1, dtype=np.int32)
+                if np.any(live_bool):
+                    res_batch = crn_eval.evaluate_batch(parent_vec, obs, csr, live_bool)
+                    actions[res_batch.live_envs] = res_batch.best_local_action
+                    beh_acc.update_csr(csr, actions, live_bool)
 
-                for b in np.flatnonzero(finished):
-                    gid = int(slot_gid[b])
-                    p0_scores[gid] = s0[b]
-                    p1_scores[gid] = s1[b]
-                    if next_gid < total_games:
-                        slot_gid[b] = next_gid
-                        new_seeds[b] = game_seeds[next_gid]
-                        new_starts[b] = game_starts[next_gid]
-                        reset_mask[b] = 1
-                        if game_starts[next_gid] == 1:
-                            opp_first_reset[b] = 1
-                        next_gid += 1
-                    else:
-                        active[b] = 0
+                obs, csr = parent_vec.step_obs_gen_csr(
+                    move_indices=actions,
+                    auto_reply_policy=opponent_policy,
+                    env_mask=active,
+                    sort_by_equity=False,
+                    sort_moves=False,
+                )
 
-                if np.any(reset_mask):
-                    parent_vec.reset_paired(new_seeds, new_starts, env_mask=reset_mask)
-                    if np.any(opp_first_reset):
-                        parent_vec.play_policy(opponent_policy, env_mask=opp_first_reset)
-                    obs, _ = parent_vec.observe_and_gen_csr(
-                        env_mask=reset_mask, sort_by_equity=False, sort_moves=False
-                    )
-                    csr = parent_vec.repack_moves_csr(env_mask=active)
-                elif np.any(active):
-                    csr = parent_vec.repack_moves_csr(env_mask=active)
+                finished = (active == 1) & (obs.game_over == 1)
+                if np.any(finished):
+                    s0, s1 = parent_vec.get_scores()
+                    reset_mask = np.zeros((eff_batch,), dtype=np.uint8)
+                    new_seeds = np.zeros((eff_batch,), dtype=np.uint64)
+                    new_starts = np.full((eff_batch,), start_p, dtype=np.int32)
+
+                    for b in np.flatnonzero(finished):
+                        pid = int(slot_pid[b])
+                        p0_scores[pid, start_p] = s0[b]
+                        p1_scores[pid, start_p] = s1[b]
+                        if next_pid < num_pairs:
+                            slot_pid[b] = next_pid
+                            new_seeds[b] = seeds[next_pid]
+                            reset_mask[b] = 1
+                            next_pid += 1
+                        else:
+                            active[b] = 0
+
+                    if np.any(reset_mask):
+                        parent_vec.reset_paired(new_seeds, new_starts, env_mask=reset_mask)
+                        if start_p == 1:
+                            parent_vec.play_policy(opponent_policy, env_mask=reset_mask)
+                        obs, _ = parent_vec.observe_and_gen_csr(
+                            env_mask=reset_mask, sort_by_equity=False, sort_moves=False
+                        )
+                        csr = parent_vec.repack_moves_csr(env_mask=active)
+                    elif np.any(active):
+                        csr = parent_vec.repack_moves_csr(env_mask=active)
 
     elapsed = time.perf_counter() - t0
     beh = beh_acc.finalize()
     return summarize_paired_scores(
-        p0_scores,
-        p1_scores,
+        p0_scores.reshape(-1),
+        p1_scores.reshape(-1),
         total_turns=beh.turns,
         elapsed_sec=elapsed,
         behavior=beh,

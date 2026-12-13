@@ -712,6 +712,107 @@ class AfterStateRerankerPolicy:
         return live_envs, cand_local, cand_wp, cand_sp, num_cands
 
     @torch.inference_mode()
+    def score_selected_moves(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        live_mask: np.ndarray,
+        local_move_idx: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Score one already-selected local move per live env with `ZeroBerryASNet`.
+
+        Returns `(live_envs [L], wdl_probs [L, 3], sp_pts [L])`. Used for fast,
+        zero-maximization-bias double-estimator leaf evaluation (`Q` picks the
+        continuation move, `AS` scores the single resulting after-state).
+        """
+        live_envs = np.flatnonzero(live_mask).astype(np.int32)
+        L = int(live_envs.size)
+        if L == 0:
+            return (
+                live_envs,
+                np.empty((0, 3), dtype=np.float32),
+                np.empty((0,), dtype=np.float32),
+            )
+        chosen_loc = np.asarray(local_move_idx, dtype=np.int32)[live_envs]
+        offsets = csr.move_offsets[live_envs]
+        flat_idx = offsets + chosen_loc
+        if np.any(chosen_loc < 0) or np.any(flat_idx >= csr.move_offsets[live_envs + 1]):
+            raise ValueError("score_selected_moves received out-of-range local_move_idx")
+
+        parent_ci = np.arange(L, dtype=np.int32)
+        pre_bt = obs.board_tiles[live_envs].reshape(L, BOARD_SQUARES)
+        pre_bb = obs.board_is_blank[live_envs].reshape(L, BOARD_SQUARES)
+        as_view = self._pool.compute(
+            pre_board_tiles=pre_bt,
+            pre_board_is_blank=pre_bb,
+            parent_idx=parent_ci,
+            move_type=csr.move_type[flat_idx],
+            row=csr.row[flat_idx],
+            col=csr.col[flat_idx],
+            direction=csr.dir[flat_idx],
+            tiles_length=csr.tiles_length[flat_idx],
+            tiles=csr.tiles[flat_idx],
+            tile_is_blank=csr.tile_is_blank[flat_idx],
+            copy_output=False,
+        )
+
+        pre_unseen = obs.unseen_counts[live_envs]
+        pre_rack = obs.my_rack[live_envs]
+        pre_sc = obs.scalars[live_envs, :6]
+        mt_arr = csr.move_type[flat_idx]
+        ms_arr = csr.score[flat_idx]
+        tp_arr = csr.tiles_played[flat_idx]
+        bg_arr = csr.is_bingo[flat_idx]
+        lv_arr = csr.leave_counts[flat_idx]
+        exch_mask = mt_arr == 1
+        unseen_after_arr = pre_unseen.copy()
+        if np.any(exch_mask):
+            returned = (
+                pre_rack[exch_mask].astype(np.int16)
+                - lv_arr[exch_mask].astype(np.int16)
+            )
+            unseen_after_arr[exch_mask] = np.clip(
+                unseen_after_arr[exch_mask].astype(np.int16) + returned, 0, 255
+            ).astype(np.uint8)
+
+        wdl_probs_all = np.empty((L, 3), dtype=np.float32)
+        sp_pts_all = np.empty((L,), dtype=np.float32)
+
+        def _t(a: np.ndarray) -> torch.Tensor:
+            if not a.flags["C_CONTIGUOUS"]:
+                a = np.ascontiguousarray(a)
+            return torch.from_numpy(a).to(self.device, non_blocking=True)
+
+        for s in range(0, L, self.as_batch_size):
+            e = min(s + self.as_batch_size, L)
+            bt_t = _t(as_view.board_tiles[s:e])
+            bb_t = _t(as_view.board_is_blank[s:e])
+            cs_t = _t(as_view.cross_sets[s:e].astype(np.int32, copy=False))
+            csc_t = _t(as_view.cross_scores[s:e])
+            anc_t = _t(as_view.anchors[s:e])
+            np_t = _t(as_view.newly_placed[s:e])
+            lv_t = _t(lv_arr[s:e])
+            un_t = _t(unseen_after_arr[s:e])
+            sc_t = _t(pre_sc[s:e])
+            mt_t = _t(mt_arr[s:e])
+            ms_t = _t(ms_arr[s:e])
+            tp_t = _t(tp_arr[s:e])
+            bg_t = _t(bg_arr[s:e])
+
+            with torch.amp.autocast(
+                device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
+            ):
+                w_log, sp_norm, _ = self._as_forward(
+                    bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                )
+            probs = torch.softmax(w_log.float(), dim=-1)
+            sp_f = sp_norm.float()
+            wdl_probs_all[s:e] = probs.cpu().numpy()
+            sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
+
+        return live_envs, wdl_probs_all, sp_pts_all
+
+    @torch.inference_mode()
     def best_move_values(
         self,
         obs: ObsView,

@@ -12,6 +12,8 @@ WORKERS_PER_GPU="${WORKERS_PER_GPU:-1}"
 GEN="${GEN:?Set GEN (disjoint training generation index)}"
 STATES_PER_GPU="${STATES_PER_GPU:-250000}"
 CKPT="${CKPT:?Set CKPT (path to zero-prior checkpoint)}"
+AS_CKPT="${AS_CKPT:-}"
+AS_PROP_K="${AS_PROP_K:-48}"
 OUT_DIR="${OUT_DIR:?Set OUT_DIR (output shard directory)}"
 TOP_K="${TOP_K:-8}"
 NUM_WORLDS="${NUM_WORLDS:-16}"
@@ -43,6 +45,9 @@ if [ "$PRESERVE_OPP_LEAVE" = "1" ]; then
 fi
 if [ "$COMPILE" = "1" ]; then
   EXTRA_FLAGS+=(--compile)
+fi
+if [ -n "$AS_CKPT" ]; then
+  EXTRA_FLAGS+=(--as-checkpoint "$AS_CKPT" --as-prop-k "$AS_PROP_K")
 fi
 
 PIDS=()

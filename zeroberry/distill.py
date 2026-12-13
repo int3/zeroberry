@@ -362,7 +362,7 @@ def generate_sim_distill_data(
     game_starts = (np.arange(max_games, dtype=np.int32) & 1).astype(np.int32)
 
     K = crn_eval.top_k
-    cand_mode_id = {"neural_topk": 0, "neural_plus_explore": 1, "legacy_reserved": 2}.get(
+    cand_mode_id = {"neural_topk": 0, "neural_plus_explore": 1, "legacy_reserved": 2, "as_broad": 3}.get(
         crn_eval.candidate_mode, -1
     )
     writer = SimDistillShardWriter(
@@ -376,6 +376,8 @@ def generate_sim_distill_data(
             "num_worlds": int(crn_eval.num_worlds),
             "top_k": int(crn_eval.top_k),
             "candidate_mode_id": int(cand_mode_id),
+            "has_as_leaf": int(getattr(crn_eval, "as_leaf_policy", None) is not None),
+            "as_prop_k": int(getattr(crn_eval, "as_prop_k", 0)),
         },
     )
 

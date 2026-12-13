@@ -45,6 +45,8 @@ class SearchConfig:
     worlds_r1: int = 16
     halve_m2: int = 0
     worlds_r2: int = 0
+    halve_m3: int = 0
+    worlds_r3: int = 0
     leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", or "as_ply2" (even-ply leaves preserve mover's leave!)
     stage1_leaf_mode: str = ""  # if set (e.g. "q_ply2"), use for Stage 2a screening and leaf_mode for Stage 2b!
     opp_as_k: int = 4  # top-K ply-2 mover moves scored by AS in "as_ply2" mode
@@ -102,6 +104,7 @@ class OnlineASSearchPolicy:
             1,
             cfg.search_m * max(1, cfg.worlds_r1),
             max(1, cfg.halve_m2) * max(1, cfg.worlds_r2),
+            max(1, cfg.halve_m3) * max(1, cfg.worlds_r3),
         )
         # Keep sim_vec sized to exact worst-case batch (cap at 2048 and chunk if larger)
         self.sim_batch_size = min(max_slots, 2048)
@@ -119,6 +122,8 @@ class OnlineASSearchPolicy:
         self.bag1_fallback_worlds = 0
         self.early_exit_moves = 0
         self.searched_moves = 0
+        self.stage2_runs = 0
+        self.stage3_runs = 0
         self.flip_moves = 0
 
     def close(self) -> None:
@@ -289,17 +294,30 @@ class OnlineASSearchPolicy:
                     live2 = live1 & (obs2.game_over == 0)
                     _terminal_wp_for_mask(term2, wp_chunk)
                     if np.any(live2):
-                        l2_envs, _, l2_wp, l2_sp, l2_nc = self.as_policy.score_top_k(
-                            obs2, csr2, live2, top_k=self.cfg.opp_as_k
-                        )
-                        wp_chunk[l2_envs] = 0.0 if use_spread else 0.5
-                        for row_i, env_i in enumerate(l2_envs):
-                            nc_i = int(l2_nc[row_i])
-                            if nc_i > 0:
-                                if use_spread:
-                                    wp_chunk[env_i] = float(np.max(l2_sp[row_i, :nc_i])) / 100.0
-                                else:
-                                    wp_chunk[env_i] = float(np.max(l2_wp[row_i, :nc_i]))
+                        if self.cfg.opp_as_k == 1:
+                            # Pure double-estimator leaf: Q picks 1 ply-2 move, AS scores its single after-state
+                            q_acts2 = self.q_policy(obs2, csr2, live2)
+                            l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
+                                obs2, csr2, live2, q_acts2
+                            )
+                            if use_spread:
+                                wp_chunk[l2_envs] = l2_sp.astype(np.float64) / 100.0
+                            else:
+                                wp_chunk[l2_envs] = (
+                                    l2_wdl[:, 2].astype(np.float64) + 0.5 * l2_wdl[:, 1].astype(np.float64)
+                                )
+                        else:
+                            l2_envs, _, l2_wp, l2_sp, l2_nc = self.as_policy.score_top_k(
+                                obs2, csr2, live2, top_k=self.cfg.opp_as_k
+                            )
+                            wp_chunk[l2_envs] = 0.0 if use_spread else 0.5
+                            for row_i, env_i in enumerate(l2_envs):
+                                nc_i = int(l2_nc[row_i])
+                                if nc_i > 0:
+                                    if use_spread:
+                                        wp_chunk[env_i] = float(np.max(l2_sp[row_i, :nc_i])) / 100.0
+                                    else:
+                                        wp_chunk[env_i] = float(np.max(l2_wp[row_i, :nc_i]))
                 elif eff_leaf_mode == "as_ply1":
                     # Astra S2: ZeroBerry-AS evaluates opponent's top-opp_as_k replies;
                     # opponent picks max win probability -> root leaf value = 1 - max(opp_wp)!
@@ -696,7 +714,7 @@ class OnlineASSearchPolicy:
             bag_sz > 0
             and self.cfg.halve_m2 >= 2
             and self.cfg.worlds_r2 > 0
-            and M > self.cfg.halve_m2
+            and M >= 2
         )
         if run_stage2 and self.cfg.adaptive_halve_z > 0.0 and R1 > 1 and M >= 2:
             ord1 = np.argsort(-post1)
@@ -709,14 +727,10 @@ class OnlineASSearchPolicy:
 
         # Optional Stage 2b sequential halving on surviving contenders
         if run_stage2:
+            self.stage2_runs += 1
             M2 = min(int(self.cfg.halve_m2), M)
-            top_sub = np.argsort(-post1)[:M2].tolist()
-            # Always keep AS anchor 0 in the refinement set for paired shrinkage consistency
-            if 0 not in top_sub:
-                top_sub[-1] = 0
-            # Put anchor 0 first so index 0 stays the reference
-            top_sub = [0] + [i for i in top_sub if i != 0]
-            sub_idx = np.asarray(top_sub, dtype=np.int32)
+            # True top-M2 ordered by Stage 2a posterior (leader at index 0 is paired reference)
+            sub_idx = np.argsort(-post1)[:M2].astype(np.int32)
 
             R2 = int(self.cfg.worlds_r2)
             if is_late_root and self.cfg.late_worlds_cap > 0:
@@ -732,8 +746,46 @@ class OnlineASSearchPolicy:
             else:
                 wp_eval = wp_r2
             post2 = self._shrinkage_posterior_deltas(c_val_m[sub_idx], wp_eval)
-            win_sub = int(np.argmax(post2))
-            chosen = int(c_loc_m[sub_idx[win_sub]])
+
+            # Optional Stage 2c final shootout on top halve_m3 contenders
+            run_stage3 = (
+                bag_sz > 0
+                and self.cfg.halve_m3 >= 2
+                and self.cfg.worlds_r3 > 0
+                and sub_idx.size >= 2
+            )
+            R_cur = int(wp_eval.shape[1])
+            if run_stage3 and self.cfg.adaptive_halve_z > 0.0 and R_cur > 1:
+                ord2 = np.argsort(-post2)
+                b0, b1 = int(ord2[0]), int(ord2[1])
+                d01 = wp_eval[b0] - wp_eval[b1]
+                se01 = max(float(d01.std(ddof=1)) / np.sqrt(R_cur), float(self.cfg.se_floor_wp))
+                thresh = float(self.cfg.adaptive_halve_z) * se01
+                if float(d01.mean()) >= thresh and float(post2[b0] - post2[b1]) >= thresh:
+                    run_stage3 = False
+
+            if run_stage3:
+                self.stage3_runs += 1
+                M3 = min(int(self.cfg.halve_m3), int(sub_idx.size))
+                # True top-M3 ordered by Stage 2b posterior (leader at index 0 is paired reference)
+                sub3 = np.argsort(-post2)[:M3].astype(np.int32)
+                final_idx = sub_idx[sub3]
+
+                R3 = int(self.cfg.worlds_r3)
+                if is_late_root and self.cfg.late_worlds_cap > 0:
+                    R3 = min(R3, int(self.cfg.late_worlds_cap))
+                seeds_r3 = rng.integers(1, (1 << 63) - 1, size=R3, dtype=np.uint64)
+                wp_r3 = self._eval_worlds_for_cands(
+                    parent_vec, root_mover, bag_sz, c_loc_m[final_idx], seeds_r3,
+                    leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
+                )
+                wp_eval3 = np.concatenate([wp_eval[sub3], wp_r3], axis=1)
+                post3 = self._shrinkage_posterior_deltas(c_val_m[final_idx], wp_eval3)
+                win_sub3 = int(np.argmax(post3))
+                chosen = int(c_loc_m[final_idx[win_sub3]])
+            else:
+                win_sub = int(np.argmax(post2))
+                chosen = int(c_loc_m[sub_idx[win_sub]])
         else:
             win_idx = int(np.argmax(post1))
             chosen = int(c_loc_m[win_idx])

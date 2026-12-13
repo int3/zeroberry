@@ -202,3 +202,156 @@ def test_exact_bag1_fork_conservation_and_solver():
             lo_m, hi_m = int(csr_m.move_offsets[0]), int(csr_m.move_offsets[1])
             assert 0 <= mv_q < (hi_m - lo_m)
         as_pol.close()
+
+
+def test_stage2_runs_when_m_le_halve_m2_and_stage3_shootout():
+    """Verify M<=halve_m2 still runs Stage 2 refinement and Stage 2c shootout executes cleanly."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        cfg = SearchConfig(
+            prop_k=6,
+            search_m=2,
+            worlds_r1=4,
+            halve_m2=3,
+            worlds_r2=4,
+            halve_m3=2,
+            worlds_r3=4,
+            leaf_mode="as_ply2",
+            opp_as_k=1,
+            early_exit_wp_gap=0.5,
+            prune_wp_gap=0.5,
+            adaptive_halve_z=0.0,
+            num_threads=2,
+        )
+        with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+            vec.reset_paired(np.array([100_011], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            mv = search.choose_move(vec, obs, csr, det_seed=555)
+            lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+            assert 0 <= mv < (hi - lo)
+            assert search.searched_moves == 1
+            assert search.stage2_runs == 1, "Stage 2 must run even when M <= halve_m2!"
+            assert search.stage3_runs == 1, "Stage 2c shootout must execute cleanly!"
+        as_pol.close()
+
+
+def test_stage2c_maps_winner_and_adaptive_skip(monkeypatch):
+    """Stubbed CRN worlds verify exact winner index mapping through Stage 2a->2b->2c and adaptive skip."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        vec.reset_paired(np.array([100_019], dtype=np.uint64), np.array([0], dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+
+        # Get AS top-5 locals so we know exact candidate identities
+        _, cloc, _, _, ncand = as_pol.score_top_k(obs, csr, np.array([True]), top_k=6)
+        assert int(ncand[0]) >= 5
+        expected_winner = int(cloc[0, 3])  # AS #4 wins Stage 2c!
+
+        cfg = SearchConfig(
+            prop_k=6, search_m=5, worlds_r1=4, halve_m2=3, worlds_r2=4,
+            halve_m3=2, worlds_r3=4, early_exit_wp_gap=0.9, prune_wp_gap=0.9,
+            adaptive_halve_z=0.0, prior_tau_wp=0.5, num_threads=1,
+        )
+        with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+            call_num = {"i": 0}
+            def _stub_eval(parent_vec, root_mover, bag_size, cand_locals, world_seeds, **kw):
+                call_num["i"] += 1
+                M, R = len(cand_locals), len(world_seeds)
+                wp = np.full((M, R), 0.40, dtype=np.float64)
+                for idx, loc in enumerate(cand_locals):
+                    if int(loc) == expected_winner:
+                        wp[idx] = 0.65 if call_num["i"] == 3 else 0.56
+                    elif int(loc) == int(cloc[0, 2]):
+                        wp[idx] = 0.55  # close rival through Stage 2a & 2b
+                    elif int(loc) == int(cloc[0, 4]):
+                        wp[idx] = 0.52  # 3rd place in Stage 2a, cut before Stage 2c
+                return wp
+
+            monkeypatch.setattr(search, "_eval_worlds_for_cands", _stub_eval)
+            chosen = search.choose_move(vec, obs, csr, det_seed=42)
+            assert chosen == expected_winner
+            assert search.stage2_runs == 1 and search.stage3_runs == 1
+        as_pol.close()
+
+
+def test_score_selected_moves_matches_score_top_k_1():
+    """Verify fast double-estimator score_selected_moves matches score_top_k(top_k=1) exactly."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=4, num_threads=2) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.proposal_policy.tie_tol = 0.0
+        as_pol.tie_tol = 0.0
+        seeds = np.array([100_021, 100_022, 100_023, 100_024], dtype=np.uint64)
+        vec.reset_paired(seeds, np.zeros(4, dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        live = np.ones(4, dtype=bool)
+
+        envs_k, loc_k, wp_k, sp_k, nc_k = as_pol.score_top_k(obs, csr, live, top_k=1)
+        assert np.all(nc_k == 1)
+        acts = np.zeros(4, dtype=np.int32)
+        acts[envs_k] = loc_k[:, 0]
+        envs_s, wdl_s, sp_s = as_pol.score_selected_moves(obs, csr, live, acts)
+        wp_s = wdl_s[:, 2] + 0.5 * wdl_s[:, 1]
+        assert np.array_equal(envs_k, envs_s)
+        assert np.allclose(wp_k[:, 0], wp_s, atol=1e-5)
+        assert np.allclose(sp_k[:, 0], sp_s, atol=1e-4)
+        as_pol.close()
+
+
+def test_hidden_rack_and_bag_invariance():
+    """Hold public state, own rack, and search RNG fixed; vary ONLY the hidden opponent rack
+    and bag order via two public CRN forks followed by PASS -> assert bit-identical observations,
+    AS logits, and OnlineASSearchPolicy chosen move (zero hidden-info leakage)."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as base_vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.proposal_policy.tie_tol = 0.0
+        as_pol.tie_tol = 0.0
+
+        base_vec.reset_paired(np.array([100_033], dtype=np.uint64), np.array([0], dtype=np.int32))
+        obs0, csr0 = base_vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        # Play 2 moves so we have a non-empty midgame board
+        for _ in range(2):
+            lo, hi = int(csr0.move_offsets[0]), int(csr0.move_offsets[1])
+            pick = int(np.argmax(csr0.score[lo:hi]))
+            obs0, csr0 = base_vec.step_obs_gen_csr(
+                np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+            )
+        lo0, hi0 = int(csr0.move_offsets[0]), int(csr0.move_offsets[1])
+        pass_idx = int(np.flatnonzero(csr0.move_type[lo0:hi0] == 2)[0])
+
+        # Create two child envs with IDENTICAL public state & own rack, DIFFERENT hidden opponent racks/bags
+        with VecGameEnv(ctx, batch_size=1, num_threads=1) as vec_a, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec_b:
+            obs_a, csr_a = vec_a.fork_crn_csr(
+                base_vec, np.array([0], dtype=np.int32), np.array([pass_idx], dtype=np.int32),
+                np.array([111111], dtype=np.uint64), preserve_opp_leave=False,
+            )
+            obs_b, csr_b = vec_b.fork_crn_csr(
+                base_vec, np.array([0], dtype=np.int32), np.array([pass_idx], dtype=np.int32),
+                np.array([999999], dtype=np.uint64), preserve_opp_leave=False,
+            )
+            # Now opponent passes in both -> back to seat 0 with identical public state, different hidden opp rack!
+            pa = int(np.flatnonzero(csr_a.move_type[csr_a.move_offsets[0]:csr_a.move_offsets[1]] == 2)[0])
+            pb = int(np.flatnonzero(csr_b.move_type[csr_b.move_offsets[0]:csr_b.move_offsets[1]] == 2)[0])
+            obs_a, csr_a = vec_a.step_obs_gen_csr(np.array([pa], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+            obs_b, csr_b = vec_b.step_obs_gen_csr(np.array([pb], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+
+            # Public observations must be bit-identical
+            assert np.array_equal(obs_a.board_tiles, obs_b.board_tiles)
+            assert np.array_equal(obs_a.my_rack, obs_b.my_rack)
+            assert np.array_equal(obs_a.unseen_counts, obs_b.unseen_counts)
+            assert np.array_equal(obs_a.scalars, obs_b.scalars)
+
+            # AS scores & search decisions under identical independent det_seed must match exactly
+            _, la, wa, sa, na = as_pol.score_top_k(obs_a, csr_a, np.array([True]), top_k=6)
+            _, lb, wb, sb, nb = as_pol.score_top_k(obs_b, csr_b, np.array([True]), top_k=6)
+            assert np.array_equal(la[:, :int(na[0])], lb[:, :int(nb[0])])
+            assert np.allclose(wa[:, :int(na[0])], wb[:, :int(nb[0])], atol=1e-6)
+
+            cfg = SearchConfig(
+                prop_k=6, search_m=4, worlds_r1=4, halve_m2=2, worlds_r2=4,
+                leaf_mode="q_ply2", early_exit_wp_gap=0.9, prune_wp_gap=0.9, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+                mv_a = search.choose_move(vec_a, obs_a, csr_a, det_seed=7777)
+                mv_b = search.choose_move(vec_b, obs_b, csr_b, det_seed=7777)
+            assert mv_a == mv_b, f"Hidden-rack invariance violated: {mv_a} != {mv_b}"
+        as_pol.close()
