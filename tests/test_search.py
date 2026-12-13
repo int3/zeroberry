@@ -115,3 +115,88 @@ def test_online_search_runs_full_game_as_ply1_and_halving():
             assert bool(obs.game_over[0])
             assert search.eg_solved_moves >= 1
         as_pol.close()
+
+
+def test_exact_bag1_fork_conservation_and_solver():
+    """`fork_bag1_exact_csr` preserves exact tile conservation and `use_exact_bag1` solves bag==1 cleanly."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        # Find a real game state with bag_size == 1
+        found = False
+        for seed in range(100_000, 100_100):
+            vec.reset_paired(np.array([seed], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > 1:
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                mtypes = csr.move_type[lo:hi]
+                tplay = csr.tiles_played[lo:hi]
+                # Try to land right on bag_size == 1 when bag <= 8
+                bsz = int(obs.bag_size[0])
+                hit1 = np.flatnonzero((mtypes == 0) & (tplay == (bsz - 1)))
+                if bsz <= 8 and hit1.size > 0:
+                    pick = int(hit1[0])
+                else:
+                    pick = int(np.argmax(csr.score[lo:hi]))
+                obs, csr = vec.step_obs_gen_csr(
+                    np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                )
+            if not bool(obs.game_over[0]) and int(obs.bag_size[0]) == 1:
+                found = True
+                break
+        assert found, "Could not reach a bag_size == 1 state"
+
+        unseen = obs.unseen_counts[0].copy()
+        assert int(unseen.sum()) == 8
+        u_letters = np.flatnonzero(unseen > 0).astype(np.uint8)
+        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+        mtypes = csr.move_type[lo:hi]
+        place_mv = int(np.flatnonzero(mtypes == 0)[0])
+        pass_mv = int(np.flatnonzero(mtypes == 2)[0])
+
+        # Verify exact bag tile placement & tile conservation for both tile-placement and PASS
+        U = int(u_letters.size)
+        with VecGameEnv(ctx, batch_size=2 * U, num_threads=2) as sim:
+            src_e = np.zeros((2 * U,), dtype=np.int32)
+            cands = np.array([place_mv] * U + [pass_mv] * U, dtype=np.int32)
+            tiles = np.concatenate([u_letters, u_letters]).astype(np.uint8)
+            obs1, _ = sim.fork_bag1_exact_csr(vec, src_e, cands, tiles)
+            for j in range(U):
+                # Tile placement emptied the bag (unless game ended immediately)
+                assert int(obs1.bag_size[j]) == 0
+                # PASS kept bag_size == 1 and opponent rack is unseen \ {u_letters[j]}
+                assert int(obs1.bag_size[U + j]) == 1
+                expected_opp = unseen.copy()
+                expected_opp[int(u_letters[j])] -= 1
+                np.testing.assert_array_equal(obs1.my_rack[U + j], expected_opp)
+
+        # Verify OnlineASSearchPolicy with use_exact_bag1=True selects a valid move cleanly
+        as_pol = _make_tiny_as_policy(ctx)
+        cfg = SearchConfig(
+            prop_k=6,
+            search_m=4,
+            worlds_r1=4,
+            use_exact_bag1=True,
+            bag1_m=4,
+            bag1_eg_soft_sec=0.02,
+            bag1_eg_hard_sec=0.06,
+            eg_margin=0,
+            num_threads=2,
+        )
+        with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+            mv = search.choose_move(vec, obs, csr, det_seed=42)
+            assert 0 <= mv < (hi - lo)
+            assert search.bag1_solved_moves == 1
+        # Also test fast Q-only early exit path (`q_early_exit_wp_gap > 0`) on a midgame root
+        vec.reset_paired(np.array([100_005], dtype=np.uint64), np.array([0], dtype=np.int32))
+        obs_m, csr_m = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        cfg_qexit = SearchConfig(
+            prop_k=6,
+            search_m=4,
+            worlds_r1=4,
+            q_early_exit_wp_gap=0.0001,  # tiny gap to exercise Q-only early exit branch
+            num_threads=2,
+        )
+        with OnlineASSearchPolicy(ctx, as_pol, cfg_qexit) as s_qe:
+            mv_q = s_qe.choose_move(vec, obs_m, csr_m, det_seed=7)
+            lo_m, hi_m = int(csr_m.move_offsets[0]), int(csr_m.move_offsets[1])
+            assert 0 <= mv_q < (hi_m - lo_m)
+        as_pol.close()

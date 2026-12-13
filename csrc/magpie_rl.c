@@ -1923,6 +1923,174 @@ int mrl_vec_fork_crn_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
   return pack_rc;
 }
 
+typedef struct VecForkBag1Job {
+  MRLVecEnv *dst_vec;
+  const MRLVecEnv *src_vec;
+  const int32_t *src_env_idx;
+  const int32_t *cand_move_idx;
+  const uint8_t *bag_tile;
+  const MRLObsBuffers *obs;
+  bool sort_by_equity;
+  bool sort_moves;
+  _Atomic int first_err;
+} VecForkBag1Job;
+
+static void vec_fork_bag1_item(void *arg, int s) {
+  VecForkBag1Job *j = (VecForkBag1Job *)arg;
+  const int32_t se = j->src_env_idx[s];
+  MRLGame *dst = &j->dst_vec->games[s];
+  if (se < 0) {
+    move_list_reset(dst->ml);
+    dst->last_gen_valid = 0;
+    return;
+  }
+
+  const MRLGame *src = &j->src_vec->games[se];
+  game_copy(dst->game, src->game);
+  dst->turn_number = src->turn_number;
+  dst->last_gen_valid = 0;
+  for (int p = 0; p < 2; p++) {
+    rack_copy(&dst->last_kept_leave[p], &src->last_kept_leave[p]);
+    rack_copy(&dst->last_exchanged[p], &src->last_exchanged[p]);
+    dst->has_kept_leave[p] = 0;
+    dst->last_was_exchange[p] = 0;
+  }
+  move_list_reset(dst->ml);
+
+  const int cur_idx = game_get_player_on_turn_index(dst->game);
+  const int opp_idx = 1 - cur_idx;
+  const int cur_draw_idx = game_get_player_draw_index(dst->game, cur_idx);
+  Bag *bag = game_get_bag(dst->game);
+
+  /* Return opponent's rack to bag (now all 8 unseen tiles are in bag),
+   * pull exact bag_tile[s], deal the other 7 tiles to opponent, then restore
+   * bag_tile[s] as the sole tile remaining in the bag. */
+  return_rack_to_bag(dst->game, opp_idx);
+  const MachineLetter ml = (MachineLetter)j->bag_tile[s];
+  if (!bag_draw_letter(bag, ml, cur_draw_idx)) {
+    int expected = MRL_OK;
+    atomic_compare_exchange_strong(&j->first_err, &expected, MRL_ERR_INVALID_ARG);
+    return;
+  }
+  draw_to_full_rack(dst->game, opp_idx);
+  bag_add_letter(bag, ml, cur_draw_idx);
+
+  const Move *m = move_list_get_move(src->ml, j->cand_move_idx[s]);
+  play_move_tracked(dst, m);
+
+  if (j->obs) {
+    extract_obs_at(dst, j->obs, (size_t)s);
+  }
+  if (game_over(dst->game)) {
+    move_list_reset(dst->ml);
+    dst->last_gen_valid = 0;
+    return;
+  }
+  int rc = gen_all_moves_internal(dst, j->sort_by_equity, j->sort_moves);
+  if (rc != MRL_OK) {
+    int expected = MRL_OK;
+    atomic_compare_exchange_strong(&j->first_err, &expected, rc);
+  }
+}
+
+int mrl_vec_fork_bag1_exact_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
+                                const int32_t *src_env_idx,
+                                const int32_t *cand_move_idx,
+                                const uint8_t *bag_tile,
+                                const MRLObsBuffers *obs,
+                                const MRLMoveBuffers *moves,
+                                int max_total_moves,
+                                int sort_by_equity, int sort_moves,
+                                int32_t *out_move_offsets,
+                                int32_t *out_move_env_idx) {
+  if (!dst_vec || !src_vec || dst_vec == src_vec ||
+      dst_vec->ctx != src_vec->ctx || !src_env_idx || !cand_move_idx ||
+      !bag_tile || !out_move_offsets || max_total_moves < 0) {
+    return MRL_ERR_INVALID_ARG;
+  }
+
+  MRLVecEnv *first_lock =
+      (dst_vec->lock_id < src_vec->lock_id) ? dst_vec : src_vec;
+  MRLVecEnv *second_lock =
+      (dst_vec->lock_id < src_vec->lock_id) ? src_vec : dst_vec;
+  int rc1 = vec_acquire(first_lock);
+  if (rc1 != MRL_OK) {
+    return rc1;
+  }
+  int rc2 = vec_acquire(second_lock);
+  if (rc2 != MRL_OK) {
+    vec_release(first_lock);
+    return rc2;
+  }
+
+  uint8_t *active_mask =
+      (uint8_t *)calloc((size_t)dst_vec->batch_size, sizeof(uint8_t));
+  if (!active_mask) {
+    vec_release(second_lock);
+    vec_release(first_lock);
+    return MRL_ERR_INTERNAL;
+  }
+
+  for (int s = 0; s < dst_vec->batch_size; s++) {
+    const int32_t se = src_env_idx[s];
+    if (se < 0) {
+      active_mask[s] = 0;
+      continue;
+    }
+    if (se >= src_vec->batch_size) {
+      free(active_mask);
+      vec_release(second_lock);
+      vec_release(first_lock);
+      return MRL_ERR_INVALID_ARG;
+    }
+    const MRLGame *src = &src_vec->games[se];
+    if (game_over(src->game) || !src->last_gen_valid ||
+        bag_get_letters(game_get_bag(src->game)) != 1) {
+      free(active_mask);
+      vec_release(second_lock);
+      vec_release(first_lock);
+      return MRL_ERR_INVALID_ARG;
+    }
+    const int32_t midx = cand_move_idx[s];
+    if (midx < 0 || midx >= move_list_get_count(src->ml)) {
+      free(active_mask);
+      vec_release(second_lock);
+      vec_release(first_lock);
+      return MRL_ERR_INVALID_MOVE_IDX;
+    }
+    active_mask[s] = 1;
+  }
+
+  VecForkBag1Job job = {
+      .dst_vec = dst_vec,
+      .src_vec = src_vec,
+      .src_env_idx = src_env_idx,
+      .cand_move_idx = cand_move_idx,
+      .bag_tile = bag_tile,
+      .obs = obs,
+      .sort_by_equity = sort_by_equity != 0,
+      .sort_moves = sort_moves != 0,
+      .first_err = MRL_OK,
+  };
+  pool_dispatch(&dst_vec->pool, vec_fork_bag1_item, &job, dst_vec->batch_size);
+
+  int err = atomic_load(&job.first_err);
+  if (err != MRL_OK) {
+    free(active_mask);
+    vec_release(second_lock);
+    vec_release(first_lock);
+    return err;
+  }
+
+  int pack_rc = vec_pack_moves_csr_locked(dst_vec, active_mask, moves,
+                                          max_total_moves, out_move_offsets,
+                                          out_move_env_idx);
+  free(active_mask);
+  vec_release(second_lock);
+  vec_release(first_lock);
+  return pack_rc;
+}
+
 int mrl_vec_get_scores(const MRLVecEnv *vec, int32_t *out_score0,
                        int32_t *out_score1) {
   if (!vec) {

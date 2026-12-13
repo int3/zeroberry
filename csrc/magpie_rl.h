@@ -294,6 +294,24 @@ int mrl_vec_fork_crn_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
                          int32_t *out_move_offsets,
                          int32_t *out_move_env_idx);
 
+/*
+ * Exact pure-rules bag==1 pre-endgame fork: for each active slot `s`
+ * (`src_env_idx[s] >= 0`, requiring `bag == 1`), places `bag_tile[s]` as the
+ * sole tile in the bag and the remaining unseen tiles on the opponent's rack,
+ * plays `cand_move_idx[s]`, extracts post-move obs, and generates legal replies
+ * in CSR layout. Strictly public (never inspects hidden rack).
+ */
+int mrl_vec_fork_bag1_exact_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
+                                const int32_t *src_env_idx,
+                                const int32_t *cand_move_idx,
+                                const uint8_t *bag_tile,
+                                const MRLObsBuffers *obs,
+                                const MRLMoveBuffers *moves,
+                                int max_total_moves,
+                                int sort_by_equity, int sort_moves,
+                                int32_t *out_move_offsets,
+                                int32_t *out_move_env_idx);
+
 int mrl_vec_get_scores(const MRLVecEnv *vec, int32_t *out_score0,
                        int32_t *out_score1);
 

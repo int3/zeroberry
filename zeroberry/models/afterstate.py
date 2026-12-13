@@ -496,28 +496,65 @@ class AfterStateRerankerPolicy:
         csr: CSRMovesView,
         live_mask: np.ndarray,
         top_k: int | None = None,
+        *,
+        q_early_exit_wp_gap: float = 0.0,
+        q_decided_wp_thresh: float = 0.99,
+        force_include_local: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
 
-        Returns `(live_envs [L], cand_local [L, K], cand_wp [L, K], cand_sp [L, K], num_cands [L])`,
+        Returns `(live_envs [L], cand_local [L, K_out], cand_wp [L, K_out], cand_sp [L, K_out], num_cands [L])`,
         with each row sorted descending by `rank_score` (or `sp` in spread/hybrid-early mode).
+        If `L == 1` and `q_early_exit_wp_gap > 0`, returns Q's top-1 move immediately without
+        running AS whenever Q is already decided or leads #2 by `>= q_early_exit_wp_gap`.
         """
         K = int(self.top_k if top_k is None else top_k)
+        extra_k = int(force_include_local.size) if force_include_local is not None else 0
+        K_out = K + extra_k
         live_envs = np.flatnonzero(live_mask).astype(np.int32)
         L = int(live_envs.size)
-        cand_local = np.full((L, K), -1, dtype=np.int32)
-        cand_wp = np.zeros((L, K), dtype=np.float32)
-        cand_sp = np.zeros((L, K), dtype=np.float32)
+        cand_local = np.full((L, K_out), -1, dtype=np.int32)
+        cand_wp = np.zeros((L, K_out), dtype=np.float32)
+        cand_sp = np.zeros((L, K_out), dtype=np.float32)
         num_cands = np.zeros((L,), dtype=np.int32)
         if L == 0:
             return live_envs, cand_local, cand_wp, cand_sp, num_cands
 
-        rank_t, _, sp_pts_t, _, ei_compact, valid_mask = (
+        rank_t, wp_t, sp_pts_t, _, ei_compact, valid_mask = (
             self.proposal_policy._score_csr_tensors_with_probs(obs, csr, live_envs)
         )
         n_sel = int(ei_compact.shape[0])
         if n_sel == 0:
             return live_envs, cand_local, cand_wp, cand_sp, num_cands
+
+        # Fast Q-only confident exit for single-env low-latency search (skips AS + CRN completely!)
+        if L == 1 and q_early_exit_wp_gap > 0.0:
+            q_wp_np = wp_t.cpu().numpy()
+            n0 = int(q_wp_np.size)
+            if n0 > 0:
+                if n0 == 1:
+                    best_i = 0
+                    confident = True
+                else:
+                    q_rk_np = rank_t.cpu().numpy()
+                    top2 = np.argpartition(q_rk_np, n0 - 2)[n0 - 2 :]
+                    if q_rk_np[top2[1]] >= q_rk_np[top2[0]]:
+                        best_i, sec_i = int(top2[1]), int(top2[0])
+                    else:
+                        best_i, sec_i = int(top2[0]), int(top2[1])
+                    w1 = float(q_wp_np[best_i])
+                    w2 = float(q_wp_np[sec_i])
+                    confident = (
+                        w1 >= q_decided_wp_thresh
+                        or w1 <= (1.0 - q_decided_wp_thresh)
+                        or (w1 - w2) >= q_early_exit_wp_gap
+                    )
+                if confident:
+                    cand_local[0, 0] = best_i
+                    cand_wp[0, 0] = float(q_wp_np[best_i])
+                    cand_sp[0, 0] = float(sp_pts_t[best_i].item())
+                    num_cands[0] = 1
+                    return live_envs, cand_local, cand_wp, cand_sp, num_cands
 
         if self.proposal_policy.rank_mode == "spread":
             base_t = sp_pts_t
@@ -560,6 +597,10 @@ class AfterStateRerankerPolicy:
                 top_local = np.arange(n, dtype=np.int32)
             else:
                 top_local = np.argpartition(seg, n - K)[n - K :].astype(np.int32)
+            if L == 1 and force_include_local is not None and force_include_local.size > 0:
+                valid_extra = force_include_local[(force_include_local >= 0) & (force_include_local < n)]
+                if valid_extra.size > 0:
+                    top_local = np.unique(np.concatenate([top_local, valid_extra.astype(np.int32)]))
             cand_counts[ci] = top_local.size
             cand_local_list.append(top_local)
             cand_flat_list.append(lo + top_local)

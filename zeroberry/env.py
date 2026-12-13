@@ -897,6 +897,60 @@ class VecGameEnv:
         total_moves = int(self._move_offsets[-1])
         return self._obs_pool.view(squeeze=False), csr_pool.view(total_moves, self._move_offsets)
 
+    def fork_bag1_exact_csr(
+        self,
+        src_vec: VecGameEnv,
+        src_env_idx: np.ndarray,
+        cand_move_idx: np.ndarray,
+        bag_tile: np.ndarray,
+        *,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+    ) -> tuple[ObsView, CSRMovesView]:
+        """Exact pure-rules bag==1 pre-endgame fork: places `bag_tile[s]` in the 1-tile bag
+        and the remaining 7 unseen tiles on opponent's rack, plays `cand_move_idx[s]`, and
+        extracts post-move obs + CSR replies."""
+        se = np.ascontiguousarray(src_env_idx, dtype=np.int32)
+        cm = np.ascontiguousarray(cand_move_idx, dtype=np.int32)
+        bt = np.ascontiguousarray(bag_tile, dtype=np.uint8)
+        if se.shape != (self.batch_size,):
+            raise ValueError(f"src_env_idx shape {se.shape} != ({self.batch_size},)")
+        if cm.shape != (self.batch_size,):
+            raise ValueError(f"cand_move_idx shape {cm.shape} != ({self.batch_size},)")
+        if bt.shape != (self.batch_size,):
+            raise ValueError(f"bag_tile shape {bt.shape} != ({self.batch_size},)")
+
+        csr_pool = self._ensure_csr_pool()
+        rc = self._lib.mrl_vec_fork_bag1_exact_csr(
+            self.handle,
+            src_vec.handle,
+            i32_ptr(se),
+            i32_ptr(cm),
+            u8_ptr(bt),
+            ctypes.byref(self._obs_pool.c_struct),
+            ctypes.byref(csr_pool.c_struct),
+            csr_pool.max_total_moves,
+            int(sort_by_equity),
+            int(sort_moves),
+            i32_ptr(self._move_offsets),
+            i32_ptr(csr_pool.move_env_idx),
+        )
+        if rc == Status.ERR_CAPACITY:
+            active_mask = np.ascontiguousarray((se >= 0), dtype=np.uint8)
+            needed = max(int(self._move_offsets[-1]), csr_pool.max_total_moves * 2)
+            csr_pool.allocate(needed)
+            rc = self._lib.mrl_vec_copy_moves_csr(
+                self.handle,
+                u8_ptr(active_mask),
+                ctypes.byref(csr_pool.c_struct),
+                csr_pool.max_total_moves,
+                i32_ptr(self._move_offsets),
+                i32_ptr(csr_pool.move_env_idx),
+            )
+        check_status(rc, "mrl_vec_fork_bag1_exact_csr")
+        total_moves = int(self._move_offsets[-1])
+        return self._obs_pool.view(squeeze=False), csr_pool.view(total_moves, self._move_offsets)
+
     def get_scores(self) -> tuple[np.ndarray, np.ndarray]:
         check_status(
             self._lib.mrl_vec_get_scores(

@@ -207,21 +207,31 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 halve_m2=int(cfg["search_halve_m2"]),
                 worlds_r2=int(cfg["search_r2"]),
                 leaf_mode=str(cfg["search_leaf_mode"]),
+                stage1_leaf_mode=str(cfg["search_stage1_leaf_mode"]),
                 opp_as_k=int(cfg["search_opp_as_k"]),
                 late_bag_thresh=int(cfg["search_late_bag"]),
+                hybrid_bag_thresh=int(cfg["search_hybrid_bag"]),
                 late_worlds_cap=int(cfg["search_late_worlds_cap"]),
+                late_include_stick=bool(cfg["search_late_include_stick"]),
                 prior_tau_wp=float(cfg["search_tau_wp"]),
+                q_early_exit_wp_gap=float(cfg["search_q_early_gap"]),
                 early_exit_wp_gap=float(cfg["search_early_gap"]),
                 prune_wp_gap=float(cfg["search_prune_gap"]),
+                adaptive_halve_z=float(cfg["search_adaptive_halve_z"]),
                 use_endgame_solver=bool(cfg["endgame_solver"]),
                 eg_plies=int(cfg["eg_plies"]),
                 eg_soft_sec=float(cfg["eg_soft_ms"]) / 1000.0,
                 eg_hard_sec=float(cfg["eg_hard_ms"]) / 1000.0,
                 eg_first_win=bool(cfg["eg_first_win"]),
+                eg_close_fw_margin=int(cfg["eg_close_fw_margin"]),
                 eg_margin=int(cfg["eg_margin"]),
                 late_eg_solve=bool(cfg["search_late_eg_solve"]),
                 late_eg_soft_sec=float(cfg["search_late_eg_soft_ms"]) / 1000.0,
                 late_eg_hard_sec=float(cfg["search_late_eg_hard_ms"]) / 1000.0,
+                use_exact_bag1=bool(cfg["search_exact_bag1"]),
+                bag1_m=int(cfg["search_bag1_m"]),
+                bag1_eg_soft_sec=float(cfg["search_bag1_eg_soft_ms"]) / 1000.0,
+                bag1_eg_hard_sec=float(cfg["search_bag1_eg_hard_ms"]) / 1000.0,
                 num_threads=int(cfg["search_threads"]),
                 seed=20261212 + gpu_id * 997,
             )
@@ -518,6 +528,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--eg-soft-ms", type=float, default=25.0, help="Endgame solver soft time limit (ms).")
     p.add_argument("--eg-hard-ms", type=float, default=60.0, help="Endgame solver hard time limit (ms).")
     p.add_argument("--eg-first-win", action="store_true", help="Use [-1,+1] win/loss/draw window in endgame solver.")
+    p.add_argument("--eg-close-fw-margin", type=int, default=0, help="Fallback to first_win only when |lead|<=margin and exact-spread did not finish full depth.")
     p.add_argument("--eg-margin", type=int, default=0, help="If >0, only invoke endgame solver when |spread| <= margin.")
     # Online GPU CRN search wrapping ZeroBerry-AS
     p.add_argument("--search", action="store_true", help="Enable OnlineASSearchPolicy (requires --as-checkpoint).")
@@ -526,15 +537,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-halve-m2", type=int, default=0, help="Stage 2b sequential halving contenders M2 (0=off).")
     p.add_argument("--search-r2", type=int, default=0, help="Stage 2b additional shared worlds R2.")
     p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply1"], default="q_ply2")
+    p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply1"], default="")
     p.add_argument("--search-opp-as-k", type=int, default=4, help="Opponent Q proposals scored by AS in as_ply1 mode.")
     p.add_argument("--search-late-bag", type=int, default=7, help="Bag threshold for terminal Q playouts.")
+    p.add_argument("--search-hybrid-bag", type=int, default=0, help="If >0 (e.g. 21), maximize CRN spread (/100) for bag>thresh and WP for bag<=thresh.")
     p.add_argument("--search-late-worlds-cap", type=int, default=0, help="Cap R1/R2 on bag <= late_bag_thresh (0=uncapped).")
+    p.add_argument("--search-late-include-stick", action="store_true", help="Force-include pass & 1-in-the-bag sticking move on late roots.")
     p.add_argument("--search-tau-wp", type=float, default=0.045, help="Bayesian shrinkage prior std in WP units.")
+    p.add_argument("--search-q-early-gap", type=float, default=0.0, help="Fast Q-only confident exit WP gap before AS/search.")
     p.add_argument("--search-early-gap", type=float, default=0.08, help="Early-exit AS WP gap.")
     p.add_argument("--search-prune-gap", type=float, default=0.07, help="Prune contenders >gap below AS #1.")
+    p.add_argument("--search-adaptive-halve-z", type=float, default=0.0, help="Skip Stage 2b when Stage 2a #1-#2 gap >= z * SE.")
     p.add_argument("--search-late-eg-solve", action="store_true", help="Solve bag==0 leaves inside late rollouts (1-shot PEG).")
     p.add_argument("--search-late-eg-soft-ms", type=float, default=8.0, help="Soft ms for late_eg_solve.")
     p.add_argument("--search-late-eg-hard-ms", type=float, default=25.0, help="Hard ms for late_eg_solve.")
+    p.add_argument("--search-exact-bag1", action="store_true", help="Enable exact pure-rules bag==1 hypergeometric PEG solver.")
+    p.add_argument("--search-bag1-m", type=int, default=10, help="Top-M AS candidates (+ PASS) evaluated in exact bag==1 solver.")
+    p.add_argument("--search-bag1-eg-soft-ms", type=float, default=30.0, help="Soft ms per bag==0 solve inside exact bag==1.")
+    p.add_argument("--search-bag1-eg-hard-ms", type=float, default=100.0, help="Hard ms per bag==0 solve inside exact bag==1.")
     p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
         "--macondo-bot",
@@ -613,6 +633,7 @@ def main(argv: list[str] | None = None) -> int:
                 "eg_soft_ms": args.eg_soft_ms,
                 "eg_hard_ms": args.eg_hard_ms,
                 "eg_first_win": args.eg_first_win,
+                "eg_close_fw_margin": args.eg_close_fw_margin,
                 "eg_margin": args.eg_margin,
                 "use_search": args.search,
                 "search_m": args.search_m,
@@ -620,15 +641,24 @@ def main(argv: list[str] | None = None) -> int:
                 "search_halve_m2": args.search_halve_m2,
                 "search_r2": args.search_r2,
                 "search_leaf_mode": args.search_leaf_mode,
+                "search_stage1_leaf_mode": args.search_stage1_leaf_mode,
                 "search_opp_as_k": args.search_opp_as_k,
                 "search_late_bag": args.search_late_bag,
+                "search_hybrid_bag": args.search_hybrid_bag,
                 "search_late_worlds_cap": args.search_late_worlds_cap,
+                "search_late_include_stick": args.search_late_include_stick,
                 "search_tau_wp": args.search_tau_wp,
+                "search_q_early_gap": args.search_q_early_gap,
                 "search_early_gap": args.search_early_gap,
                 "search_prune_gap": args.search_prune_gap,
+                "search_adaptive_halve_z": args.search_adaptive_halve_z,
                 "search_late_eg_solve": args.search_late_eg_solve,
                 "search_late_eg_soft_ms": args.search_late_eg_soft_ms,
                 "search_late_eg_hard_ms": args.search_late_eg_hard_ms,
+                "search_exact_bag1": args.search_exact_bag1,
+                "search_bag1_m": args.search_bag1_m,
+                "search_bag1_eg_soft_ms": args.search_bag1_eg_soft_ms,
+                "search_bag1_eg_hard_ms": args.search_bag1_eg_hard_ms,
                 "search_threads": args.search_threads,
                 "compile": args.compile,
                 "macondo_spec": spec.__dict__,

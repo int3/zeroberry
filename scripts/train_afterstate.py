@@ -77,6 +77,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--max-replay-samples", type=int, default=None)
     p.add_argument("--replay-batch-size", type=int, default=512, help="Real-outcome replay after-states per rank per step.")
     p.add_argument("--replay-wdl-weight", type=float, default=1.0, help="Weight on real-outcome terminal WDL cross-entropy.")
+    p.add_argument("--replay-phase-weight", action="store_true", help="Phase-weight replay WDL: 0.25 at bag>=28 ramping to 1.0 at bag<=8 (preserves midgame spread!).")
     p.add_argument("--replay-spread-weight", type=float, default=1.0, help="Weight on real-outcome terminal spread SmoothL1.")
     p.add_argument("--crn-wdl-weight", type=float, default=1.0, help="Weight on CRN bootstrapped WDL KL loss (lower when co-training real outcomes).")
     p.add_argument("--proposal-checkpoint", required=True, help="ZeroBerry-Q checkpoint for top-K proposal during eval.")
@@ -256,6 +257,11 @@ def main(argv: list[str] | None = None) -> int:
                     + (f" (zero-init new keys: {incompat.missing_keys})" if incompat.missing_keys else ""),
                     flush=True,
                 )
+        elif model.playable_cs_proj is not None:
+            # From-scratch training: normal-init playable_cs_proj (zero-init is only for warm-starts!)
+            nn.init.normal_(model.playable_cs_proj.weight, std=0.02)
+            if is_main:
+                print("[afterstate] Training from scratch with normal-init playable_cs_proj (std=0.02)", flush=True)
 
         if is_ddp:
             for p in model.parameters():
@@ -642,7 +648,13 @@ def main(argv: list[str] | None = None) -> int:
                             r_bt_t, r_bb_t, r_cs_t, r_csc_t, r_anc_t, r_np_t,
                             r_lv_t, r_un_t, r_sc_t, r_mt_t, r_ms_t, r_tp_t, r_bg_t,
                         )
-                        rep_wdl_loss = F.cross_entropy(r_wdl_log.float(), r_wdl_y)
+                        if args.replay_phase_weight:
+                            r_bag = r_sc_t[:, 2].float()
+                            ph_w = 0.25 + 0.75 * ((28.0 - r_bag) / 20.0).clamp(0.0, 1.0)
+                            rep_wdl_elem = F.cross_entropy(r_wdl_log.float(), r_wdl_y, reduction="none")
+                            rep_wdl_loss = (rep_wdl_elem * ph_w).mean()
+                        else:
+                            rep_wdl_loss = F.cross_entropy(r_wdl_log.float(), r_wdl_y)
                         rep_sp_loss = F.smooth_l1_loss(r_sp_pred.float(), r_sp_y, beta=1.0)
                         rep_loss = (
                             args.replay_wdl_weight * rep_wdl_loss
