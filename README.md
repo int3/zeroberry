@@ -27,8 +27,22 @@ All evaluations use paired seeds (`scripts/eval_paired.py`) against Classic Hast
 | Rung 3 Gen 2 Leave-Pres (`r3-gen2-1.78M-leavepres`) | `1.78M` | `53.39% (+6.37)` | — | Leave-preserving offline CRN (`preserve_opp_leave=1`; `70.19%` vs Greedy) |
 | Rung 4 Gen 5 Single-Pass (`h100-r4-gen5-1.78M-asdistill`) | `1.78M` | **`56.16% (+10.13)`** | **`55.43% ± 0.55% (+10.05 ± 0.95)`** | 8×H100 Gen 3–5 (`6M` CRN states) + sq-tile interaction + noiseless AS→Q distill (`425 g/s`, `72.35%` vs Greedy, **`52.80% / +10.1σ` H2H vs Spark Gen 2**) |
 | Rung 4 Gen 5 After-State (`h100-r4-gen5-as-6L256`, 2-stage top-12) | `4.50M` (+ `1.78M` prop) | **`57.12% (+11.32)`** | **`57.16% ± 0.55% (+11.35 ± 0.95)`** | Zero-prior `ZeroBerry-AS` post-move Transformer (exact post-move board/cross-checks/anchors, zero search, `113 g/s`, `72.25%` vs Greedy, **`51.20% / +4.4σ` H2H vs single-pass**) |
+| Rung 5 Outcome-Cal Single-Pass (`h100-r5-q-outcome-asdistill`) | `1.78M` | **`56.76% (+10.50)`** *(2k VAL)* | **`55.92% ± 0.55% (+9.92 ± 0.95)`** | Co-trained on `4.0M` exact-EG real-outcome games (`421 g/s`; beats `macondo-tf` `+3.37 pts / +4.49σ` at `9.0 ms/mv` with pure-rules `bag==0`) |
+| Rung 5 Gen 6 After-State (`h100-r5-gen6-as-6L256-warm`, top-12) | `4.50M` (+ `1.78M` prop) | **`57.96% (+11.40)`** *(2k VAL)* | **`56.77% ± 0.56% (+9.97 ± 0.96)`** | `2.0M × K=12` WP-CRN + phase-weighted exact-EG replay (`113 g/s`; **beats `macondo-tf` `51.46% ± 0.86% (+3.32σ), +4.80 pts` with zero midgame search** at `16.5 ms/mv`!) |
 
-See [notes/README.md](notes/README.md) for the full chronological timeline & notes index, [notes/roadmap.md](notes/roadmap.md) for the active Rung 5 weekend plan, [runs/index.jsonl](runs/index.jsonl) for the full 37-run ledger, [notes/h100-sprint-report.md](notes/h100-sprint-report.md) for the 8×H100 sprint report, and [notes/astra-6.3-audit.md](notes/astra-6.3-audit.md) for the pre-H100 architecture audit.
+### Rung 5 Head-to-Head vs External Engines (`TEST_SEED = 42`, Strictly Zero-Prior)
+
+Full methodology, 8-arm search ablation, and honest hardware/FLOPs accounting in [notes/rung5-report.md](notes/rung5-report.md).
+
+| ZeroBerry Tier | Uncontended Latency (1 GPU) | Opponent | `TEST_SEED=42` Pairs (Games) | Win Rate | Spread |
+|---|---|---|---:|---:|---:|
+| **Tier 0a:** `ZeroBerry-Q` (`1.78M`) + pure-rules `bag==0` *(single-pass)* | `6.8 ms` p50 / `9.0 ms` mean | `macondo-tf` (`9.6M`, `24 ms`) | `4,000` (`8,000`) | `50.14% ± 0.86%` | **`+3.37 ± 1.47` (`+4.49σ`)** |
+| **Tier 0b:** `ZeroBerry-AS` (`4.5M`, `K=12`) + pure-rules `bag==0` *(zero midgame search)* | `14.4 ms` p50 / `16.5 ms` mean *(32w)* | `macondo-tf` (`9.6M`, `22 ms`) | `4,000` (`8,000`) | **`51.46% ± 0.86%` (`+3.32σ`)** | **`+4.80 ± 1.46` (`+6.45σ`)** |
+| **Tier 1:** `q_ply2` (`M=6, R1=32`) + hybrid `bag==0` + exact `bag==1` PEG | `56.5 ms` p50 / `90.9 ms` mean *(1w)*; `126/152 ms` *(32w)* | `macondo-tf` (`9.6M`) | `2,000` (`4,000`) | **`52.16% ± 1.21%` (`+3.49σ`)** | **`+2.66 ± 2.15` (`+2.42σ`)** |
+| **Tier 2 (Arm 4):** `q_ply2` (`M=10, 64→192`) + hybrid `bag==0` + exact `bag==1` PEG | `336 ms` p50 / `681 ms` mean *(1w)*; `497/911 ms` *(32w)* | `macondo-tf` (`9.6M`) | `1,000` (`2,000`) | **`54.02% ± 1.72%` (`+4.59σ`)** | **`+6.78 ± 3.02` (`+4.39σ`)** |
+| **Tier 2 (Arm 4):** `q_ply2` (`M=10, 64→192`) + hybrid `bag==0` + exact `bag==1` PEG | `503 ms` p50 / `1,212 ms` mean *(64w same-run vs `5.8s`/`8.3s` 1c BestBot; `336`/`681 ms` 1w uncontended)* | **Uncapped `BestBot`** (`SIMMING_BOT`, `1c`) | **`512` (`1,024`)** | **`50.54% ± 2.41%`** *(parity; VAL 512g: `51.07%`)* | `-1.12 ± 4.06` *(median `+1.0`, `close(<=10)=59.9%`)* |
+
+See [notes/README.md](notes/README.md) for the full chronological timeline & notes index, [notes/rung5-report.md](notes/rung5-report.md) for the Rung 5 final report, [runs/index.jsonl](runs/index.jsonl) for the full run ledger, [notes/h100-sprint-report.md](notes/h100-sprint-report.md) for the Rung 4 8×H100 sprint report, and [notes/astra-6.3-audit.md](notes/astra-6.3-audit.md) for the pre-H100 architecture audit.
 
 ---
 

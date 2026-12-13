@@ -1,19 +1,13 @@
-# ZeroBerry Active Brief — Rung 5 (Weekend 8×H100 Sprint)
+# ZeroBerry Active Brief — Rung 5 Complete → Rung 6
 
-> **Status:** Rungs 0–4 are complete (`55.43%` single-pass `ZeroBerry-Q` and `57.16%` zero-search 2-stage `ZeroBerry-AS` vs Classic HastyBot on held-out `TEST_SEED=42`).  
-> **Chronological record:** See [notes/README.md](notes/README.md) (archived Rung 1 brief moved to [notes/rung1-brief.md](notes/rung1-brief.md); completed Rung 4 report in [notes/h100-sprint-report.md](notes/h100-sprint-report.md)).  
-> **Full Rung 5 plan:** See [notes/roadmap.md](notes/roadmap.md).
+> **Status:** Rung 5 is **COMPLETE**! On held-out `TEST_SEED=42`, strictly zero-prior `ZeroBerry` beats **`macondo-tf`** with **zero midgame search** (`51.46% ± 0.86% (+3.32σ), +4.80 pts` at `16.5 ms/mv` vs `21.9 ms/mv`), beats `macondo-tf` decisively with Tier 2 `q_ply2` search (`54.02% ± 1.72% (+4.59σ), +6.78 pts`), and **matches uncapped Macondo `BestBot` (`threads=1`) at parity** (`50.54% ± 2.41%` across 1,024 held-out test games; `51.07%` across 512 VAL games) at **`11.5×` faster p50 / `6.8×` faster mean** in the same 64-worker run (`503 / 1,212 ms` vs `5,787 / 8,250 ms`; `336 / 681 ms` uncontended on 1 GPU + 8 cores).  
+> **Full Rung 5 report:** [notes/rung5-report.md](notes/rung5-report.md) | **Chronological record:** [notes/README.md](notes/README.md)
 
 ---
 
-## Current Mission (2026-12-12 – 12-14, 8×H100 Node)
+## Next Frontier (Rung 6)
 
-**Goal:** Beat **`macondo-tf`** (`58.42%` vs HastyBot) and challenge/beat **Macondo's Monte Carlo sim bots** (`2-ply` `58.62%`, `5-ply` `62.80%`, `SIMMING_INFER_BOT`) given a **fixed compute and/or wall-clock time budget**, while remaining **100% zero-prior** (zero KLV2 leaves, zero static-equity prefilter, zero hand-crafted strategy heuristics). Single-pass inference is **not** a hard restriction — report both no-search and matched-budget search tracks clearly.
-
-## Ordered Milestones
-
-1. **Phase A — External Engine Harness & Baselines:** Set up Macondo `v1.0.2` (`macondo-zig` SIU + `macondo-tf` / `macondo-tf-selfplay` ONNX on H100 via local KServe v2 GPU server), build paired-seed H2H harness (`scripts/eval_vs_macondo.py`), and rank our Rung 4 champions against `macondo-tf` and Macondo's sim ladder with ms/move timing.
-2. **Phase B — Pure-Rules Exact Endgame + Online `ZeroBerry-AS` Search:** Wrap `third_party/MAGPIE/src/impl/endgame.c` (`bag == 0` exact solver) and implement adaptive 2-stage CRN search wrapping `ZeroBerry-AS` with tunable ms/move budgets.
-3. **Phase C — Systems Speedups:** Pinned-memory C→GPU H2D transfers, 8-GPU sharded evaluation, full-game `WORKERS_PER_GPU=4` validation, and CUDA graphs for fixed-shape `ZeroBerry-AS` batches.
-4. **Phase D — Algorithmic Upgrades & Gen 6–8 Self-Play:** Draw-luck control variate, public move history + learned zero-prior opponent-rack belief `P(R_opp | H_t, x_t)`, deeper `ZeroBerry-AS` scaling (`8L–12L d=256`), and AS→Q distillation.
-5. **Final `TEST_SEED=42` Milestone Evaluation, Opus Audit & Dropbox Backup:** Run held-out `10,000`-pair evaluations, sync all milestone checkpoints via `scripts/sync_dropbox.sh`, and push `runs/` + reports to `origin/main`.
+1. **Zero-Prior Opponent-Rack Belief `P(R_opp | H_t, x_t)`:** Train a history-conditioned rack posterior from self-play so CRN search weights feasible opponent racks by observed plays/exchanges rather than uniform resampling.
+2. **Exact Pure-Rules `bag == 2` Enumeration:** Extend `mrl_vec_fork_bag1_exact_csr` to 2-in-the-bag (`<= 36` unordered pairs) to close the remaining `-1.58 pt` pre-endgame entry deficit vs `BestBot`.
+3. **Native Consumer Hardware Demo (M4 Max MacBook Pro):** Benchmark the exact backed-up Rung 5 checkpoints (`dropbox:ZeroBerry/h100_checkpoints/`) on Apple Silicon MPS/CoreML directly against 12-core `BestBot` under matched wall-clock budgets.
+4. **Concept-Emergence Probes & Interactive Writeup:** Re-run Rung 2 linear probes on Rung 5 champions and publish an interactive writeup.

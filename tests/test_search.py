@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import torch
 
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
@@ -12,6 +13,7 @@ from zeroberry.search import OnlineASSearchPolicy, SearchConfig
 
 
 def _make_tiny_as_policy(ctx: GameContext) -> AfterStateRerankerPolicy:
+    torch.manual_seed(1234)
     bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
     q_cfg = ModelConfig(d_model=32, n_heads=2, n_layers=1)
     q_net = ZeroBerryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
