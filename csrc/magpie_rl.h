@@ -313,6 +313,27 @@ int mrl_vec_fork_bag1_exact_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
                                 int32_t *out_move_env_idx);
 
 /*
+ * Exact pure-rules bag==2 pre-endgame fork: for each active slot `s`
+ * (`src_env_idx[s] >= 0`, requiring `bag == 2`), sets the 2-tile bag in exact
+ * deterministic draw order (mover draws `bag_tile0[s]` first, then
+ * `bag_tile1[s]`, with zero PRNG involvement) and deals the remaining unseen
+ * tiles to opponent's rack, plays `cand_move_idx[s]`, extracts post-move obs,
+ * and generates legal replies in CSR layout. Strictly public (never inspects
+ * hidden rack).
+ */
+int mrl_vec_fork_bag2_exact_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
+                                const int32_t *src_env_idx,
+                                const int32_t *cand_move_idx,
+                                const uint8_t *bag_tile0,
+                                const uint8_t *bag_tile1,
+                                const MRLObsBuffers *obs,
+                                const MRLMoveBuffers *moves,
+                                int max_total_moves,
+                                int sort_by_equity, int sort_moves,
+                                int32_t *out_move_offsets,
+                                int32_t *out_move_env_idx);
+
+/*
  * Copy a single game slot `src_vec[src_idx]` into `dst_vec[dst_idx]` (snapshot).
  * Clears move list validity on `dst_vec[dst_idx]`.
  */

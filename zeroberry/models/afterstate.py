@@ -399,8 +399,9 @@ class AfterStateRerankerPolicy:
         tta_transpose: bool = False,
         tie_tol: float = 1e-6,
         seed: int = 0,
-        as_batch_size: int = 4096,
+        as_batch_size: int = 512,
         compile_as: bool = False,
+        extra_as_models: list[ZeroBerryASNet] | None = None,
     ) -> None:
         if top_k < 1:
             raise ValueError("top_k must be >= 1")
@@ -410,6 +411,7 @@ class AfterStateRerankerPolicy:
         self.proposal_policy = proposal_policy
         self.device = torch.device(device)
         self.as_model = as_model.to(self.device).eval()
+        self.extra_as_models = [m.to(self.device).eval() for m in (extra_as_models or [])]
         self.top_k = int(top_k)
         self.use_bf16 = bool(use_bf16 and self.device.type == "cuda")
         self.rank_mode = str(rank_mode)
@@ -423,10 +425,72 @@ class AfterStateRerankerPolicy:
         if compile_as and self.device.type == "cuda":
             torch.set_float32_matmul_precision("high")
             self._as_forward = torch.compile(self.as_model, dynamic=True)
+            self._extra_as_forwards = [torch.compile(m, dynamic=True) for m in self.extra_as_models]
         else:
             if self.device.type == "cuda":
                 torch.set_float32_matmul_precision("high")
             self._as_forward = self.as_model
+            self._extra_as_forwards = list(self.extra_as_models)
+
+    def _eval_as_batch(
+        self,
+        bt_t: torch.Tensor,
+        bb_t: torch.Tensor,
+        cs_t: torch.Tensor,
+        csc_t: torch.Tensor,
+        anc_t: torch.Tensor,
+        np_t: torch.Tensor,
+        lv_t: torch.Tensor,
+        un_t: torch.Tensor,
+        sc_t: torch.Tensor,
+        mt_t: torch.Tensor,
+        ms_t: torch.Tensor,
+        tp_t: torch.Tensor,
+        bg_t: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Run primary + optional ensemble AS models (and optional TTA transpose), returning `(probs, sp_norm)`."""
+        fwds = [self._as_forward, *self._extra_as_forwards]
+        probs_acc: torch.Tensor | None = None
+        sp_acc: torch.Tensor | None = None
+        n_views = 0
+        for fwd in fwds:
+            with torch.amp.autocast(
+                device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
+            ):
+                w_log, sp_norm, _ = fwd(
+                    bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                )
+            p = torch.softmax(w_log.float(), dim=-1)
+            s = sp_norm.float()
+            probs_acc = p if probs_acc is None else (probs_acc + p)
+            sp_acc = s if sp_acc is None else (sp_acc + s)
+            n_views += 1
+            if self.tta_transpose:
+                perm = self._sq_perm
+                with torch.amp.autocast(
+                    device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
+                ):
+                    w_log_t, sp_norm_t, _ = fwd(
+                        bt_t[:, perm],
+                        bb_t[:, perm],
+                        cs_t[:, perm].flip(-1),
+                        csc_t[:, perm].flip(-1),
+                        anc_t[:, perm].flip(-1),
+                        np_t[:, perm],
+                        lv_t,
+                        un_t,
+                        sc_t,
+                        mt_t,
+                        ms_t,
+                        tp_t,
+                        bg_t,
+                    )
+                probs_acc = probs_acc + torch.softmax(w_log_t.float(), dim=-1)
+                sp_acc = sp_acc + sp_norm_t.float()
+                n_views += 1
+        assert probs_acc is not None and sp_acc is not None
+        inv = 1.0 / float(n_views)
+        return probs_acc * inv, sp_acc * inv
 
     def close(self) -> None:
         if getattr(self, "_pool", None) is not None:
@@ -454,6 +518,7 @@ class AfterStateRerankerPolicy:
         tta_transpose: bool = False,
         seed: int = 0,
         compile_models: bool = False,
+        extra_as_ckpts: list[str | Path] | None = None,
     ) -> AfterStateRerankerPolicy:
         prop = NeuralQPolicy.from_checkpoint(
             proposal_ckpt,
@@ -465,15 +530,22 @@ class AfterStateRerankerPolicy:
             seed=seed + 13,
             compile_model=compile_models,
         )
-        payload = torch.load(str(as_ckpt), map_location="cpu", weights_only=False)
-        cfg = AfterstateModelConfig.from_dict(payload["model_config"])
-        as_model = ZeroBerryASNet(
-            config=cfg,
-            bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
-            tile_counts=ctx.tile_counts,
-            tile_scores=ctx.tile_scores,
-        )
-        as_model.load_state_dict(payload["model_state_dict"])
+        bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+
+        def _load_as_one(ckpt_p: str | Path) -> ZeroBerryASNet:
+            pl = torch.load(str(ckpt_p), map_location="cpu", weights_only=False)
+            c = AfterstateModelConfig.from_dict(pl["model_config"])
+            m = ZeroBerryASNet(
+                config=c,
+                bonus_types=bonus_types,
+                tile_counts=ctx.tile_counts,
+                tile_scores=ctx.tile_scores,
+            )
+            m.load_state_dict(pl["model_state_dict"])
+            return m
+
+        as_model = _load_as_one(as_ckpt)
+        extra_models = [_load_as_one(p) for p in (extra_as_ckpts or [])]
         return cls(
             ctx=ctx,
             proposal_policy=prop,
@@ -487,6 +559,7 @@ class AfterStateRerankerPolicy:
             tta_transpose=tta_transpose,
             seed=seed,
             compile_as=compile_models,
+            extra_as_models=extra_models,
         )
 
     @torch.inference_mode()
@@ -500,6 +573,7 @@ class AfterStateRerankerPolicy:
         q_early_exit_wp_gap: float = 0.0,
         q_decided_wp_thresh: float = 0.99,
         force_include_local: np.ndarray | None = None,
+        include_per_tp_k: int = 0,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
 
@@ -510,7 +584,8 @@ class AfterStateRerankerPolicy:
         """
         K = int(self.top_k if top_k is None else top_k)
         extra_k = int(force_include_local.size) if force_include_local is not None else 0
-        K_out = K + extra_k
+        tp_extra = (14 * int(include_per_tp_k) + 1) if include_per_tp_k > 0 else 0
+        K_out = K + extra_k + tp_extra
         live_envs = np.flatnonzero(live_mask).astype(np.int32)
         L = int(live_envs.size)
         cand_local = np.full((L, K_out), -1, dtype=np.int32)
@@ -597,10 +672,36 @@ class AfterStateRerankerPolicy:
                 top_local = np.arange(n, dtype=np.int32)
             else:
                 top_local = np.argpartition(seg, n - K)[n - K :].astype(np.int32)
-            if L == 1 and force_include_local is not None and force_include_local.size > 0:
-                valid_extra = force_include_local[(force_include_local >= 0) & (force_include_local < n)]
-                if valid_extra.size > 0:
-                    top_local = np.unique(np.concatenate([top_local, valid_extra.astype(np.int32)]))
+            if L == 1 and (
+                (force_include_local is not None and force_include_local.size > 0)
+                or include_per_tp_k > 0
+            ):
+                extras_parts: list[np.ndarray] = [top_local]
+                if force_include_local is not None and force_include_local.size > 0:
+                    valid_extra = force_include_local[(force_include_local >= 0) & (force_include_local < n)]
+                    if valid_extra.size > 0:
+                        extras_parts.append(valid_extra.astype(np.int32))
+                if include_per_tp_k > 0:
+                    mtypes_loc = csr.move_type[lo:hi]
+                    tplays_loc = csr.tiles_played[lo:hi]
+                    scores_loc = csr.score[lo:hi]
+                    pass_i = np.flatnonzero(mtypes_loc == 2)
+                    if pass_i.size > 0:
+                        extras_parts.append(np.array([int(pass_i[0])], dtype=np.int32))
+                    k_tp = int(include_per_tp_k)
+                    for tp in range(1, 8):
+                        idxs = np.flatnonzero((mtypes_loc == 0) & (tplays_loc == tp))
+                        if idxs.size == 0:
+                            continue
+                        if idxs.size <= k_tp:
+                            extras_parts.append(idxs.astype(np.int32))
+                        else:
+                            # Top-k by Q rank/WP AND top-k by raw move score for every tile count 1..7
+                            top_q_sub = idxs[np.argpartition(seg[idxs], idxs.size - k_tp)[idxs.size - k_tp :]]
+                            top_s_sub = idxs[np.argpartition(scores_loc[idxs], idxs.size - k_tp)[idxs.size - k_tp :]]
+                            extras_parts.append(top_q_sub.astype(np.int32))
+                            extras_parts.append(top_s_sub.astype(np.int32))
+                top_local = np.unique(np.concatenate(extras_parts))
             cand_counts[ci] = top_local.size
             cand_local_list.append(top_local)
             cand_flat_list.append(lo + top_local)
@@ -674,14 +775,9 @@ class AfterStateRerankerPolicy:
             tp_t = _t(tp_arr[s:e])
             bg_t = _t(bg_arr[s:e])
 
-            with torch.amp.autocast(
-                device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
-            ):
-                w_log, sp_norm, _ = self._as_forward(
-                    bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
-                )
-            probs = torch.softmax(w_log.float(), dim=-1)
-            sp_f = sp_norm.float()
+            probs, sp_f = self._eval_as_batch(
+                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+            )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
 
@@ -799,14 +895,9 @@ class AfterStateRerankerPolicy:
             tp_t = _t(tp_arr[s:e])
             bg_t = _t(bg_arr[s:e])
 
-            with torch.amp.autocast(
-                device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
-            ):
-                w_log, sp_norm, _ = self._as_forward(
-                    bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
-                )
-            probs = torch.softmax(w_log.float(), dim=-1)
-            sp_f = sp_norm.float()
+            probs, sp_f = self._eval_as_batch(
+                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+            )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
 
@@ -959,38 +1050,9 @@ class AfterStateRerankerPolicy:
             tp_t = _t(tp_arr[s:e])
             bg_t = _t(bg_arr[s:e])
 
-            with torch.amp.autocast(
-                device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
-            ):
-                w_log, sp_norm, _ = self._as_forward(
-                    bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
-                )
-            probs = torch.softmax(w_log.float(), dim=-1)
-            sp_f = sp_norm.float()
-
-            if self.tta_transpose:
-                perm = self._sq_perm
-                with torch.amp.autocast(
-                    device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
-                ):
-                    w_log_t, sp_norm_t, _ = self._as_forward(
-                        bt_t[:, perm],
-                        bb_t[:, perm],
-                        cs_t[:, perm].flip(-1),
-                        csc_t[:, perm].flip(-1),
-                        anc_t[:, perm].flip(-1),
-                        np_t[:, perm],
-                        lv_t,
-                        un_t,
-                        sc_t,
-                        mt_t,
-                        ms_t,
-                        tp_t,
-                        bg_t,
-                    )
-                probs = 0.5 * (probs + torch.softmax(w_log_t.float(), dim=-1))
-                sp_f = 0.5 * (sp_f + sp_norm_t.float())
-
+            probs, sp_f = self._eval_as_batch(
+                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+            )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
 

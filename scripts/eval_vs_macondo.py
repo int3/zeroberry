@@ -173,11 +173,13 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 ctx=ctx,
                 proposal_ckpt=agent_str,
                 as_ckpt=as_ckpt,
+                extra_as_ckpts=cfg.get("as_extra_checkpoints") or None,
                 top_k=int(cfg["as_top_k"]),
                 device=device,
                 use_bf16=True,
                 rank_mode=str(cfg["rank_mode"]),
                 hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
+                tta_transpose=bool(cfg.get("tta_transpose", False)),
                 compile_models=bool(cfg["compile"]),
                 num_threads=2,
             )
@@ -212,11 +214,20 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 worlds_r3=int(cfg["search_r3"]),
                 leaf_mode=str(cfg["search_leaf_mode"]),
                 stage1_leaf_mode=str(cfg["search_stage1_leaf_mode"]),
+                stage3_leaf_mode=str(cfg["search_stage3_leaf_mode"]),
                 opp_as_k=int(cfg["search_opp_as_k"]),
                 late_bag_thresh=int(cfg["search_late_bag"]),
                 hybrid_bag_thresh=int(cfg["search_hybrid_bag"]),
                 late_worlds_cap=int(cfg["search_late_worlds_cap"]),
                 late_include_stick=bool(cfg["search_late_include_stick"]),
+                late_diverse_peg_cands=bool(cfg["search_late_diverse_peg"]),
+                late_peg_v2=bool(cfg["search_late_peg_v2"]),
+                late_halve_m2=int(cfg["search_late_halve_m2"]),
+                late_worlds_r2=int(cfg["search_late_worlds_r2"]),
+                late_stage1_tau_wp=float(cfg["search_late_stage1_tau_wp"]),
+                late_search_m=int(cfg["search_late_search_m"]),
+                late_prior_tau_wp=float(cfg["search_late_tau_wp"]),
+                late_rollout_as_k=int(cfg["search_late_rollout_as_k"]),
                 prior_tau_wp=float(cfg["search_tau_wp"]),
                 q_early_exit_wp_gap=float(cfg["search_q_early_gap"]),
                 early_exit_wp_gap=float(cfg["search_early_gap"]),
@@ -236,6 +247,10 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 bag1_m=int(cfg["search_bag1_m"]),
                 bag1_eg_soft_sec=float(cfg["search_bag1_eg_soft_ms"]) / 1000.0,
                 bag1_eg_hard_sec=float(cfg["search_bag1_eg_hard_ms"]) / 1000.0,
+                use_exact_bag2=bool(cfg["search_exact_bag2"]),
+                bag2_m=int(cfg["search_bag2_m"]),
+                bag2_eg_soft_sec=float(cfg["search_bag2_eg_soft_ms"]) / 1000.0,
+                bag2_eg_hard_sec=float(cfg["search_bag2_eg_hard_ms"]) / 1000.0,
                 num_threads=int(cfg["search_threads"]),
                 seed=20261212 + gpu_id * 997,
             )
@@ -246,9 +261,12 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 inferrer_ctx = ZeroPriorRackInferrer(
                     ctx=ctx,
                     q_policy=as_pol_ctx.proposal_policy,
+                    as_policy=as_pol_ctx if cfg.get("search_infer_use_as", False) else None,
+                    as_top_k=int(cfg["search_infer_as_k"]),
                     num_particles=int(cfg["search_infer_particles"]),
                     beta=float(cfg["search_infer_beta"]),
                     uniform_mix=float(cfg["search_infer_mix"]),
+                    sequential=bool(cfg["search_infer_seq"]),
                     num_threads=int(cfg["search_threads"]),
                 )
                 prev_opp_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
@@ -335,6 +353,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         game_bag0_lead: int | None = None
                         has_prev_opp = False
                         last_public_opp_move = None
+                        prev_opp_post = None
+                        prev_opp_unseen = None
 
                         while not bool(obs.game_over[0]):
                             mover = int(obs.player_on_turn[0])
@@ -372,7 +392,11 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                             obs.unseen_counts[0],
                                             bag_sz_now,
                                             np.random.default_rng(max(1, inf_s)),
+                                            prev_posterior=prev_opp_post,
+                                            prev_unseen=prev_opp_unseen,
                                         )
+                                        prev_opp_post = opp_post
+                                        prev_opp_unseen = obs.unseen_counts[0].copy() if opp_post is not None else None
                                     move_local = search_ctx.choose_move(
                                         vec, obs, csr, det_seed=max(1, det_s), opp_posterior=opp_post
                                     )
@@ -419,6 +443,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                     agent_bingos += 1
                                 if int(csr.move_type[move_idx]) == 1:
                                     agent_exchanges += 1
+                                    prev_opp_post = None
+                                    prev_opp_unseen = None
                             else:
                                 opp_seat = 1 - mover
                                 cgp = obs_to_cgp(
@@ -570,6 +596,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Paired-seed ZeroBerry vs Macondo (`macondo-zig`) evaluator.")
     p.add_argument("--agent", required=True, help="'hasty', 'greedy', or path to ZeroBerry-Q .pt checkpoint.")
     p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to rerank --agent's top-K.")
+    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra ZeroBerry-AS checkpoints to ensemble with --as-checkpoint.")
+    p.add_argument("--tta-transpose", action="store_true", help="Average board and transposed board in ZeroBerry-AS (exact Scrabble symmetry).")
     p.add_argument("--as-top-k", type=int, default=12, help="Top-K candidates for ZeroBerry-AS (default: 12).")
     p.add_argument("--rank-mode", choices=["hybrid", "wp", "spread"], default="hybrid")
     p.add_argument("--hybrid-bag-threshold", type=int, default=21)
@@ -588,13 +616,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-r2", type=int, default=0, help="Stage 2b additional shared worlds R2.")
     p.add_argument("--search-halve-m3", type=int, default=0, help="Stage 2c final shootout contenders M3 (0=off).")
     p.add_argument("--search-r3", type=int, default=0, help="Stage 2c additional shared worlds R3.")
-    p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_full_ply2", "as_ply4", "as_ply1"], default="q_ply2")
-    p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_full_ply2", "as_ply4", "as_ply1"], default="")
-    p.add_argument("--search-opp-as-k", type=int, default=4, help="Opponent Q proposals scored by AS in as_ply1 mode.")
-    p.add_argument("--search-late-bag", type=int, default=7, help="Bag threshold for terminal Q playouts.")
+    p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_ply4", "as_ply1"], default="q_ply2")
+    p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_ply4", "as_ply1"], default="")
+    p.add_argument("--search-stage3-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_ply4", "as_ply1"], default="")
+    p.add_argument("--search-opp-as-k", type=int, default=4, help="Top-K moves scored by AS in as_ply2 / as_full_ply* modes.")
+    p.add_argument("--search-late-bag", type=int, default=7, help="Bag threshold for terminal playouts.")
     p.add_argument("--search-hybrid-bag", type=int, default=0, help="If >0 (e.g. 21), maximize CRN spread (/100) for bag>thresh and WP for bag<=thresh.")
     p.add_argument("--search-late-worlds-cap", type=int, default=0, help="Cap R1/R2 on bag <= late_bag_thresh (0=uncapped).")
     p.add_argument("--search-late-include-stick", action="store_true", help="Force-include pass & 1-in-the-bag sticking move on late roots.")
+    p.add_argument("--search-late-diverse-peg", action="store_true", help="Force-include pass + best empty/1-stick/2-stick/1-tile moves on bag<=late_bag.")
+    p.add_argument("--search-late-peg-v2", action="store_true", help="Fable+Astra PEG v2: per-tiles_played coverage + unbiased fresh Stage-2 confirmation.")
+    p.add_argument("--search-late-halve-m2", type=int, default=6, help="Finalists confirmed on fresh independent worlds in PEG v2.")
+    p.add_argument("--search-late-worlds-r2", type=int, default=256, help="Fresh confirmation worlds in PEG v2.")
+    p.add_argument("--search-late-stage1-tau-wp", type=float, default=0.08, help="Stage-1 screening shrinkage in PEG v2.")
+    p.add_argument("--search-late-search-m", type=int, default=0, help="If >0, widen Stage 2a candidate width M on 1<=bag<=late_bag.")
+    p.add_argument("--search-late-tau-wp", type=float, default=-1.0, help="If >=0, override prior_tau_wp on bag<=late_bag (0.0=unshrunk exact terminal WP).")
+    p.add_argument("--search-late-rollout-as-k", type=int, default=0, help="If >0, use AS top-K instead of Q-greedy for pre-bag0 rollout plies on bag<=late_bag.")
     p.add_argument("--search-tau-wp", type=float, default=0.045, help="Bayesian shrinkage prior std in WP units.")
     p.add_argument("--search-q-early-gap", type=float, default=0.0, help="Fast Q-only confident exit WP gap before AS/search.")
     p.add_argument("--search-early-gap", type=float, default=0.08, help="Early-exit AS WP gap.")
@@ -607,9 +644,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-bag1-m", type=int, default=10, help="Top-M AS candidates (+ PASS) evaluated in exact bag==1 solver.")
     p.add_argument("--search-bag1-eg-soft-ms", type=float, default=30.0, help="Soft ms per bag==0 solve inside exact bag==1.")
     p.add_argument("--search-bag1-eg-hard-ms", type=float, default=100.0, help="Hard ms per bag==0 solve inside exact bag==1.")
-    p.add_argument("--search-rack-infer", action="store_true", help="Enable strictly zero-prior Bayesian opponent-rack inference via ZeroBerry-Q.")
+    p.add_argument("--search-exact-bag2", action="store_true", help="Enable exact pure-rules bag==2 hypergeometric/Bayesian PEG solver.")
+    p.add_argument("--search-bag2-m", type=int, default=14, help="Top-M AS candidates (+ PEG specials) evaluated in exact bag==2 solver.")
+    p.add_argument("--search-bag2-eg-soft-ms", type=float, default=50.0, help="Soft ms per bag==0 solve inside exact bag==2.")
+    p.add_argument("--search-bag2-eg-hard-ms", type=float, default=150.0, help="Hard ms per bag==0 solve inside exact bag==2.")
+    p.add_argument("--search-rack-infer", action="store_true", help="Enable strictly zero-prior Bayesian opponent-rack inference.")
+    p.add_argument("--search-infer-use-as", action="store_true", help="Use ZeroBerry-AS top-K likelihood instead of Q-only for rack inference.")
+    p.add_argument("--search-infer-as-k", type=int, default=12, help="Top-K Q proposals reranked by AS per rack particle.")
+    p.add_argument("--search-infer-seq", action="store_true", help="Enable multi-turn sequential SMC belief propagation across turns.")
     p.add_argument("--search-infer-particles", type=int, default=64, help="Number of leave particles for zero-prior rack inference.")
-    p.add_argument("--search-infer-beta", type=float, default=35.0, help="Softmax inverse temperature beta for Q-likelihood rack inference.")
+    p.add_argument("--search-infer-beta", type=float, default=35.0, help="Softmax inverse temperature beta for rack inference.")
     p.add_argument("--search-infer-mix", type=float, default=0.15, help="Mixture weight on exact hypergeometric prior for rack inference.")
     p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
@@ -681,6 +725,8 @@ def main(argv: list[str] | None = None) -> int:
                 "gpu_id": gpu_ids[w % len(gpu_ids)],
                 "agent": args.agent,
                 "as_checkpoint": args.as_checkpoint,
+                "as_extra_checkpoints": list(args.as_extra_checkpoints or []),
+                "tta_transpose": bool(args.tta_transpose),
                 "as_top_k": args.as_top_k,
                 "rank_mode": args.rank_mode,
                 "hybrid_bag_threshold": args.hybrid_bag_threshold,
@@ -700,11 +746,20 @@ def main(argv: list[str] | None = None) -> int:
                 "search_r3": args.search_r3,
                 "search_leaf_mode": args.search_leaf_mode,
                 "search_stage1_leaf_mode": args.search_stage1_leaf_mode,
+                "search_stage3_leaf_mode": args.search_stage3_leaf_mode,
                 "search_opp_as_k": args.search_opp_as_k,
                 "search_late_bag": args.search_late_bag,
                 "search_hybrid_bag": args.search_hybrid_bag,
                 "search_late_worlds_cap": args.search_late_worlds_cap,
                 "search_late_include_stick": args.search_late_include_stick,
+                "search_late_diverse_peg": args.search_late_diverse_peg,
+                "search_late_peg_v2": args.search_late_peg_v2,
+                "search_late_halve_m2": args.search_late_halve_m2,
+                "search_late_worlds_r2": args.search_late_worlds_r2,
+                "search_late_stage1_tau_wp": args.search_late_stage1_tau_wp,
+                "search_late_search_m": args.search_late_search_m,
+                "search_late_tau_wp": args.search_late_tau_wp,
+                "search_late_rollout_as_k": args.search_late_rollout_as_k,
                 "search_tau_wp": args.search_tau_wp,
                 "search_q_early_gap": args.search_q_early_gap,
                 "search_early_gap": args.search_early_gap,
@@ -717,7 +772,14 @@ def main(argv: list[str] | None = None) -> int:
                 "search_bag1_m": args.search_bag1_m,
                 "search_bag1_eg_soft_ms": args.search_bag1_eg_soft_ms,
                 "search_bag1_eg_hard_ms": args.search_bag1_eg_hard_ms,
+                "search_exact_bag2": args.search_exact_bag2,
+                "search_bag2_m": args.search_bag2_m,
+                "search_bag2_eg_soft_ms": args.search_bag2_eg_soft_ms,
+                "search_bag2_eg_hard_ms": args.search_bag2_eg_hard_ms,
                 "search_rack_infer": args.search_rack_infer,
+                "search_infer_use_as": args.search_infer_use_as,
+                "search_infer_as_k": args.search_infer_as_k,
+                "search_infer_seq": args.search_infer_seq,
                 "search_infer_particles": args.search_infer_particles,
                 "search_infer_beta": args.search_infer_beta,
                 "search_infer_mix": args.search_infer_mix,

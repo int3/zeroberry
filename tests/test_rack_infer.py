@@ -145,3 +145,53 @@ def test_rack_inference_hidden_rack_invariance():
                 mv_b = search.choose_move(vec_b, obs_b2, csr_b2, det_seed=888, opp_posterior=post_b)
             assert mv_a == mv_b, f"Rack-inferred search leaked hidden opp rack: {mv_a} != {mv_b}"
         as_pol.close()
+
+
+def test_as_likelihood_and_sequential_smc_rack_inference():
+    """Verify AS-reranked likelihood and multi-turn SMC belief propagation across 2 opponent turns."""
+    with (
+        GameContext() as ctx,
+        VecGameEnv(ctx, batch_size=1, num_threads=1) as vec,
+        VecGameEnv(ctx, batch_size=1, num_threads=1) as prev_vec,
+    ):
+        as_pol = _make_tiny_as_policy(ctx)
+        vec.reset_paired(np.array([100_063], dtype=np.uint64), np.array([1], dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        with ZeroPriorRackInferrer(
+            ctx, as_pol.proposal_policy, as_policy=as_pol, as_top_k=6,
+            num_particles=32, beta=25.0, uniform_mix=0.15, sequential=True, num_threads=1,
+        ) as inf:
+            prev_post = None
+            prev_unseen = None
+            opp_inferences = 0
+            for _ply in range(6):
+                if bool(obs.game_over[0]):
+                    break
+                mover = int(obs.player_on_turn[0])
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                cands = np.flatnonzero(
+                    (csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 2) & (csr.tiles_played[lo:hi] <= 4)
+                )
+                mv_loc = int(cands[0]) if cands.size > 0 else 0
+                if mover == 1:
+                    prev_vec.copy_slot_from(vec, 0, 0)
+                    pub_mv = extract_public_opp_move(obs.board_tiles[0].copy(), int(obs.bag_size[0]), csr, lo + mv_loc)
+                obs, csr = vec.step_obs_gen_csr(
+                    np.array([mv_loc], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                )
+                if mover == 1 and not bool(obs.game_over[0]):
+                    post = inf.infer(
+                        prev_vec, pub_mv, obs.unseen_counts[0], int(obs.bag_size[0]),
+                        np.random.default_rng(700 + _ply),
+                        prev_posterior=prev_post, prev_unseen=prev_unseen,
+                    )
+                    assert post is not None
+                    assert post.unmatched_count == 0
+                    assert np.isclose(post.weights.sum(), 1.0, atol=1e-9)
+                    assert np.all(np.isfinite(post.weights))
+                    assert post.ess >= 1.0
+                    prev_post = post
+                    prev_unseen = obs.unseen_counts[0].copy()
+                    opp_inferences += 1
+            assert opp_inferences >= 2
+        as_pol.close()

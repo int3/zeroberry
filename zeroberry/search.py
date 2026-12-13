@@ -48,14 +48,23 @@ class SearchConfig:
     worlds_r2: int = 0
     halve_m3: int = 0
     worlds_r3: int = 0
-    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_full_ply2", "as_ply4", "as_ply1"
-    stage1_leaf_mode: str = ""  # if set (e.g. "as_ply2_k1"), use for Stage 2a screening and leaf_mode for Stage 2b/2c!
-    opp_as_k: int = 4  # top-K ply-2 mover moves scored by AS in "as_ply2" mode
+    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_ply4", "as_ply1"
+    stage1_leaf_mode: str = ""  # if set (e.g. "as_ply2_k1"), use for Stage 2a screening and leaf_mode for Stage 2b
+    stage3_leaf_mode: str = ""  # if set (e.g. "as_full_ply6"), use for Stage 2c final shootout
+    opp_as_k: int = 4  # top-K moves scored by AS in "as_ply2" / "as_full_ply*" modes
     late_bag_thresh: int = 7
     hybrid_bag_thresh: int = 0  # if >0 (e.g. 21), maximize CRN spread (/100) for bag > thresh and WP for bag <= thresh!
     late_worlds_cap: int = 0  # if >0, cap R1/R2 on bag <= late_bag_thresh to control p95 latency
     late_max_plies: int = 20
     late_include_stick: bool = False  # force-include pass & 1-in-the-bag sticking move when 1<=bag<=late_bag_thresh
+    late_diverse_peg_cands: bool = False  # force-include pass + best empty/1-stick/2-stick/1-tile moves on bag<=late_bag_thresh
+    late_peg_v2: bool = False  # Fable+Astra PEG v2: per-tiles_played candidate coverage + unbiased fresh Stage-2 confirmation
+    late_halve_m2: int = 6  # finalists confirmed on fresh independent worlds in late_peg_v2
+    late_worlds_r2: int = 256  # fresh confirmation worlds in late_peg_v2
+    late_stage1_tau_wp: float = 0.08  # moderate Stage-1 screening shrinkage in late_peg_v2
+    late_search_m: int = 0  # if >0, widen Stage 2a candidate count M on 1<=bag<=late_bag_thresh
+    late_prior_tau_wp: float = -1.0  # if >=0, override prior_tau_wp on bag<=late_bag_thresh (0.0 = unshrunk terminal WP!)
+    late_rollout_as_k: int = 0  # if >0, use AS top-K instead of Q-greedy for pre-bag0 plies in bag 1..late_bag_thresh
     prior_tau_wp: float = 0.045
     se_floor_wp: float = 0.005
     q_early_exit_wp_gap: float = 0.0  # if >0 and bag>late_bag_thresh, exit on confident Q before AS/search!
@@ -78,6 +87,10 @@ class SearchConfig:
     bag1_m: int = 10
     bag1_eg_soft_sec: float = 0.030
     bag1_eg_hard_sec: float = 0.100
+    use_exact_bag2: bool = False  # exact pure-rules hypergeometric/Bayesian enumeration over all <=36 bag pairs when bag==2!
+    bag2_m: int = 14
+    bag2_eg_soft_sec: float = 0.050
+    bag2_eg_hard_sec: float = 0.150
     num_threads: int = 4
     seed: int = 20261212
 
@@ -91,22 +104,38 @@ class OnlineASSearchPolicy:
         as_policy: AfterStateRerankerPolicy,
         cfg: SearchConfig,
     ) -> None:
-        valid_modes = ("q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_full_ply2", "as_ply4", "as_ply1")
+        valid_modes = (
+            "q_ply2",
+            "q_ply4",
+            "as_ply2",
+            "as_ply2_k1",
+            "as_opp_de_ply2",
+            "as_full_ply2",
+            "as_full_ply4",
+            "as_full_ply6",
+            "as_ply4",
+            "as_ply1",
+        )
         if cfg.leaf_mode not in valid_modes:
             raise ValueError(f"Unsupported leaf_mode: {cfg.leaf_mode!r}")
         if cfg.stage1_leaf_mode and cfg.stage1_leaf_mode not in valid_modes:
             raise ValueError(f"Unsupported stage1_leaf_mode: {cfg.stage1_leaf_mode!r}")
+        if cfg.stage3_leaf_mode and cfg.stage3_leaf_mode not in valid_modes:
+            raise ValueError(f"Unsupported stage3_leaf_mode: {cfg.stage3_leaf_mode!r}")
         self.ctx = ctx
         self.as_policy = as_policy
         self.q_policy = as_policy.proposal_policy
         self.cfg = cfg
         self._rng = np.random.default_rng(cfg.seed)
 
+        eff_m1 = max(cfg.search_m, cfg.late_search_m, 36 if cfg.late_peg_v2 else 1)
         max_slots = max(
             1,
-            cfg.search_m * max(1, cfg.worlds_r1),
+            eff_m1 * max(1, cfg.worlds_r1),
             max(1, cfg.halve_m2) * max(1, cfg.worlds_r2),
+            (cfg.late_halve_m2 * cfg.late_worlds_r2) if cfg.late_peg_v2 else 1,
             max(1, cfg.halve_m3) * max(1, cfg.worlds_r3),
+            (cfg.bag2_m * 36) if cfg.use_exact_bag2 else 1,
         )
         # Keep sim_vec sized to exact worst-case batch (cap at 2048 and chunk if larger)
         self.sim_batch_size = min(max_slots, 2048)
@@ -122,6 +151,9 @@ class OnlineASSearchPolicy:
         self.bag1_solved_moves = 0
         self.bag1_exact_worlds = 0
         self.bag1_fallback_worlds = 0
+        self.bag2_solved_moves = 0
+        self.bag2_exact_worlds = 0
+        self.bag2_fallback_worlds = 0
         self.early_exit_moves = 0
         self.searched_moves = 0
         self.stage2_runs = 0
@@ -233,17 +265,19 @@ class OnlineASSearchPolicy:
 
             if np.any(live1):
                 if is_late:
-                    # Late game (bag <= late_bag_thresh): roll out live worlds to terminal with fast Q
+                    # Late game (bag <= late_bag_thresh): roll out live worlds to terminal with fast Q/AS
                     # (and optional 1-shot exact bag==0 first_win solve in deep BestBot tier).
                     obs_cur, csr_cur, live_cur = obs1, csr1, live1.copy()
+                    tried_eg = np.zeros((S,), dtype=bool)
                     for _ply in range(self.cfg.late_max_plies):
                         if not np.any(live_cur):
                             break
                         acts_cur = np.full((S,), -1, dtype=np.int32)
                         need_q = live_cur.copy()
                         if self.cfg.late_eg_solve:
-                            eg_m = live_cur & (obs_cur.bag_size == 0)
+                            eg_m = live_cur & (obs_cur.bag_size == 0) & (~tried_eg)
                             if np.any(eg_m):
+                                tried_eg |= eg_m
                                 eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
                                     env_mask=eg_m.astype(np.uint8),
                                     soft_time_limit=self.cfg.late_eg_soft_sec,
@@ -280,8 +314,17 @@ class OnlineASSearchPolicy:
                         if not np.any(live_cur):
                             break
                         if np.any(need_q):
-                            q_acts = self.q_policy(obs_cur, csr_cur, need_q)
-                            acts_cur[need_q] = q_acts[need_q]
+                            if self.cfg.late_rollout_as_k > 0:
+                                as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
+                                    obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k)
+                                )
+                                for row_i, env_i in enumerate(as_envs):
+                                    acts_cur[int(env_i)] = (
+                                        int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
+                                    )
+                            else:
+                                q_acts = self.q_policy(obs_cur, csr_cur, need_q)
+                                acts_cur[need_q] = q_acts[need_q]
                         obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
                             move_indices=acts_cur,
                             auto_reply_policy=Policy.NONE,
@@ -300,55 +343,96 @@ class OnlineASSearchPolicy:
                         wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
                         same_side = obs_cur.player_on_turn[rem_idx] == root_mover
                         wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
-                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_full_ply2"):
+                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6"):
                     # Even-ply AS leaf:
                     # - as_ply2_k1 / as_ply2(opp_as_k==1): Q picks ply-1 & ply-2, AS scores single ply-2 after-state.
+                    # - as_opp_de_ply2: AS top-K picks strong ply-1 opponent reply, then pure double-estimator ply-2 leaf!
                     # - as_ply2(opp_as_k>1): Q picks ply-1, AS scores top-K ply-2 replies.
-                    # - as_full_ply2: AS top-K picks ply-1 opponent reply AND AS top-K picks/scores ply-2 reply!
-                    if eff_leaf_mode == "as_full_ply2":
-                        opp_envs, opp_loc, _, _, opp_nc = self.as_policy.score_top_k(
-                            obs1, csr1, live1, top_k=max(1, self.cfg.opp_as_k)
-                        )
-                        opp_acts = np.full((S,), -1, dtype=np.int32)
-                        for row_i, env_i in enumerate(opp_envs):
-                            opp_acts[int(env_i)] = int(opp_loc[row_i, 0]) if int(opp_nc[row_i]) > 0 else 0
-                    else:
-                        opp_acts = self.q_policy(obs1, csr1, live1)
-                    obs2, csr2 = self._sim_vec.step_obs_gen_csr(
-                        move_indices=opp_acts,
-                        auto_reply_policy=Policy.NONE,
-                        env_mask=live1.astype(np.uint8),
-                        sort_by_equity=False,
-                        sort_moves=False,
-                    )
-                    term2 = live1 & (obs2.game_over == 1)
-                    live2 = live1 & (obs2.game_over == 0)
-                    _terminal_wp_for_mask(term2, wp_chunk)
-                    if np.any(live2):
-                        if eff_leaf_mode == "as_ply2_k1" or (eff_leaf_mode == "as_ply2" and self.cfg.opp_as_k == 1):
-                            # Pure double-estimator leaf: Q picks 1 ply-2 move, AS scores its single after-state
-                            q_acts2 = self.q_policy(obs2, csr2, live2)
-                            l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
-                                obs2, csr2, live2, q_acts2
+                    # - as_full_ply2/4/6: true AS-vs-AS neural rollout for 1/3/5 steps + AS leaf!
+                    if eff_leaf_mode in ("as_full_ply2", "as_full_ply4", "as_full_ply6"):
+                        n_as_steps = 1 if eff_leaf_mode == "as_full_ply2" else (3 if eff_leaf_mode == "as_full_ply4" else 5)
+                        obs_c, csr_c, live_c = obs1, csr1, live1.copy()
+                        for _step in range(n_as_steps):
+                            if not np.any(live_c):
+                                break
+                            st_envs, st_loc, _, _, st_nc = self.as_policy.score_top_k(
+                                obs_c, csr_c, live_c, top_k=max(1, self.cfg.opp_as_k)
                             )
-                            if use_spread:
-                                wp_chunk[l2_envs] = l2_sp.astype(np.float64) / 100.0
-                            else:
-                                wp_chunk[l2_envs] = (
-                                    l2_wdl[:, 2].astype(np.float64) + 0.5 * l2_wdl[:, 1].astype(np.float64)
-                                )
-                        else:
-                            l2_envs, _, l2_wp, l2_sp, l2_nc = self.as_policy.score_top_k(
-                                obs2, csr2, live2, top_k=max(1, self.cfg.opp_as_k)
+                            acts_c = np.full((S,), -1, dtype=np.int32)
+                            for row_i, env_i in enumerate(st_envs):
+                                acts_c[int(env_i)] = int(st_loc[row_i, 0]) if int(st_nc[row_i]) > 0 else 0
+                            obs_c, csr_c = self._sim_vec.step_obs_gen_csr(
+                                move_indices=acts_c,
+                                auto_reply_policy=Policy.NONE,
+                                env_mask=live_c.astype(np.uint8),
+                                sort_by_equity=False,
+                                sort_moves=False,
                             )
-                            wp_chunk[l2_envs] = 0.0 if use_spread else 0.5
-                            for row_i, env_i in enumerate(l2_envs):
-                                nc_i = int(l2_nc[row_i])
+                            term_now = live_c & (obs_c.game_over == 1)
+                            _terminal_wp_for_mask(term_now, wp_chunk)
+                            live_c = live_c & (obs_c.game_over == 0)
+                        if np.any(live_c):
+                            lf_envs, _, lf_wp, lf_sp, lf_nc = self.as_policy.score_top_k(
+                                obs_c, csr_c, live_c, top_k=max(1, self.cfg.opp_as_k)
+                            )
+                            wp_chunk[lf_envs] = 0.0 if use_spread else 0.5
+                            for row_i, env_i in enumerate(lf_envs):
+                                nc_i = int(lf_nc[row_i])
                                 if nc_i > 0:
+                                    same_side = int(obs_c.player_on_turn[int(env_i)]) == root_mover
                                     if use_spread:
-                                        wp_chunk[env_i] = float(np.max(l2_sp[row_i, :nc_i])) / 100.0
+                                        v = float(np.max(lf_sp[row_i, :nc_i])) / 100.0
+                                        wp_chunk[env_i] = v if same_side else -v
                                     else:
-                                        wp_chunk[env_i] = float(np.max(l2_wp[row_i, :nc_i]))
+                                        v = float(np.max(lf_wp[row_i, :nc_i]))
+                                        wp_chunk[env_i] = v if same_side else (1.0 - v)
+                    else:
+                        if eff_leaf_mode == "as_opp_de_ply2":
+                            opp_envs, opp_loc, _, _, opp_nc = self.as_policy.score_top_k(
+                                obs1, csr1, live1, top_k=max(1, self.cfg.opp_as_k)
+                            )
+                            opp_acts = np.full((S,), -1, dtype=np.int32)
+                            for row_i, env_i in enumerate(opp_envs):
+                                opp_acts[int(env_i)] = int(opp_loc[row_i, 0]) if int(opp_nc[row_i]) > 0 else 0
+                        else:
+                            opp_acts = self.q_policy(obs1, csr1, live1)
+                        obs2, csr2 = self._sim_vec.step_obs_gen_csr(
+                            move_indices=opp_acts,
+                            auto_reply_policy=Policy.NONE,
+                            env_mask=live1.astype(np.uint8),
+                            sort_by_equity=False,
+                            sort_moves=False,
+                        )
+                        term2 = live1 & (obs2.game_over == 1)
+                        live2 = live1 & (obs2.game_over == 0)
+                        _terminal_wp_for_mask(term2, wp_chunk)
+                        if np.any(live2):
+                            if eff_leaf_mode in ("as_ply2_k1", "as_opp_de_ply2") or (
+                                eff_leaf_mode == "as_ply2" and self.cfg.opp_as_k == 1
+                            ):
+                                # Pure double-estimator leaf: Q picks 1 ply-2 move, AS scores its single after-state
+                                q_acts2 = self.q_policy(obs2, csr2, live2)
+                                l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
+                                    obs2, csr2, live2, q_acts2
+                                )
+                                if use_spread:
+                                    wp_chunk[l2_envs] = l2_sp.astype(np.float64) / 100.0
+                                else:
+                                    wp_chunk[l2_envs] = (
+                                        l2_wdl[:, 2].astype(np.float64) + 0.5 * l2_wdl[:, 1].astype(np.float64)
+                                    )
+                            else:
+                                l2_envs, _, l2_wp, l2_sp, l2_nc = self.as_policy.score_top_k(
+                                    obs2, csr2, live2, top_k=max(1, self.cfg.opp_as_k)
+                                )
+                                wp_chunk[l2_envs] = 0.0 if use_spread else 0.5
+                                for row_i, env_i in enumerate(l2_envs):
+                                    nc_i = int(l2_nc[row_i])
+                                    if nc_i > 0:
+                                        if use_spread:
+                                            wp_chunk[env_i] = float(np.max(l2_sp[row_i, :nc_i])) / 100.0
+                                        else:
+                                            wp_chunk[env_i] = float(np.max(l2_wp[row_i, :nc_i]))
                 elif eff_leaf_mode == "as_ply4":
                     # 4-ply Q rollout (opp -> us -> opp) + double-estimator AS ply-4 leaf!
                     obs_c, csr_c, live_c = obs1, csr1, live1.copy()
@@ -432,17 +516,36 @@ class OnlineASSearchPolicy:
         cand_locals: np.ndarray,
         prior_wp: np.ndarray,
         prior_sp: np.ndarray,
+        opp_posterior: RackPosterior | None = None,
     ) -> int:
         """Exact pure-rules bag==1 pre-endgame solver: enumerates every distinct unseen tile
-        in the 1-tile bag weighted by exact hypergeometric multiplicity, solves every
-        resulting bag==0 position via exact first_win endgame solving, and returns the
-        single root move maximizing expected win probability (tie-broken by AS prior)."""
+        in the 1-tile bag weighted by exact hypergeometric (or Bayesian rack-inferred)
+        multiplicity, solves every resulting bag==0 position via exact first_win endgame
+        solving, and returns the single root move maximizing expected win probability."""
         unseen = obs.unseen_counts[0]
         u_total = int(unseen.sum())
         if u_total <= 0:
             return int(cand_locals[0])
         u_letters = np.flatnonzero(unseen > 0).astype(np.uint8)
         u_probs = unseen[u_letters].astype(np.float64) / float(u_total)
+        if (
+            opp_posterior is not None
+            and opp_posterior.opp_exchanged is None
+            and opp_posterior.weights.size > 0
+            and np.all(np.isfinite(opp_posterior.weights))
+        ):
+            # Exact marginalization: P(bag = t | L_i) = (unseen[t] - L_i[t]) / (u_total - |L_i|)
+            rem = unseen[None, u_letters].astype(np.float64) - opp_posterior.opp_leaves[:, u_letters].astype(np.float64)
+            rem_sum = rem.sum(axis=1, keepdims=True)
+            valid_p = np.all(rem >= 0.0, axis=1) & (rem_sum[:, 0] > 0.0)
+            if np.any(valid_p):
+                w_v = opp_posterior.weights[valid_p]
+                w_sum = float(w_v.sum())
+                if w_sum > 0.0:
+                    p_cond = rem[valid_p] / rem_sum[valid_p]
+                    u_post = (w_v[:, None] * p_cond).sum(axis=0) / w_sum
+                    if np.all(np.isfinite(u_post)) and float(u_post.sum()) > 0.0:
+                        u_probs = u_post / float(u_post.sum())
         M = int(cand_locals.size)
         U = int(u_letters.size)
         wp_mat = np.zeros((M, U), dtype=np.float64)
@@ -529,8 +632,17 @@ class OnlineASSearchPolicy:
                 if not np.any(live_cur):
                     break
                 if np.any(need_q):
-                    q_acts = self.q_policy(obs_cur, csr_cur, need_q)
-                    acts_cur[need_q] = q_acts[need_q]
+                    if self.cfg.late_rollout_as_k > 0:
+                        as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
+                            obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k)
+                        )
+                        for row_i, env_i in enumerate(as_envs):
+                            acts_cur[int(env_i)] = (
+                                int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
+                            )
+                    else:
+                        q_acts = self.q_policy(obs_cur, csr_cur, need_q)
+                        acts_cur[need_q] = q_acts[need_q]
                 obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
                     move_indices=acts_cur,
                     auto_reply_policy=Policy.NONE,
@@ -557,23 +669,268 @@ class OnlineASSearchPolicy:
         best_m = int(np.argmax(tie_key))
         return int(cand_locals[best_m])
 
+    def _solve_bag2_exact(
+        self,
+        parent_vec: VecGameEnv,
+        obs: ObsView,
+        csr: CSRMovesView,
+        root_mover: int,
+        cand_locals: np.ndarray,
+        prior_wp: np.ndarray,
+        prior_sp: np.ndarray,
+        opp_posterior: RackPosterior | None = None,
+    ) -> int:
+        """Exact pure-rules bag==2 pre-endgame solver: enumerates every distinct tile pair
+        in the 2-tile bag weighted by exact hypergeometric (or Bayesian rack-inferred)
+        multiplicity. Candidates playing >=2 tiles immediately enter bag==0 and use deduplicated
+        unordered pairs (<=36 worlds) solved in 1 shot via exact first_win endgame solving;
+        candidates playing <=1 tile (1-stick / PASS) use exact ordered pairs with information-set-
+        consistent rollout until bag==0, then exact first_win solving."""
+        unseen = obs.unseen_counts[0]
+        u_total = int(unseen.sum())
+        if u_total < 2:
+            return int(cand_locals[0])
+        u_letters = np.flatnonzero(unseen > 0).astype(np.uint8)
+        U = int(u_letters.size)
+
+        # Build exact ordered pair probability matrix P_ord[a, b] = P(tile0=u_letters[a], tile1=u_letters[b])
+        u_cnt = unseen[u_letters].astype(np.float64)
+        p_ord = np.zeros((U, U), dtype=np.float64)
+        denom = float(u_total * (u_total - 1))
+        for a in range(U):
+            ca = u_cnt[a]
+            for b in range(U):
+                cb = u_cnt[b] - (1.0 if a == b else 0.0)
+                if cb > 0.0:
+                    p_ord[a, b] = (ca * cb) / denom
+
+        if (
+            opp_posterior is not None
+            and opp_posterior.opp_exchanged is None
+            and opp_posterior.weights.size > 0
+            and np.all(np.isfinite(opp_posterior.weights))
+        ):
+            # Exact marginalization: P(t0, t1 | L_i) = (rem[t0]/R) * ((rem[t1] - 1[t0==t1])/(R - 1))
+            rem = unseen[None, u_letters].astype(np.float64) - opp_posterior.opp_leaves[:, u_letters].astype(np.float64)
+            rem_sum = rem.sum(axis=1)
+            valid_p = np.all(rem >= 0.0, axis=1) & (rem_sum >= 2.0)
+            if np.any(valid_p):
+                w_v = opp_posterior.weights[valid_p]
+                w_sum = float(w_v.sum())
+                if w_sum > 0.0:
+                    rem_v = rem[valid_p]  # [V, U]
+                    rs_v = rem_sum[valid_p]  # [V]
+                    inv_den = w_v / (w_sum * rs_v * (rs_v - 1.0))  # [V]
+                    # p_post[a, b] = sum_v inv_den[v] * rem_v[v, a] * (rem_v[v, b] - 1[a==b])
+                    p_post = (rem_v * inv_den[:, None]).T @ rem_v  # [U, U]
+                    diag_sub = (rem_v * inv_den[:, None]).sum(axis=0)
+                    p_post[np.arange(U), np.arange(U)] -= diag_sub
+                    p_post = np.maximum(p_post, 0.0)
+                    ps = float(p_post.sum())
+                    if np.isfinite(ps) and ps > 0.0:
+                        p_ord = p_post / ps
+
+        # Construct unordered pair list (a <= b, for tiles_played >= 2) and ordered pair list (for <= 1)
+        unord_t0: list[int] = []
+        unord_t1: list[int] = []
+        unord_p: list[float] = []
+        ord_t0: list[int] = []
+        ord_t1: list[int] = []
+        ord_p: list[float] = []
+        for a in range(U):
+            for b in range(U):
+                pab = float(p_ord[a, b])
+                if pab > 0.0:
+                    ord_t0.append(int(u_letters[a]))
+                    ord_t1.append(int(u_letters[b]))
+                    ord_p.append(pab)
+                if a <= b:
+                    pu = pab if a == b else (pab + float(p_ord[b, a]))
+                    if pu > 0.0:
+                        unord_t0.append(int(u_letters[a]))
+                        unord_t1.append(int(u_letters[b]))
+                        unord_p.append(pu)
+        if not unord_p or not ord_p:
+            return int(cand_locals[0])
+
+        unord_t0_arr = np.asarray(unord_t0, dtype=np.uint8)
+        unord_t1_arr = np.asarray(unord_t1, dtype=np.uint8)
+        unord_p_arr = np.asarray(unord_p, dtype=np.float64)
+        ord_t0_arr = np.asarray(ord_t0, dtype=np.uint8)
+        ord_t1_arr = np.asarray(ord_t1, dtype=np.uint8)
+        ord_p_arr = np.asarray(ord_p, dtype=np.float64)
+
+        lo0 = int(csr.move_offsets[0])
+        M = int(cand_locals.size)
+        exact_wp = np.zeros((M,), dtype=np.float64)
+
+        # Build flat evaluation tasks: (m_idx, cand_local, t0, t1, prob_weight)
+        task_m: list[int] = []
+        task_cand: list[int] = []
+        task_t0: list[np.ndarray] = []
+        task_t1: list[np.ndarray] = []
+        task_w: list[np.ndarray] = []
+        for mi in range(M):
+            loc = int(cand_locals[mi])
+            g = lo0 + loc
+            is_empty_bag = (int(csr.move_type[g]) == 0) and (int(csr.tiles_played[g]) >= 2)
+            if is_empty_bag:
+                k_w = unord_t0_arr.size
+                task_m.extend([mi] * k_w)
+                task_cand.extend([loc] * k_w)
+                task_t0.append(unord_t0_arr)
+                task_t1.append(unord_t1_arr)
+                task_w.append(unord_p_arr)
+            else:
+                k_w = ord_t0_arr.size
+                task_m.extend([mi] * k_w)
+                task_cand.extend([loc] * k_w)
+                task_t0.append(ord_t0_arr)
+                task_t1.append(ord_t1_arr)
+                task_w.append(ord_p_arr)
+
+        all_m = np.asarray(task_m, dtype=np.int32)
+        all_cand = np.asarray(task_cand, dtype=np.int32)
+        all_t0 = np.concatenate(task_t0)
+        all_t1 = np.concatenate(task_t1)
+        all_w = np.concatenate(task_w)
+        total = int(all_m.size)
+
+        S = self.sim_batch_size
+        src_buf = np.full((S,), -1, dtype=np.int32)
+        cand_buf = np.zeros((S,), dtype=np.int32)
+        t0_buf = np.zeros((S,), dtype=np.uint8)
+        t1_buf = np.zeros((S,), dtype=np.uint8)
+
+        def _term_wp(t_mask: np.ndarray, out_arr: np.ndarray) -> None:
+            if not np.any(t_mask):
+                return
+            s0, s1 = self._sim_vec.get_scores()
+            ti = np.flatnonzero(t_mask)
+            my_s = s0[ti] if root_mover == 0 else s1[ti]
+            op_s = s1[ti] if root_mover == 0 else s0[ti]
+            sp = my_s - op_s
+            out_arr[ti] = (sp > 0).astype(np.float64) + 0.5 * (sp == 0).astype(np.float64)
+
+        for start in range(0, total, S):
+            end = min(start + S, total)
+            n_used = end - start
+            src_buf[:n_used] = 0
+            if n_used < S:
+                src_buf[n_used:] = -1
+            cand_buf[:n_used] = all_cand[start:end]
+            t0_buf[:n_used] = all_t0[start:end]
+            t1_buf[:n_used] = all_t1[start:end]
+
+            obs_cur, csr_cur = self._sim_vec.fork_bag2_exact_csr(
+                parent_vec, src_buf, cand_buf, t0_buf, t1_buf, sort_by_equity=False, sort_moves=False
+            )
+            wp_chunk = np.zeros((n_used,), dtype=np.float64)
+            active = np.zeros((S,), dtype=bool)
+            active[:n_used] = True
+            term = active & (obs_cur.game_over == 1)
+            live_cur = active & (obs_cur.game_over == 0)
+            _term_wp(term, wp_chunk)
+            tried_eg = np.zeros((S,), dtype=bool)
+
+            for _ply in range(self.cfg.late_max_plies):
+                if not np.any(live_cur):
+                    break
+                acts_cur = np.full((S,), -1, dtype=np.int32)
+                need_pol = live_cur.copy()
+                # Attempt 1-shot exact first_win endgame solve the first time each world reaches bag==0
+                eg_m = live_cur & (obs_cur.bag_size == 0) & (~tried_eg)
+                if np.any(eg_m):
+                    tried_eg |= eg_m
+                    eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
+                        env_mask=eg_m.astype(np.uint8),
+                        soft_time_limit=self.cfg.bag2_eg_soft_sec,
+                        hard_time_limit=self.cfg.bag2_eg_hard_sec,
+                        first_win=True,
+                    )
+                    for b_i in np.flatnonzero(eg_m):
+                        bi = int(b_i)
+                        if int(eb_i[bi]) < 0:
+                            self.bag2_fallback_worlds += 1
+                            continue
+                        eff_pl = min(24, int(obs_cur.my_rack[bi].sum()) + int(obs_cur.opp_rack_size[bi]) + 5)
+                        if int(eb_d[bi]) >= eff_pl:
+                            fin_mover_sp = (
+                                int(obs_cur.my_score[bi])
+                                - int(obs_cur.opp_score[bi])
+                                + int(eb_sp[bi])
+                            )
+                            root_sp = (
+                                fin_mover_sp
+                                if int(obs_cur.player_on_turn[bi]) == root_mover
+                                else -fin_mover_sp
+                            )
+                            wp_chunk[bi] = 1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
+                            live_cur[bi] = False
+                            need_pol[bi] = False
+                            self.bag2_exact_worlds += 1
+                        else:
+                            self.bag2_fallback_worlds += 1
+                            if int(eb_d[bi]) >= 2:
+                                acts_cur[bi] = int(eb_i[bi])
+                                need_pol[bi] = False
+                if not np.any(live_cur):
+                    break
+                if np.any(need_pol):
+                    if self.cfg.late_rollout_as_k > 0:
+                        as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
+                            obs_cur, csr_cur, need_pol, top_k=int(self.cfg.late_rollout_as_k)
+                        )
+                        for row_i, env_i in enumerate(as_envs):
+                            acts_cur[int(env_i)] = (
+                                int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
+                            )
+                    else:
+                        q_acts = self.q_policy(obs_cur, csr_cur, need_pol)
+                        acts_cur[need_pol] = q_acts[need_pol]
+                obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
+                    move_indices=acts_cur,
+                    auto_reply_policy=Policy.NONE,
+                    env_mask=live_cur.astype(np.uint8),
+                    sort_by_equity=False,
+                    sort_moves=False,
+                )
+                term_now = live_cur & (obs_cur.game_over == 1)
+                _term_wp(term_now, wp_chunk)
+                live_cur = live_cur & (obs_cur.game_over == 0)
+
+            if np.any(live_cur):
+                _, wdl_rem, _ = self.q_policy.best_move_values(obs_cur, csr_cur, live_cur)
+                rem_idx = np.flatnonzero(live_cur)
+                wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
+                same_side = obs_cur.player_on_turn[rem_idx] == root_mover
+                wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
+
+            np.add.at(exact_wp, all_m[start:end], all_w[start:end] * wp_chunk)
+
+        tie_key = exact_wp + 1e-5 * prior_wp + 1e-8 * prior_sp
+        best_m = int(np.argmax(tie_key))
+        return int(cand_locals[best_m])
+
     def _shrinkage_posterior_deltas(
         self,
         prior_wp: np.ndarray,
         world_wp: np.ndarray,
         *,
         deterministic_world: bool = False,
+        tau_override: float | None = None,
     ) -> np.ndarray:
         """Precision-weighted Empirical Bayes posterior delta vs candidate 0 (`[M]`)."""
         M, R = world_wp.shape
-        tau2 = float(self.cfg.prior_tau_wp) ** 2
+        eff_tau = float(self.cfg.prior_tau_wp if tau_override is None else tau_override)
+        tau2 = eff_tau ** 2
         se_floor2 = float(self.cfg.se_floor_wp) ** 2
         post = np.zeros((M,), dtype=np.float64)
         for k in range(1, M):
             diffs = world_wp[k] - world_wp[0]
             d_bar = float(diffs.mean())
             if tau2 <= 0.0:
-                post[k] = d_bar
+                post[k] = d_bar + 1e-4 * float(prior_wp[k] - prior_wp[0])
                 continue
             if deterministic_world:
                 s2 = se_floor2
@@ -644,31 +1001,59 @@ class OnlineASSearchPolicy:
         # 2. Root Stage 1: Q proposals -> ZeroBerry-AS prior ranking (with optional fast Q early exit)
         live1 = np.array([True], dtype=np.bool_)
         force_inc = None
-        if (self.cfg.late_include_stick or (self.cfg.use_exact_bag1 and bag_sz == 1)) and 1 <= bag_sz <= self.cfg.late_bag_thresh:
-            extras: list[int] = []
+        if (
+            self.cfg.late_diverse_peg_cands
+            or self.cfg.late_include_stick
+            or (self.cfg.use_exact_bag1 and bag_sz == 1)
+            or (self.cfg.use_exact_bag2 and bag_sz == 2)
+        ) and 1 <= bag_sz <= self.cfg.late_bag_thresh:
+            extras_set: set[int] = set()
             mtypes = csr.move_type[lo:hi]
+            tplays = csr.tiles_played[lo:hi]
+            scores_loc = csr.score[lo:hi]
             pass_idx = np.flatnonzero(mtypes == 2)
             if pass_idx.size > 0:
-                extras.append(int(pass_idx[0]))
-            # Include highest-scoring move that leaves exactly 1 tile in the bag (classic PEG sticking move!)
-            if bag_sz >= 2:
-                stick_mask = (mtypes == 0) & (csr.tiles_played[lo:hi] == (bag_sz - 1))
+                extras_set.add(int(pass_idx[0]))
+            if self.cfg.late_diverse_peg_cands or (self.cfg.use_exact_bag2 and bag_sz == 2):
+                # Force-include best-scoring placement for each critical PEG parity class:
+                # bag-emptying (>= bag_sz), 1-stick (bag_sz - 1), 2-stick (bag_sz - 2), and 1-tile play
+                place_mask = mtypes == 0
+                for cond in (
+                    place_mask & (tplays >= bag_sz),
+                    place_mask & (tplays == (bag_sz - 1)) if bag_sz >= 2 else None,
+                    place_mask & (tplays == (bag_sz - 2)) if bag_sz >= 3 else None,
+                    place_mask & (tplays == 1) if bag_sz >= 2 else None,
+                ):
+                    if cond is not None:
+                        idxs = np.flatnonzero(cond)
+                        if idxs.size > 0:
+                            extras_set.add(int(idxs[int(np.argmax(scores_loc[idxs]))]))
+            elif bag_sz >= 2:
+                # Include highest-scoring move that leaves exactly 1 tile in the bag (classic PEG sticking move!)
+                stick_mask = (mtypes == 0) & (tplays == (bag_sz - 1))
                 stick_idx = np.flatnonzero(stick_mask)
                 if stick_idx.size > 0:
-                    best_stick = int(stick_idx[int(np.argmax(csr.score[lo + stick_idx]))])
-                    extras.append(best_stick)
-            if extras:
-                force_inc = np.asarray(extras, dtype=np.int32)
+                    best_stick = int(stick_idx[int(np.argmax(scores_loc[stick_idx]))])
+                    extras_set.add(best_stick)
+            if extras_set:
+                force_inc = np.asarray(sorted(extras_set), dtype=np.int32)
 
         q_exit_gap = self.cfg.q_early_exit_wp_gap if bag_sz > self.cfg.late_bag_thresh else 0.0
+        peg_v2_active = self.cfg.late_peg_v2 and (1 <= bag_sz <= self.cfg.late_bag_thresh)
+        eff_prop_k = (
+            max(int(self.cfg.prop_k), 32 if bag_sz <= 2 else 24)
+            if peg_v2_active
+            else int(self.cfg.prop_k)
+        )
         _, cand_local_2d, cand_wp_2d, cand_sp_2d, num_cands = self.as_policy.score_top_k(
             obs,
             csr,
             live1,
-            top_k=self.cfg.prop_k,
+            top_k=eff_prop_k,
             q_early_exit_wp_gap=q_exit_gap,
             q_decided_wp_thresh=self.cfg.decided_wp_thresh,
             force_include_local=force_inc,
+            include_per_tp_k=2 if peg_v2_active else 0,
         )
         nc = int(num_cands[0])
         if nc <= 1:
@@ -715,16 +1100,55 @@ class OnlineASSearchPolicy:
             chosen = self._solve_bag1_exact(
                 parent_vec, obs, int(obs.player_on_turn[0]),
                 c_loc[keep_b1], c_wp[keep_b1], c_sp[keep_b1],
+                opp_posterior=opp_posterior,
+            )
+            if chosen != best_as_local:
+                self.flip_moves += 1
+            return chosen
+
+        # 2c. Exact pure-rules bag==2 hypergeometric/Bayesian enumeration (zero-prior PEG!)
+        if (
+            self.cfg.use_exact_bag2
+            and bag_sz == 2
+            and float(c_wp[0]) < self.cfg.decided_wp_thresh
+            and float(c_wp[0]) > (1.0 - self.cfg.decided_wp_thresh)
+            and (self.cfg.eg_margin <= 0 or abs(lead_now) <= self.cfg.eg_margin)
+        ):
+            m_b2 = min(int(self.cfg.bag2_m), nc)
+            keep_b2 = np.arange(m_b2, dtype=np.int64)
+            if force_inc is not None and force_inc.size > 0:
+                f_set = set(int(x) for x in force_inc)
+                keep_b2_set = set(keep_b2.tolist())
+                f_pos = [i for i in range(nc) if int(c_loc[i]) in f_set and i not in keep_b2_set]
+                if f_pos:
+                    keep_b2 = np.concatenate([keep_b2, np.asarray(f_pos, dtype=np.int64)])
+            self.bag2_solved_moves += 1
+            chosen = self._solve_bag2_exact(
+                parent_vec, obs, csr, int(obs.player_on_turn[0]),
+                c_loc[keep_b2], c_wp[keep_b2], c_sp[keep_b2],
+                opp_posterior=opp_posterior,
             )
             if chosen != best_as_local:
                 self.flip_moves += 1
             return chosen
 
         # Smart early exit on decided games or clear Stage-1 winners
-        # (Skip early-gap exit on bag <= 5 when late_include_stick is enabled so sticking/pass moves get rolled out)
-        skip_gap_exit = self.cfg.late_include_stick and (1 <= bag_sz <= min(5, self.cfg.late_bag_thresh))
+        # (Skip early-gap exit on bag <= 5 when late_include_stick, or bag <= late_bag_thresh when diverse/v2 PEG enabled)
+        is_late_root = (not use_spread) and (bag_sz > 0) and (bag_sz <= self.cfg.late_bag_thresh)
+        use_peg_v2_late = is_late_root and self.cfg.late_peg_v2
+        skip_gap_exit = (
+            use_peg_v2_late
+            or (is_late_root and (self.cfg.late_diverse_peg_cands or self.cfg.late_prior_tau_wp >= 0.0))
+            or (self.cfg.late_include_stick and (1 <= bag_sz <= min(5, self.cfg.late_bag_thresh)))
+        )
+        if use_peg_v2_late:
+            eff_search_m = max(int(self.cfg.late_search_m), 32)
+        elif is_late_root and self.cfg.late_search_m > 0:
+            eff_search_m = int(self.cfg.late_search_m)
+        else:
+            eff_search_m = int(self.cfg.search_m)
         if (
-            self.cfg.search_m <= 1
+            eff_search_m <= 1
             or self.cfg.worlds_r1 <= 0
             or float(c_wp[0]) >= self.cfg.decided_wp_thresh
             or float(c_wp[0]) <= (1.0 - self.cfg.decided_wp_thresh)
@@ -734,10 +1158,16 @@ class OnlineASSearchPolicy:
             return best_as_local
 
         # Prune contenders far below AS #1 (always keeping anchor 0 and at least 2 candidates)
-        keep_idx = np.flatnonzero((c_val[0] - c_val) <= self.cfg.prune_wp_gap)
+        if use_peg_v2_late:
+            eff_prune_gap = 0.40
+        elif is_late_root and (self.cfg.late_diverse_peg_cands or self.cfg.late_prior_tau_wp >= 0.0):
+            eff_prune_gap = max(float(self.cfg.prune_wp_gap), 0.25)
+        else:
+            eff_prune_gap = float(self.cfg.prune_wp_gap)
+        keep_idx = np.flatnonzero((c_val[0] - c_val) <= eff_prune_gap)
         if keep_idx.size < 2:
             keep_idx = np.arange(min(2, nc), dtype=np.int64)
-        keep_idx = keep_idx[: self.cfg.search_m]
+        keep_idx = keep_idx[:eff_search_m]
         if force_inc is not None and force_inc.size > 0:
             forced_set = set(int(x) for x in force_inc)
             keep_idx_set = set(keep_idx.tolist())
@@ -759,9 +1189,17 @@ class OnlineASSearchPolicy:
             if det_seed is not None
             else self._rng
         )
-        is_late_root = (not use_spread) and (bag_sz > 0) and (bag_sz <= self.cfg.late_bag_thresh)
+        if use_peg_v2_late:
+            eff_tau_s1: float | None = float(self.cfg.late_stage1_tau_wp)
+            eff_tau_s2: float | None = 0.0
+        elif is_late_root and self.cfg.late_prior_tau_wp >= 0.0:
+            eff_tau_s1 = float(self.cfg.late_prior_tau_wp)
+            eff_tau_s2 = float(self.cfg.late_prior_tau_wp)
+        else:
+            eff_tau_s1 = None
+            eff_tau_s2 = None
         R1 = 1 if bag_sz == 0 else int(self.cfg.worlds_r1)
-        if is_late_root and self.cfg.late_worlds_cap > 0:
+        if is_late_root and (not use_peg_v2_late) and self.cfg.late_worlds_cap > 0:
             R1 = min(R1, int(self.cfg.late_worlds_cap))
         seeds_r1 = rng.integers(1, (1 << 63) - 1, size=R1, dtype=np.uint64)
 
@@ -789,17 +1227,19 @@ class OnlineASSearchPolicy:
             world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
         )
         post1 = self._shrinkage_posterior_deltas(
-            c_val_m, wp_r1, deterministic_world=(bag_sz == 0)
+            c_val_m, wp_r1, deterministic_world=(bag_sz == 0), tau_override=eff_tau_s1
         )
 
         # Optional adaptive early stop before Stage 2b if Stage 2a leader is clearly separated
+        eff_halve_m2 = int(self.cfg.late_halve_m2) if use_peg_v2_late else int(self.cfg.halve_m2)
+        eff_worlds_r2 = int(self.cfg.late_worlds_r2) if use_peg_v2_late else int(self.cfg.worlds_r2)
         run_stage2 = (
             bag_sz > 0
-            and self.cfg.halve_m2 >= 2
-            and self.cfg.worlds_r2 > 0
+            and eff_halve_m2 >= 2
+            and eff_worlds_r2 > 0
             and M >= 2
         )
-        if run_stage2 and self.cfg.adaptive_halve_z > 0.0 and R1 > 1 and M >= 2:
+        if run_stage2 and (not use_peg_v2_late) and self.cfg.adaptive_halve_z > 0.0 and R1 > 1 and M >= 2:
             ord1 = np.argsort(-post1)
             b0, b1 = int(ord1[0]), int(ord1[1])
             d01 = wp_r1[b0] - wp_r1[b1]
@@ -811,12 +1251,15 @@ class OnlineASSearchPolicy:
         # Optional Stage 2b sequential halving on surviving contenders
         if run_stage2:
             self.stage2_runs += 1
-            M2 = min(int(self.cfg.halve_m2), M)
+            M2 = min(eff_halve_m2, M)
             # True top-M2 ordered by Stage 2a posterior (leader at index 0 is paired reference)
             sub_idx = np.argsort(-post1)[:M2].astype(np.int32)
+            # In late_peg_v2, ALWAYS retain incumbent AS #1 (index 0) through fresh confirmation!
+            if use_peg_v2_late and 0 not in sub_idx:
+                sub_idx[-1] = 0
 
-            R2 = int(self.cfg.worlds_r2)
-            if is_late_root and self.cfg.late_worlds_cap > 0:
+            R2 = eff_worlds_r2
+            if is_late_root and (not use_peg_v2_late) and self.cfg.late_worlds_cap > 0:
                 R2 = min(R2, int(self.cfg.late_worlds_cap))
             seeds_r2 = rng.integers(1, (1 << 63) - 1, size=R2, dtype=np.uint64)
             lv_r2, ex_r2 = _sample_opp_for_worlds(R2)
@@ -825,16 +1268,22 @@ class OnlineASSearchPolicy:
                 leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
                 world_opp_leaves=lv_r2, world_opp_exch=ex_r2,
             )
-            # Only pool Stage 2a + 2b worlds if both used the same leaf depth (avoid mixing 2-ply & 4-ply!)
-            if s1_mode == self.cfg.leaf_mode or is_late_root:
+            # In late_peg_v2, decide SOLELY on fresh independent R2 worlds (zero Stage-1 selection bias!)
+            # Otherwise pool Stage 2a + 2b worlds only when both used the same leaf depth.
+            if use_peg_v2_late:
+                wp_eval = wp_r2
+            elif s1_mode == self.cfg.leaf_mode or is_late_root:
                 wp_eval = np.concatenate([wp_r1[sub_idx], wp_r2], axis=1)
             else:
                 wp_eval = wp_r2
-            post2 = self._shrinkage_posterior_deltas(c_val_m[sub_idx], wp_eval)
+            post2 = self._shrinkage_posterior_deltas(
+                c_val_m[sub_idx], wp_eval, tau_override=eff_tau_s2
+            )
 
             # Optional Stage 2c final shootout on top halve_m3 contenders
             run_stage3 = (
                 bag_sz > 0
+                and (not use_peg_v2_late)
                 and self.cfg.halve_m3 >= 2
                 and self.cfg.worlds_r3 > 0
                 and sub_idx.size >= 2
@@ -861,13 +1310,19 @@ class OnlineASSearchPolicy:
                     R3 = min(R3, int(self.cfg.late_worlds_cap))
                 seeds_r3 = rng.integers(1, (1 << 63) - 1, size=R3, dtype=np.uint64)
                 lv_r3, ex_r3 = _sample_opp_for_worlds(R3)
+                s3_mode = self.cfg.stage3_leaf_mode if self.cfg.stage3_leaf_mode else self.cfg.leaf_mode
                 wp_r3 = self._eval_worlds_for_cands(
                     parent_vec, root_mover, bag_sz, c_loc_m[final_idx], seeds_r3,
-                    leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
+                    leaf_mode_override=s3_mode, use_spread=use_spread,
                     world_opp_leaves=lv_r3, world_opp_exch=ex_r3,
                 )
-                wp_eval3 = np.concatenate([wp_eval[sub3], wp_r3], axis=1)
-                post3 = self._shrinkage_posterior_deltas(c_val_m[final_idx], wp_eval3)
+                if s3_mode == self.cfg.leaf_mode or is_late_root:
+                    wp_eval3 = np.concatenate([wp_eval[sub3], wp_r3], axis=1)
+                else:
+                    wp_eval3 = wp_r3
+                post3 = self._shrinkage_posterior_deltas(
+                    c_val_m[final_idx], wp_eval3, tau_override=eff_tau_s2
+                )
                 win_sub3 = int(np.argmax(post3))
                 chosen = int(c_loc_m[final_idx[win_sub3]])
             else:

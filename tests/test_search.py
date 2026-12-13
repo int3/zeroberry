@@ -375,3 +375,143 @@ def test_as_full_ply2_and_as_ply4_modes():
                 assert 0 <= mv < (hi - lo)
                 assert search.stage2_runs == 1
         as_pol.close()
+
+
+def test_exact_bag2_fork_draw_order_conservation_and_solver():
+    """Verify `fork_bag2_exact_csr` deterministic draw order, tile conservation, and `_solve_bag2_exact`."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        found = False
+        for seed in range(100_000, 100_120):
+            vec.reset_paired(np.array([seed], dtype=np.uint64), np.array([seed % 2], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > 2:
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                bsz = int(obs.bag_size[0])
+                hit2 = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] == (bsz - 2)))
+                if bsz <= 9 and hit2.size > 0:
+                    pick = int(hit2[0])
+                else:
+                    pick = int(np.argmax(csr.score[lo:hi]))
+                obs, csr = vec.step_obs_gen_csr(
+                    np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                )
+            if not bool(obs.game_over[0]) and int(obs.bag_size[0]) == 2:
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                mtypes = csr.move_type[lo:hi]
+                tplays = csr.tiles_played[lo:hi]
+                p1 = np.flatnonzero((mtypes == 0) & (tplays == 1))
+                p2 = np.flatnonzero((mtypes == 0) & (tplays >= 2))
+                if p1.size > 0 and p2.size > 0:
+                    found = True
+                    break
+        assert found, "Could not reach a bag_size == 2 state with 1-tile and >=2-tile moves"
+
+        unseen = obs.unseen_counts[0].copy()
+        assert int(unseen.sum()) == 9
+        u_letters = np.flatnonzero(unseen > 0).astype(np.uint8)
+        assert u_letters.size >= 2
+        t0, t1 = int(u_letters[0]), int(u_letters[1])
+        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+        mtypes = csr.move_type[lo:hi]
+        tplays = csr.tiles_played[lo:hi]
+        mv_1 = int(np.flatnonzero((mtypes == 0) & (tplays == 1))[0])
+        mv_2 = int(np.flatnonzero((mtypes == 0) & (tplays >= 2))[0])
+        mv_pass = int(np.flatnonzero(mtypes == 2)[0])
+
+        # Verify exact bag_size, opponent rack complement, and deterministic draw order for (t0, t1) vs (t1, t0)
+        with VecGameEnv(ctx, batch_size=4, num_threads=2) as sim:
+            obs2, _ = sim.fork_bag2_exact_csr(
+                vec,
+                np.zeros(4, dtype=np.int32),
+                np.array([mv_2, mv_1, mv_1, mv_pass], dtype=np.int32),
+                np.array([t0, t0, t1, t0], dtype=np.uint8),
+                np.array([t1, t1, t0, t1], dtype=np.uint8),
+            )
+            exp_opp = unseen.copy()
+            exp_opp[t0] -= 1
+            exp_opp[t1] -= 1
+            assert int(obs2.bag_size[0]) == 0
+            assert int(obs2.bag_size[1]) == 1
+            assert int(obs2.bag_size[2]) == 1
+            assert int(obs2.bag_size[3]) == 2
+            for slot in range(4):
+                np.testing.assert_array_equal(obs2.my_rack[slot], exp_opp)
+                n_b = int((obs2.board_tiles[slot] > 0).sum())
+                n_r = int(obs2.my_rack[slot].sum())
+                n_u = int(obs2.unseen_counts[slot].sum())
+                assert n_b + n_r + n_u == 100
+            # Verify slot 1 drew t0 (leaving t1 in bag) while slot 2 drew t1 (leaving t0 in bag)!
+            # In obs2 (opp's turn), unseen_counts = mover_rack_after + bag_remaining.
+            # Stepping opp PASS returns to mover's turn so we can read mover's exact rack!
+            obs2_b, _ = sim.step_obs_gen_csr(
+                np.array([0, 0, 0, 0], dtype=np.int32),
+                env_mask=np.array([0, 1, 1, 0], dtype=np.uint8),
+                sort_moves=False,
+                sort_by_equity=False,
+            )
+            # Even simpler: check mover rack difference between slot 1 and slot 2 after 1-tile move:
+            # Slot 1 drew t0, slot 2 drew t1, so (rack1 - rack2) has +1 at t0 and -1 at t1!
+            r1 = obs2_b.my_rack[1].astype(np.int32)
+            r2 = obs2_b.my_rack[2].astype(np.int32)
+            assert int(r1[t0] - r2[t0]) == 1 and int(r2[t1] - r1[t1]) == 1
+
+        as_pol = _make_tiny_as_policy(ctx)
+        cfg = SearchConfig(
+            prop_k=6, search_m=4, worlds_r1=4,
+            use_exact_bag2=True, bag2_m=4, bag2_eg_soft_sec=0.015, bag2_eg_hard_sec=0.05,
+            late_rollout_as_k=2, late_diverse_peg_cands=True, eg_margin=0, num_threads=2,
+        )
+        with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+            mv = search.choose_move(vec, obs, csr, det_seed=42)
+            assert 0 <= mv < (hi - lo)
+            assert search.bag2_solved_moves == 1
+        as_pol.close()
+
+
+def test_as_full_ply4_ply6_and_ensemble_and_unshrunk_late():
+    """Verify as_full_ply4 -> as_full_ply6, extra_as_models ensemble, and unshrunk late_prior_tau_wp=0."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        # Attach a 2nd tiny AS net as ensemble member
+        bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+        as2 = ZeroBerryASNet(
+            AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1),
+            bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
+        )
+        ens_pol = AfterStateRerankerPolicy(
+            ctx=ctx, proposal_policy=as_pol.proposal_policy, as_model=as_pol.as_model,
+            extra_as_models=[as2], top_k=6, num_threads=1, device="cpu", use_bf16=False, rank_mode="wp",
+        )
+        vec.reset_paired(np.array([100_081], dtype=np.uint64), np.array([0], dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+        cfg = SearchConfig(
+            prop_k=6, search_m=3, worlds_r1=2, halve_m2=2, worlds_r2=2, halve_m3=2, worlds_r3=2,
+            stage1_leaf_mode="as_ply2_k1", leaf_mode="as_full_ply4", stage3_leaf_mode="as_full_ply6",
+            opp_as_k=2, late_prior_tau_wp=0.0, late_rollout_as_k=2, late_diverse_peg_cands=True,
+            early_exit_wp_gap=0.9, prune_wp_gap=0.9, num_threads=1,
+        )
+        with OnlineASSearchPolicy(ctx, ens_pol, cfg) as search:
+            mv = search.choose_move(vec, obs, csr, det_seed=123)
+            assert 0 <= mv < (hi - lo)
+            assert search.stage2_runs == 1 and search.stage3_runs == 1
+
+        # Also exercise late_peg_v2 (per-tiles_played coverage + unbiased fresh Stage-2 confirmation) on bag 3..7
+        while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > 5:
+            lo_c, hi_c = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+            pick = int(np.argmax(csr.score[lo_c:hi_c]))
+            obs, csr = vec.step_obs_gen_csr(np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+        if not bool(obs.game_over[0]) and 1 <= int(obs.bag_size[0]) <= 7:
+            cfg_v2 = SearchConfig(
+                prop_k=8, search_m=6, worlds_r1=4, halve_m2=2, worlds_r2=4,
+                late_peg_v2=True, late_halve_m2=3, late_worlds_r2=4, late_stage1_tau_wp=0.08,
+                late_eg_solve=True, late_eg_soft_sec=0.01, late_eg_hard_sec=0.03,
+                use_exact_bag1=True, bag1_m=12, use_exact_bag2=True, bag2_m=8,
+                eg_margin=0, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, ens_pol, cfg_v2) as s_v2:
+                mv2 = s_v2.choose_move(vec, obs, csr, det_seed=321)
+                lo2, hi2 = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                assert 0 <= mv2 < (hi2 - lo2)
+        ens_pol.close()
+        as_pol.close()
