@@ -951,6 +951,124 @@ class VecGameEnv:
         total_moves = int(self._move_offsets[-1])
         return self._obs_pool.view(squeeze=False), csr_pool.view(total_moves, self._move_offsets)
 
+    def copy_slot_from(self, src_vec: VecGameEnv, dst_idx: int = 0, src_idx: int = 0) -> None:
+        """Copy game slot `src_vec[src_idx]` into `self[dst_idx]`."""
+        rc = self._lib.mrl_vec_copy_slot(self.handle, int(dst_idx), src_vec.handle, int(src_idx))
+        check_status(rc, "mrl_vec_copy_slot")
+
+    def fork_set_mover_rack_csr(
+        self,
+        src_vec: VecGameEnv,
+        src_env_idx: np.ndarray,
+        target_racks: np.ndarray,
+        *,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+    ) -> tuple[ObsView, CSRMovesView]:
+        """Strictly public rack-inference fork: returns mover's hidden rack to bag, sets
+        `target_racks[s, 27]` from the bag, extracts obs, and packs legal moves in CSR."""
+        se = np.ascontiguousarray(src_env_idx, dtype=np.int32)
+        tr = np.ascontiguousarray(target_racks, dtype=np.uint8)
+        if se.shape != (self.batch_size,):
+            raise ValueError(f"src_env_idx shape {se.shape} != ({self.batch_size},)")
+        if tr.shape != (self.batch_size, ALPHABET_SIZE):
+            raise ValueError(f"target_racks shape {tr.shape} != ({self.batch_size}, {ALPHABET_SIZE})")
+
+        csr_pool = self._ensure_csr_pool()
+        rc = self._lib.mrl_vec_fork_set_mover_rack_csr(
+            self.handle,
+            src_vec.handle,
+            i32_ptr(se),
+            u8_ptr(tr),
+            ctypes.byref(self._obs_pool.c_struct),
+            ctypes.byref(csr_pool.c_struct),
+            csr_pool.max_total_moves,
+            int(sort_by_equity),
+            int(sort_moves),
+            i32_ptr(self._move_offsets),
+            i32_ptr(csr_pool.move_env_idx),
+        )
+        if rc == Status.ERR_CAPACITY:
+            active_mask = np.ascontiguousarray((se >= 0), dtype=np.uint8)
+            needed = max(int(self._move_offsets[-1]), csr_pool.max_total_moves * 2)
+            csr_pool.allocate(needed)
+            rc = self._lib.mrl_vec_copy_moves_csr(
+                self.handle,
+                u8_ptr(active_mask),
+                ctypes.byref(csr_pool.c_struct),
+                csr_pool.max_total_moves,
+                i32_ptr(self._move_offsets),
+                i32_ptr(csr_pool.move_env_idx),
+            )
+        check_status(rc, "mrl_vec_fork_set_mover_rack_csr")
+        total_moves = int(self._move_offsets[-1])
+        return self._obs_pool.view(squeeze=False), csr_pool.view(total_moves, self._move_offsets)
+
+    def fork_crn_opp_leave_csr(
+        self,
+        src_vec: VecGameEnv,
+        src_env_idx: np.ndarray,
+        cand_move_idx: np.ndarray,
+        world_seeds: np.ndarray,
+        opp_leaves: np.ndarray,
+        opp_exchanged: np.ndarray | None = None,
+        *,
+        sort_by_equity: bool = False,
+        sort_moves: bool = False,
+    ) -> tuple[ObsView, CSRMovesView]:
+        """Strictly public CRN fork using caller-supplied inferred opponent kept leaves
+        `opp_leaves[S, 27]` (and optional `opp_exchanged[S, 27]` excluded from opp refill)."""
+        se = np.ascontiguousarray(src_env_idx, dtype=np.int32)
+        cm = np.ascontiguousarray(cand_move_idx, dtype=np.int32)
+        ws = np.ascontiguousarray(world_seeds, dtype=np.uint64)
+        lv = np.ascontiguousarray(opp_leaves, dtype=np.uint8)
+        if se.shape != (self.batch_size,):
+            raise ValueError(f"src_env_idx shape {se.shape} != ({self.batch_size},)")
+        if cm.shape != (self.batch_size,):
+            raise ValueError(f"cand_move_idx shape {cm.shape} != ({self.batch_size},)")
+        if ws.shape != (self.batch_size,):
+            raise ValueError(f"world_seeds shape {ws.shape} != ({self.batch_size},)")
+        if lv.shape != (self.batch_size, ALPHABET_SIZE):
+            raise ValueError(f"opp_leaves shape {lv.shape} != ({self.batch_size}, {ALPHABET_SIZE})")
+        ex = None
+        if opp_exchanged is not None:
+            ex = np.ascontiguousarray(opp_exchanged, dtype=np.uint8)
+            if ex.shape != (self.batch_size, ALPHABET_SIZE):
+                raise ValueError(f"opp_exchanged shape {ex.shape} != ({self.batch_size}, {ALPHABET_SIZE})")
+
+        csr_pool = self._ensure_csr_pool()
+        rc = self._lib.mrl_vec_fork_crn_opp_leave_csr(
+            self.handle,
+            src_vec.handle,
+            i32_ptr(se),
+            i32_ptr(cm),
+            u64_ptr(ws),
+            u8_ptr(lv),
+            u8_ptr(ex),
+            ctypes.byref(self._obs_pool.c_struct),
+            ctypes.byref(csr_pool.c_struct),
+            csr_pool.max_total_moves,
+            int(sort_by_equity),
+            int(sort_moves),
+            i32_ptr(self._move_offsets),
+            i32_ptr(csr_pool.move_env_idx),
+        )
+        if rc == Status.ERR_CAPACITY:
+            active_mask = np.ascontiguousarray((se >= 0), dtype=np.uint8)
+            needed = max(int(self._move_offsets[-1]), csr_pool.max_total_moves * 2)
+            csr_pool.allocate(needed)
+            rc = self._lib.mrl_vec_copy_moves_csr(
+                self.handle,
+                u8_ptr(active_mask),
+                ctypes.byref(csr_pool.c_struct),
+                csr_pool.max_total_moves,
+                i32_ptr(self._move_offsets),
+                i32_ptr(csr_pool.move_env_idx),
+            )
+        check_status(rc, "mrl_vec_fork_crn_opp_leave_csr")
+        total_moves = int(self._move_offsets[-1])
+        return self._obs_pool.view(squeeze=False), csr_pool.view(total_moves, self._move_offsets)
+
     def get_scores(self) -> tuple[np.ndarray, np.ndarray]:
         check_status(
             self._lib.mrl_vec_get_scores(

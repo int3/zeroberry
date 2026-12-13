@@ -351,6 +351,45 @@ def load_lib(path: Path | str | None = None) -> ctypes.CDLL:
         ]
         lib.mrl_vec_fork_bag1_exact_csr.restype = c_int
 
+    if hasattr(lib, "mrl_vec_copy_slot"):
+        lib.mrl_vec_copy_slot.argtypes = [c_void_p, c_int, c_void_p, c_int]
+        lib.mrl_vec_copy_slot.restype = c_int
+
+    if hasattr(lib, "mrl_vec_fork_set_mover_rack_csr"):
+        lib.mrl_vec_fork_set_mover_rack_csr.argtypes = [
+            c_void_p,
+            c_void_p,
+            p_i32,
+            p_u8,
+            p_obs,
+            p_moves,
+            c_int,
+            c_int,
+            c_int,
+            p_i32,
+            p_i32,
+        ]
+        lib.mrl_vec_fork_set_mover_rack_csr.restype = c_int
+
+    if hasattr(lib, "mrl_vec_fork_crn_opp_leave_csr"):
+        lib.mrl_vec_fork_crn_opp_leave_csr.argtypes = [
+            c_void_p,
+            c_void_p,
+            p_i32,
+            p_i32,
+            p_u64,
+            p_u8,
+            p_u8,
+            p_obs,
+            p_moves,
+            c_int,
+            c_int,
+            c_int,
+            p_i32,
+            p_i32,
+        ]
+        lib.mrl_vec_fork_crn_opp_leave_csr.restype = c_int
+
     lib.mrl_vec_get_scores.argtypes = [c_void_p, p_i32, p_i32]
     lib.mrl_vec_get_scores.restype = c_int
 

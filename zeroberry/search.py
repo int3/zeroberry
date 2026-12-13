@@ -31,10 +31,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from zeroberry._lib import Policy
+from zeroberry._lib import ALPHABET_SIZE, Policy
 from zeroberry.env import CSRMovesView, GameContext, ObsView, VecGameEnv
 from zeroberry.models.afterstate import AfterStateRerankerPolicy
 from zeroberry.models.qnet import compute_rank_score_from_wp
+from zeroberry.rack_infer import RackPosterior
 import torch
 
 
@@ -47,8 +48,8 @@ class SearchConfig:
     worlds_r2: int = 0
     halve_m3: int = 0
     worlds_r3: int = 0
-    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", or "as_ply2" (even-ply leaves preserve mover's leave!)
-    stage1_leaf_mode: str = ""  # if set (e.g. "q_ply2"), use for Stage 2a screening and leaf_mode for Stage 2b!
+    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_full_ply2", "as_ply4", "as_ply1"
+    stage1_leaf_mode: str = ""  # if set (e.g. "as_ply2_k1"), use for Stage 2a screening and leaf_mode for Stage 2b/2c!
     opp_as_k: int = 4  # top-K ply-2 mover moves scored by AS in "as_ply2" mode
     late_bag_thresh: int = 7
     hybrid_bag_thresh: int = 0  # if >0 (e.g. 21), maximize CRN spread (/100) for bag > thresh and WP for bag <= thresh!
@@ -90,9 +91,10 @@ class OnlineASSearchPolicy:
         as_policy: AfterStateRerankerPolicy,
         cfg: SearchConfig,
     ) -> None:
-        if cfg.leaf_mode not in ("q_ply2", "q_ply4", "as_ply2", "as_ply1"):
+        valid_modes = ("q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_full_ply2", "as_ply4", "as_ply1")
+        if cfg.leaf_mode not in valid_modes:
             raise ValueError(f"Unsupported leaf_mode: {cfg.leaf_mode!r}")
-        if cfg.stage1_leaf_mode and cfg.stage1_leaf_mode not in ("q_ply2", "q_ply4", "as_ply2", "as_ply1"):
+        if cfg.stage1_leaf_mode and cfg.stage1_leaf_mode not in valid_modes:
             raise ValueError(f"Unsupported stage1_leaf_mode: {cfg.stage1_leaf_mode!r}")
         self.ctx = ctx
         self.as_policy = as_policy
@@ -150,6 +152,8 @@ class OnlineASSearchPolicy:
         *,
         leaf_mode_override: str | None = None,
         use_spread: bool = False,
+        world_opp_leaves: np.ndarray | None = None,
+        world_opp_exch: np.ndarray | None = None,
     ) -> np.ndarray:
         """Evaluate `M` candidates across `R` shared worlds; returns `[M, R]` root WP (or spread/100 if use_spread)."""
         eff_leaf_mode = leaf_mode_override if leaf_mode_override else self.cfg.leaf_mode
@@ -163,6 +167,8 @@ class OnlineASSearchPolicy:
         src_buf = np.full((S,), -1, dtype=np.int32)
         cand_buf = np.zeros((S,), dtype=np.int32)
         seed_buf = np.zeros((S,), dtype=np.uint64)
+        lv_buf = np.zeros((S, ALPHABET_SIZE), dtype=np.uint8) if world_opp_leaves is not None else None
+        ex_buf = np.zeros((S, ALPHABET_SIZE), dtype=np.uint8) if world_opp_exch is not None else None
 
         is_late = (not use_spread) and (bag_size <= self.cfg.late_bag_thresh)
 
@@ -192,16 +198,31 @@ class OnlineASSearchPolicy:
             cand_buf[:n_used] = cand_locals[m_ids]
             seed_buf[:n_used] = world_seeds[w_ids]
 
-            # Strictly public CRN (`preserve_opp_leave=False`)
-            obs1, csr1 = self._sim_vec.fork_crn_csr(
-                parent_vec,
-                src_buf,
-                cand_buf,
-                seed_buf,
-                sort_by_equity=False,
-                sort_moves=False,
-                preserve_opp_leave=False,
-            )
+            # Strictly public CRN (`preserve_opp_leave=False` or publicly inferred leave posterior)
+            if lv_buf is not None and world_opp_leaves is not None:
+                lv_buf[:n_used] = world_opp_leaves[w_ids]
+                if ex_buf is not None and world_opp_exch is not None:
+                    ex_buf[:n_used] = world_opp_exch[w_ids]
+                obs1, csr1 = self._sim_vec.fork_crn_opp_leave_csr(
+                    parent_vec,
+                    src_buf,
+                    cand_buf,
+                    seed_buf,
+                    lv_buf,
+                    ex_buf,
+                    sort_by_equity=False,
+                    sort_moves=False,
+                )
+            else:
+                obs1, csr1 = self._sim_vec.fork_crn_csr(
+                    parent_vec,
+                    src_buf,
+                    cand_buf,
+                    seed_buf,
+                    sort_by_equity=False,
+                    sort_moves=False,
+                    preserve_opp_leave=False,
+                )
 
             wp_chunk = np.zeros((n_used,), dtype=np.float64)
             active = np.zeros((S,), dtype=bool)
@@ -279,10 +300,20 @@ class OnlineASSearchPolicy:
                         wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
                         same_side = obs_cur.player_on_turn[rem_idx] == root_mover
                         wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
-                elif eff_leaf_mode == "as_ply2":
-                    # Even-ply AS leaf: opp plays fast Q reply -> root plays ply-2 with ZeroBerry-AS
-                    # over top-K Q proposals (preserves root's full refilled rack, bingos & leave!).
-                    opp_acts = self.q_policy(obs1, csr1, live1)
+                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_full_ply2"):
+                    # Even-ply AS leaf:
+                    # - as_ply2_k1 / as_ply2(opp_as_k==1): Q picks ply-1 & ply-2, AS scores single ply-2 after-state.
+                    # - as_ply2(opp_as_k>1): Q picks ply-1, AS scores top-K ply-2 replies.
+                    # - as_full_ply2: AS top-K picks ply-1 opponent reply AND AS top-K picks/scores ply-2 reply!
+                    if eff_leaf_mode == "as_full_ply2":
+                        opp_envs, opp_loc, _, _, opp_nc = self.as_policy.score_top_k(
+                            obs1, csr1, live1, top_k=max(1, self.cfg.opp_as_k)
+                        )
+                        opp_acts = np.full((S,), -1, dtype=np.int32)
+                        for row_i, env_i in enumerate(opp_envs):
+                            opp_acts[int(env_i)] = int(opp_loc[row_i, 0]) if int(opp_nc[row_i]) > 0 else 0
+                    else:
+                        opp_acts = self.q_policy(obs1, csr1, live1)
                     obs2, csr2 = self._sim_vec.step_obs_gen_csr(
                         move_indices=opp_acts,
                         auto_reply_policy=Policy.NONE,
@@ -294,7 +325,7 @@ class OnlineASSearchPolicy:
                     live2 = live1 & (obs2.game_over == 0)
                     _terminal_wp_for_mask(term2, wp_chunk)
                     if np.any(live2):
-                        if self.cfg.opp_as_k == 1:
+                        if eff_leaf_mode == "as_ply2_k1" or (eff_leaf_mode == "as_ply2" and self.cfg.opp_as_k == 1):
                             # Pure double-estimator leaf: Q picks 1 ply-2 move, AS scores its single after-state
                             q_acts2 = self.q_policy(obs2, csr2, live2)
                             l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
@@ -308,7 +339,7 @@ class OnlineASSearchPolicy:
                                 )
                         else:
                             l2_envs, _, l2_wp, l2_sp, l2_nc = self.as_policy.score_top_k(
-                                obs2, csr2, live2, top_k=self.cfg.opp_as_k
+                                obs2, csr2, live2, top_k=max(1, self.cfg.opp_as_k)
                             )
                             wp_chunk[l2_envs] = 0.0 if use_spread else 0.5
                             for row_i, env_i in enumerate(l2_envs):
@@ -318,6 +349,35 @@ class OnlineASSearchPolicy:
                                         wp_chunk[env_i] = float(np.max(l2_sp[row_i, :nc_i])) / 100.0
                                     else:
                                         wp_chunk[env_i] = float(np.max(l2_wp[row_i, :nc_i]))
+                elif eff_leaf_mode == "as_ply4":
+                    # 4-ply Q rollout (opp -> us -> opp) + double-estimator AS ply-4 leaf!
+                    obs_c, csr_c, live_c = obs1, csr1, live1.copy()
+                    for _step in range(3):
+                        if not np.any(live_c):
+                            break
+                        acts_c = self.q_policy(obs_c, csr_c, live_c)
+                        obs_c, csr_c = self._sim_vec.step_obs_gen_csr(
+                            move_indices=acts_c,
+                            auto_reply_policy=Policy.NONE,
+                            env_mask=live_c.astype(np.uint8),
+                            sort_by_equity=False,
+                            sort_moves=False,
+                        )
+                        term_now = live_c & (obs_c.game_over == 1)
+                        _terminal_wp_for_mask(term_now, wp_chunk)
+                        live_c = live_c & (obs_c.game_over == 0)
+                    if np.any(live_c):
+                        q_acts4 = self.q_policy(obs_c, csr_c, live_c)
+                        l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
+                            obs_c, csr_c, live_c, q_acts4
+                        )
+                        same_side = obs_c.player_on_turn[l4_envs] == root_mover
+                        if use_spread:
+                            sp_mover = l4_sp.astype(np.float64) / 100.0
+                            wp_chunk[l4_envs] = np.where(same_side, sp_mover, -sp_mover)
+                        else:
+                            wp_mover = l4_wdl[:, 2].astype(np.float64) + 0.5 * l4_wdl[:, 1].astype(np.float64)
+                            wp_chunk[l4_envs] = np.where(same_side, wp_mover, 1.0 - wp_mover)
                 elif eff_leaf_mode == "as_ply1":
                     # Astra S2: ZeroBerry-AS evaluates opponent's top-opp_as_k replies;
                     # opponent picks max win probability -> root leaf value = 1 - max(opp_wp)!
@@ -534,6 +594,7 @@ class OnlineASSearchPolicy:
         csr: CSRMovesView,
         *,
         det_seed: int | None = None,
+        opp_posterior: RackPosterior | None = None,
     ) -> int:
         """Select a local move index for env 0 of `parent_vec` (batch_size must be 1)."""
         if parent_vec.batch_size != 1:
@@ -693,17 +754,39 @@ class OnlineASSearchPolicy:
         root_mover = int(obs.player_on_turn[0])
 
         rng = np.random.default_rng(det_seed) if det_seed is not None else self._rng
+        opp_rng = (
+            np.random.default_rng((int(det_seed) ^ 0x4F505049) & 0x7FFFFFFF)
+            if det_seed is not None
+            else self._rng
+        )
         is_late_root = (not use_spread) and (bag_sz > 0) and (bag_sz <= self.cfg.late_bag_thresh)
         R1 = 1 if bag_sz == 0 else int(self.cfg.worlds_r1)
         if is_late_root and self.cfg.late_worlds_cap > 0:
             R1 = min(R1, int(self.cfg.late_worlds_cap))
         seeds_r1 = rng.integers(1, (1 << 63) - 1, size=R1, dtype=np.uint64)
 
+        def _sample_opp_for_worlds(n_w: int) -> tuple[np.ndarray | None, np.ndarray | None]:
+            if opp_posterior is None or bag_sz <= 0:
+                return None, None
+            w = opp_posterior.weights
+            if w.size == 0 or not np.all(np.isfinite(w)):
+                return None, None
+            p_idx = opp_rng.choice(w.size, size=n_w, replace=True, p=w)
+            lv_w = opp_posterior.opp_leaves[p_idx]
+            ex_w = (
+                opp_posterior.opp_exchanged[p_idx]
+                if opp_posterior.opp_exchanged is not None
+                else None
+            )
+            return lv_w, ex_w
+
+        lv_r1, ex_r1 = _sample_opp_for_worlds(R1)
         self.searched_moves += 1
         s1_mode = self.cfg.stage1_leaf_mode if self.cfg.stage1_leaf_mode else self.cfg.leaf_mode
         wp_r1 = self._eval_worlds_for_cands(
             parent_vec, root_mover, bag_sz, c_loc_m, seeds_r1,
             leaf_mode_override=s1_mode, use_spread=use_spread,
+            world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
         )
         post1 = self._shrinkage_posterior_deltas(
             c_val_m, wp_r1, deterministic_world=(bag_sz == 0)
@@ -736,9 +819,11 @@ class OnlineASSearchPolicy:
             if is_late_root and self.cfg.late_worlds_cap > 0:
                 R2 = min(R2, int(self.cfg.late_worlds_cap))
             seeds_r2 = rng.integers(1, (1 << 63) - 1, size=R2, dtype=np.uint64)
+            lv_r2, ex_r2 = _sample_opp_for_worlds(R2)
             wp_r2 = self._eval_worlds_for_cands(
                 parent_vec, root_mover, bag_sz, c_loc_m[sub_idx], seeds_r2,
                 leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
+                world_opp_leaves=lv_r2, world_opp_exch=ex_r2,
             )
             # Only pool Stage 2a + 2b worlds if both used the same leaf depth (avoid mixing 2-ply & 4-ply!)
             if s1_mode == self.cfg.leaf_mode or is_late_root:
@@ -775,9 +860,11 @@ class OnlineASSearchPolicy:
                 if is_late_root and self.cfg.late_worlds_cap > 0:
                     R3 = min(R3, int(self.cfg.late_worlds_cap))
                 seeds_r3 = rng.integers(1, (1 << 63) - 1, size=R3, dtype=np.uint64)
+                lv_r3, ex_r3 = _sample_opp_for_worlds(R3)
                 wp_r3 = self._eval_worlds_for_cands(
                     parent_vec, root_mover, bag_sz, c_loc_m[final_idx], seeds_r3,
                     leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
+                    world_opp_leaves=lv_r3, world_opp_exch=ex_r3,
                 )
                 wp_eval3 = np.concatenate([wp_eval[sub3], wp_r3], axis=1)
                 post3 = self._shrinkage_posterior_deltas(c_val_m[final_idx], wp_eval3)

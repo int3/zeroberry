@@ -312,6 +312,51 @@ int mrl_vec_fork_bag1_exact_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
                                 int32_t *out_move_offsets,
                                 int32_t *out_move_env_idx);
 
+/*
+ * Copy a single game slot `src_vec[src_idx]` into `dst_vec[dst_idx]` (snapshot).
+ * Clears move list validity on `dst_vec[dst_idx]`.
+ */
+int mrl_vec_copy_slot(MRLVecEnv *dst_vec, int dst_idx, MRLVecEnv *src_vec,
+                      int src_idx);
+
+/*
+ * Strictly public rack-inference fork: for each active slot `s`
+ * (`src_env_idx[s] >= 0`), clones `src_vec->games[src_env_idx[s]]`, returns
+ * mover's rack to the bag (erasing any hidden rack), draws the caller-supplied
+ * public hypothetical rack `target_racks[s * 27 + 0..26]` from the bag onto
+ * mover's rack, extracts obs, and generates all legal moves in CSR layout.
+ */
+int mrl_vec_fork_set_mover_rack_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
+                                    const int32_t *src_env_idx,
+                                    const uint8_t *target_racks,
+                                    const MRLObsBuffers *obs,
+                                    const MRLMoveBuffers *moves,
+                                    int max_total_moves,
+                                    int sort_by_equity, int sort_moves,
+                                    int32_t *out_move_offsets,
+                                    int32_t *out_move_env_idx);
+
+/*
+ * Strictly public CRN fork with caller-supplied inferred opponent kept leave:
+ * identical to `mrl_vec_fork_crn_csr(..., preserve_opp_leave=0)`, except after
+ * returning opponent's real hidden rack to the bag, pulls `opp_leaves[s*27..]`
+ * onto opponent's rack (and if `opp_exchanged != NULL`, temporarily excludes
+ * `opp_exchanged[s*27..]` from opponent's own refill draw before returning them
+ * to the bag and re-seeding), then plays `cand_move_idx[s]` and generates replies.
+ */
+int mrl_vec_fork_crn_opp_leave_csr(MRLVecEnv *dst_vec, MRLVecEnv *src_vec,
+                                   const int32_t *src_env_idx,
+                                   const int32_t *cand_move_idx,
+                                   const uint64_t *world_seeds,
+                                   const uint8_t *opp_leaves,
+                                   const uint8_t *opp_exchanged,
+                                   const MRLObsBuffers *obs,
+                                   const MRLMoveBuffers *moves,
+                                   int max_total_moves,
+                                   int sort_by_equity, int sort_moves,
+                                   int32_t *out_move_offsets,
+                                   int32_t *out_move_env_idx);
+
 int mrl_vec_get_scores(const MRLVecEnv *vec, int32_t *out_score0,
                        int32_t *out_score1);
 

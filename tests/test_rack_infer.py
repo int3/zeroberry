@@ -1,0 +1,147 @@
+"""Unit tests for strictly zero-prior Bayesian opponent-rack inference & C fork primitives."""
+
+from __future__ import annotations
+
+import numpy as np
+import torch
+
+from zeroberry.env import GameContext, VecGameEnv
+from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.policy import NeuralQPolicy
+from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.rack_infer import ZeroPriorRackInferrer, extract_public_opp_move
+from zeroberry.search import OnlineASSearchPolicy, SearchConfig
+
+
+def _make_tiny_as_policy(ctx: GameContext) -> AfterStateRerankerPolicy:
+    torch.manual_seed(4321)
+    bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+    q_net = ZeroBerryQNet(
+        ModelConfig(d_model=32, n_heads=2, n_layers=1),
+        bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
+    )
+    q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False, rank_mode="wp", seed=7)
+    q_pol.tie_tol = 0.0
+    as_net = ZeroBerryASNet(
+        AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1),
+        bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
+    )
+    pol = AfterStateRerankerPolicy(
+        ctx=ctx, proposal_policy=q_pol, as_model=as_net,
+        top_k=6, num_threads=1, device="cpu", use_bf16=False, rank_mode="wp", seed=11,
+    )
+    pol.tie_tol = 0.0
+    return pol
+
+
+def test_rack_inference_exact_prior_correction_and_conservation():
+    """Verify Opus's hypergeometric prior correction (beta=0) and zero unmatched particles."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec, VecGameEnv(ctx, batch_size=1, num_threads=1) as prev_vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        vec.reset_paired(np.array([100_041], dtype=np.uint64), np.array([1], dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        # Seat 1 (opponent) plays a 2..5 tile placement
+        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+        cands = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 2) & (csr.tiles_played[lo:hi] <= 5))
+        assert cands.size > 0
+        mv_loc = int(cands[0])
+        prev_vec.copy_slot_from(vec, 0, 0)
+        pub_mv = extract_public_opp_move(obs.board_tiles[0].copy(), int(obs.bag_size[0]), csr, lo + mv_loc)
+
+        obs_after, csr_after = vec.step_obs_gen_csr(
+            np.array([mv_loc], dtype=np.int32), sort_moves=False, sort_by_equity=False
+        )
+        with ZeroPriorRackInferrer(ctx, as_pol.proposal_policy, num_particles=32, beta=25.0, uniform_mix=0.15) as inf:
+            post = inf.infer(
+                prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]),
+                np.random.default_rng(123),
+            )
+            assert post is not None
+            assert post.unmatched_count == 0, f"Placement move must match 100% of particles, missed {post.unmatched_count}"
+            assert np.isclose(post.weights.sum(), 1.0, atol=1e-9)
+            assert np.isclose(post.prior_weights.sum(), 1.0, atol=1e-9)
+            assert np.all(post.regrets <= 1e-9)
+
+            # Verify fork_crn_opp_leave_csr conserves total tiles (board + my_rack + unseen == 100)
+            with VecGameEnv(ctx, batch_size=8, num_threads=2) as sim:
+                obs_s, _ = sim.fork_crn_opp_leave_csr(
+                    vec,
+                    np.zeros(8, dtype=np.int32),
+                    np.zeros(8, dtype=np.int32),
+                    np.arange(1, 9, dtype=np.uint64),
+                    post.opp_leaves[:8],
+                    post.opp_exchanged[:8] if post.opp_exchanged is not None else None,
+                    sort_moves=False,
+                    sort_by_equity=False,
+                )
+                for b in range(8):
+                    n_board = int((obs_s.board_tiles[b] > 0).sum())
+                    n_my = int(obs_s.my_rack[b].sum())
+                    n_unseen = int(obs_s.unseen_counts[b].sum())
+                    assert n_board + n_my + n_unseen == 100
+        as_pol.close()
+
+
+def test_rack_inference_hidden_rack_invariance():
+    """Astra's regression test extended through rack inference + search:
+    varying ONLY the opponent's hidden rack & bag order must yield bit-identical
+    RackPosterior weights and OnlineASSearchPolicy chosen move."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as base_vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        base_vec.reset_paired(np.array([100_055], dtype=np.uint64), np.array([0], dtype=np.int32))
+        obs0, csr0 = base_vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        # Seat 0 plays 1 move so it's Seat 1's (opponent's) turn
+        lo0, hi0 = int(csr0.move_offsets[0]), int(csr0.move_offsets[1])
+        pick0 = int(np.argmax(csr0.score[lo0:hi0]))
+        obs1, csr1 = base_vec.step_obs_gen_csr(np.array([pick0], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+        # Seat 1 plays a 3-tile placement or exchange? Use PASS in two forks so both worlds
+        # have IDENTICAL public move & board, DIFFERENT hidden opponent racks!
+        with (
+            VecGameEnv(ctx, batch_size=1, num_threads=1) as vec_a,
+            VecGameEnv(ctx, batch_size=1, num_threads=1) as vec_b,
+            VecGameEnv(ctx, batch_size=1, num_threads=1) as prev_a,
+            VecGameEnv(ctx, batch_size=1, num_threads=1) as prev_b,
+        ):
+            # Fork base_vec with PASS so seat 0 keeps the exact same rack while seat 1 gets 2 different hidden racks!
+            base_vec.reset_paired(np.array([100_055], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs0, csr0 = base_vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            lo0, hi0 = int(csr0.move_offsets[0]), int(csr0.move_offsets[1])
+            pass0 = int(np.flatnonzero(csr0.move_type[lo0:hi0] == 2)[0])
+            obs_a, csr_a = vec_a.fork_crn_csr(
+                base_vec, np.array([0], dtype=np.int32), np.array([pass0], dtype=np.int32),
+                np.array([12345], dtype=np.uint64), preserve_opp_leave=False,
+            )
+            obs_b, csr_b = vec_b.fork_crn_csr(
+                base_vec, np.array([0], dtype=np.int32), np.array([pass0], dtype=np.int32),
+                np.array([98765], dtype=np.uint64), preserve_opp_leave=False,
+            )
+            # Save pre-opponent-move snapshots (different hidden opp racks, identical public board!)
+            prev_a.copy_slot_from(vec_a, 0, 0)
+            prev_b.copy_slot_from(vec_b, 0, 0)
+            # Opponent plays PASS in both -> identical public move, identical unseen_after!
+            pa = int(np.flatnonzero(csr_a.move_type[csr_a.move_offsets[0]:csr_a.move_offsets[1]] == 2)[0])
+            pb = int(np.flatnonzero(csr_b.move_type[csr_b.move_offsets[0]:csr_b.move_offsets[1]] == 2)[0])
+            pub_a = extract_public_opp_move(obs_a.board_tiles[0].copy(), int(obs_a.bag_size[0]), csr_a, csr_a.move_offsets[0] + pa)
+            pub_b = extract_public_opp_move(obs_b.board_tiles[0].copy(), int(obs_b.bag_size[0]), csr_b, csr_b.move_offsets[0] + pb)
+
+            obs_a2, csr_a2 = vec_a.step_obs_gen_csr(np.array([pa], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+            obs_b2, csr_b2 = vec_b.step_obs_gen_csr(np.array([pb], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+            assert np.array_equal(obs_a2.my_rack, obs_b2.my_rack)
+            assert np.array_equal(obs_a2.unseen_counts, obs_b2.unseen_counts)
+
+            with ZeroPriorRackInferrer(ctx, as_pol.proposal_policy, num_particles=16, beta=30.0) as inf:
+                post_a = inf.infer(prev_a, pub_a, obs_a2.unseen_counts[0], int(obs_a2.bag_size[0]), np.random.default_rng(77))
+                post_b = inf.infer(prev_b, pub_b, obs_b2.unseen_counts[0], int(obs_b2.bag_size[0]), np.random.default_rng(77))
+            assert post_a is not None and post_b is not None
+            assert np.array_equal(post_a.opp_leaves, post_b.opp_leaves)
+            assert np.allclose(post_a.weights, post_b.weights, atol=1e-7)
+
+            cfg = SearchConfig(
+                prop_k=6, search_m=4, worlds_r1=4, halve_m2=2, worlds_r2=4,
+                early_exit_wp_gap=0.9, prune_wp_gap=0.9, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+                mv_a = search.choose_move(vec_a, obs_a2, csr_a2, det_seed=888, opp_posterior=post_a)
+                mv_b = search.choose_move(vec_b, obs_b2, csr_b2, det_seed=888, opp_posterior=post_b)
+            assert mv_a == mv_b, f"Rack-inferred search leaked hidden opp rack: {mv_a} != {mv_b}"
+        as_pol.close()

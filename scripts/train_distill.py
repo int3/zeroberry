@@ -49,6 +49,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--sim-shards", nargs="+", required=True)
     p.add_argument("--replay-shards", nargs="*", default=[])
     p.add_argument("--init-checkpoint", default=None)
+    p.add_argument("--extend-layers", type=int, default=0, help="If >0 with --init-checkpoint, extend n_layers via zero-init identity residual blocks.")
     p.add_argument("--prev-checkpoint", default=None)
     p.add_argument("--max-sim-samples", type=int, default=None)
     p.add_argument("--max-replay-samples", type=int, default=None)
@@ -71,6 +72,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--pair-spread-weight", type=float, default=10.0)
     p.add_argument("--pair-wp-weight", type=float, default=10.0)
     p.add_argument("--replay-weight", type=float, default=0.5)
+    p.add_argument("--replay-phase-weight", action="store_true", help="Phase-weight replay WDL: 0.25 at bag>=28 ramping to 1.0 at bag<=8.")
     p.add_argument("--ema-decay", type=float, default=0.998)
     p.add_argument("--rank-mode", choices=["wp", "spread", "hybrid"], default="hybrid")
     p.add_argument("--hybrid-bag-threshold", type=int, default=21)
@@ -99,6 +101,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.init_checkpoint is not None:
         payload = torch.load(args.init_checkpoint, map_location="cpu", weights_only=False)
         mcfg_dict = dict(payload["model_config"])
+        if args.extend_layers > 0:
+            ckpt_l = int(mcfg_dict["n_layers"])
+            if args.extend_layers < ckpt_l:
+                raise ValueError(f"--extend-layers ({args.extend_layers}) < checkpoint n_layers ({ckpt_l})")
+            mcfg_dict["n_layers"] = int(args.extend_layers)
         mcfg_dict["use_spatial_aux"] = True
         mcfg_dict["use_opp_reply_aux"] = True
         if args.move_perimeter:
@@ -143,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         pair_spread_weight=args.pair_spread_weight,
         pair_wp_weight=args.pair_wp_weight,
         replay_weight=args.replay_weight,
+        replay_phase_weight=args.replay_phase_weight,
         ema_decay=args.ema_decay,
         rank_mode=args.rank_mode,
         hybrid_bag_threshold=args.hybrid_bag_threshold,

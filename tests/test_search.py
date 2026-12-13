@@ -355,3 +355,23 @@ def test_hidden_rack_and_bag_invariance():
                 mv_b = search.choose_move(vec_b, obs_b, csr_b, det_seed=7777)
             assert mv_a == mv_b, f"Hidden-rack invariance violated: {mv_a} != {mv_b}"
         as_pol.close()
+
+
+def test_as_full_ply2_and_as_ply4_modes():
+    """Verify new as_ply2_k1 -> as_full_ply2 and as_ply4 search modes execute cleanly."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        vec.reset_paired(np.array([100_077], dtype=np.uint64), np.array([0], dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+        for mode, s1_mode in [("as_full_ply2", "as_ply2_k1"), ("as_ply4", "")]:
+            cfg = SearchConfig(
+                prop_k=6, search_m=3, worlds_r1=4, halve_m2=2, worlds_r2=4,
+                leaf_mode=mode, stage1_leaf_mode=s1_mode, opp_as_k=3,
+                early_exit_wp_gap=0.9, prune_wp_gap=0.9, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+                mv = search.choose_move(vec, obs, csr, det_seed=99)
+                assert 0 <= mv < (hi - lo)
+                assert search.stage2_runs == 1
+        as_pol.close()

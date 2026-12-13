@@ -195,6 +195,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
             )
 
         search_ctx = None
+        inferrer_ctx = None
+        prev_opp_vec = None
         if cfg.get("use_search", False):
             if as_pol_ctx is None:
                 raise ValueError("--search requires --as-checkpoint")
@@ -238,6 +240,18 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 seed=20261212 + gpu_id * 997,
             )
             search_ctx = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol_ctx, cfg=s_cfg)
+            if cfg.get("search_rack_infer", False):
+                from zeroberry.rack_infer import ZeroPriorRackInferrer
+
+                inferrer_ctx = ZeroPriorRackInferrer(
+                    ctx=ctx,
+                    q_policy=as_pol_ctx.proposal_policy,
+                    num_particles=int(cfg["search_infer_particles"]),
+                    beta=float(cfg["search_infer_beta"]),
+                    uniform_mix=float(cfg["search_infer_mix"]),
+                    num_threads=int(cfg["search_threads"]),
+                )
+                prev_opp_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
 
         spec = MacondoBotSpec(**cfg["macondo_spec"])
         pair_indices: list[int] = cfg["pair_indices"]
@@ -319,6 +333,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         ply = 0
                         seen_bag0 = False
                         game_bag0_lead: int | None = None
+                        has_prev_opp = False
+                        last_public_opp_move = None
 
                         while not bool(obs.game_over[0]):
                             mover = int(obs.player_on_turn[0])
@@ -342,7 +358,26 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                 if search_ctx is not None:
                                     # Independent reproducible search RNG stream (never hashes the deal seed)
                                     det_s = (0x5A42A6E7 ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
-                                    move_local = search_ctx.choose_move(vec, obs, csr, det_seed=max(1, det_s))
+                                    opp_post = None
+                                    if (
+                                        inferrer_ctx is not None
+                                        and prev_opp_vec is not None
+                                        and has_prev_opp
+                                        and last_public_opp_move is not None
+                                    ):
+                                        inf_s = (0x5241434B ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
+                                        opp_post = inferrer_ctx.infer(
+                                            prev_opp_vec,
+                                            last_public_opp_move,
+                                            obs.unseen_counts[0],
+                                            bag_sz_now,
+                                            np.random.default_rng(max(1, inf_s)),
+                                        )
+                                    move_local = search_ctx.choose_move(
+                                        vec, obs, csr, det_seed=max(1, det_s), opp_posterior=opp_post
+                                    )
+                                    has_prev_opp = False
+                                    last_public_opp_move = None
                                     if device.startswith("cuda"):
                                         import torch
                                         torch.cuda.synchronize(device)
@@ -413,6 +448,14 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                     mac_bingos += 1
                                 if int(csr.move_type[move_idx]) == 1:
                                     mac_exchanges += 1
+                                if inferrer_ctx is not None and prev_opp_vec is not None:
+                                    from zeroberry.rack_infer import extract_public_opp_move
+
+                                    prev_opp_vec.copy_slot_from(vec, 0, 0)
+                                    last_public_opp_move = extract_public_opp_move(
+                                        board_before, bag_sz, csr, move_idx
+                                    )
+                                    has_prev_opp = True
 
                             # Record public last move & turns-since-bingo before stepping
                             last_move_siu = csr_move_to_siu(
@@ -453,6 +496,10 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                     pair_wins.append(0.5 * p_win_sum)
                     pair_spreads.append(0.5 * p_sp_sum)
         finally:
+            if inferrer_ctx is not None:
+                inferrer_ctx.close()
+            if prev_opp_vec is not None:
+                prev_opp_vec.close()
             if search_ctx is not None:
                 eg_hits += search_ctx.eg_solved_moves
                 search_ctx.close()
@@ -541,8 +588,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-r2", type=int, default=0, help="Stage 2b additional shared worlds R2.")
     p.add_argument("--search-halve-m3", type=int, default=0, help="Stage 2c final shootout contenders M3 (0=off).")
     p.add_argument("--search-r3", type=int, default=0, help="Stage 2c additional shared worlds R3.")
-    p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply1"], default="q_ply2")
-    p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply1"], default="")
+    p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_full_ply2", "as_ply4", "as_ply1"], default="q_ply2")
+    p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_full_ply2", "as_ply4", "as_ply1"], default="")
     p.add_argument("--search-opp-as-k", type=int, default=4, help="Opponent Q proposals scored by AS in as_ply1 mode.")
     p.add_argument("--search-late-bag", type=int, default=7, help="Bag threshold for terminal Q playouts.")
     p.add_argument("--search-hybrid-bag", type=int, default=0, help="If >0 (e.g. 21), maximize CRN spread (/100) for bag>thresh and WP for bag<=thresh.")
@@ -560,6 +607,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-bag1-m", type=int, default=10, help="Top-M AS candidates (+ PASS) evaluated in exact bag==1 solver.")
     p.add_argument("--search-bag1-eg-soft-ms", type=float, default=30.0, help="Soft ms per bag==0 solve inside exact bag==1.")
     p.add_argument("--search-bag1-eg-hard-ms", type=float, default=100.0, help="Hard ms per bag==0 solve inside exact bag==1.")
+    p.add_argument("--search-rack-infer", action="store_true", help="Enable strictly zero-prior Bayesian opponent-rack inference via ZeroBerry-Q.")
+    p.add_argument("--search-infer-particles", type=int, default=64, help="Number of leave particles for zero-prior rack inference.")
+    p.add_argument("--search-infer-beta", type=float, default=35.0, help="Softmax inverse temperature beta for Q-likelihood rack inference.")
+    p.add_argument("--search-infer-mix", type=float, default=0.15, help="Mixture weight on exact hypergeometric prior for rack inference.")
     p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
         "--macondo-bot",
@@ -666,6 +717,10 @@ def main(argv: list[str] | None = None) -> int:
                 "search_bag1_m": args.search_bag1_m,
                 "search_bag1_eg_soft_ms": args.search_bag1_eg_soft_ms,
                 "search_bag1_eg_hard_ms": args.search_bag1_eg_hard_ms,
+                "search_rack_infer": args.search_rack_infer,
+                "search_infer_particles": args.search_infer_particles,
+                "search_infer_beta": args.search_infer_beta,
+                "search_infer_mix": args.search_infer_mix,
                 "search_threads": args.search_threads,
                 "compile": args.compile,
                 "macondo_spec": spec.__dict__,

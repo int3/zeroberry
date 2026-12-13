@@ -82,6 +82,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--crn-wdl-weight", type=float, default=1.0, help="Weight on CRN bootstrapped WDL KL loss (lower when co-training real outcomes).")
     p.add_argument("--proposal-checkpoint", required=True, help="ZeroBerry-Q checkpoint for top-K proposal during eval.")
     p.add_argument("--init-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to warm-start from.")
+    p.add_argument("--extend-layers", type=int, default=0, help="If >0 with --init-checkpoint, extend n_layers via zero-init identity residual blocks.")
     p.add_argument("--prev-checkpoint", default=None, help="Optional single-pass Q checkpoint for H2H vs_prev eval.")
     p.add_argument("--max-sim-samples", type=int, default=None)
     p.add_argument("--sim-batch-size", type=int, default=64, help="Parent states per rank per step (batch_size * K afterstates).")
@@ -217,9 +218,15 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
+        ckpt_n_layers = 0
         if args.init_checkpoint is not None:
             payload = torch.load(args.init_checkpoint, map_location="cpu", weights_only=False)
             mcfg_dict = dict(payload["model_config"])
+            ckpt_n_layers = int(mcfg_dict["n_layers"])
+            if args.extend_layers > 0:
+                if args.extend_layers < ckpt_n_layers:
+                    raise ValueError(f"--extend-layers ({args.extend_layers}) < checkpoint n_layers ({ckpt_n_layers})")
+                mcfg_dict["n_layers"] = int(args.extend_layers)
             if args.use_playable_cs:
                 mcfg_dict["use_playable_cs"] = True
             mcfg = AfterstateModelConfig.from_dict(mcfg_dict)
@@ -245,16 +252,26 @@ def main(argv: list[str] | None = None) -> int:
             payload = torch.load(args.init_checkpoint, map_location="cpu", weights_only=False)
             incompat = model.load_state_dict(payload["model_state_dict"], strict=False)
             allowed_missing = {"playable_cs_proj.weight"} if args.use_playable_cs else set()
-            bad_missing = set(incompat.missing_keys) - allowed_missing
+            ext_prefixes = tuple(f"blocks.{k}." for k in range(ckpt_n_layers, mcfg.n_layers))
+            bad_missing = {
+                k for k in incompat.missing_keys
+                if k not in allowed_missing and not (ext_prefixes and k.startswith(ext_prefixes))
+            }
             if bad_missing or incompat.unexpected_keys:
                 raise RuntimeError(
                     f"Checkpoint mismatch on warm-start: missing={sorted(bad_missing)}, "
                     f"unexpected={incompat.unexpected_keys}"
                 )
+            for k in range(ckpt_n_layers, mcfg.n_layers):
+                nn.init.zeros_(model.blocks[k].proj.weight)
+                nn.init.zeros_(model.blocks[k].proj.bias)
+                nn.init.zeros_(model.blocks[k].fc2.weight)
+                nn.init.zeros_(model.blocks[k].fc2.bias)
             if is_main:
+                ext_msg = f" (extended {ckpt_n_layers}L->{mcfg.n_layers}L zero-init identity)" if mcfg.n_layers > ckpt_n_layers else ""
                 print(
-                    f"[afterstate] Warm-started from {args.init_checkpoint}"
-                    + (f" (zero-init new keys: {incompat.missing_keys})" if incompat.missing_keys else ""),
+                    f"[afterstate] Warm-started from {args.init_checkpoint}{ext_msg}"
+                    + (f" (new keys: {len(incompat.missing_keys)})" if incompat.missing_keys else ""),
                     flush=True,
                 )
         elif model.playable_cs_proj is not None:

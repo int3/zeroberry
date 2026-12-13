@@ -692,6 +692,7 @@ class DistillTrainConfig:
     distill_opp_reply_weight: float = 0.25
     # Co-training real-game replay loss weights
     replay_weight: float = 0.5
+    replay_phase_weight: bool = False
     replay_spread_weight: float = 1.0
     replay_spread_beta: float = 1.0
     use_spatial_aux: bool = True
@@ -815,6 +816,8 @@ def train_sim_distill(
         incompat = model.load_state_dict(init_sd, strict=False)
         if incompat.unexpected_keys:
             raise RuntimeError(f"Unexpected keys in init_checkpoint: {incompat.unexpected_keys}")
+        ckpt_l = int(init_payload["model_config"]["n_layers"])
+        ext_prefixes = tuple(f"blocks.{k}." for k in range(ckpt_l, mcfg.n_layers))
         allowed_prefixes = (
             "spatial_aux_head.",
             "opp_reply_score_head.",
@@ -823,15 +826,21 @@ def train_sim_distill(
             "sq_inter_proj.",
             "tile_inter_proj.",
             "sq_inter_out.",
-        )
+        ) + ext_prefixes
         bad_missing = [
             k for k in incompat.missing_keys if not k.startswith(allowed_prefixes)
         ]
         if bad_missing:
             raise RuntimeError(f"Missing non-aux keys in init_checkpoint: {bad_missing}")
+        for k in range(ckpt_l, mcfg.n_layers):
+            torch.nn.init.zeros_(model.blocks[k].proj.weight)
+            torch.nn.init.zeros_(model.blocks[k].proj.bias)
+            torch.nn.init.zeros_(model.blocks[k].fc2.weight)
+            torch.nn.init.zeros_(model.blocks[k].fc2.bias)
         if is_main:
+            ext_msg = f" (extended {ckpt_l}L->{mcfg.n_layers}L zero-init identity)" if mcfg.n_layers > ckpt_l else ""
             print(
-                f"[distill] Warm-started from {cfg.init_checkpoint} "
+                f"[distill] Warm-started from {cfg.init_checkpoint}{ext_msg} "
                 f"(new keys={len(incompat.missing_keys)})",
                 flush=True,
             )
@@ -1091,7 +1100,12 @@ def train_sim_distill(
 
                 r_wdl_t = rep_batch["wdl"].long()
                 r_sp_t = rep_batch["spread"].float() / 100.0
-                r_wdl_loss = F.cross_entropy(r_wdl.float(), r_wdl_t)
+                if cfg.replay_phase_weight:
+                    r_bag = rep_batch["scalars"][:, 2].float()
+                    ph_w = 0.25 + 0.75 * ((28.0 - r_bag) / 20.0).clamp(0.0, 1.0)
+                    r_wdl_loss = (F.cross_entropy(r_wdl.float(), r_wdl_t, reduction="none") * ph_w).mean()
+                else:
+                    r_wdl_loss = F.cross_entropy(r_wdl.float(), r_wdl_t)
                 r_sp_loss = F.smooth_l1_loss(r_sp.float(), r_sp_t, beta=cfg.replay_spread_beta)
                 r_prim = r_wdl_loss + cfg.replay_spread_weight * r_sp_loss
                 r_tot = r_prim
