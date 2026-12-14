@@ -46,6 +46,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--late-eg-soft-ms", type=float, default=10.0)
     p.add_argument("--late-eg-hard-ms", type=float, default=25.0)
     p.add_argument("--peg-diverse-bag-thresh", type=int, default=-1, help="Include per-tiles_played diverse PEG candidates (PASS + 1..7 tiles) whenever bag_size <= this threshold (e.g. 7).")
+    p.add_argument("--rollout-as-k", type=int, default=0, help="If >0, use AS top-K (fast_single) for all internal rollout steps (midgame stepping plies and late-terminal rollouts) instead of Q.")
     p.add_argument("--actor-follow-teacher-prob", type=float, default=0.0, help="Probability that the parent actor plays the deep CRN teacher move on sampled turns (search-guided self-play).")
     p.add_argument("--preserve-opp-leave", action="store_true", help="Offline self-play only: preserve opponent's real kept leave during CRN resampling (only resample random refill + bag).")
     p.add_argument("--candidate-mode", choices=["neural_topk", "neural_plus_explore", "legacy_reserved", "as_broad"], default="neural_plus_explore", help="Root candidate selection mode (default: neural_plus_explore).")
@@ -143,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
                 late_eg_soft_sec=args.late_eg_soft_ms / 1000.0,
                 late_eg_hard_sec=args.late_eg_hard_ms / 1000.0,
                 peg_diverse_bag_thresh=args.peg_diverse_bag_thresh,
+                rollout_as_k=args.rollout_as_k,
                 preserve_opp_leave=args.preserve_opp_leave,
                 as_leaf_policy=as_leaf_pol,
                 as_prop_k=args.as_prop_k,

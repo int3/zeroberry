@@ -381,6 +381,7 @@ def generate_sim_distill_data(
             "late_eg_soft_ms": int(round(1000.0 * float(getattr(crn_eval, "late_eg_soft_sec", 0.010)))),
             "late_eg_hard_ms": int(round(1000.0 * float(getattr(crn_eval, "late_eg_hard_sec", 0.025)))),
             "peg_diverse_bag_thresh": int(getattr(crn_eval, "peg_diverse_bag_thresh", -1)),
+            "rollout_as_k": int(getattr(crn_eval, "rollout_as_k", 0)),
             "actor_follow_teacher_prob_pct": int(round(100.0 * float(actor_follow_teacher_prob))),
             "num_worlds": int(crn_eval.num_worlds),
             "top_k": int(crn_eval.top_k),

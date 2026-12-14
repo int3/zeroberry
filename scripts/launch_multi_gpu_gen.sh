@@ -25,6 +25,7 @@ LATE_TERMINAL_BAG="${LATE_TERMINAL_BAG:--1}"
 LATE_EG_SOFT_MS="${LATE_EG_SOFT_MS:-10}"
 LATE_EG_HARD_MS="${LATE_EG_HARD_MS:-25}"
 PEG_DIVERSE_BAG="${PEG_DIVERSE_BAG:--1}"
+ROLLOUT_AS_K="${ROLLOUT_AS_K:-0}"
 ACTOR_FOLLOW_TEACHER_PROB="${ACTOR_FOLLOW_TEACHER_PROB:-0.0}"
 ENDGAME_BAG_THRESH="${ENDGAME_BAG_THRESH:-10}"
 PRESERVE_OPP_LEAVE="${PRESERVE_OPP_LEAVE:-0}"
@@ -44,7 +45,7 @@ fi
 
 mkdir -p "$OUT_DIR" "artifacts/tmp"
 echo "[multi_gpu_gen] Launching ${TOTAL_WORKERS} workers (${WORKERS_PER_GPU}/GPU x ${NUM_GPUS} GPUs) x ${STATES_PER_WORKER} states (total $((TOTAL_WORKERS * STATES_PER_WORKER)))"
-echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} cand=${CANDIDATE_MODE} mid_plies=${MIDGAME_PLIES} late_term<=bag${LATE_TERMINAL_BAG} peg_div<=bag${PEG_DIVERSE_BAG} 4ply<=bag${ENDGAME_4PLY} follow_teacher=${ACTOR_FOLLOW_TEACHER_PROB} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/worker=${THREADS_PER_WORKER}"
+echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} cand=${CANDIDATE_MODE} mid_plies=${MIDGAME_PLIES} late_term<=bag${LATE_TERMINAL_BAG} peg_div<=bag${PEG_DIVERSE_BAG} rollout_as_k=${ROLLOUT_AS_K} 4ply<=bag${ENDGAME_4PLY} follow_teacher=${ACTOR_FOLLOW_TEACHER_PROB} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/worker=${THREADS_PER_WORKER}"
 
 EXTRA_FLAGS=()
 if [ "$PRESERVE_OPP_LEAVE" = "1" ]; then
@@ -87,6 +88,7 @@ for ((w = 0; w < TOTAL_WORKERS; w++)); do
     --late-eg-soft-ms "$LATE_EG_SOFT_MS" \
     --late-eg-hard-ms "$LATE_EG_HARD_MS" \
     --peg-diverse-bag-thresh "$PEG_DIVERSE_BAG" \
+    --rollout-as-k "$ROLLOUT_AS_K" \
     --actor-follow-teacher-prob "$ACTOR_FOLLOW_TEACHER_PROB" \
     --candidate-mode "$CANDIDATE_MODE" \
     ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \

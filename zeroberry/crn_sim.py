@@ -74,6 +74,7 @@ class CRN2PlyEvaluator:
         late_eg_soft_sec: float = 0.010,
         late_eg_hard_sec: float = 0.025,
         peg_diverse_bag_thresh: int = -1,
+        rollout_as_k: int = 0,
         preserve_opp_leave: bool = False,
         as_leaf_policy: Any = None,
         as_prop_k: int = 48,
@@ -84,6 +85,10 @@ class CRN2PlyEvaluator:
             raise ValueError(f"midgame_plies must be 2, 4, or 6; got {midgame_plies!r}")
         if late_max_plies < 2:
             raise ValueError(f"late_max_plies must be >= 2; got {late_max_plies!r}")
+        if rollout_as_k < 0:
+            raise ValueError(f"rollout_as_k must be >= 0; got {rollout_as_k!r}")
+        if rollout_as_k > 0 and as_leaf_policy is None:
+            raise ValueError("rollout_as_k > 0 requires as_leaf_policy")
         if include_greedy_and_exch is True and candidate_mode == "neural_topk":
             candidate_mode = "legacy_reserved"
         if candidate_mode not in ("neural_topk", "neural_plus_explore", "legacy_reserved", "as_broad"):
@@ -112,6 +117,7 @@ class CRN2PlyEvaluator:
         self.late_eg_soft_sec = float(late_eg_soft_sec)
         self.late_eg_hard_sec = float(late_eg_hard_sec)
         self.peg_diverse_bag_thresh = int(peg_diverse_bag_thresh)
+        self.rollout_as_k = int(rollout_as_k)
         self.preserve_opp_leave = bool(preserve_opp_leave)
         self.as_leaf_policy = as_leaf_policy
         self.as_prop_k = int(as_prop_k)
@@ -595,7 +601,8 @@ class CRN2PlyEvaluator:
                     # 2. Separate midgame slots reaching their even target leaf ply vs slots still stepping
                     leaf_now = live_cur & (~slot_want_late) & (slot_target_plies == ply)
                     step_now = live_cur & (~leaf_now)
-                    need_q = leaf_now | (step_now & (~has_preset_act))
+                    use_as_step = self.rollout_as_k > 0 and self.as_leaf_policy is not None
+                    need_q = leaf_now | (step_now & (~has_preset_act) & (not use_as_step))
 
                     q_acts = None
                     q_wdl = None
@@ -623,10 +630,21 @@ class CRN2PlyEvaluator:
                         live_cur[leaf_now] = False
 
                     if np.any(step_now):
-                        fill_q = step_now & (~has_preset_act)
-                        if np.any(fill_q):
-                            assert q_acts is not None
-                            acts_cur[fill_q] = q_acts[fill_q]
+                        fill_step = step_now & (~has_preset_act)
+                        if np.any(fill_step):
+                            if use_as_step:
+                                assert self.as_leaf_policy is not None
+                                st_envs, st_loc, _, _, st_nc = self.as_leaf_policy.score_top_k(
+                                    obs_cur, csr_cur, fill_step, top_k=self.rollout_as_k,
+                                    fast_single=True,
+                                )
+                                for row_i, env_i in enumerate(st_envs):
+                                    acts_cur[int(env_i)] = (
+                                        int(st_loc[row_i, 0]) if int(st_nc[row_i]) > 0 else 0
+                                    )
+                            else:
+                                assert q_acts is not None
+                                acts_cur[fill_step] = q_acts[fill_step]
                         if ply == 1:
                             # Read opponent reply score BEFORE step_obs_gen_csr overwrites shared buffers
                             st1_idx = np.flatnonzero(step_now)

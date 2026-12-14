@@ -115,6 +115,7 @@ class OnlineASSearchPolicy:
             "as_full_ply2",
             "as_full_ply4",
             "as_full_ply6",
+            "as_de_ply4",
             "as_ply4",
             "as_ply6",
             "as_ply1",
@@ -319,7 +320,8 @@ class OnlineASSearchPolicy:
                         if np.any(need_q):
                             if self.cfg.late_rollout_as_k > 0:
                                 as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
-                                    obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k)
+                                    obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k),
+                                    fast_single=True,
                                 )
                                 for row_i, env_i in enumerate(as_envs):
                                     acts_cur[int(env_i)] = (
@@ -346,20 +348,22 @@ class OnlineASSearchPolicy:
                         wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
                         same_side = obs_cur.player_on_turn[rem_idx] == root_mover
                         wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
-                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6"):
+                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
                     # Even-ply AS leaf:
                     # - as_ply2_k1 / as_ply2(opp_as_k==1): Q picks ply-1 & ply-2, AS scores single ply-2 after-state.
                     # - as_opp_de_ply2: AS top-K picks strong ply-1 opponent reply, then pure double-estimator ply-2 leaf!
+                    # - as_de_ply4: AS top-K picks strong plies 1..3, then pure double-estimator ply-4 leaf (zero max bias)!
                     # - as_ply2(opp_as_k>1): Q picks ply-1, AS scores top-K ply-2 replies.
                     # - as_full_ply2/4/6: true AS-vs-AS neural rollout for 1/3/5 steps + AS leaf!
-                    if eff_leaf_mode in ("as_full_ply2", "as_full_ply4", "as_full_ply6"):
-                        n_as_steps = 1 if eff_leaf_mode == "as_full_ply2" else (3 if eff_leaf_mode == "as_full_ply4" else 5)
+                    if eff_leaf_mode in ("as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
+                        n_as_steps = 1 if eff_leaf_mode == "as_full_ply2" else (3 if eff_leaf_mode in ("as_full_ply4", "as_de_ply4") else 5)
                         obs_c, csr_c, live_c = obs1, csr1, live1.copy()
                         for _step in range(n_as_steps):
                             if not np.any(live_c):
                                 break
                             st_envs, st_loc, _, _, st_nc = self.as_policy.score_top_k(
-                                obs_c, csr_c, live_c, top_k=max(1, self.cfg.opp_as_k)
+                                obs_c, csr_c, live_c, top_k=max(1, self.cfg.opp_as_k),
+                                fast_single=True,
                             )
                             acts_c = np.full((S,), -1, dtype=np.int32)
                             for row_i, env_i in enumerate(st_envs):
@@ -375,24 +379,38 @@ class OnlineASSearchPolicy:
                             _terminal_wp_for_mask(term_now, wp_chunk)
                             live_c = live_c & (obs_c.game_over == 0)
                         if np.any(live_c):
-                            lf_envs, _, lf_wp, lf_sp, lf_nc = self.as_policy.score_top_k(
-                                obs_c, csr_c, live_c, top_k=max(1, self.cfg.opp_as_k)
-                            )
-                            wp_chunk[lf_envs] = 0.0 if use_spread else 0.5
-                            for row_i, env_i in enumerate(lf_envs):
-                                nc_i = int(lf_nc[row_i])
-                                if nc_i > 0:
-                                    same_side = int(obs_c.player_on_turn[int(env_i)]) == root_mover
-                                    if use_spread:
-                                        v = float(np.max(lf_sp[row_i, :nc_i])) / 100.0
-                                        wp_chunk[env_i] = v if same_side else -v
-                                    else:
-                                        v = float(np.max(lf_wp[row_i, :nc_i]))
-                                        wp_chunk[env_i] = v if same_side else (1.0 - v)
+                            if eff_leaf_mode == "as_de_ply4":
+                                q_acts4 = self.q_policy(obs_c, csr_c, live_c)
+                                l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
+                                    obs_c, csr_c, live_c, q_acts4
+                                )
+                                same_side = obs_c.player_on_turn[l4_envs] == root_mover
+                                if use_spread:
+                                    sp_mover = l4_sp.astype(np.float64) / 100.0
+                                    wp_chunk[l4_envs] = np.where(same_side, sp_mover, -sp_mover)
+                                else:
+                                    wp_mover = l4_wdl[:, 2].astype(np.float64) + 0.5 * l4_wdl[:, 1].astype(np.float64)
+                                    wp_chunk[l4_envs] = np.where(same_side, wp_mover, 1.0 - wp_mover)
+                            else:
+                                lf_envs, _, lf_wp, lf_sp, lf_nc = self.as_policy.score_top_k(
+                                    obs_c, csr_c, live_c, top_k=max(1, self.cfg.opp_as_k)
+                                )
+                                wp_chunk[lf_envs] = 0.0 if use_spread else 0.5
+                                for row_i, env_i in enumerate(lf_envs):
+                                    nc_i = int(lf_nc[row_i])
+                                    if nc_i > 0:
+                                        same_side = int(obs_c.player_on_turn[int(env_i)]) == root_mover
+                                        if use_spread:
+                                            v = float(np.max(lf_sp[row_i, :nc_i])) / 100.0
+                                            wp_chunk[env_i] = v if same_side else -v
+                                        else:
+                                            v = float(np.max(lf_wp[row_i, :nc_i]))
+                                            wp_chunk[env_i] = v if same_side else (1.0 - v)
                     else:
                         if eff_leaf_mode == "as_opp_de_ply2":
                             opp_envs, opp_loc, _, _, opp_nc = self.as_policy.score_top_k(
-                                obs1, csr1, live1, top_k=max(1, self.cfg.opp_as_k)
+                                obs1, csr1, live1, top_k=max(1, self.cfg.opp_as_k),
+                                fast_single=True,
                             )
                             opp_acts = np.full((S,), -1, dtype=np.int32)
                             for row_i, env_i in enumerate(opp_envs):
@@ -638,7 +656,8 @@ class OnlineASSearchPolicy:
                 if np.any(need_q):
                     if self.cfg.late_rollout_as_k > 0:
                         as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
-                            obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k)
+                            obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k),
+                            fast_single=True,
                         )
                         for row_i, env_i in enumerate(as_envs):
                             acts_cur[int(env_i)] = (
@@ -883,7 +902,8 @@ class OnlineASSearchPolicy:
                 if np.any(need_pol):
                     if self.cfg.late_rollout_as_k > 0:
                         as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
-                            obs_cur, csr_cur, need_pol, top_k=int(self.cfg.late_rollout_as_k)
+                            obs_cur, csr_cur, need_pol, top_k=int(self.cfg.late_rollout_as_k),
+                            fast_single=True,
                         )
                         for row_i, env_i in enumerate(as_envs):
                             acts_cur[int(env_i)] = (
@@ -1161,7 +1181,7 @@ class OnlineASSearchPolicy:
         )
         if use_peg_v2_late:
             eff_search_m = max(int(self.cfg.late_search_m), 32)
-        elif is_late_root and self.cfg.late_search_m > 0:
+        elif is_late_root and (not self.cfg.late_peg_v2) and self.cfg.late_search_m > 0:
             eff_search_m = int(self.cfg.late_search_m)
         else:
             eff_search_m = int(self.cfg.search_m)

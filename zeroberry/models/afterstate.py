@@ -447,9 +447,15 @@ class AfterStateRerankerPolicy:
         ms_t: torch.Tensor,
         tp_t: torch.Tensor,
         bg_t: torch.Tensor,
+        *,
+        fast_single: bool = False,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Run primary + optional ensemble AS models (and optional TTA transpose), returning `(probs, sp_norm)`."""
-        fwds = [self._as_forward, *self._extra_as_forwards]
+        """Run primary + optional ensemble AS models (and optional TTA transpose), returning `(probs, sp_norm)`.
+
+        When `fast_single=True`, evaluates ONLY the primary AS model without TTA for fast internal rollouts.
+        """
+        fwds = [self._as_forward] if fast_single else [self._as_forward, *self._extra_as_forwards]
+        use_tta = self.tta_transpose and (not fast_single)
         probs_acc: torch.Tensor | None = None
         sp_acc: torch.Tensor | None = None
         n_views = 0
@@ -465,7 +471,7 @@ class AfterStateRerankerPolicy:
             probs_acc = p if probs_acc is None else (probs_acc + p)
             sp_acc = s if sp_acc is None else (sp_acc + s)
             n_views += 1
-            if self.tta_transpose:
+            if use_tta:
                 perm = self._sq_perm
                 with torch.amp.autocast(
                     device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
@@ -574,6 +580,7 @@ class AfterStateRerankerPolicy:
         q_decided_wp_thresh: float = 0.99,
         force_include_local: np.ndarray | None = None,
         include_per_tp_k: int = 0,
+        fast_single: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
 
@@ -775,7 +782,8 @@ class AfterStateRerankerPolicy:
             bg_t = _t(bg_arr[s:e])
 
             probs, sp_f = self._eval_as_batch(
-                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                fast_single=fast_single,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
@@ -813,6 +821,8 @@ class AfterStateRerankerPolicy:
         csr: CSRMovesView,
         live_mask: np.ndarray,
         local_move_idx: np.ndarray,
+        *,
+        fast_single: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Score one already-selected local move per live env with `ZeroBerryASNet`.
 
@@ -895,7 +905,8 @@ class AfterStateRerankerPolicy:
             bg_t = _t(bg_arr[s:e])
 
             probs, sp_f = self._eval_as_batch(
-                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                fast_single=fast_single,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
@@ -908,6 +919,8 @@ class AfterStateRerankerPolicy:
         obs: ObsView,
         csr: CSRMovesView,
         live_mask: np.ndarray,
+        *,
+        fast_single: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Select best move among proposal's top-K using `ZeroBerryASNet`."""
         b_all = len(live_mask)
@@ -1050,7 +1063,8 @@ class AfterStateRerankerPolicy:
             bg_t = _t(bg_arr[s:e])
 
             probs, sp_f = self._eval_as_batch(
-                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                fast_single=fast_single,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
