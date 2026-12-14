@@ -17,6 +17,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Generate 2-ply CRN multi-move distillation shards.")
     p.add_argument("--checkpoint", required=True, help="Zero-prior Q checkpoint for 2-ply CRN.")
     p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint for double-estimator AS ply-2/4 leaf & broad root proposals.")
+    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra ZeroBerry-AS checkpoints to ensemble at root & leaf (Born-Again distillation).")
     p.add_argument("--as-prop-k", type=int, default=48, help="Q proposal width scored by AS in candidate-mode=as_broad.")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--gen", type=int, required=True)
@@ -104,19 +105,25 @@ def main(argv: list[str] | None = None) -> int:
             )
             from zeroberry.models.qnet import encode_bonus_types
 
-            payload = torch.load(str(args.as_checkpoint), map_location="cpu", weights_only=False)
-            as_cfg = AfterstateModelConfig.from_dict(payload["model_config"])
-            as_model = ZeroBerryASNet(
-                config=as_cfg,
-                bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
-                tile_counts=ctx.tile_counts,
-                tile_scores=ctx.tile_scores,
-            )
-            as_model.load_state_dict(payload["model_state_dict"])
+            def _load_as(ckpt_path: str) -> ZeroBerryASNet:
+                pl = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
+                cfg_i = AfterstateModelConfig.from_dict(pl["model_config"])
+                m_i = ZeroBerryASNet(
+                    config=cfg_i,
+                    bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
+                    tile_counts=ctx.tile_counts,
+                    tile_scores=ctx.tile_scores,
+                )
+                m_i.load_state_dict(pl["model_state_dict"])
+                return m_i
+
+            as_model = _load_as(args.as_checkpoint)
+            extra_as_models = [_load_as(p) for p in (args.as_extra_checkpoints or [])]
             as_leaf_pol = AfterStateRerankerPolicy(
                 ctx=ctx,
                 proposal_policy=sim_pol,
                 as_model=as_model,
+                extra_as_models=extra_as_models,
                 top_k=max(args.top_k, args.as_prop_k),
                 num_threads=args.num_threads,
                 device=args.device,
@@ -124,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
                 rank_mode=args.rank_mode,
                 hybrid_bag_threshold=args.hybrid_bag_threshold,
                 seed=seed + 71,
+                as_batch_size=2048,
                 compile_as=args.compile,
             )
         try:

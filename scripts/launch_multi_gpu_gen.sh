@@ -13,6 +13,7 @@ GEN="${GEN:?Set GEN (disjoint training generation index)}"
 STATES_PER_GPU="${STATES_PER_GPU:-250000}"
 CKPT="${CKPT:?Set CKPT (path to zero-prior checkpoint)}"
 AS_CKPT="${AS_CKPT:-}"
+AS_EXTRA_CKPTS="${AS_EXTRA_CKPTS:-}"
 AS_PROP_K="${AS_PROP_K:-48}"
 OUT_DIR="${OUT_DIR:?Set OUT_DIR (output shard directory)}"
 TOP_K="${TOP_K:-8}"
@@ -56,6 +57,10 @@ if [ "$COMPILE" = "1" ]; then
 fi
 if [ -n "$AS_CKPT" ]; then
   EXTRA_FLAGS+=(--as-checkpoint "$AS_CKPT" --as-prop-k "$AS_PROP_K")
+  if [ -n "$AS_EXTRA_CKPTS" ]; then
+    read -r -a _AS_EXT_ARR <<< "$AS_EXTRA_CKPTS"
+    EXTRA_FLAGS+=(--as-extra-checkpoints "${_AS_EXT_ARR[@]}")
+  fi
 fi
 
 PIDS=()

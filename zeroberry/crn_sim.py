@@ -601,8 +601,14 @@ class CRN2PlyEvaluator:
                     # 2. Separate midgame slots reaching their even target leaf ply vs slots still stepping
                     leaf_now = live_cur & (~slot_want_late) & (slot_target_plies == ply)
                     step_now = live_cur & (~leaf_now)
-                    use_as_step = self.rollout_as_k > 0 and self.as_leaf_policy is not None
-                    need_q = leaf_now | (step_now & (~has_preset_act) & (not use_as_step))
+                    # Use AS rollout ONLY on late-terminal slots (where Oracle X-ray showed -43%..-100% regret cut);
+                    # midgame stepping plies stay fast Q + double-estimator AS leaf!
+                    step_as = (
+                        (step_now & (~has_preset_act) & slot_want_late)
+                        if (self.rollout_as_k > 0 and self.as_leaf_policy is not None)
+                        else np.zeros((S,), dtype=bool)
+                    )
+                    need_q = leaf_now | (step_now & (~has_preset_act) & (~step_as))
 
                     q_acts = None
                     q_wdl = None
@@ -630,21 +636,20 @@ class CRN2PlyEvaluator:
                         live_cur[leaf_now] = False
 
                     if np.any(step_now):
-                        fill_step = step_now & (~has_preset_act)
-                        if np.any(fill_step):
-                            if use_as_step:
-                                assert self.as_leaf_policy is not None
-                                st_envs, st_loc, _, _, st_nc = self.as_leaf_policy.score_top_k(
-                                    obs_cur, csr_cur, fill_step, top_k=self.rollout_as_k,
-                                    fast_single=True,
+                        fill_q = step_now & (~has_preset_act) & (~step_as)
+                        if np.any(fill_q):
+                            assert q_acts is not None
+                            acts_cur[fill_q] = q_acts[fill_q]
+                        if np.any(step_as):
+                            assert self.as_leaf_policy is not None
+                            st_envs, st_loc, _, _, st_nc = self.as_leaf_policy.score_top_k(
+                                obs_cur, csr_cur, step_as, top_k=self.rollout_as_k,
+                                fast_single=True,
+                            )
+                            for row_i, env_i in enumerate(st_envs):
+                                acts_cur[int(env_i)] = (
+                                    int(st_loc[row_i, 0]) if int(st_nc[row_i]) > 0 else 0
                                 )
-                                for row_i, env_i in enumerate(st_envs):
-                                    acts_cur[int(env_i)] = (
-                                        int(st_loc[row_i, 0]) if int(st_nc[row_i]) > 0 else 0
-                                    )
-                            else:
-                                assert q_acts is not None
-                                acts_cur[fill_step] = q_acts[fill_step]
                         if ply == 1:
                             # Read opponent reply score BEFORE step_obs_gen_csr overwrites shared buffers
                             st1_idx = np.flatnonzero(step_now)
