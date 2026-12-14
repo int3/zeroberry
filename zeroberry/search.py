@@ -113,6 +113,7 @@ class OnlineASSearchPolicy:
             "as_ply2",
             "as_ply2_k1",
             "as_opp_de_ply2",
+            "as_sym_de_ply2",
             "as_full_ply2",
             "as_full_ply4",
             "as_full_ply6",
@@ -273,7 +274,7 @@ class OnlineASSearchPolicy:
             and parent_obs is not None
             and parent_csr is not None
             and int(parent_obs.consecutive_scoreless[0]) <= 3
-            and eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_ply4", "as_ply6", "q_ply2", "q_ply4")
+            and eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_ply4", "as_ply6", "q_ply2", "q_ply4")
         )
         cv_valid = want_draw_cv
         luck_mat: np.ndarray | None = None
@@ -454,7 +455,7 @@ class OnlineASSearchPolicy:
                         wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
                         same_side = obs_cur.player_on_turn[rem_idx] == root_mover
                         wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
-                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
+                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
                     # Even-ply AS leaf:
                     # - as_ply2_k1 / as_ply2(opp_as_k==1): Q picks ply-1 & ply-2, AS scores single ply-2 after-state.
                     # - as_opp_de_ply2: AS top-K picks strong ply-1 opponent reply, then pure double-estimator ply-2 leaf!
@@ -513,7 +514,7 @@ class OnlineASSearchPolicy:
                                             v = float(np.max(lf_wp[row_i, :nc_i]))
                                             wp_chunk[env_i] = v if same_side else (1.0 - v)
                     else:
-                        if eff_leaf_mode == "as_opp_de_ply2":
+                        if eff_leaf_mode in ("as_opp_de_ply2", "as_sym_de_ply2"):
                             opp_envs, opp_loc, _, _, opp_nc = self.as_policy.score_top_k(
                                 obs1, csr1, live1, top_k=max(1, self.cfg.opp_as_k),
                                 fast_single=True,
@@ -535,7 +536,28 @@ class OnlineASSearchPolicy:
                         _capture_ply0_draw_luck(obs2, term2)
                         _terminal_wp_for_mask(term2, wp_chunk)
                         if np.any(live2):
-                            if eff_leaf_mode in ("as_ply2_k1", "as_opp_de_ply2") or (
+                            if eff_leaf_mode == "as_sym_de_ply2":
+                                # Symmetric AS-vs-AS cross-model double-estimator:
+                                # ply-1 opp picked by primary AS (model 0), ply-2 mover picked by secondary AS (model 1 if ensemble else 0),
+                                # then leaf evaluated once on that selected move by full ensemble+TTA!
+                                m2_idx = 1 if len(self.as_policy.extra_as_models) >= 1 else 0
+                                mv2_envs, mv2_loc, _, _, mv2_nc = self.as_policy.score_top_k(
+                                    obs2, csr2, live2, top_k=max(1, self.cfg.opp_as_k),
+                                    fast_single=True, model_idx=m2_idx,
+                                )
+                                acts2 = np.full((S,), -1, dtype=np.int32)
+                                for row_i, env_i in enumerate(mv2_envs):
+                                    acts2[int(env_i)] = int(mv2_loc[row_i, 0]) if int(mv2_nc[row_i]) > 0 else 0
+                                l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
+                                    obs2, csr2, live2, acts2
+                                )
+                                if use_spread:
+                                    wp_chunk[l2_envs] = l2_sp.astype(np.float64) / 100.0
+                                else:
+                                    wp_chunk[l2_envs] = (
+                                        l2_wdl[:, 2].astype(np.float64) + 0.5 * l2_wdl[:, 1].astype(np.float64)
+                                    )
+                            elif eff_leaf_mode in ("as_ply2_k1", "as_opp_de_ply2") or (
                                 eff_leaf_mode == "as_ply2" and self.cfg.opp_as_k == 1
                             ):
                                 # Pure double-estimator leaf: Q picks 1 ply-2 move, AS scores its single after-state
