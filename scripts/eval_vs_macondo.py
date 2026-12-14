@@ -251,6 +251,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 bag2_m=int(cfg["search_bag2_m"]),
                 bag2_eg_soft_sec=float(cfg["search_bag2_eg_soft_ms"]) / 1000.0,
                 bag2_eg_hard_sec=float(cfg["search_bag2_eg_hard_ms"]) / 1000.0,
+                infer_importance_weight=bool(cfg["search_infer_iw"]),
+                infer_max_bag=int(cfg["search_infer_max_bag"]),
                 num_threads=int(cfg["search_threads"]),
                 seed=20261212 + gpu_id * 997,
             )
@@ -384,6 +386,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                         and prev_opp_vec is not None
                                         and has_prev_opp
                                         and last_public_opp_move is not None
+                                        and 1 <= bag_sz_now <= int(cfg["search_infer_max_bag"])
                                     ):
                                         inf_s = (0x5241434B ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
                                         opp_post = inferrer_ctx.infer(
@@ -655,6 +658,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-infer-particles", type=int, default=64, help="Number of leave particles for zero-prior rack inference.")
     p.add_argument("--search-infer-beta", type=float, default=35.0, help="Softmax inverse temperature beta for rack inference.")
     p.add_argument("--search-infer-mix", type=float, default=0.15, help="Mixture weight on exact hypergeometric prior for rack inference.")
+    p.add_argument("--search-infer-iw", action="store_true", help="Use exact importance-weighted unique worlds + Kish ESS (zero resampling collapse).")
+    p.add_argument("--search-infer-max-bag", type=int, default=86, help="Only run rack inference when 1 <= bag <= max_bag.")
     p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
         "--macondo-bot",
@@ -783,6 +788,8 @@ def main(argv: list[str] | None = None) -> int:
                 "search_infer_particles": args.search_infer_particles,
                 "search_infer_beta": args.search_infer_beta,
                 "search_infer_mix": args.search_infer_mix,
+                "search_infer_iw": args.search_infer_iw,
+                "search_infer_max_bag": args.search_infer_max_bag,
                 "search_threads": args.search_threads,
                 "compile": args.compile,
                 "macondo_spec": spec.__dict__,
@@ -794,7 +801,9 @@ def main(argv: list[str] | None = None) -> int:
         t0 = time.perf_counter()
         ctx_mp = mp.get_context("spawn")
         with ctx_mp.Pool(processes=n_workers) as pool:
-            results = pool.map(_worker_main, worker_cfgs)
+            results = []
+            for r in pool.imap_unordered(_worker_main, worker_cfgs):
+                results.append(r)
         elapsed = time.perf_counter() - t0
 
         pair_wins = np.concatenate([np.asarray(r["pair_wins"], dtype=np.float64) for r in results])

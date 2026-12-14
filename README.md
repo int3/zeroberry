@@ -28,21 +28,23 @@ All evaluations use paired seeds (`scripts/eval_paired.py`) against Classic Hast
 | Rung 4 Gen 5 Single-Pass (`h100-r4-gen5-1.78M-asdistill`) | `1.78M` | **`56.16% (+10.13)`** | **`55.43% ± 0.55% (+10.05 ± 0.95)`** | 8×H100 Gen 3–5 (`6M` CRN states) + sq-tile interaction + noiseless AS→Q distill (`425 g/s`, `72.35%` vs Greedy, **`52.80% / +10.1σ` H2H vs Spark Gen 2**) |
 | Rung 4 Gen 5 After-State (`h100-r4-gen5-as-6L256`, 2-stage top-12) | `4.50M` (+ `1.78M` prop) | **`57.12% (+11.32)`** | **`57.16% ± 0.55% (+11.35 ± 0.95)`** | Zero-prior `ZeroBerry-AS` post-move Transformer (exact post-move board/cross-checks/anchors, zero search, `113 g/s`, `72.25%` vs Greedy, **`51.20% / +4.4σ` H2H vs single-pass**) |
 | Rung 5 Outcome-Cal Single-Pass (`h100-r5-q-outcome-asdistill`) | `1.78M` | **`56.76% (+10.50)`** *(2k VAL)* | **`55.92% ± 0.55% (+9.92 ± 0.95)`** | Co-trained on `4.0M` exact-EG real-outcome games (`421 g/s`; beats `macondo-tf` `+3.37 pts / +4.49σ` at `9.0 ms/mv` with pure-rules `bag==0`) |
-| Rung 5 Gen 6 After-State (`h100-r5-gen6-as-6L256-warm`, top-12) | `4.50M` (+ `1.78M` prop) | **`57.96% (+11.40)`** *(2k VAL)* | **`56.77% ± 0.56% (+9.97 ± 0.96)`** | `2.0M × K=12` WP-CRN + phase-weighted exact-EG replay (`113 g/s`; **beats `macondo-tf` `51.46% ± 0.86% (+3.32σ), +4.80 pts` with zero midgame search** at `16.5 ms/mv`!) |
+| Rung 5 Gen 6 After-State (`h100-r5-gen6-as-6L256-warm`, top-12) | `4.50M` (+ `1.78M` prop) | **`57.96% (+11.40)`** *(2k VAL)* | **`56.77% ± 0.56% (+9.97 ± 0.96)`** | `2.0M × K=12` WP-CRN + phase-weighted exact-EG replay (`113 g/s`; beats `macondo-tf` `51.46%` zero midgame search) |
+| Rung 6 Gen 8 Single-Pass (`h100-r6-gen8-q-1.78M-warm`) | `1.78M` | **`57.36% (+11.77)`** *(2k VAL)* | **`56.46% ± 0.56% (+10.16 ± 0.97)`** | AS-leaf CRN (`K=16`) + `4.0M` fresh Gen-7 exact-EG outcomes (`72.21%` vs Greedy) |
+| Rung 6 Gen 7 After-State (`h100-r6-gen7-as-4.50M-warm`, top-24) | `4.50M` (+ `1.78M` prop) | **`58.53% (+11.91)`** *(2k VAL)* | **`57.60% ± 0.56% (+11.35 ± 0.97)`** | `2.0M × K=16` AS-leaf CRN + phase-weighted replay (`73.06%` vs Greedy; beats `macondo-tf` **`51.61% (+6.61, +8.85σ)`** zero midgame search at `14.5 ms` p50!) |
 
-### Rung 5 Head-to-Head vs External Engines (`TEST_SEED = 42`, Strictly Zero-Prior)
+### Rung 6 Head-to-Head vs External Engines (`TEST_SEED = 42`, Strictly Zero-Prior)
 
-Full methodology, 8-arm search ablation, and honest hardware/FLOPs accounting in [notes/rung5-report.md](notes/rung5-report.md).
+Full methodology, controlled parameter/depth scaling study, exact `bag == 2` PEG v2, rack-inference calibration, and honest hardware accounting in [notes/rung6-report.md](notes/rung6-report.md) (and Rung 5 archive in [notes/rung5-report.md](notes/rung5-report.md)).
 
-| ZeroBerry Tier | Uncontended Latency (1 GPU) | Opponent | `TEST_SEED=42` Pairs (Games) | Win Rate | Spread |
+| ZeroBerry Tier | Same-Run Latency | Opponent | `TEST_SEED=42` Pairs (Games) | Win Rate | Spread |
 |---|---|---|---:|---:|---:|
-| **Tier 0a:** `ZeroBerry-Q` (`1.78M`) + pure-rules `bag==0` *(single-pass)* | `6.8 ms` p50 / `9.0 ms` mean | `macondo-tf` (`9.6M`, `24 ms`) | `4,000` (`8,000`) | `50.14% ± 0.86%` | **`+3.37 ± 1.47` (`+4.49σ`)** |
-| **Tier 0b:** `ZeroBerry-AS` (`4.5M`, `K=12`) + pure-rules `bag==0` *(zero midgame search)* | `14.4 ms` p50 / `16.5 ms` mean *(32w)* | `macondo-tf` (`9.6M`, `22 ms`) | `4,000` (`8,000`) | **`51.46% ± 0.86%` (`+3.32σ`)** | **`+4.80 ± 1.46` (`+6.45σ`)** |
-| **Tier 1:** `q_ply2` (`M=6, R1=32`) + hybrid `bag==0` + exact `bag==1` PEG | `56.5 ms` p50 / `90.9 ms` mean *(1w)*; `126/152 ms` *(32w)* | `macondo-tf` (`9.6M`) | `2,000` (`4,000`) | **`52.16% ± 1.21%` (`+3.49σ`)** | **`+2.66 ± 2.15` (`+2.42σ`)** |
-| **Tier 2 (Arm 4):** `q_ply2` (`M=10, 64→192`) + hybrid `bag==0` + exact `bag==1` PEG | `336 ms` p50 / `681 ms` mean *(1w)*; `497/911 ms` *(32w)* | `macondo-tf` (`9.6M`) | `1,000` (`2,000`) | **`54.02% ± 1.72%` (`+4.59σ`)** | **`+6.78 ± 3.02` (`+4.39σ`)** |
-| **Tier 2 (Arm 4):** `q_ply2` (`M=10, 64→192`) + hybrid `bag==0` + exact `bag==1` PEG | `503 ms` p50 / `1,212 ms` mean *(64w same-run vs `5.8s`/`8.3s` 1c BestBot; `336`/`681 ms` 1w uncontended)* | **Uncapped `BestBot`** (`SIMMING_BOT`, `1c`) | **`512` (`1,024`)** | **`50.54% ± 2.41%`** *(parity; VAL 512g: `51.07%`)* | `-1.12 ± 4.06` *(median `+1.0`, `close(<=10)=59.9%`)* |
+| **Tier 0b (Compact Single `AS7-M`, `4.50M`, zero midgame search)** | **`14.5 ms` p50 / `19.6 ms` mean** *(vs `19.7/20.0 ms`)* | `macondo-tf` (`9.6M`) | `4,000` (`8,000`) | **`51.61% ± 0.85%`** (`+3.72σ`) | **`+6.61 ± 1.46`** (`+8.85σ`) |
+| **Tier 0b (`ens3 + TTA`, zero midgame search)** | `40.8 ms` p50 / `43.4 ms` mean *(vs `27.6/27.7 ms`)* | `macondo-tf` (`9.6M`) | `4,000` (`8,000`) | **`52.01% ± 0.85%`** (`+4.65σ`) | **`+7.88 ± 1.45`** (`+10.62σ`) |
+| **Rung 6 Champion Search** (`as_ply2_k1` 256w + `ens3+TTA` + `PEG v2`) | `1,485 ms` p50 / `3,706 ms` mean *(64w)* | `macondo-tf` (`9.6M`) | `1,000` (`2,000`) | **`55.17% ± 1.69%`** (`+5.99σ`) | **`+9.61 ± 2.97`** (`+6.35σ`) |
+| **Rung 6 Champion Search** *(zero rack inference)* | `1.70s` p50 / `5.90s` mean *(128w vs `7.28s`/`10.11s` 1c; **`4.3×` faster p50**)* | **Uncapped `BestBot`** (`v1.0.2`, `infer=0`) | `1,024` (`2,048`) | **`50.22% ± 1.70%`** *(parity)* | `-1.04 ± 2.95` *(median `+1.0`, `close=56.4%`)* |
+| **Rung 6 Champion Search** *(zero rack inference)* | `1.64s` p50 / `5.74s` mean *(128w vs `23.55s`/`21.87s` 1c; **`14.3×` faster p50**)* | **Uncapped `bestbot-infer`** (`v1.0.2`, `infer=200`) | `1,024` (`2,048`) *(+`1,024`p VAL = `4,096`g)* | **`49.73% ± 1.68%`** *(combined `4,096`g: **`49.98% ± 1.18%`**)* | **`+0.04 ± 2.80`** *(combined `4,096`g: **`+0.20 ± 2.03`**, `close=53.9%`)* |
 
-See [notes/README.md](notes/README.md) for the full chronological timeline & notes index, [notes/rung5-report.md](notes/rung5-report.md) for the Rung 5 final report, [runs/index.jsonl](runs/index.jsonl) for the full run ledger, [notes/h100-sprint-report.md](notes/h100-sprint-report.md) for the Rung 4 8×H100 sprint report, and [notes/astra-6.3-audit.md](notes/astra-6.3-audit.md) for the pre-H100 architecture audit.
+See [notes/README.md](notes/README.md) for the full chronological timeline & notes index, [notes/rung6-report.md](notes/rung6-report.md) for the Rung 6 final report, [notes/rung5-report.md](notes/rung5-report.md) for the Rung 5 report, and [runs/index.jsonl](runs/index.jsonl) for the complete run ledger.
 
 ---
 

@@ -2,30 +2,26 @@
 
 Living queue for `zeroberry`. Keep this file short (<100 lines); full chronological history lives in [notes/README.md](notes/README.md) and [runs/index.jsonl](runs/index.jsonl).
 
-## Completed Milestones (Rung 0 – Rung 4)
+## Completed Milestones (Rung 0 – Rung 6)
 
 - [x] **Rung 0 (C Core & Harness):** Zero-copy `libmagpie_rl.so` over MAGPIE `b94dae9` (`26.5k g/s`), CSR moves, disjoint `TEST`/`VAL`/`TRAIN` seeds, Greedy baseline `33.20% (-41.32)` on `TEST_SEED=42` ([notes/rung0-report.md](notes/rung0-report.md)).
 - [x] **Rung 1 (Outcome-Only Self-Play):** `1.78M` `ZeroBerryQNet` + EMA + FastAPI/Plotly `:8000` dashboard → `47.86% ± 0.56% (-6.26)` vs HastyBot on `TEST_SEED=42` ([notes/rung1-brief.md](notes/rung1-brief.md)).
-- [x] **Rung 2 & 2b (Spatial Aux & Concept Probes):** 4 spatial aux heads + emergence probes (`KLV2 R²=0.843`) + disagreement mining → `49.40% ± 0.56% (-1.34)` on `TEST_SEED=42` (`50.38%` Rung 2b VAL) ([notes/beating-hastybot-log.md](notes/beating-hastybot-log.md)).
+- [x] **Rung 2 & 2b (Spatial Aux & Concept Probes):** 4 spatial aux heads + emergence probes (`KLV2 R²=0.843`) + disagreement mining → `49.40% ± 0.56% (-1.34)` on `TEST_SEED=42` ([notes/beating-hastybot-log.md](notes/beating-hastybot-log.md)).
 - [x] **Rung 3 (Zero-Prior CRN Distillation — Beating HastyBot):** C-backed 2-ply/4-ply CRN teacher + multi-move distillation → **`53.16% ± 0.57% (+6.56)`** (`+10.9σ`, `69.88%` vs Greedy) on `TEST_SEED=42` ([notes/h100-scaling-readiness.md](notes/h100-scaling-readiness.md)).
-- [x] **Rung 4 (8×H100 Sprint: `ZeroBerry-AS` + Flywheel):** 4.3× H100 CRN speedup, 8-arm teacher audit, Gen 3–5 (`6.0M` CRN states), `--sq-tile-interaction`, post-move `ZeroBerry-AS`, AS→Q distillation → `TEST_SEED=42` Track 1 `ZeroBerry-Q` **`55.43% ± 0.55% (+10.05)`** (`425 g/s`), Track 2 `ZeroBerry-AS` **`57.16% ± 0.55% (+11.35)`** (`113 g/s`) ([notes/h100-sprint-report.md](notes/h100-sprint-report.md)).
+- [x] **Rung 4 (8×H100 Sprint: `ZeroBerry-AS` + Flywheel):** Gen 3–5 (`6.0M` CRN states), `--sq-tile-interaction`, post-move `ZeroBerry-AS`, AS→Q distillation → `TEST_SEED=42` `ZeroBerry-Q` **`55.43% (+10.05)`**, `ZeroBerry-AS` **`57.16% (+11.35)`** ([notes/h100-sprint-report.md](notes/h100-sprint-report.md)).
+- [x] **Rung 5 (External Engines, Exact `bag==0`/`bag==1` & GPU CRN Search):** Macondo `v1.0.2` H2H harness + `TCP_NODELAY` KServe v2 server; `4M` exact-EG outcomes + Gen-6 `K=12` CRN; pure-rules `bag==0` & `bag==1` solvers → `TEST_SEED=42` beats `macondo-tf` **`51.46%`** zero-search / **`54.02%`** search and matches uncapped `BestBot` (`50.54% ± 2.41%`, 1,024g) ([notes/rung5-report.md](notes/rung5-report.md)).
+- [x] **Rung 6 (AS-Leaf Flywheel, Scaling Study, Exact `bag==2` PEG v2 & `bestbot-infer` Parity):** Full report in [notes/rung6-report.md](notes/rung6-report.md).
+  - [x] Remediated Astra reward-hacking audit (`b58b303`) + hidden-rack invariance tests (`64/64` CPU unit tests passing).
+  - [x] Gen-7 & Gen-8 AS-leaf CRN flywheel (`4.0M` states, `K=16`) + `4.0M` fresh exact-EG outcomes → `TEST_SEED=42` `Q8-S` **`56.46% (+10.16)`**, single compact `AS7-M` **`57.60% (+11.35)`** vs HastyBot; `51.61% (+6.61)` single / `52.01% (+7.88)` `ens3+TTA` zero-search vs `macondo-tf`.
+  - [x] Controlled parameter & depth scaling study (`1.78M/3.28M/4.45M` Q, `4.50M/7.14M` AS) confirming compact `6.28M` total (`12.5 MB` bf16) is optimal for single-model speed/strength and M4 Max portability.
+  - [x] Implemented exact pure-rules `bag == 2` enumeration (`mrl_vec_fork_bag2_exact_csr` + `_solve_bag2_exact`) + unbiased 2-stage PEG v2 (`50.26% ± 0.49%` on `4,096`g `--peg-prefix-bag 7`), plus `ZeroPriorRackInferrer` (calibrated offline `-7.3%` S-Brier via `AS` top-12, falsified online `49.39%` vs uniform → kept OFF).
+  - [x] Held-out `TEST_SEED=42` suite: **`55.17% ± 1.69% (+9.61, +5.99σ)`** vs `macondo-tf` (`2,000`g); **`50.22% ± 1.70%`** vs uncapped `BestBot` (`2,048`g, `4.3×` faster p50); **`49.73% ± 1.68%` TEST / `50.22% ± 1.65%` VAL / `49.98% ± 1.18% (+0.20 pts)` combined across `4,096` games** vs uncapped `bestbot-infer` (`inferbudget=200`, **`14.3×` faster p50**, zero rack inference!).
+  - [x] Backed up all Rung 6 checkpoints to `dropbox:ZeroBerry/h100_checkpoints/`.
 
-## Completed — Rung 5 (Weekend 8×H100 Sprint: External Engines, PEG & GPU CRN Search)
+## Next — Rung 7 / Parking Lot
 
-Full report in [notes/rung5-report.md](notes/rung5-report.md).
-
-- [x] Download Macondo `v1.0.2` (`macondo` + `macondo-zig`), `macondo-tf` / `macondo-tf-selfplay` ONNX weights, and `onnxruntime-gpu`.
-- [x] Organize repo chronological log & roadmap ([notes/README.md](notes/README.md), [notes/roadmap.md](notes/roadmap.md), updated `BRIEF.md`/`TODO.md`/`README.md`).
-- [x] Build local GPU Triton KServe v2 server (`scripts/serve_triton_onnx.py` w/ `TCP_NODELAY`) + paired-seed `macondo-zig` SIU match runner (`scripts/eval_vs_macondo.py`) and verify `macondo-tf` parity (`58.79% ± 1.26%` vs Hasty).
-- [x] Wrap MAGPIE's exact pure-rules `bag == 0` solver (`mrl_vec_solve_endgame`) + exact pure-rules `bag == 1` hypergeometric PEG (`mrl_vec_fork_bag1_exact_csr`) into `libmagpie_rl.so` + unit tests (`54/54` passing).
-- [x] Generate `4.0M` exact-EG real-outcome games + `2.0M × K=12` Gen-6 WP-CRN states (`WPG=4`), train outcome-calibrated `ZeroBerry-Q` (`55.92%` TEST vs Hasty) and phase-weighted Gen-6 `ZeroBerry-AS` (`51.46% ± 0.86% (+3.32σ)` zero midgame search vs `macondo-tf` on `TEST_SEED=42`).
-- [x] Build online GPU CRN search (`zeroberry/search.py`), run 8-arm matched-seed ablation (Arm 4 `q_ply2 M=10, 64→192` + hybrid `bag==0` + exact `bag==1` PEG hit `57.90%` VAL / `54.02% (+4.59σ)` TEST vs `macondo-tf`), and match uncapped `BestBot` (`threads=1`) at parity (`50.54% ± 2.41%` on 1,024 `TEST_SEED=42` games; `51.07%` on 512 VAL games; `11.5×` faster p50 / `6.8×` faster mean in the same 64-worker run).
-- [x] Run retrospective 48-game `bag == 0` oracle decomposition (`0` WDL flips), Opus audit, Dropbox backup (`scripts/sync_dropbox.sh`), and `runs/index.jsonl` ledger update.
-
-## Next — Rung 6 / Parking Lot
-
-- [ ] Learned zero-prior opponent-rack belief `P(R_opp | H_t, x_t)` for history-conditioned CRN resampling (to push past `55%+` vs uncapped `BestBot`).
-- [ ] Exact pure-rules `bag == 2` enumeration (`<= 36` unordered tile pairs) to close the remaining `-1.58 pt` PEG entry deficit.
-- [ ] Benchmark backed-up Rung 5 checkpoints natively on an M4 Max MacBook Pro (MPS/CoreML) head-to-head against 12-core `BestBot`.
-- [ ] Re-run concept-emergence probes & disagreement mining on final Rung 5 champions.
+- [ ] Search-distilled self-play teacher (distilling `OnlineASSearch` 256-world + exact-EG PEG v2 targets to break the 2-ply CRN ceiling vs `bestbot-infer`).
+- [ ] Learned behavioral opponent-action policy `P(a_opp | s, R_opp)` trained on search trajectories + large-`N` (`>= 512`) sequential SMC rack belief.
+- [ ] Port compact `1.78M Q8-S + 4.50M AS7-M` (`12.5 MB` bf16) natively to an M4 Max MacBook Pro (MPS/CoreML) and benchmark head-to-head against 12-core `BestBot`.
+- [ ] Re-run concept-emergence probes & disagreement mining on Rung 6 champions.
 - [ ] Public interactive writeup & playable browser demo.

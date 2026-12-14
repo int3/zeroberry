@@ -399,7 +399,7 @@ class AfterStateRerankerPolicy:
         tta_transpose: bool = False,
         tie_tol: float = 1e-6,
         seed: int = 0,
-        as_batch_size: int = 512,
+        as_batch_size: int = 256,
         compile_as: bool = False,
         extra_as_models: list[ZeroBerryASNet] | None = None,
     ) -> None:

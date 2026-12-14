@@ -91,6 +91,8 @@ class SearchConfig:
     bag2_m: int = 14
     bag2_eg_soft_sec: float = 0.050
     bag2_eg_hard_sec: float = 0.150
+    infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
+    infer_max_bag: int = 86  # only apply rack inference when 1 <= bag <= infer_max_bag
     num_threads: int = 4
     seed: int = 20261212
 
@@ -137,8 +139,8 @@ class OnlineASSearchPolicy:
             max(1, cfg.halve_m3) * max(1, cfg.worlds_r3),
             (cfg.bag2_m * 36) if cfg.use_exact_bag2 else 1,
         )
-        # Keep sim_vec sized to exact worst-case batch (cap at 2048 and chunk if larger)
-        self.sim_batch_size = min(max_slots, 2048)
+        # Keep sim_vec sized to exact worst-case batch (cap at 512 and chunk if larger to bound GPU VRAM)
+        self.sim_batch_size = min(max_slots, 512)
         self._sim_vec = VecGameEnv(
             ctx,
             batch_size=self.sim_batch_size,
@@ -919,21 +921,35 @@ class OnlineASSearchPolicy:
         *,
         deterministic_world: bool = False,
         tau_override: float | None = None,
+        world_weights: np.ndarray | None = None,
     ) -> np.ndarray:
         """Precision-weighted Empirical Bayes posterior delta vs candidate 0 (`[M]`)."""
         M, R = world_wp.shape
         eff_tau = float(self.cfg.prior_tau_wp if tau_override is None else tau_override)
         tau2 = eff_tau ** 2
         se_floor2 = float(self.cfg.se_floor_wp) ** 2
+        w_norm: np.ndarray | None = None
+        ess = float(R)
+        if world_weights is not None and world_weights.size == R:
+            ws = float(world_weights.sum())
+            if ws > 0.0 and np.all(np.isfinite(world_weights)):
+                w_norm = world_weights.astype(np.float64) / ws
+                ess = float(1.0 / max(float(np.sum(w_norm * w_norm)), 1e-12))
         post = np.zeros((M,), dtype=np.float64)
         for k in range(1, M):
             diffs = world_wp[k] - world_wp[0]
-            d_bar = float(diffs.mean())
+            if w_norm is not None:
+                d_bar = float(np.sum(w_norm * diffs))
+            else:
+                d_bar = float(diffs.mean())
             if tau2 <= 0.0:
                 post[k] = d_bar + 1e-4 * float(prior_wp[k] - prior_wp[0])
                 continue
             if deterministic_world:
                 s2 = se_floor2
+            elif w_norm is not None and ess > 1.05:
+                var_w = float(np.sum(w_norm * (diffs - d_bar) ** 2))
+                s2 = max(var_w / max(ess - 1.0, 1.0), 0.01 / max(ess, 1.0), se_floor2)
             elif R > 1:
                 # 1/R variance floor prevents small-R zero-variance collapse on discrete 0/0.5/1 outcomes
                 s2 = max(float(diffs.var(ddof=1)) / R, 0.01 / R, se_floor2)
@@ -1203,22 +1219,66 @@ class OnlineASSearchPolicy:
             R1 = min(R1, int(self.cfg.late_worlds_cap))
         seeds_r1 = rng.integers(1, (1 << 63) - 1, size=R1, dtype=np.uint64)
 
-        def _sample_opp_for_worlds(n_w: int) -> tuple[np.ndarray | None, np.ndarray | None]:
-            if opp_posterior is None or bag_sz <= 0:
-                return None, None
-            w = opp_posterior.weights
+        eff_opp_post = (
+            opp_posterior
+            if (opp_posterior is not None and 1 <= bag_sz <= int(self.cfg.infer_max_bag))
+            else None
+        )
+        iw_perm: np.ndarray | None = None
+        iw_cursor = 0
+        if (
+            self.cfg.infer_importance_weight
+            and eff_opp_post is not None
+            and eff_opp_post.weights.size > 0
+            and np.all(np.isfinite(eff_opp_post.weights))
+        ):
+            iw_perm = opp_rng.permutation(eff_opp_post.weights.size)
+
+        def _sample_opp_for_worlds(
+            n_w: int,
+        ) -> tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None]:
+            nonlocal iw_cursor
+            if eff_opp_post is None or bag_sz <= 0:
+                return None, None, None
+            w = eff_opp_post.weights
             if w.size == 0 or not np.all(np.isfinite(w)):
-                return None, None
+                return None, None, None
+            if iw_perm is not None:
+                # Exact importance-weighted worlds without resampling collapse!
+                n_p = int(iw_perm.size)
+                if iw_cursor + n_w <= n_p:
+                    p_idx = iw_perm[iw_cursor : iw_cursor + n_w]
+                    iw_cursor += n_w
+                else:
+                    # Wrap cleanly if more worlds requested than particles (preserves unique coverage first)
+                    idx_list = []
+                    rem_w = n_w
+                    while rem_w > 0:
+                        take = min(rem_w, n_p - iw_cursor)
+                        idx_list.append(iw_perm[iw_cursor : iw_cursor + take])
+                        iw_cursor += take
+                        rem_w -= take
+                        if iw_cursor >= n_p:
+                            iw_perm[:] = opp_rng.permutation(n_p)
+                            iw_cursor = 0
+                    p_idx = np.concatenate(idx_list)
+                lv_w = eff_opp_post.opp_leaves[p_idx]
+                ex_w = (
+                    eff_opp_post.opp_exchanged[p_idx]
+                    if eff_opp_post.opp_exchanged is not None
+                    else None
+                )
+                return lv_w, ex_w, w[p_idx].copy()
             p_idx = opp_rng.choice(w.size, size=n_w, replace=True, p=w)
-            lv_w = opp_posterior.opp_leaves[p_idx]
+            lv_w = eff_opp_post.opp_leaves[p_idx]
             ex_w = (
-                opp_posterior.opp_exchanged[p_idx]
-                if opp_posterior.opp_exchanged is not None
+                eff_opp_post.opp_exchanged[p_idx]
+                if eff_opp_post.opp_exchanged is not None
                 else None
             )
-            return lv_w, ex_w
+            return lv_w, ex_w, None
 
-        lv_r1, ex_r1 = _sample_opp_for_worlds(R1)
+        lv_r1, ex_r1, w_r1 = _sample_opp_for_worlds(R1)
         self.searched_moves += 1
         s1_mode = self.cfg.stage1_leaf_mode if self.cfg.stage1_leaf_mode else self.cfg.leaf_mode
         wp_r1 = self._eval_worlds_for_cands(
@@ -1227,7 +1287,8 @@ class OnlineASSearchPolicy:
             world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
         )
         post1 = self._shrinkage_posterior_deltas(
-            c_val_m, wp_r1, deterministic_world=(bag_sz == 0), tau_override=eff_tau_s1
+            c_val_m, wp_r1, deterministic_world=(bag_sz == 0),
+            tau_override=eff_tau_s1, world_weights=w_r1,
         )
 
         # Optional adaptive early stop before Stage 2b if Stage 2a leader is clearly separated
@@ -1243,9 +1304,17 @@ class OnlineASSearchPolicy:
             ord1 = np.argsort(-post1)
             b0, b1 = int(ord1[0]), int(ord1[1])
             d01 = wp_r1[b0] - wp_r1[b1]
-            se01 = max(float(d01.std(ddof=1)) / np.sqrt(R1), float(self.cfg.se_floor_wp))
+            if w_r1 is not None and float(w_r1.sum()) > 0.0:
+                wn1 = w_r1 / float(w_r1.sum())
+                m01 = float(np.sum(wn1 * d01))
+                ess1 = float(1.0 / max(float(np.sum(wn1 * wn1)), 1e-12))
+                var01 = float(np.sum(wn1 * (d01 - m01) ** 2))
+                se01 = max(float(np.sqrt(var01 / max(ess1 - 1.0, 1.0))), float(self.cfg.se_floor_wp))
+            else:
+                m01 = float(d01.mean())
+                se01 = max(float(d01.std(ddof=1)) / np.sqrt(R1), float(self.cfg.se_floor_wp))
             thresh = float(self.cfg.adaptive_halve_z) * se01
-            if float(d01.mean()) >= thresh and float(post1[b0] - post1[b1]) >= thresh:
+            if m01 >= thresh and float(post1[b0] - post1[b1]) >= thresh:
                 run_stage2 = False
 
         # Optional Stage 2b sequential halving on surviving contenders
@@ -1262,7 +1331,7 @@ class OnlineASSearchPolicy:
             if is_late_root and (not use_peg_v2_late) and self.cfg.late_worlds_cap > 0:
                 R2 = min(R2, int(self.cfg.late_worlds_cap))
             seeds_r2 = rng.integers(1, (1 << 63) - 1, size=R2, dtype=np.uint64)
-            lv_r2, ex_r2 = _sample_opp_for_worlds(R2)
+            lv_r2, ex_r2, w_r2 = _sample_opp_for_worlds(R2)
             wp_r2 = self._eval_worlds_for_cands(
                 parent_vec, root_mover, bag_sz, c_loc_m[sub_idx], seeds_r2,
                 leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
@@ -1272,12 +1341,15 @@ class OnlineASSearchPolicy:
             # Otherwise pool Stage 2a + 2b worlds only when both used the same leaf depth.
             if use_peg_v2_late:
                 wp_eval = wp_r2
+                w_eval = w_r2
             elif s1_mode == self.cfg.leaf_mode or is_late_root:
                 wp_eval = np.concatenate([wp_r1[sub_idx], wp_r2], axis=1)
+                w_eval = np.concatenate([w_r1, w_r2]) if (w_r1 is not None and w_r2 is not None) else None
             else:
                 wp_eval = wp_r2
+                w_eval = w_r2
             post2 = self._shrinkage_posterior_deltas(
-                c_val_m[sub_idx], wp_eval, tau_override=eff_tau_s2
+                c_val_m[sub_idx], wp_eval, tau_override=eff_tau_s2, world_weights=w_eval
             )
 
             # Optional Stage 2c final shootout on top halve_m3 contenders
@@ -1293,9 +1365,17 @@ class OnlineASSearchPolicy:
                 ord2 = np.argsort(-post2)
                 b0, b1 = int(ord2[0]), int(ord2[1])
                 d01 = wp_eval[b0] - wp_eval[b1]
-                se01 = max(float(d01.std(ddof=1)) / np.sqrt(R_cur), float(self.cfg.se_floor_wp))
+                if w_eval is not None and float(w_eval.sum()) > 0.0:
+                    wn2 = w_eval / float(w_eval.sum())
+                    m01 = float(np.sum(wn2 * d01))
+                    ess2 = float(1.0 / max(float(np.sum(wn2 * wn2)), 1e-12))
+                    var01 = float(np.sum(wn2 * (d01 - m01) ** 2))
+                    se01 = max(float(np.sqrt(var01 / max(ess2 - 1.0, 1.0))), float(self.cfg.se_floor_wp))
+                else:
+                    m01 = float(d01.mean())
+                    se01 = max(float(d01.std(ddof=1)) / np.sqrt(R_cur), float(self.cfg.se_floor_wp))
                 thresh = float(self.cfg.adaptive_halve_z) * se01
-                if float(d01.mean()) >= thresh and float(post2[b0] - post2[b1]) >= thresh:
+                if m01 >= thresh and float(post2[b0] - post2[b1]) >= thresh:
                     run_stage3 = False
 
             if run_stage3:
@@ -1309,7 +1389,7 @@ class OnlineASSearchPolicy:
                 if is_late_root and self.cfg.late_worlds_cap > 0:
                     R3 = min(R3, int(self.cfg.late_worlds_cap))
                 seeds_r3 = rng.integers(1, (1 << 63) - 1, size=R3, dtype=np.uint64)
-                lv_r3, ex_r3 = _sample_opp_for_worlds(R3)
+                lv_r3, ex_r3, w_r3 = _sample_opp_for_worlds(R3)
                 s3_mode = self.cfg.stage3_leaf_mode if self.cfg.stage3_leaf_mode else self.cfg.leaf_mode
                 wp_r3 = self._eval_worlds_for_cands(
                     parent_vec, root_mover, bag_sz, c_loc_m[final_idx], seeds_r3,
@@ -1318,10 +1398,12 @@ class OnlineASSearchPolicy:
                 )
                 if s3_mode == self.cfg.leaf_mode or is_late_root:
                     wp_eval3 = np.concatenate([wp_eval[sub3], wp_r3], axis=1)
+                    w_eval3 = np.concatenate([w_eval, w_r3]) if (w_eval is not None and w_r3 is not None) else None
                 else:
                     wp_eval3 = wp_r3
+                    w_eval3 = w_r3
                 post3 = self._shrinkage_posterior_deltas(
-                    c_val_m[final_idx], wp_eval3, tau_override=eff_tau_s2
+                    c_val_m[final_idx], wp_eval3, tau_override=eff_tau_s2, world_weights=w_eval3
                 )
                 win_sub3 = int(np.argmax(post3))
                 chosen = int(c_loc_m[final_idx[win_sub3]])

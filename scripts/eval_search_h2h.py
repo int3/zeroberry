@@ -96,6 +96,8 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             bag2_m=int(spec.get("search_bag2_m", 14)),
             bag2_eg_soft_sec=float(spec.get("search_bag2_eg_soft_ms", 50.0)) / 1000.0,
             bag2_eg_hard_sec=float(spec.get("search_bag2_eg_hard_ms", 150.0)) / 1000.0,
+            infer_importance_weight=bool(spec.get("search_infer_iw", False)),
+            infer_max_bag=int(spec.get("search_infer_max_bag", 86)),
             num_threads=int(spec.get("search_threads", 2)),
             seed=20261212 + gpu_id * 997 + side_tag * 7919,
         )
@@ -201,6 +203,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                     and sides_prev[mover] is not None
                                     and has_prev[mover]
                                     and last_pub[mover] is not None
+                                    and 1 <= bag_sz <= int(sides_srch[mover].cfg.infer_max_bag)
                                 ):
                                     inf_s = (
                                         (0x5241434B if mover == 0 else 0x5241434C)
