@@ -218,7 +218,8 @@ class NeuralQPolicy:
                 dtype=torch.bfloat16,
                 enabled=self.use_bf16,
             ):
-                cls_h, sq_q, tile_ctx, sq_perim, board_empty = self._encode_fn(
+                enc_fn = self._encode_fn if b_tiles.shape[0] >= 2 else self.model.encode_board_with_perim
+                cls_h, sq_q, tile_ctx, sq_perim, board_empty = enc_fn(
                     board_tiles=b_tiles,
                     board_is_blank=b_blank,
                     cross_sets=b_cs,
@@ -229,7 +230,12 @@ class NeuralQPolicy:
                     scalars=sc_t,
                 )
                 if n_sel <= self.chunk_size:
-                    return self._score_chunk_fn(
+                    sc_fn = (
+                        self._score_chunk_fn
+                        if (b_tiles.shape[0] >= 2 and n_sel >= 2)
+                        else self.model._score_moves_chunk
+                    )
+                    return sc_fn(
                         cls_h, sq_q, tile_ctx, ei, mt, m_row, m_col, m_dir, tl, tp, ti, tb, sc, lv, bg,
                         cur_lead=cur_lead_t,
                         sq_perim=sq_perim,
@@ -239,7 +245,12 @@ class NeuralQPolicy:
                 s_chunks: list[torch.Tensor] = []
                 for s in range(0, n_sel, self.chunk_size):
                     e = min(s + self.chunk_size, n_sel)
-                    wc, sc_c = self._score_chunk_fn(
+                    sc_fn = (
+                        self._score_chunk_fn
+                        if (b_tiles.shape[0] >= 2 and (e - s) >= 2)
+                        else self.model._score_moves_chunk
+                    )
+                    wc, sc_c = sc_fn(
                         cls_h, sq_q, tile_ctx,
                         ei[s:e], mt[s:e], m_row[s:e], m_col[s:e], m_dir[s:e],
                         tl[s:e], tp[s:e], ti[s:e], tb[s:e], sc[s:e], lv[s:e], bg[s:e],
