@@ -93,6 +93,7 @@ class SearchConfig:
     bag2_eg_hard_sec: float = 0.150
     infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
     infer_max_bag: int = 86  # only apply rack inference when 1 <= bag <= infer_max_bag
+    use_draw_cv: bool = False  # exact zero-mean 2-fold cross-fitted ply-0 draw-luck control variate (bag>14, uniform worlds)
     num_threads: int = 4
     seed: int = 20261212
 
@@ -163,6 +164,58 @@ class OnlineASSearchPolicy:
         self.stage2_runs = 0
         self.stage3_runs = 0
         self.flip_moves = 0
+        self.draw_cv_applied = 0
+        self._tile_weights: np.ndarray | None = (
+            self._extract_zero_prior_tile_weights() if cfg.use_draw_cv else None
+        )
+
+    @torch.inference_mode()
+    def _extract_zero_prior_tile_weights(self) -> np.ndarray:
+        """Extract a strictly zero-prior 27-dim single-tile value vector from our own ZeroBerryASNet."""
+        dev = self.as_policy.device
+        n = ALPHABET_SIZE
+        bt = torch.zeros((n, 225), dtype=torch.long, device=dev)
+        bb = torch.zeros((n, 225), dtype=torch.uint8, device=dev)
+        cs = torch.zeros((n, 225, 2), dtype=torch.int32, device=dev)
+        csc = torch.zeros((n, 225, 2), dtype=torch.int16, device=dev)
+        anc = torch.zeros((n, 225, 2), dtype=torch.uint8, device=dev)
+        np_m = torch.zeros((n, 225), dtype=torch.uint8, device=dev)
+        lv = torch.eye(n, dtype=torch.uint8, device=dev)
+        # In-distribution midgame unseen pool (~57 tiles = bag 50 + opp rack 7)
+        un_mid = np.round(np.asarray(self.ctx.tile_counts, dtype=np.float64) * 0.57).astype(np.int16)
+        un_base = np.maximum(un_mid[None, :] - np.eye(n, dtype=np.int16), 0)
+        un = torch.from_numpy(un_base.astype(np.uint8)).to(dev)
+        sc = torch.tensor([[200, 200, 50, 0, 7, 10]], dtype=torch.int16, device=dev).expand(n, -1)
+        mt = torch.full((n,), 2, dtype=torch.uint8, device=dev)
+        ms = torch.zeros((n,), dtype=torch.int16, device=dev)
+        tp = torch.zeros((n,), dtype=torch.uint8, device=dev)
+        bg = torch.zeros((n,), dtype=torch.uint8, device=dev)
+        _, sp_f = self.as_policy._eval_as_batch(
+            bt, bb, cs, csc, anc, np_m, lv, un, sc, mt, ms, tp, bg, fast_single=True
+        )
+        w = sp_f.detach().cpu().numpy().astype(np.float64)
+        w = w - float(w.mean())
+        return w
+
+    @staticmethod
+    def _apply_crossfit_draw_cv(out_wp: np.ndarray, luck_mat: np.ndarray) -> np.ndarray:
+        """Exact zero-mean 2-fold cross-fitted control variate adjustment on `[M, R]` values."""
+        M, R = out_wp.shape
+        if R < 8 or M < 1:
+            return out_wp
+        adj = out_wp.copy()
+        even = np.arange(0, R, 2)
+        odd = np.arange(1, R, 2)
+        for fit_idx, app_idx in ((even, odd), (odd, even)):
+            x = luck_mat[:, fit_idx]
+            y = out_wp[:, fit_idx] - out_wp[:, fit_idx].mean(axis=1, keepdims=True)
+            denom = float(np.sum(x * x))
+            if denom > 1e-12:
+                beta = float(np.sum(x * y) / denom)
+                # Guard against extreme noisy slopes on tiny sample sizes
+                beta = float(np.clip(beta, -5.0, 5.0))
+                adj[:, app_idx] = out_wp[:, app_idx] - beta * luck_mat[:, app_idx]
+        return adj
 
     def close(self) -> None:
         if getattr(self, "_sim_vec", None) is not None:
@@ -190,6 +243,8 @@ class OnlineASSearchPolicy:
         use_spread: bool = False,
         world_opp_leaves: np.ndarray | None = None,
         world_opp_exch: np.ndarray | None = None,
+        parent_obs: ObsView | None = None,
+        parent_csr: CSRMovesView | None = None,
     ) -> np.ndarray:
         """Evaluate `M` candidates across `R` shared worlds; returns `[M, R]` root WP (or spread/100 if use_spread)."""
         eff_leaf_mode = leaf_mode_override if leaf_mode_override else self.cfg.leaf_mode
@@ -207,6 +262,36 @@ class OnlineASSearchPolicy:
         ex_buf = np.zeros((S, ALPHABET_SIZE), dtype=np.uint8) if world_opp_exch is not None else None
 
         is_late = (not use_spread) and (bag_size <= self.cfg.late_bag_thresh)
+        want_draw_cv = (
+            self.cfg.use_draw_cv
+            and self._tile_weights is not None
+            and (not is_late)
+            and bag_size > 14
+            and R >= 8
+            and world_opp_leaves is None
+            and parent_obs is not None
+            and parent_csr is not None
+            and int(parent_obs.consecutive_scoreless[0]) <= 3
+            and eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_ply4", "as_ply6", "q_ply2", "q_ply4")
+        )
+        cv_valid = want_draw_cv
+        luck_mat: np.ndarray | None = None
+        cand_leaves: np.ndarray | None = None
+        cand_draw_cnt: np.ndarray | None = None
+        w_bar_u = 0.0
+        if want_draw_cv:
+            assert parent_obs is not None and parent_csr is not None and self._tile_weights is not None
+            u_pre = parent_obs.unseen_counts[0].astype(np.float64)
+            u_tot = float(u_pre.sum())
+            if u_tot > 0.0:
+                lo0 = int(parent_csr.move_offsets[0])
+                cand_leaves = parent_csr.leave_counts[lo0 + cand_locals].astype(np.int16)  # [M, 27]
+                rack_sz0 = int(parent_obs.my_rack[0].sum())
+                cand_draw_cnt = (rack_sz0 - cand_leaves.sum(axis=1)).astype(np.int32)
+                w_bar_u = float(np.dot(u_pre, self._tile_weights) / u_tot)
+                luck_mat = np.zeros((M, R), dtype=np.float64)
+            else:
+                cv_valid = False
 
         def _terminal_wp_for_mask(term_mask: np.ndarray, wp_arr: np.ndarray) -> None:
             if not np.any(term_mask):
@@ -265,7 +350,27 @@ class OnlineASSearchPolicy:
             active[:n_used] = True
             term1 = active & (obs1.game_over == 1)
             live1 = active & (obs1.game_over == 0)
+            if cv_valid and np.any(term1):
+                cv_valid = False
             _terminal_wp_for_mask(term1, wp_chunk)
+
+            def _capture_ply0_draw_luck(obs2_view: ObsView, term2_mask: np.ndarray) -> None:
+                nonlocal cv_valid
+                if not cv_valid or luck_mat is None or cand_leaves is None or cand_draw_cnt is None or self._tile_weights is None:
+                    return
+                if np.any(term2_mask):
+                    cv_valid = False
+                    return
+                # obs2 is back on root_mover's turn: my_rack == leave + ply-0 drawn tiles
+                if not np.all(obs2_view.player_on_turn[:n_used] == root_mover):
+                    cv_valid = False
+                    return
+                drawn = obs2_view.my_rack[:n_used].astype(np.int16) - cand_leaves[m_ids]
+                if np.any(drawn < 0) or not np.all(drawn.sum(axis=1) == cand_draw_cnt[m_ids]):
+                    cv_valid = False
+                    return
+                luck_vals = drawn.astype(np.float64) @ self._tile_weights - cand_draw_cnt[m_ids] * w_bar_u
+                luck_mat[m_ids, w_ids] = luck_vals
 
             if np.any(live1):
                 if is_late:
@@ -426,6 +531,7 @@ class OnlineASSearchPolicy:
                         )
                         term2 = live1 & (obs2.game_over == 1)
                         live2 = live1 & (obs2.game_over == 0)
+                        _capture_ply0_draw_luck(obs2, term2)
                         _terminal_wp_for_mask(term2, wp_chunk)
                         if np.any(live2):
                             if eff_leaf_mode in ("as_ply2_k1", "as_opp_de_ply2") or (
@@ -470,6 +576,8 @@ class OnlineASSearchPolicy:
                             sort_moves=False,
                         )
                         term_now = live_c & (obs_c.game_over == 1)
+                        if _step == 0:
+                            _capture_ply0_draw_luck(obs_c, term_now)
                         _terminal_wp_for_mask(term_now, wp_chunk)
                         live_c = live_c & (obs_c.game_over == 0)
                     if np.any(live_c):
@@ -513,6 +621,8 @@ class OnlineASSearchPolicy:
                             sort_moves=False,
                         )
                         term_now = live_c & (obs_c.game_over == 1)
+                        if _step == 0:
+                            _capture_ply0_draw_luck(obs_c, term_now)
                         _terminal_wp_for_mask(term_now, wp_chunk)
                         live_c = live_c & (obs_c.game_over == 0)
                     if np.any(live_c):
@@ -528,6 +638,9 @@ class OnlineASSearchPolicy:
 
             out_wp[m_ids, w_ids] = wp_chunk
 
+        if cv_valid and luck_mat is not None:
+            self.draw_cv_applied += 1
+            out_wp = self._apply_crossfit_draw_cv(out_wp, luck_mat)
         return out_wp
 
     def _solve_bag1_exact(
@@ -1307,6 +1420,7 @@ class OnlineASSearchPolicy:
             parent_vec, root_mover, bag_sz, c_loc_m, seeds_r1,
             leaf_mode_override=s1_mode, use_spread=use_spread,
             world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
+            parent_obs=obs, parent_csr=csr,
         )
         post1 = self._shrinkage_posterior_deltas(
             c_val_m, wp_r1, deterministic_world=(bag_sz == 0),
@@ -1358,6 +1472,7 @@ class OnlineASSearchPolicy:
                 parent_vec, root_mover, bag_sz, c_loc_m[sub_idx], seeds_r2,
                 leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
                 world_opp_leaves=lv_r2, world_opp_exch=ex_r2,
+                parent_obs=obs, parent_csr=csr,
             )
             # In late_peg_v2, decide SOLELY on fresh independent R2 worlds (zero Stage-1 selection bias!)
             # Otherwise pool Stage 2a + 2b worlds only when both used the same leaf depth.
@@ -1417,6 +1532,7 @@ class OnlineASSearchPolicy:
                     parent_vec, root_mover, bag_sz, c_loc_m[final_idx], seeds_r3,
                     leaf_mode_override=s3_mode, use_spread=use_spread,
                     world_opp_leaves=lv_r3, world_opp_exch=ex_r3,
+                    parent_obs=obs, parent_csr=csr,
                 )
                 if s3_mode == self.cfg.leaf_mode or is_late_root:
                     wp_eval3 = np.concatenate([wp_eval[sub3], wp_r3], axis=1)

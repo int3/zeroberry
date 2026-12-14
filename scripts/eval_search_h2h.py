@@ -98,6 +98,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             bag2_eg_hard_sec=float(spec.get("search_bag2_eg_hard_ms", 150.0)) / 1000.0,
             infer_importance_weight=bool(spec.get("search_infer_iw", False)),
             infer_max_bag=int(spec.get("search_infer_max_bag", 86)),
+            use_draw_cv=bool(spec.get("search_draw_cv", False)),
             num_threads=int(spec.get("search_threads", 2)),
             seed=20261212 + gpu_id * 997 + side_tag * 7919,
         )

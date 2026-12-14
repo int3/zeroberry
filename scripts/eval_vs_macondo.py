@@ -253,6 +253,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 bag2_eg_hard_sec=float(cfg["search_bag2_eg_hard_ms"]) / 1000.0,
                 infer_importance_weight=bool(cfg["search_infer_iw"]),
                 infer_max_bag=int(cfg["search_infer_max_bag"]),
+                use_draw_cv=bool(cfg.get("search_draw_cv", False)),
                 num_threads=int(cfg["search_threads"]),
                 seed=20261212 + gpu_id * 997,
             )
@@ -660,6 +661,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-infer-mix", type=float, default=0.15, help="Mixture weight on exact hypergeometric prior for rack inference.")
     p.add_argument("--search-infer-iw", action="store_true", help="Use exact importance-weighted unique worlds + Kish ESS (zero resampling collapse).")
     p.add_argument("--search-infer-max-bag", type=int, default=86, help="Only run rack inference when 1 <= bag <= max_bag.")
+    p.add_argument("--search-draw-cv", action="store_true", help="Enable exact zero-mean 2-fold cross-fitted ply-0 draw-luck control variate (bag>14, uniform worlds).")
     p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
         "--macondo-bot",
@@ -790,6 +792,7 @@ def main(argv: list[str] | None = None) -> int:
                 "search_infer_mix": args.search_infer_mix,
                 "search_infer_iw": args.search_infer_iw,
                 "search_infer_max_bag": args.search_infer_max_bag,
+                "search_draw_cv": args.search_draw_cv,
                 "search_threads": args.search_threads,
                 "compile": args.compile,
                 "macondo_spec": spec.__dict__,

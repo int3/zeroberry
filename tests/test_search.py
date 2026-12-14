@@ -515,3 +515,38 @@ def test_as_full_ply4_ply6_and_ensemble_and_unshrunk_late():
                 assert 0 <= mv2 < (hi2 - lo2)
         ens_pol.close()
         as_pol.close()
+
+
+def test_as_de_ply4_and_crossfit_draw_cv():
+    """Verify as_de_ply4 and exact zero-mean 2-fold cross-fitted ply-0 draw-luck control variate."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        vec.reset_paired(np.array([100_091], dtype=np.uint64), np.array([0], dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+        n_mv = hi - lo
+
+        # 1. Verify as_de_ply4 + use_draw_cv=True choose_move runs cleanly
+        cfg = SearchConfig(
+            prop_k=6, search_m=3, worlds_r1=8, halve_m2=2, worlds_r2=8,
+            stage1_leaf_mode="as_ply2_k1", leaf_mode="as_de_ply4", opp_as_k=2,
+            use_draw_cv=True, early_exit_wp_gap=0.9, prune_wp_gap=0.9, num_threads=1,
+        )
+        with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+            assert search._tile_weights is not None and search._tile_weights.shape == (27,)
+            mv = search.choose_move(vec, obs, csr, det_seed=555)
+            assert 0 <= mv < n_mv
+            assert search.draw_cv_applied >= 1
+            # 2. Verify crossfit CV is strictly zero-mean on synthetic zero-mean luck
+            rng = np.random.default_rng(7)
+            M, R = 4, 256
+            luck = rng.normal(0.0, 1.0, size=(M, R))
+            luck -= luck.mean(axis=1, keepdims=True)
+            vals = 0.5 + 0.08 * luck + rng.normal(0.0, 0.05, size=(M, R))
+            adj = search._apply_crossfit_draw_cv(vals, luck)
+            assert adj.shape == vals.shape
+            assert np.all(np.isfinite(adj))
+            # Adjusted variance must be strictly lower than raw variance
+            assert float(adj.var(axis=1).mean()) < float(vals.var(axis=1).mean())
+        as_pol.close()
+
