@@ -245,6 +245,7 @@ class OnlineASSearchPolicy:
         world_opp_exch: np.ndarray | None = None,
         parent_obs: ObsView | None = None,
         parent_csr: CSRMovesView | None = None,
+        allow_late_as: bool = True,
     ) -> np.ndarray:
         """Evaluate `M` candidates across `R` shared worlds; returns `[M, R]` root WP (or spread/100 if use_spread)."""
         eff_leaf_mode = leaf_mode_override if leaf_mode_override else self.cfg.leaf_mode
@@ -423,7 +424,7 @@ class OnlineASSearchPolicy:
                         if not np.any(live_cur):
                             break
                         if np.any(need_q):
-                            if self.cfg.late_rollout_as_k > 0:
+                            if allow_late_as and self.cfg.late_rollout_as_k > 0:
                                 as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
                                     obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k),
                                     fast_single=True,
@@ -1350,8 +1351,11 @@ class OnlineASSearchPolicy:
             eff_tau_s1 = None
             eff_tau_s2 = None
         R1 = 1 if bag_sz == 0 else int(self.cfg.worlds_r1)
-        if is_late_root and (not use_peg_v2_late) and self.cfg.late_worlds_cap > 0:
-            R1 = min(R1, int(self.cfg.late_worlds_cap))
+        if use_peg_v2_late:
+            # Stage 1 in PEG v2 is a wide (M<=32) coarse screen; cap at 64 worlds (Stage 2 confirms on 256 fresh worlds)
+            R1 = min(R1, 64)
+        elif is_late_root and self.cfg.late_worlds_cap > 0:
+            R1 = min(R1, min(64, int(self.cfg.late_worlds_cap)))
         seeds_r1 = rng.integers(1, (1 << 63) - 1, size=R1, dtype=np.uint64)
 
         eff_opp_post = (
@@ -1421,6 +1425,7 @@ class OnlineASSearchPolicy:
             leaf_mode_override=s1_mode, use_spread=use_spread,
             world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
             parent_obs=obs, parent_csr=csr,
+            allow_late_as=(not is_late_root) or (M <= 8),
         )
         post1 = self._shrinkage_posterior_deltas(
             c_val_m, wp_r1, deterministic_world=(bag_sz == 0),

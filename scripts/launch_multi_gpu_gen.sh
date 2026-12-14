@@ -23,6 +23,7 @@ PARENT_BATCH="${PARENT_BATCH:-512}"
 ENDGAME_4PLY="${ENDGAME_4PLY:-7}"
 MIDGAME_PLIES="${MIDGAME_PLIES:-2}"
 LATE_TERMINAL_BAG="${LATE_TERMINAL_BAG:--1}"
+LATE_NUM_WORLDS="${LATE_NUM_WORLDS:-0}"
 LATE_EG_SOFT_MS="${LATE_EG_SOFT_MS:-10}"
 LATE_EG_HARD_MS="${LATE_EG_HARD_MS:-25}"
 PEG_DIVERSE_BAG="${PEG_DIVERSE_BAG:--1}"
@@ -90,6 +91,7 @@ for ((w = 0; w < TOTAL_WORKERS; w++)); do
     --endgame-4ply-bag-thresh "$ENDGAME_4PLY" \
     --midgame-plies "$MIDGAME_PLIES" \
     --late-terminal-bag-thresh "$LATE_TERMINAL_BAG" \
+    --late-num-worlds "$LATE_NUM_WORLDS" \
     --late-eg-soft-ms "$LATE_EG_SOFT_MS" \
     --late-eg-hard-ms "$LATE_EG_HARD_MS" \
     --peg-diverse-bag-thresh "$PEG_DIVERSE_BAG" \
@@ -97,7 +99,7 @@ for ((w = 0; w < TOTAL_WORKERS; w++)); do
     --actor-follow-teacher-prob "$ACTOR_FOLLOW_TEACHER_PROB" \
     --candidate-mode "$CANDIDATE_MODE" \
     ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
-    --log-every 10000 \
+    --log-every "${LOG_EVERY:-10000}" \
     > "$LOG" 2>&1 &
   PIDS+=($!)
   echo "  worker $w (GPU ${GPU_ID}, CPUs ${CPU_LO}-${CPU_HI}) -> PID ${PIDS[-1]} (log: $LOG)"

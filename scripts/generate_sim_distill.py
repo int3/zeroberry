@@ -42,6 +42,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--endgame-4ply-bag-thresh", type=int, default=-1, help="Extend CRN rollouts to 4 plies whenever root bag_size <= this threshold (e.g. 7).")
     p.add_argument("--midgame-plies", type=int, choices=[2, 4, 6], default=2, help="Midgame CRN rollout depth (2, 4, or 6 plies).")
     p.add_argument("--late-terminal-bag-thresh", type=int, default=-1, help="Roll out to terminal + exact bag==0 minimax EG solve whenever root bag_size <= this threshold (e.g. 12).")
+    p.add_argument("--late-num-worlds", type=int, default=0, help="If >0, cap CRN worlds R on late-terminal states (1 <= bag <= late_terminal_bag_thresh).")
     p.add_argument("--late-max-plies", type=int, default=20)
     p.add_argument("--no-late-eg-solve", action="store_true", help="Disable exact minimax bag==0 endgame solving inside late-terminal CRN rollouts.")
     p.add_argument("--late-eg-soft-ms", type=float, default=10.0)
@@ -147,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
                 endgame_4ply_bag_thresh=args.endgame_4ply_bag_thresh,
                 midgame_plies=args.midgame_plies,
                 late_terminal_bag_thresh=args.late_terminal_bag_thresh,
+                late_num_worlds=args.late_num_worlds,
                 late_max_plies=args.late_max_plies,
                 late_eg_solve=not args.no_late_eg_solve,
                 late_eg_soft_sec=args.late_eg_soft_ms / 1000.0,

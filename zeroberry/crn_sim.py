@@ -69,6 +69,7 @@ class CRN2PlyEvaluator:
         endgame_4ply_bag_thresh: int = -1,
         midgame_plies: int = 2,
         late_terminal_bag_thresh: int = -1,
+        late_num_worlds: int = 0,
         late_max_plies: int = 20,
         late_eg_solve: bool = True,
         late_eg_soft_sec: float = 0.010,
@@ -112,6 +113,7 @@ class CRN2PlyEvaluator:
         self.endgame_4ply_bag_thresh = int(endgame_4ply_bag_thresh)
         self.midgame_plies = int(midgame_plies)
         self.late_terminal_bag_thresh = int(late_terminal_bag_thresh)
+        self.late_num_worlds = int(late_num_worlds)
         self.late_max_plies = int(late_max_plies)
         self.late_eg_solve = bool(late_eg_solve)
         self.late_eg_soft_sec = float(late_eg_soft_sec)
@@ -718,8 +720,13 @@ class CRN2PlyEvaluator:
                 continue
             # When bag == 0, all unseen tiles ARE opponent's rack -> 1 deterministic world is exact!
             bag_i = int(parent_obs.bag_size[env_i])
-            r_eff = 1 if bag_i == 0 else R
             want_late = bag_i <= self.late_terminal_bag_thresh
+            if bag_i == 0:
+                r_eff = 1
+            elif want_late and self.late_num_worlds > 0:
+                r_eff = min(R, self.late_num_worlds)
+            else:
+                r_eff = R
             if want_late:
                 target_p = self.late_max_plies
             elif bag_i <= self.endgame_4ply_bag_thresh:
