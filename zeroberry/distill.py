@@ -346,6 +346,7 @@ def generate_sim_distill_data(
     p_sample_midgame: float = 0.25,
     p_sample_endgame: float = 0.75,
     endgame_bag_thresh: int = 10,
+    actor_follow_teacher_prob: float = 0.0,
     log_every_states: int = 5_000,
 ) -> SimDistillGenSummary:
     """Play self-play games with `actor_policy`, sample diverse states (oversampling
@@ -373,6 +374,14 @@ def generate_sim_distill_data(
         metadata={
             "preserve_opp_leave": int(crn_eval.preserve_opp_leave),
             "endgame_4ply_bag_thresh": int(crn_eval.endgame_4ply_bag_thresh),
+            "midgame_plies": int(getattr(crn_eval, "midgame_plies", 2)),
+            "late_terminal_bag_thresh": int(getattr(crn_eval, "late_terminal_bag_thresh", -1)),
+            "late_max_plies": int(getattr(crn_eval, "late_max_plies", 20)),
+            "late_eg_solve": int(getattr(crn_eval, "late_eg_solve", False)),
+            "late_eg_soft_ms": int(round(1000.0 * float(getattr(crn_eval, "late_eg_soft_sec", 0.010)))),
+            "late_eg_hard_ms": int(round(1000.0 * float(getattr(crn_eval, "late_eg_hard_sec", 0.025)))),
+            "peg_diverse_bag_thresh": int(getattr(crn_eval, "peg_diverse_bag_thresh", -1)),
+            "actor_follow_teacher_prob_pct": int(round(100.0 * float(actor_follow_teacher_prob))),
             "num_worlds": int(crn_eval.num_worlds),
             "top_k": int(crn_eval.top_k),
             "candidate_mode_id": int(cand_mode_id),
@@ -418,8 +427,12 @@ def generate_sim_distill_data(
             sel_mask = np.zeros((B,), dtype=bool)
             sel_mask[live_envs] = rng.random(live_envs.size) < probs_sel
 
+            teacher_actions: np.ndarray | None = None
             if np.any(sel_mask):
                 res = crn_eval.evaluate_batch(parent_vec, obs, csr, sel_mask)
+                if actor_follow_teacher_prob > 0.0 and res.live_envs.size > 0:
+                    teacher_actions = np.full((B,), -1, dtype=np.int32)
+                    teacher_actions[res.live_envs] = res.best_local_action
                 L = int(res.live_envs.size)
                 need = target_states - states_written
                 take = min(L, need)
@@ -533,8 +546,11 @@ def generate_sim_distill_data(
                     if states_written >= target_states:
                         break
 
-            # Advance self-play games 1 ply with actor_policy
+            # Advance self-play games 1 ply with actor_policy (optionally following deep teacher on sampled turns)
             actions = np.asarray(actor_policy(obs, csr, live_bool), dtype=np.int32)
+            if teacher_actions is not None and actor_follow_teacher_prob > 0.0:
+                follow = (teacher_actions >= 0) & (rng.random(B) < actor_follow_teacher_prob)
+                actions = np.where(follow, teacher_actions, actions)
             obs, csr = parent_vec.step_obs_gen_csr(
                 move_indices=actions,
                 auto_reply_policy=Policy.NONE,

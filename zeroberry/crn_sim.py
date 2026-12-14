@@ -67,12 +67,23 @@ class CRN2PlyEvaluator:
         include_greedy_and_exch: bool | None = None,
         candidate_mode: str = "neural_topk",
         endgame_4ply_bag_thresh: int = -1,
+        midgame_plies: int = 2,
+        late_terminal_bag_thresh: int = -1,
+        late_max_plies: int = 20,
+        late_eg_solve: bool = True,
+        late_eg_soft_sec: float = 0.010,
+        late_eg_hard_sec: float = 0.025,
+        peg_diverse_bag_thresh: int = -1,
         preserve_opp_leave: bool = False,
         as_leaf_policy: Any = None,
         as_prop_k: int = 48,
     ) -> None:
         if top_k < 1 or num_worlds < 1:
             raise ValueError("top_k and num_worlds must be >= 1")
+        if midgame_plies not in (2, 4, 6):
+            raise ValueError(f"midgame_plies must be 2, 4, or 6; got {midgame_plies!r}")
+        if late_max_plies < 2:
+            raise ValueError(f"late_max_plies must be >= 2; got {late_max_plies!r}")
         if include_greedy_and_exch is True and candidate_mode == "neural_topk":
             candidate_mode = "legacy_reserved"
         if candidate_mode not in ("neural_topk", "neural_plus_explore", "legacy_reserved", "as_broad"):
@@ -94,6 +105,13 @@ class CRN2PlyEvaluator:
         self.candidate_mode = str(candidate_mode)
         self.include_greedy_and_exch = self.candidate_mode == "legacy_reserved"
         self.endgame_4ply_bag_thresh = int(endgame_4ply_bag_thresh)
+        self.midgame_plies = int(midgame_plies)
+        self.late_terminal_bag_thresh = int(late_terminal_bag_thresh)
+        self.late_max_plies = int(late_max_plies)
+        self.late_eg_solve = bool(late_eg_solve)
+        self.late_eg_soft_sec = float(late_eg_soft_sec)
+        self.late_eg_hard_sec = float(late_eg_hard_sec)
+        self.peg_diverse_bag_thresh = int(peg_diverse_bag_thresh)
         self.preserve_opp_leave = bool(preserve_opp_leave)
         self.as_leaf_policy = as_leaf_policy
         self.as_prop_k = int(as_prop_k)
@@ -168,15 +186,42 @@ class CRN2PlyEvaluator:
             seg_starts = c_offs[:-1]
             seg_ends = c_offs[1:]
 
-        # Optional AS-broad root candidate scoring (scores Q's top as_prop_k with AS)
-        as_cand_loc: np.ndarray | None = None
-        as_num_cands: np.ndarray | None = None
+        # Optional AS-broad root candidate scoring (scores Q's top as_prop_k with AS).
+        # When peg_diverse_bag_thresh >= 0, split PEG envs so only bag <= thresh pays include_per_tp_k=1.
+        as_cand_rows: list[np.ndarray] | None = None
         if self.candidate_mode == "as_broad" and self.as_leaf_policy is not None and L > 0:
-            live_mask_l = np.zeros((parent_obs.board_tiles.shape[0],), dtype=bool)
-            live_mask_l[live_envs] = True
-            _, as_cand_loc, _, _, as_num_cands = self.as_leaf_policy.score_top_k(
-                parent_obs, parent_csr, live_mask_l, top_k=max(K, self.as_prop_k)
-            )
+            as_cand_rows = [np.empty((0,), dtype=np.int32) for _ in range(L)]
+            env_to_ci = {int(env_i): ci for ci, env_i in enumerate(live_envs)}
+            n_envs_total = parent_obs.board_tiles.shape[0]
+            peg_mask = np.zeros((n_envs_total,), dtype=bool)
+            std_mask = np.zeros((n_envs_total,), dtype=bool)
+            if self.peg_diverse_bag_thresh >= 0:
+                is_peg_live = parent_obs.bag_size[live_envs] <= self.peg_diverse_bag_thresh
+                peg_mask[live_envs[is_peg_live]] = True
+                std_mask[live_envs[~is_peg_live]] = True
+            else:
+                std_mask[live_envs] = True
+
+            if np.any(std_mask):
+                s_envs, s_loc, _, _, s_nc = self.as_leaf_policy.score_top_k(
+                    parent_obs, parent_csr, std_mask, top_k=max(K, self.as_prop_k)
+                )
+                for row_i, env_i in enumerate(s_envs):
+                    nc_i = int(s_nc[row_i])
+                    as_cand_rows[env_to_ci[int(env_i)]] = s_loc[row_i, :nc_i]
+            if np.any(peg_mask):
+                p_envs, p_loc, _, _, p_nc = self.as_leaf_policy.score_top_k(
+                    parent_obs,
+                    parent_csr,
+                    peg_mask,
+                    top_k=max(K, self.as_prop_k),
+                    include_per_tp_k=1,
+                )
+                for row_i, env_i in enumerate(p_envs):
+                    nc_i = int(p_nc[row_i])
+                    as_cand_rows[env_to_ci[int(env_i)]] = p_loc[row_i, :nc_i]
+
+        tplayed_all = parent_csr.tiles_played
 
         for ci, env_i in enumerate(live_envs):
             lo = int(offsets[env_i])
@@ -186,9 +231,10 @@ class CRN2PlyEvaluator:
                 continue
             seg = scores_sel[int(seg_starts[ci]) : int(seg_ends[ci])]
             if n <= K:
-                if self.candidate_mode == "as_broad" and as_cand_loc is not None and int(as_num_cands[ci]) > 0:
-                    nc_a = int(as_num_cands[ci])
-                    cand_local[ci, :nc_a] = as_cand_loc[ci, :nc_a]
+                if self.candidate_mode == "as_broad" and as_cand_rows is not None and as_cand_rows[ci].size > 0:
+                    as_row = as_cand_rows[ci]
+                    nc_a = min(int(as_row.size), K)
+                    cand_local[ci, :nc_a] = as_row[:nc_a]
                     num_cands[ci] = nc_a
                 else:
                     order = np.argsort(-seg)
@@ -203,42 +249,89 @@ class CRN2PlyEvaluator:
             selected: list[int] = []
             used: set[int] = set()
 
-            if self.candidate_mode == "as_broad" and as_cand_loc is not None and K >= 6:
-                # Broad zero-prior coverage: top (K-4) AS from Q top-48 + up to 2 Q-disagreement
-                # moves + best neural exchange + 1 lower-rank exploratory move.
-                nc_a = int(as_num_cands[ci])
-                as_row = as_cand_loc[ci, :nc_a]
-                n_as_core = K - 4
-                for idx in as_row[:n_as_core]:
-                    ii = int(idx)
-                    if ii >= 0 and ii not in used:
-                        selected.append(ii)
-                        used.add(ii)
-                q_added = 0
-                for idx in top_sorted:
-                    if q_added >= 2 or len(selected) >= K:
-                        break
-                    ii = int(idx)
-                    if ii not in used:
-                        selected.append(ii)
-                        used.add(ii)
-                        q_added += 1
-                if len(selected) < K:
-                    exch_local = np.flatnonzero(mtypes_all[lo:hi] == int(MoveType.EXCHANGE))
-                    if exch_local.size > 0:
-                        best_ex = int(exch_local[int(np.argmax(seg[exch_local]))])
-                        if best_ex not in used:
-                            selected.append(best_ex)
-                            used.add(best_ex)
-                if len(selected) < K:
-                    pool_k = min(n, max(48, K + 16))
-                    if pool_k > K:
-                        wide = np.argpartition(seg, n - pool_k)[n - pool_k :]
-                        pool = [int(i) for i in wide if int(i) not in used]
-                        if pool:
-                            pick = int(self._rng.choice(pool))
-                            selected.append(pick)
-                            used.add(pick)
+            if self.candidate_mode == "as_broad" and as_cand_rows is not None and K >= 6:
+                as_row = as_cand_rows[ci]
+                is_peg_env = (
+                    self.peg_diverse_bag_thresh >= 0
+                    and int(parent_obs.bag_size[env_i]) <= self.peg_diverse_bag_thresh
+                )
+                if is_peg_env:
+                    # PEG-diverse zero-prior coverage: top (K-8) AS moves (at least 1, keeping AS #1 at slot 0)
+                    # + best AS move per distinct tiles_played bucket (PASS=0, placements 1..7)
+                    # so sticking/emptying/tempo moves are all represented in K candidates!
+                    n_as_core = max(1, K - 8)
+                    for idx in as_row[:n_as_core]:
+                        ii = int(idx)
+                        if ii >= 0 and ii not in used:
+                            selected.append(ii)
+                            used.add(ii)
+                    seen_tp: set[int] = set()
+                    for ii in selected:
+                        mt_i = int(mtypes_all[lo + ii])
+                        if mt_i == int(MoveType.PASS):
+                            seen_tp.add(0)
+                        elif mt_i == int(MoveType.TILE_PLACEMENT):
+                            seen_tp.add(int(tplayed_all[lo + ii]))
+                    # Walk as_row in AS-ranked order to grab best move for each missing bucket 0..7
+                    for idx in as_row:
+                        if len(selected) >= K or len(seen_tp) >= 8:
+                            break
+                        ii = int(idx)
+                        if ii < 0 or ii in used:
+                            continue
+                        mt_i = int(mtypes_all[lo + ii])
+                        if mt_i == int(MoveType.PASS):
+                            bkt = 0
+                        elif mt_i == int(MoveType.TILE_PLACEMENT):
+                            bkt = int(tplayed_all[lo + ii])
+                        else:
+                            continue
+                        if bkt not in seen_tp:
+                            seen_tp.add(bkt)
+                            selected.append(ii)
+                            used.add(ii)
+                    # Optional best exchange when legal (bag >= 7) if still room
+                    if len(selected) < K:
+                        exch_local = np.flatnonzero(mtypes_all[lo:hi] == int(MoveType.EXCHANGE))
+                        if exch_local.size > 0:
+                            best_ex = int(exch_local[int(np.argmax(seg[exch_local]))])
+                            if best_ex not in used:
+                                selected.append(best_ex)
+                                used.add(best_ex)
+                else:
+                    # Broad zero-prior coverage: top (K-4) AS from Q top-48 + up to 2 Q-disagreement
+                    # moves + best neural exchange + 1 lower-rank exploratory move.
+                    n_as_core = K - 4
+                    for idx in as_row[:n_as_core]:
+                        ii = int(idx)
+                        if ii >= 0 and ii not in used:
+                            selected.append(ii)
+                            used.add(ii)
+                    q_added = 0
+                    for idx in top_sorted:
+                        if q_added >= 2 or len(selected) >= K:
+                            break
+                        ii = int(idx)
+                        if ii not in used:
+                            selected.append(ii)
+                            used.add(ii)
+                            q_added += 1
+                    if len(selected) < K:
+                        exch_local = np.flatnonzero(mtypes_all[lo:hi] == int(MoveType.EXCHANGE))
+                        if exch_local.size > 0:
+                            best_ex = int(exch_local[int(np.argmax(seg[exch_local]))])
+                            if best_ex not in used:
+                                selected.append(best_ex)
+                                used.add(best_ex)
+                    if len(selected) < K:
+                        pool_k = min(n, max(48, K + 16))
+                        if pool_k > K:
+                            wide = np.argpartition(seg, n - pool_k)[n - pool_k :]
+                            pool = [int(i) for i in wide if int(i) not in used]
+                            if pool:
+                                pick = int(self._rng.choice(pool))
+                                selected.append(pick)
+                                used.add(pick)
                 for idx in as_row:
                     if len(selected) >= K:
                         break
@@ -389,7 +482,8 @@ class CRN2PlyEvaluator:
         slot_ci = np.zeros((S,), dtype=np.int32)
         slot_k = np.zeros((S,), dtype=np.int32)
         slot_mover = np.zeros((S,), dtype=np.int32)
-        slot_want_4ply = np.zeros((S,), dtype=bool)
+        slot_want_late = np.zeros((S,), dtype=bool)
+        slot_target_plies = np.zeros((S,), dtype=np.int32)
 
         def _record_terminal(
             term_mask: np.ndarray,
@@ -417,7 +511,7 @@ class CRN2PlyEvaluator:
             if n_used < S:
                 src_env_buf[n_used:] = -1
 
-            obs1, csr1 = self._sim_vec.fork_crn_csr(
+            obs_cur, csr_cur = self._sim_vec.fork_crn_csr(
                 parent_vec,
                 src_env_buf,
                 cand_buf,
@@ -435,102 +529,135 @@ class CRN2PlyEvaluator:
 
             active_1 = np.zeros((S,), dtype=bool)
             active_1[:n_used] = True
-            term1 = active_1 & (obs1.game_over == 1)
-            live1 = active_1 & (obs1.game_over == 0)
+            term1 = active_1 & (obs_cur.game_over == 1)
+            live_cur = active_1 & (obs_cur.game_over == 0)
 
             _record_terminal(term1, leaf_sp, leaf_wdl, is_term)
 
-            if np.any(live1):
-                # Ply 1: Opponent plays greedy neural reply.
-                # Note: read opp_sc from csr1 BEFORE step_obs_gen_csr overwrites sim_vec's
-                # shared obs/csr buffers.
-                opp_acts, _, _ = self.policy.best_move_values(obs1, csr1, live1)
-                live1_idx = np.flatnonzero(live1)
-                if np.any(opp_acts[live1_idx] < 0):
-                    raise RuntimeError("best_move_values returned -1 for a non-terminal slot")
-                flat_opp = csr1.move_offsets[live1_idx] + opp_acts[live1_idx]
-                opp_sc[live1_idx] = csr1.score[flat_opp].astype(np.float32)
-                has_opp[live1_idx] = 1
+            if np.any(live_cur):
+                tried_eg = np.zeros((S,), dtype=bool)
+                max_plies = int(slot_target_plies[:n_used].max())
+                for ply in range(1, max_plies + 1):
+                    if not np.any(live_cur):
+                        break
 
-                live1_u8 = live1.astype(np.uint8)
-                obs2, csr2 = self._sim_vec.step_obs_gen_csr(
-                    move_indices=opp_acts,
-                    auto_reply_policy=Policy.NONE,
-                    env_mask=live1_u8,
-                    sort_by_equity=False,
-                    sort_moves=False,
-                )
+                    acts_cur = np.full((S,), -1, dtype=np.int32)
+                    has_preset_act = np.zeros((S,), dtype=bool)
 
-                term2 = live1 & (obs2.game_over == 1)
-                live2 = live1 & (obs2.game_over == 0)
-                _record_terminal(term2, leaf_sp, leaf_wdl, is_term)
-
-                if np.any(live2):
-                    # Ply 2: Mover is back on turn; compute best move & leaf values once for all live2.
-                    act2, wdl2, sp2 = self.policy.best_move_values(obs2, csr2, live2)
-                    step_4ply = live2 & slot_want_4ply
-                    eval_2ply = live2 & (~slot_want_4ply)
-
-                    if np.any(eval_2ply):
-                        e2_idx = np.flatnonzero(eval_2ply)
-                        if not np.all(obs2.player_on_turn[e2_idx] == slot_mover[e2_idx]):
-                            raise RuntimeError("Perspective mismatch at ply-2 leaf")
-                        if self.as_leaf_policy is not None:
-                            _, as_wdl2, as_sp2 = self.as_leaf_policy.score_selected_moves(
-                                obs2, csr2, eval_2ply, act2
+                    # 1. Exact minimax endgame solving (1-shot per slot) for late-terminal worlds reaching bag==0.
+                    # Uses first_win=False so both exact final spread AND exact WDL are preserved for training!
+                    if self.late_eg_solve:
+                        eg_m = live_cur & slot_want_late & (obs_cur.bag_size == 0) & (~tried_eg)
+                        if np.any(eg_m):
+                            tried_eg[eg_m] = True
+                            eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
+                                env_mask=eg_m.astype(np.uint8),
+                                soft_time_limit=self.late_eg_soft_sec,
+                                hard_time_limit=self.late_eg_hard_sec,
+                                first_win=False,
                             )
-                            leaf_sp[e2_idx] = as_sp2
-                            leaf_wdl[e2_idx] = as_wdl2
-                        else:
-                            leaf_sp[e2_idx] = sp2[e2_idx]
-                            leaf_wdl[e2_idx] = wdl2[e2_idx]
+                            for b_i in np.flatnonzero(eg_m):
+                                bi = int(b_i)
+                                if int(eb_i[bi]) < 0:
+                                    continue
+                                eff_pl = min(
+                                    24,
+                                    int(obs_cur.my_rack[bi].sum()) + int(obs_cur.opp_rack_size[bi]) + 5,
+                                )
+                                if int(eb_d[bi]) >= eff_pl:
+                                    if ply == 1:
+                                        flat_op = int(csr_cur.move_offsets[bi]) + int(eb_i[bi])
+                                        opp_sc[bi] = float(csr_cur.score[flat_op])
+                                        has_opp[bi] = 1
+                                    fin_mover_sp = (
+                                        int(obs_cur.my_score[bi])
+                                        - int(obs_cur.opp_score[bi])
+                                        + int(eb_sp[bi])
+                                    )
+                                    root_sp = (
+                                        fin_mover_sp
+                                        if int(obs_cur.player_on_turn[bi]) == int(slot_mover[bi])
+                                        else -fin_mover_sp
+                                    )
+                                    leaf_sp[bi] = float(root_sp)
+                                    leaf_wdl[bi, 2] = 1.0 if root_sp > 0 else 0.0
+                                    leaf_wdl[bi, 1] = 1.0 if root_sp == 0 else 0.0
+                                    leaf_wdl[bi, 0] = 1.0 if root_sp < 0 else 0.0
+                                    is_term[bi] = True
+                                    live_cur[bi] = False
+                                elif int(eb_d[bi]) >= 2:
+                                    acts_cur[bi] = int(eb_i[bi])
+                                    has_preset_act[bi] = True
 
-                    if np.any(step_4ply):
-                        # Extend pre-endgame / endgame slots 2 more plies (Ply 3 mover -> Ply 4 opp -> leaf)
-                        s4_idx = np.flatnonzero(step_4ply)
-                        if np.any(act2[s4_idx] < 0):
-                            raise RuntimeError("best_move_values returned -1 at ply 2")
-                        obs3, csr3 = self._sim_vec.step_obs_gen_csr(
-                            move_indices=act2,
+                    if not np.any(live_cur):
+                        break
+
+                    # 2. Separate midgame slots reaching their even target leaf ply vs slots still stepping
+                    leaf_now = live_cur & (~slot_want_late) & (slot_target_plies == ply)
+                    step_now = live_cur & (~leaf_now)
+                    need_q = leaf_now | (step_now & (~has_preset_act))
+
+                    q_acts = None
+                    q_wdl = None
+                    q_sp = None
+                    if np.any(need_q):
+                        q_acts, q_wdl, q_sp = self.policy.best_move_values(obs_cur, csr_cur, need_q)
+                        nq_idx = np.flatnonzero(need_q)
+                        if np.any(q_acts[nq_idx] < 0):
+                            raise RuntimeError(f"best_move_values returned -1 at ply {ply}")
+
+                    if np.any(leaf_now):
+                        lf_idx = np.flatnonzero(leaf_now)
+                        if not np.all(obs_cur.player_on_turn[lf_idx] == slot_mover[lf_idx]):
+                            raise RuntimeError(f"Perspective mismatch at ply-{ply} leaf")
+                        assert q_acts is not None and q_wdl is not None and q_sp is not None
+                        if self.as_leaf_policy is not None:
+                            _, as_wdl_l, as_sp_l = self.as_leaf_policy.score_selected_moves(
+                                obs_cur, csr_cur, leaf_now, q_acts
+                            )
+                            leaf_sp[lf_idx] = as_sp_l
+                            leaf_wdl[lf_idx] = as_wdl_l
+                        else:
+                            leaf_sp[lf_idx] = q_sp[lf_idx]
+                            leaf_wdl[lf_idx] = q_wdl[lf_idx]
+                        live_cur[leaf_now] = False
+
+                    if np.any(step_now):
+                        fill_q = step_now & (~has_preset_act)
+                        if np.any(fill_q):
+                            assert q_acts is not None
+                            acts_cur[fill_q] = q_acts[fill_q]
+                        if ply == 1:
+                            # Read opponent reply score BEFORE step_obs_gen_csr overwrites shared buffers
+                            st1_idx = np.flatnonzero(step_now)
+                            flat_opp = csr_cur.move_offsets[st1_idx] + acts_cur[st1_idx]
+                            opp_sc[st1_idx] = csr_cur.score[flat_opp].astype(np.float32)
+                            has_opp[st1_idx] = 1
+                        obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
+                            move_indices=acts_cur,
                             auto_reply_policy=Policy.NONE,
-                            env_mask=step_4ply.astype(np.uint8),
+                            env_mask=step_now.astype(np.uint8),
                             sort_by_equity=False,
                             sort_moves=False,
                         )
-                        term3 = step_4ply & (obs3.game_over == 1)
-                        live3 = step_4ply & (obs3.game_over == 0)
-                        _record_terminal(term3, leaf_sp, leaf_wdl, is_term)
+                        term_now = step_now & (obs_cur.game_over == 1)
+                        _record_terminal(term_now, leaf_sp, leaf_wdl, is_term)
+                        live_cur = step_now & (obs_cur.game_over == 0)
 
-                        if np.any(live3):
-                            act3, _, _ = self.policy.best_move_values(obs3, csr3, live3)
-                            l3_idx = np.flatnonzero(live3)
-                            if np.any(act3[l3_idx] < 0):
-                                raise RuntimeError("best_move_values returned -1 at ply 3")
-                            obs4, csr4 = self._sim_vec.step_obs_gen_csr(
-                                move_indices=act3,
-                                auto_reply_policy=Policy.NONE,
-                                env_mask=live3.astype(np.uint8),
-                                sort_by_equity=False,
-                                sort_moves=False,
-                            )
-                            term4 = live3 & (obs4.game_over == 1)
-                            live4 = live3 & (obs4.game_over == 0)
-                            _record_terminal(term4, leaf_sp, leaf_wdl, is_term)
-
-                            if np.any(live4):
-                                act4, wdl4, sp4 = self.policy.best_move_values(obs4, csr4, live4)
-                                l4_idx = np.flatnonzero(live4)
-                                if not np.all(obs4.player_on_turn[l4_idx] == slot_mover[l4_idx]):
-                                    raise RuntimeError("Perspective mismatch at ply-4 leaf")
-                                if self.as_leaf_policy is not None:
-                                    _, as_wdl4, as_sp4 = self.as_leaf_policy.score_selected_moves(
-                                        obs4, csr4, live4, act4
-                                    )
-                                    leaf_sp[l4_idx] = as_sp4
-                                    leaf_wdl[l4_idx] = as_wdl4
-                                else:
-                                    leaf_sp[l4_idx] = sp4[l4_idx]
-                                    leaf_wdl[l4_idx] = wdl4[l4_idx]
+                # 3. Rare fallback if any late-terminal world is still live after late_max_plies
+                if np.any(live_cur):
+                    rem_idx = np.flatnonzero(live_cur)
+                    q_acts_r, q_wdl_r, q_sp_r = self.policy.best_move_values(obs_cur, csr_cur, live_cur)
+                    if self.as_leaf_policy is not None:
+                        _, r_wdl, r_sp = self.as_leaf_policy.score_selected_moves(
+                            obs_cur, csr_cur, live_cur, q_acts_r
+                        )
+                    else:
+                        r_sp = q_sp_r[rem_idx]
+                        r_wdl = q_wdl_r[rem_idx]
+                    same_side = obs_cur.player_on_turn[rem_idx] == slot_mover[rem_idx]
+                    leaf_sp[rem_idx] = np.where(same_side, r_sp, -r_sp)
+                    leaf_wdl[rem_idx] = np.where(same_side[:, None], r_wdl, r_wdl[:, ::-1])
 
             # Vectorized scatter reduction into (ci, k) + exact within-world CRN diff moments
             ci_u = slot_ci[:n_used]
@@ -569,7 +696,13 @@ class CRN2PlyEvaluator:
             # When bag == 0, all unseen tiles ARE opponent's rack -> 1 deterministic world is exact!
             bag_i = int(parent_obs.bag_size[env_i])
             r_eff = 1 if bag_i == 0 else R
-            want_4 = bag_i <= self.endgame_4ply_bag_thresh
+            want_late = bag_i <= self.late_terminal_bag_thresh
+            if want_late:
+                target_p = self.late_max_plies
+            elif bag_i <= self.endgame_4ply_bag_thresh:
+                target_p = max(4, self.midgame_plies)
+            else:
+                target_p = self.midgame_plies
             mv = int(parent_obs.player_on_turn[env_i])
             w_seeds = self._rng.integers(1, np.uint64(2**63 - 1), size=r_eff, dtype=np.uint64)
 
@@ -585,7 +718,8 @@ class CRN2PlyEvaluator:
                     slot_ci[used] = ci
                     slot_k[used] = k
                     slot_mover[used] = mv
-                    slot_want_4ply[used] = want_4
+                    slot_want_late[used] = want_late
+                    slot_target_plies[used] = target_p
                     used += 1
 
         _flush_chunk(used)

@@ -48,7 +48,7 @@ class SearchConfig:
     worlds_r2: int = 0
     halve_m3: int = 0
     worlds_r3: int = 0
-    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_ply4", "as_ply1"
+    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_ply4", "as_ply6", "as_ply1"
     stage1_leaf_mode: str = ""  # if set (e.g. "as_ply2_k1"), use for Stage 2a screening and leaf_mode for Stage 2b
     stage3_leaf_mode: str = ""  # if set (e.g. "as_full_ply6"), use for Stage 2c final shootout
     opp_as_k: int = 4  # top-K moves scored by AS in "as_ply2" / "as_full_ply*" modes
@@ -116,6 +116,7 @@ class OnlineASSearchPolicy:
             "as_full_ply4",
             "as_full_ply6",
             "as_ply4",
+            "as_ply6",
             "as_ply1",
         )
         if cfg.leaf_mode not in valid_modes:
@@ -435,10 +436,11 @@ class OnlineASSearchPolicy:
                                             wp_chunk[env_i] = float(np.max(l2_sp[row_i, :nc_i])) / 100.0
                                         else:
                                             wp_chunk[env_i] = float(np.max(l2_wp[row_i, :nc_i]))
-                elif eff_leaf_mode == "as_ply4":
-                    # 4-ply Q rollout (opp -> us -> opp) + double-estimator AS ply-4 leaf!
+                elif eff_leaf_mode in ("as_ply4", "as_ply6"):
+                    # Even-ply fast Q rollout (3 steps for ply-4, 5 steps for ply-6) + double-estimator AS leaf!
+                    n_q_steps = 3 if eff_leaf_mode == "as_ply4" else 5
                     obs_c, csr_c, live_c = obs1, csr1, live1.copy()
-                    for _step in range(3):
+                    for _step in range(n_q_steps):
                         if not np.any(live_c):
                             break
                         acts_c = self.q_policy(obs_c, csr_c, live_c)
@@ -1055,7 +1057,7 @@ class OnlineASSearchPolicy:
                 force_inc = np.asarray(sorted(extras_set), dtype=np.int32)
 
         q_exit_gap = self.cfg.q_early_exit_wp_gap if bag_sz > self.cfg.late_bag_thresh else 0.0
-        peg_v2_active = self.cfg.late_peg_v2 and (1 <= bag_sz <= self.cfg.late_bag_thresh)
+        peg_v2_active = self.cfg.late_peg_v2 and (1 <= bag_sz <= min(7, self.cfg.late_bag_thresh))
         eff_prop_k = (
             max(int(self.cfg.prop_k), 32 if bag_sz <= 2 else 24)
             if peg_v2_active
@@ -1149,9 +1151,9 @@ class OnlineASSearchPolicy:
             return chosen
 
         # Smart early exit on decided games or clear Stage-1 winners
-        # (Skip early-gap exit on bag <= 5 when late_include_stick, or bag <= late_bag_thresh when diverse/v2 PEG enabled)
+        # (Skip early-gap exit on bag <= 5 when late_include_stick, or bag <= 7 when PEG v2 enabled)
         is_late_root = (not use_spread) and (bag_sz > 0) and (bag_sz <= self.cfg.late_bag_thresh)
-        use_peg_v2_late = is_late_root and self.cfg.late_peg_v2
+        use_peg_v2_late = is_late_root and self.cfg.late_peg_v2 and (bag_sz <= 7)
         skip_gap_exit = (
             use_peg_v2_late
             or (is_late_root and (self.cfg.late_diverse_peg_cands or self.cfg.late_prior_tau_wp >= 0.0))

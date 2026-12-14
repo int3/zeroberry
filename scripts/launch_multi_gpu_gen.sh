@@ -20,6 +20,13 @@ NUM_WORLDS="${NUM_WORLDS:-16}"
 SIM_BATCH="${SIM_BATCH:-8192}"
 PARENT_BATCH="${PARENT_BATCH:-512}"
 ENDGAME_4PLY="${ENDGAME_4PLY:-7}"
+MIDGAME_PLIES="${MIDGAME_PLIES:-2}"
+LATE_TERMINAL_BAG="${LATE_TERMINAL_BAG:--1}"
+LATE_EG_SOFT_MS="${LATE_EG_SOFT_MS:-10}"
+LATE_EG_HARD_MS="${LATE_EG_HARD_MS:-25}"
+PEG_DIVERSE_BAG="${PEG_DIVERSE_BAG:--1}"
+ACTOR_FOLLOW_TEACHER_PROB="${ACTOR_FOLLOW_TEACHER_PROB:-0.0}"
+ENDGAME_BAG_THRESH="${ENDGAME_BAG_THRESH:-10}"
 PRESERVE_OPP_LEAVE="${PRESERVE_OPP_LEAVE:-0}"
 CANDIDATE_MODE="${CANDIDATE_MODE:-neural_plus_explore}"
 RANK_MODE="${RANK_MODE:-hybrid}"
@@ -37,7 +44,7 @@ fi
 
 mkdir -p "$OUT_DIR" "artifacts/tmp"
 echo "[multi_gpu_gen] Launching ${TOTAL_WORKERS} workers (${WORKERS_PER_GPU}/GPU x ${NUM_GPUS} GPUs) x ${STATES_PER_WORKER} states (total $((TOTAL_WORKERS * STATES_PER_WORKER)))"
-echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} cand=${CANDIDATE_MODE} 4ply<=bag${ENDGAME_4PLY} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/worker=${THREADS_PER_WORKER}"
+echo "[multi_gpu_gen] ckpt=${CKPT} gen=${GEN} K=${TOP_K} R=${NUM_WORLDS} cand=${CANDIDATE_MODE} mid_plies=${MIDGAME_PLIES} late_term<=bag${LATE_TERMINAL_BAG} peg_div<=bag${PEG_DIVERSE_BAG} 4ply<=bag${ENDGAME_4PLY} follow_teacher=${ACTOR_FOLLOW_TEACHER_PROB} preserve_opp_leave=${PRESERVE_OPP_LEAVE} threads/worker=${THREADS_PER_WORKER}"
 
 EXTRA_FLAGS=()
 if [ "$PRESERVE_OPP_LEAVE" = "1" ]; then
@@ -73,7 +80,14 @@ for ((w = 0; w < TOTAL_WORKERS; w++)); do
     --chunk-size "$CHUNK_SIZE" \
     --shard-size 50000 \
     --rank-mode "$RANK_MODE" --hybrid-bag-threshold 21 \
+    --endgame-bag-thresh "$ENDGAME_BAG_THRESH" \
     --endgame-4ply-bag-thresh "$ENDGAME_4PLY" \
+    --midgame-plies "$MIDGAME_PLIES" \
+    --late-terminal-bag-thresh "$LATE_TERMINAL_BAG" \
+    --late-eg-soft-ms "$LATE_EG_SOFT_MS" \
+    --late-eg-hard-ms "$LATE_EG_HARD_MS" \
+    --peg-diverse-bag-thresh "$PEG_DIVERSE_BAG" \
+    --actor-follow-teacher-prob "$ACTOR_FOLLOW_TEACHER_PROB" \
     --candidate-mode "$CANDIDATE_MODE" \
     ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
     --log-every 10000 \

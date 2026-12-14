@@ -672,12 +672,11 @@ class AfterStateRerankerPolicy:
                 top_local = np.arange(n, dtype=np.int32)
             else:
                 top_local = np.argpartition(seg, n - K)[n - K :].astype(np.int32)
-            if L == 1 and (
-                (force_include_local is not None and force_include_local.size > 0)
-                or include_per_tp_k > 0
-            ):
+            use_force = L == 1 and force_include_local is not None and force_include_local.size > 0
+            if use_force or include_per_tp_k > 0:
                 extras_parts: list[np.ndarray] = [top_local]
-                if force_include_local is not None and force_include_local.size > 0:
+                if use_force:
+                    assert force_include_local is not None
                     valid_extra = force_include_local[(force_include_local >= 0) & (force_include_local < n)]
                     if valid_extra.size > 0:
                         extras_parts.append(valid_extra.astype(np.int32))

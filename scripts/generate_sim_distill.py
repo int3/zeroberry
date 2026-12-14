@@ -39,6 +39,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--p-endgame", type=float, default=0.75)
     p.add_argument("--endgame-bag-thresh", type=int, default=10)
     p.add_argument("--endgame-4ply-bag-thresh", type=int, default=-1, help="Extend CRN rollouts to 4 plies whenever root bag_size <= this threshold (e.g. 7).")
+    p.add_argument("--midgame-plies", type=int, choices=[2, 4, 6], default=2, help="Midgame CRN rollout depth (2, 4, or 6 plies).")
+    p.add_argument("--late-terminal-bag-thresh", type=int, default=-1, help="Roll out to terminal + exact bag==0 minimax EG solve whenever root bag_size <= this threshold (e.g. 12).")
+    p.add_argument("--late-max-plies", type=int, default=20)
+    p.add_argument("--no-late-eg-solve", action="store_true", help="Disable exact minimax bag==0 endgame solving inside late-terminal CRN rollouts.")
+    p.add_argument("--late-eg-soft-ms", type=float, default=10.0)
+    p.add_argument("--late-eg-hard-ms", type=float, default=25.0)
+    p.add_argument("--peg-diverse-bag-thresh", type=int, default=-1, help="Include per-tiles_played diverse PEG candidates (PASS + 1..7 tiles) whenever bag_size <= this threshold (e.g. 7).")
+    p.add_argument("--actor-follow-teacher-prob", type=float, default=0.0, help="Probability that the parent actor plays the deep CRN teacher move on sampled turns (search-guided self-play).")
     p.add_argument("--preserve-opp-leave", action="store_true", help="Offline self-play only: preserve opponent's real kept leave during CRN resampling (only resample random refill + bag).")
     p.add_argument("--candidate-mode", choices=["neural_topk", "neural_plus_explore", "legacy_reserved", "as_broad"], default="neural_plus_explore", help="Root candidate selection mode (default: neural_plus_explore).")
     p.add_argument("--log-every", type=int, default=5_000)
@@ -128,6 +136,13 @@ def main(argv: list[str] | None = None) -> int:
                 seed=seed + 47,
                 candidate_mode=args.candidate_mode,
                 endgame_4ply_bag_thresh=args.endgame_4ply_bag_thresh,
+                midgame_plies=args.midgame_plies,
+                late_terminal_bag_thresh=args.late_terminal_bag_thresh,
+                late_max_plies=args.late_max_plies,
+                late_eg_solve=not args.no_late_eg_solve,
+                late_eg_soft_sec=args.late_eg_soft_ms / 1000.0,
+                late_eg_hard_sec=args.late_eg_hard_ms / 1000.0,
+                peg_diverse_bag_thresh=args.peg_diverse_bag_thresh,
                 preserve_opp_leave=args.preserve_opp_leave,
                 as_leaf_policy=as_leaf_pol,
                 as_prop_k=args.as_prop_k,
@@ -146,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
                     p_sample_midgame=args.p_midgame,
                     p_sample_endgame=args.p_endgame,
                     endgame_bag_thresh=args.endgame_bag_thresh,
+                    actor_follow_teacher_prob=args.actor_follow_teacher_prob,
                     log_every_states=args.log_every,
                 )
         finally:

@@ -529,3 +529,171 @@ def test_crn_preserve_opp_leave_exact_invariants(ctx: GameContext, tmp_path: Pat
         assert InMemorySimDistillDataset(s_exp.shard_paths).shard_metadata.get("candidate_mode_id") == [1]
 
 
+def test_crn_deep_horizon_and_exact_eg_peg(ctx: GameContext, tmp_path: Path):
+    """Verify Gen-9 deep-horizon CRN (4-ply/6-ply AS-leaf + late exact-EG terminal +
+    per-tiles_played PEG diversity + search-guided actor) and exact bag==0 minimax parity."""
+    from zeroberry.models.afterstate import (
+        AfterStateRerankerPolicy,
+        AfterstateModelConfig,
+        ZeroBerryASNet,
+    )
+    from zeroberry.models.qnet import encode_bonus_types
+
+    torch.manual_seed(101)
+    q_model = ZeroBerryQNet(config=_tiny_model_cfg())
+    q_pol = NeuralQPolicy(
+        model=q_model, device="cpu", use_bf16=False, rank_mode="wp", seed=17
+    )
+    as_cfg = AfterstateModelConfig(
+        d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64
+    )
+    as_model = ZeroBerryASNet(
+        config=as_cfg,
+        bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
+        tile_counts=ctx.tile_counts,
+        tile_scores=ctx.tile_scores,
+    )
+    with AfterStateRerankerPolicy(
+        ctx=ctx,
+        proposal_policy=q_pol,
+        as_model=as_model,
+        top_k=16,
+        num_threads=2,
+        device="cpu",
+        use_bf16=False,
+        rank_mode="wp",
+        seed=23,
+    ) as as_pol:
+        # 1. End-to-end 4-ply midgame + bag<=12 exact-EG terminal + bag<=7 PEG diversity
+        with CRN2PlyEvaluator(
+            ctx=ctx,
+            policy=q_pol,
+            top_k=10,
+            num_worlds=2,
+            sim_batch_size=40,
+            num_threads=2,
+            seed=31,
+            candidate_mode="as_broad",
+            midgame_plies=4,
+            late_terminal_bag_thresh=12,
+            late_max_plies=16,
+            late_eg_solve=True,
+            late_eg_soft_sec=0.010,
+            late_eg_hard_sec=0.025,
+            peg_diverse_bag_thresh=7,
+            as_leaf_policy=as_pol,
+            as_prop_k=16,
+        ) as crn_deep:
+            summary = generate_sim_distill_data(
+                ctx=ctx,
+                actor_policy=q_pol,
+                crn_eval=crn_deep,
+                out_dir=tmp_path / "sim_deep",
+                target_states=16,
+                gen=96,
+                worker=0,
+                parent_batch_size=4,
+                num_threads=2,
+                shard_size=16,
+                p_sample_midgame=0.5,
+                p_sample_endgame=1.0,
+                endgame_bag_thresh=12,
+                actor_follow_teacher_prob=0.75,
+                log_every_states=0,
+            )
+            assert summary.num_states == 16
+            ds = InMemorySimDistillDataset(summary.shard_paths)
+            assert ds.shard_metadata.get("midgame_plies") == [4]
+            assert ds.shard_metadata.get("late_terminal_bag_thresh") == [12]
+            assert ds.shard_metadata.get("peg_diverse_bag_thresh") == [7]
+            assert ds.shard_metadata.get("late_eg_solve") == [1]
+            b = ds.get_batch_tensors(np.arange(16), device="cpu")
+            assert torch.all(torch.isfinite(b["sim_spread"]))
+            assert torch.all(torch.isfinite(b["sim_wdl"]))
+
+            # 2. Reach real batched (L>=2) bag<=7 PEG states and bag==0 states via fast GREEDY play,
+            # verifying batched include_per_tp_k diversity (incl. PASS) and exact bag==0 minimax outcomes!
+            with VecGameEnv(ctx, batch_size=8, num_threads=2, include_diagnostics=False) as pvec:
+                seeds = ctx.xoshiro_seeds(777, 8)
+                pvec.reset_paired(seeds, np.zeros((8,), dtype=np.int32))
+                obs, csr = pvec.observe_and_gen_csr(sort_by_equity=False, sort_moves=False)
+                checked_peg_batched = False
+                checked_bag0 = False
+                for _step in range(30):
+                    live = obs.game_over == 0
+                    if not np.any(live):
+                        break
+                    peg_live = live & (obs.bag_size >= 1) & (obs.bag_size <= 7)
+                    if int(np.sum(peg_live)) >= 2 and not checked_peg_batched:
+                        res_p = crn_deep.evaluate_batch(pvec, obs, csr, peg_live)
+                        assert res_p.live_envs.size >= 2
+                        for row_i in range(int(res_p.live_envs.size)):
+                            nc_i = int(res_p.num_cands[row_i])
+                            assert nc_i >= 1
+                            assert np.all(np.isfinite(res_p.sim_spread[row_i, :nc_i]))
+                            assert np.allclose(res_p.sim_wdl[row_i, :nc_i].sum(axis=-1), 1.0, atol=1e-4)
+                            e_i = int(res_p.live_envs[row_i])
+                            lo_i = int(csr.move_offsets[e_i])
+                            hi_i = int(csr.move_offsets[e_i + 1])
+                            # When batched (L >= 2) and PASS is legal with K >= 10, PEG diversity MUST include PASS!
+                            has_pass = np.any(csr.move_type[lo_i:hi_i] == int(MoveType.PASS))
+                            sel_mtypes = csr.move_type[lo_i + res_p.cand_local_idx[row_i, :nc_i]]
+                            if has_pass and nc_i >= 10:
+                                assert np.any(sel_mtypes == int(MoveType.PASS)), (
+                                    "Batched PEG diversity failed to include PASS when L >= 2"
+                                )
+                            avail_tp = set(int(x) for x in csr.tiles_played[lo_i:hi_i])
+                            sel_tp = set(int(csr.tiles_played[lo_i + int(c)]) for c in res_p.cand_local_idx[row_i, :nc_i])
+                            if len(avail_tp) >= 4 and nc_i >= 8:
+                                assert len(sel_tp) >= 4
+                        checked_peg_batched = True
+
+                    b0_live = live & (obs.bag_size == 0)
+                    if np.any(b0_live) and not checked_bag0:
+                        res_0 = crn_deep.evaluate_batch(pvec, obs, csr, b0_live)
+                        nc0 = int(res_0.num_cands[0])
+                        assert nc0 >= 1
+                        assert np.all(np.isfinite(res_0.sim_spread[0, :nc0]))
+                        assert np.allclose(res_0.sim_wdl[0, :nc0].sum(axis=-1), 1.0, atol=1e-4)
+                        # Terminal/exact-solved candidates must have pure {0, 1} WDL
+                        term_c = res_0.sim_terminal_frac[0, :nc0] == 1.0
+                        assert np.any(term_c), "Expected at least one exact/terminal candidate at bag==0"
+                        assert np.all(
+                            (res_0.sim_wdl[0, :nc0][term_c] == 0.0)
+                            | (res_0.sim_wdl[0, :nc0][term_c] == 1.0)
+                        )
+                        checked_bag0 = True
+                        if checked_peg_batched:
+                            break
+
+                    pvec.play_policy(Policy.GREEDY, env_mask=live.astype(np.uint8))
+                    obs, csr = pvec.observe_and_gen_csr(
+                        env_mask=live.astype(np.uint8), sort_by_equity=False, sort_moves=False
+                    )
+                assert checked_peg_batched, "Expected to visit at least one batched (L>=2) bag 1..7 PEG state"
+                assert checked_bag0, "Expected to visit at least one bag == 0 state"
+
+        # 3. Smoke-check midgame_plies=6 with AS-leaf
+        with CRN2PlyEvaluator(
+            ctx=ctx,
+            policy=q_pol,
+            top_k=6,
+            num_worlds=2,
+            sim_batch_size=24,
+            num_threads=2,
+            seed=43,
+            candidate_mode="as_broad",
+            midgame_plies=6,
+            as_leaf_policy=as_pol,
+            as_prop_k=12,
+        ) as crn_p6:
+            with VecGameEnv(ctx, batch_size=2, num_threads=2, include_diagnostics=False) as pvec6:
+                pvec6.reset_paired(ctx.xoshiro_seeds(888, 2), np.zeros((2,), dtype=np.int32))
+                obs6, csr6 = pvec6.observe_and_gen_csr(sort_by_equity=False, sort_moves=False)
+                res6 = crn_p6.evaluate_batch(pvec6, obs6, csr6, np.ones((2,), dtype=bool))
+                assert res6.live_envs.size == 2
+                assert np.all(np.isfinite(res6.sim_spread))
+                assert np.allclose(res6.sim_wdl[0, : int(res6.num_cands[0])].sum(axis=-1), 1.0, atol=1e-4)
+
+
+
