@@ -1,0 +1,42 @@
+{
+  "run_id": "h100-r7-belief-v2-m4unif-qcf",
+  "train_dir": [
+    "artifacts/selfplay_data/h100_r7_belief_v2_train_zs",
+    "artifacts/selfplay_data/h100_r7_belief_v2_train_search",
+    "artifacts/selfplay_data/h100_r7_belief_v2_train_search",
+    "artifacts/selfplay_data/h100_r7_belief_v2_train_search",
+    "artifacts/selfplay_data/h100_r7_belief_v2_train_search"
+  ],
+  "val_dir": "artifacts/selfplay_data/h100_r7_belief_v2_val_zs",
+  "val_search_dir": "artifacts/selfplay_data/h100_r7_belief_v2_val_search",
+  "d_board": 128,
+  "n_board_blocks": 6,
+  "d_tile": 192,
+  "n_tile_layers": 3,
+  "n_tile_heads": 6,
+  "n_mix": 4,
+  "use_unif_component": true,
+  "no_cf": false,
+  "dropout": 0.05,
+  "batch_size": 256,
+  "epochs": 14,
+  "lr": 0.0008,
+  "min_lr": 2e-05,
+  "weight_decay": 0.0001,
+  "ema_decay": 0.996,
+  "seed": 8601,
+  "takeaway": "ZeroBerry-Belief v2 (pure self-play, M=4 + learned exact-uniform component 0, H=12 history, cf_dim=6 Q10-S counterfactual regrets, trained on 1.60M 8-policy Gen-7..10 + 4x64k genuine ZeroBerry search/PEG self-play, zero Macondo-tuned scalars)",
+  "model_config": {
+    "d_board": 128,
+    "n_board_blocks": 6,
+    "d_tile": 192,
+    "n_tile_layers": 3,
+    "n_tile_heads": 6,
+    "n_mix": 4,
+    "use_cf": true,
+    "cf_dim": 6,
+    "hist_len": 12,
+    "use_unif_component": true,
+    "dropout": 0.05
+  }
+}
