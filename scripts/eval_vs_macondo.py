@@ -12,6 +12,7 @@ single-game wall-clock latency (`ms/move`: mean, p50, p95) for both engines.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import multiprocessing as mp
@@ -34,6 +35,15 @@ from zeroberry.macondo_bridge import (
     obs_to_cgp,
     siu_move_to_csr_idx,
 )
+
+
+def _derived_seed(tag: str, base_seed: int, p_idx: int, start_seat: int, ply: int) -> int:
+    """One-way, worker-count-invariant deterministic 31-bit seed from non-deal tag + coordinates."""
+    h = hashlib.blake2b(
+        f"{tag}:{base_seed}:{p_idx}:{start_seat}:{ply}".encode("ascii"), digest_size=8
+    ).digest()
+    v = int.from_bytes(h, "little") & 0x7FFFFFFF
+    return v if v > 0 else 1
 
 
 def _git_sha() -> str:
@@ -96,6 +106,7 @@ def _build_macondo_spec(args: argparse.Namespace, triton_url: str) -> MacondoBot
             sim_bestcap=args.macondo_sim_bestcap,
             movetime_ms=args.macondo_movetime_ms,
             infer_budget=args.macondo_infer_budget,
+            infer_time_ms=args.macondo_infer_time_ms,
             threads=args.macondo_threads,
         )
     if bot == "bestbot":
@@ -106,8 +117,9 @@ def _build_macondo_spec(args: argparse.Namespace, triton_url: str) -> MacondoBot
             sim_candidates=args.macondo_sim_candidates or 100,
             sim_cap=args.macondo_sim_cap,
             sim_bestcap=args.macondo_sim_bestcap,
-            movetime_ms=args.macondo_movetime_ms,  # 0 = uncapped Stop99 (default)
+            movetime_ms=args.macondo_movetime_ms,  # 0 = uncapped Stop99 (explicit 600s safety ceiling)
             infer_budget=0,
+            infer_time_ms=0,
             threads=args.macondo_threads,
         )
     if bot == "bestbot-infer":
@@ -117,8 +129,9 @@ def _build_macondo_spec(args: argparse.Namespace, triton_url: str) -> MacondoBot
             sim_candidates=args.macondo_sim_candidates or 100,
             sim_cap=args.macondo_sim_cap,
             sim_bestcap=args.macondo_sim_bestcap,
-            movetime_ms=args.macondo_movetime_ms,  # 0 = uncapped Stop99 (default)
+            movetime_ms=args.macondo_movetime_ms,  # 0 = uncapped Stop99 (explicit 600s safety ceiling)
             infer_budget=args.macondo_infer_budget,
+            infer_time_ms=args.macondo_infer_time_ms,  # 0 = uncapped inferbudget (explicit 180s ceiling)
             threads=args.macondo_threads,
         )
     raise ValueError(f"Unknown --macondo-bot: {bot!r}")
@@ -333,6 +346,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
 
         live1 = np.array([True], dtype=np.bool_)
 
+        mac_diag: dict[str, Any] = {}
         try:
             with VecGameEnv(
                 ctx, batch_size=1, num_threads=1, include_diagnostics=use_hasty_diag
@@ -414,8 +428,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                             if is_agent:
                                 t0 = time.perf_counter()
                                 if search_ctx is not None:
-                                    # Independent reproducible search RNG stream (never hashes the deal seed)
-                                    det_s = (0x5A42A6E7 ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
+                                    # Independent reproducible one-way search RNG stream
+                                    det_s = _derived_seed("zb_search", base_seed, p_idx, start_seat, ply)
                                     opp_post = None
                                     if (
                                         belief_ctx is not None
@@ -426,7 +440,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                         and opp_hist_tracker is not None
                                         and int(cfg.get("belief_min_bag", 1)) <= bag_sz_now <= int(cfg.get("belief_max_bag", 86))
                                     ):
-                                        inf_s = (0x5241434B ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
+                                        inf_s = _derived_seed("zb_belief", base_seed, p_idx, start_seat, ply)
                                         opp_post = belief_ctx.infer(
                                             obs,
                                             prev_opp_vec,
@@ -434,7 +448,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                             last_public_opp_move,
                                             last_opp_score,
                                             opp_hist_tracker.copy_array(),
-                                            np.random.default_rng(max(1, inf_s)),
+                                            np.random.default_rng(inf_s),
                                         )
                                     elif (
                                         inferrer_ctx is not None
@@ -443,20 +457,20 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                         and last_public_opp_move is not None
                                         and 1 <= bag_sz_now <= int(cfg["search_infer_max_bag"])
                                     ):
-                                        inf_s = (0x5241434B ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
+                                        inf_s = _derived_seed("zb_infer", base_seed, p_idx, start_seat, ply)
                                         opp_post = inferrer_ctx.infer(
                                             prev_opp_vec,
                                             last_public_opp_move,
                                             obs.unseen_counts[0],
                                             bag_sz_now,
-                                            np.random.default_rng(max(1, inf_s)),
+                                            np.random.default_rng(inf_s),
                                             prev_posterior=prev_opp_post,
                                             prev_unseen=prev_opp_unseen,
                                         )
                                         prev_opp_post = opp_post
                                         prev_opp_unseen = obs.unseen_counts[0].copy() if opp_post is not None else None
                                     move_local = search_ctx.choose_move(
-                                        vec, obs, csr, det_seed=max(1, det_s), opp_posterior=opp_post
+                                        vec, obs, csr, det_seed=det_s, opp_posterior=opp_post
                                     )
                                     has_prev_opp = False
                                     last_public_opp_move = None
@@ -514,13 +528,13 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                 )
                                 spread_now = int(obs.my_score[0]) - int(obs.opp_score[0])
                                 bag_sz = int(obs.bag_size[0])
-                                det_sim_seed = (0x4D41434F ^ (p_idx * 1000003) ^ (start_seat * 9176) ^ (ply * 7919)) & 0x7FFFFFFF
+                                det_sim_seed = _derived_seed("macondo_sim", base_seed, p_idx, start_seat, ply)
                                 siu_mv, dt_ms = mac.choose_move(
                                     cgp,
                                     spread_now=spread_now,
                                     bag_size=bag_sz,
                                     opp_turns_since_bingo=turns_since_bingo[opp_seat],
-                                    sim_seed=max(1, det_sim_seed),
+                                    sim_seed=det_sim_seed,
                                 )
                                 move_idx = siu_move_to_csr_idx(
                                     siu_mv, board_before, blank_before, csr, env_idx=0
@@ -599,6 +613,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
 
                     pair_wins.append(0.5 * p_win_sum)
                     pair_spreads.append(0.5 * p_sp_sum)
+                mac_diag = dict(mac.diag)
         finally:
             if belief_ctx is not None:
                 belief_ctx.close()
@@ -631,6 +646,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
         "eg_lat_ms": eg_lat_ms,
         "bag0_leads": bag0_leads,
         "bag0_wins": bag0_wins,
+        "mac_diag": mac_diag,
     }
 
 
@@ -779,8 +795,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--macondo-sim-cap", type=int, default=1000)
     p.add_argument("--macondo-sim-bestcap", type=int, default=10000)
     p.add_argument("--macondo-no-eg-leaves", action="store_true")
-    p.add_argument("--macondo-movetime-ms", type=int, default=0, help="Optional per-move time cap in ms for sim/auto.")
+    p.add_argument("--macondo-movetime-ms", type=int, default=0, help="Optional per-move time cap in ms for sim/auto (0 = uncapped 600s ceiling).")
     p.add_argument("--macondo-infer-budget", type=int, default=200)
+    p.add_argument("--macondo-infer-time-ms", type=int, default=0, help="Optional inference time cap in ms for auto (0 = uncapped 180s ceiling).")
     p.add_argument("--macondo-threads", type=int, default=1)
     p.add_argument("--out", default=None, help="Optional output JSON path.")
     return p.parse_args(argv)
@@ -789,6 +806,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     base_seed = TEST_SEED if args.split == "test" else VAL_SEED
+    if int(args.pair_offset) < 0 or int(args.pairs) <= 0:
+        raise ValueError(f"Invalid --pair-offset={args.pair_offset} or --pairs={args.pairs}")
+    end_seed = base_seed + int(args.pair_offset) + int(args.pairs)
+    if args.split == "test" and end_seed > VAL_SEED:
+        raise ValueError(
+            f"TEST slice [{base_seed + int(args.pair_offset)}, {end_seed}) crosses into VAL_SEED ({VAL_SEED})"
+        )
+    if args.split == "val" and end_seed > 1_000_000:
+        raise ValueError(
+            f"VAL slice [{base_seed + int(args.pair_offset)}, {end_seed}) crosses into TRAIN seeds (>=1,000,000)"
+        )
     gpu_ids = [int(x.strip()) for x in args.gpus.split(",") if x.strip()]
 
     triton_proc = None
@@ -929,6 +957,45 @@ def main(argv: list[str] | None = None) -> int:
         eg_lat = np.concatenate([np.asarray(r["eg_lat_ms"], dtype=np.float64) for r in results]) if eg_calls > 0 else np.array([], dtype=np.float64)
         bag0_leads = np.concatenate([np.asarray(r["bag0_leads"], dtype=np.float64) for r in results])
         bag0_wins = np.concatenate([np.asarray(r["bag0_wins"], dtype=np.float64) for r in results])
+
+        # Aggregate Macondo SIU diagnostics across workers
+        m_modes = {"sim": 0, "peg": 0, "endgame": 0, "static": 0, "other": 0}
+        m_provs: set[str] = set()
+        m_inf_ran = m_inf_noinfo = m_inf_skip_other = m_inf_trunc = 0
+        m_inf_sims = m_inf_meas = m_inf_bits_n = m_ml_calls = m_ml_cands = 0
+        m_inf_bits_sum = 0.0
+        for r in results:
+            md = r.get("mac_diag") or {}
+            if md.get("provenance"):
+                m_provs.add(str(md["provenance"]))
+            for k in m_modes:
+                m_modes[k] += int((md.get("modes") or {}).get(k, 0))
+            m_inf_ran += int(md.get("infer_ran", 0))
+            m_inf_noinfo += int(md.get("infer_skipped_noinfo", 0))
+            m_inf_skip_other += int(md.get("infer_skipped_other", 0))
+            m_inf_trunc += int(md.get("infer_movetime_trunc", 0))
+            m_inf_sims += int(md.get("infer_sims_sum", 0))
+            m_inf_meas += int(md.get("infer_measured_sum", 0))
+            m_inf_bits_sum += float(md.get("infer_bits_sum", 0.0))
+            m_inf_bits_n += int(md.get("infer_bits_count", 0))
+            m_ml_calls += int(md.get("ml_calls", 0))
+            m_ml_cands += int(md.get("ml_cands_sum", 0))
+        if len(m_provs) > 1:
+            raise RuntimeError(f"Inconsistent Macondo provenance across workers: {sorted(m_provs)}")
+        m_prov = next(iter(m_provs), "")
+        macondo_diag = {
+            "provenance": m_prov,
+            "modes": m_modes,
+            "infer_ran": m_inf_ran,
+            "infer_skipped_noinfo": m_inf_noinfo,
+            "infer_skipped_other": m_inf_skip_other,
+            "infer_movetime_trunc": m_inf_trunc,
+            "infer_mean_sims": (m_inf_sims / m_inf_ran) if m_inf_ran > 0 else 0.0,
+            "infer_mean_measured": (m_inf_meas / m_inf_ran) if m_inf_ran > 0 else 0.0,
+            "infer_mean_bits": (m_inf_bits_sum / m_inf_bits_n) if m_inf_bits_n > 0 else 0.0,
+            "ml_calls": m_ml_calls,
+            "ml_mean_cands": (m_ml_cands / m_ml_calls) if m_ml_calls > 0 else 0.0,
+        }
         game_margins = agent_scores - mac_scores
         win_margins = game_margins[game_margins > 0]
         loss_margins = -game_margins[game_margins < 0]
@@ -979,6 +1046,7 @@ def main(argv: list[str] | None = None) -> int:
             "macondo_exchange_rate": m_ex / max(m_turns, 1),
             "endgame_solver": bool(args.endgame_solver),
             "diagnostics": diagnostics,
+            "macondo_diag": macondo_diag,
             "agent_ms_per_move": {
                 "mean": float(agent_lat.mean()),
                 "p50": float(np.percentile(agent_lat, 50)),
@@ -1011,7 +1079,15 @@ def main(argv: list[str] | None = None) -> int:
             f"  Diag:    median_sp={diagnostics['median_margin']:+.1f} | win/loss_margin={diagnostics['mean_win_margin']:.1f}/{diagnostics['mean_loss_margin']:.1f} | "
             f"close(<=10)={diagnostics['close_games_le10_wr']*100:.1f}% ({diagnostics['close_games_le10_count']}g) | "
             f"bag0_lead={diagnostics['bag0_lead_frac']*100:.1f}% ({diagnostics['bag0_mean_lead']:+.1f}pt) -> WR|lead={diagnostics['wr_given_bag0_lead']*100:.1f}%, WR|trail={diagnostics['wr_given_bag0_trail']*100:.1f}%"
-            + (f" | EG={eg_hits}/{eg_calls} ({diagnostics['eg_mean_ms']:.1f}ms)" if eg_calls > 0 else ""),
+            + (f" | EG={eg_hits}/{eg_calls} ({diagnostics['eg_mean_ms']:.1f}ms)" if eg_calls > 0 else "")
+            + (
+                f"\n  MacDiag: {macondo_diag['provenance']} | modes={macondo_diag['modes']} | "
+                f"infer ran={macondo_diag['infer_ran']} noinfo={macondo_diag['infer_skipped_noinfo']} "
+                f"trunc={macondo_diag['infer_movetime_trunc']} mean_sims={macondo_diag['infer_mean_sims']:.1f} "
+                f"mean_bits={macondo_diag['infer_mean_bits']:.3f}"
+                if (macondo_diag["provenance"] or macondo_diag["infer_ran"] > 0)
+                else ""
+            ),
             flush=True,
         )
 

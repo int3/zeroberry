@@ -168,6 +168,8 @@ def siu_move_to_csr_idx(
 
     if s.startswith("ex.") or s.startswith("exch."):
         tiles_str = s.split(".", 1)[1].upper()
+        if not tiles_str or any(ch != "?" and not ("A" <= ch <= "Z") for ch in tiles_str):
+            raise ValueError(f"Invalid executable SIU exchange '{siu_move}' (expected letters/?)")
         want = [0] * 27
         for ch in tiles_str:
             if ch == "?":
@@ -342,8 +344,9 @@ class MacondoBotSpec:
     sim_bestcap: int = 10000
     sim_stopcondition: str = "99"
     sim_no_eg_leaves: bool = False
-    movetime_ms: int = 0  # 0 => uncapped / default
+    movetime_ms: int = 0  # 0 => uncapped Stop99 (explicit 600_000ms safety ceiling in go auto)
     infer_budget: int = 200
+    infer_time_ms: int = 0  # 0 => uncapped inferbudget (explicit 180_000ms safety ceiling in go auto)
     threads: int = 1
     triton_url: str = ""
     lexicon: str = "NWL23"
@@ -388,6 +391,20 @@ class MacondoSIUClient:
             self._send(f"setoption name Model value {spec.model}")
 
         self._send("siunewgame")
+        self.diag: dict[str, Any] = {
+            "provenance": "",
+            "modes": {"sim": 0, "peg": 0, "endgame": 0, "static": 0, "other": 0},
+            "infer_ran": 0,
+            "infer_skipped_noinfo": 0,
+            "infer_skipped_other": 0,
+            "infer_movetime_trunc": 0,
+            "infer_sims_sum": 0,
+            "infer_measured_sum": 0,
+            "infer_bits_sum": 0.0,
+            "infer_bits_count": 0,
+            "ml_calls": 0,
+            "ml_cands_sum": 0,
+        }
 
     def close(self) -> None:
         if self.proc.poll() is None:
@@ -420,10 +437,45 @@ class MacondoSIUClient:
         while True:
             line = self._readline()
             lines.append(line)
-            if line.startswith("info string error "):
+            if line.startswith("info string error ") or line.startswith("info string ignored "):
                 raise RuntimeError(f"macondo-zig error: {line}")
             if line == prefix or line.startswith(prefix + " "):
                 return lines
+
+    def _record_auto_diag(self, lines: list[str]) -> None:
+        """Parse and accumulate SIU provenance, phase mode, and inference diagnostics."""
+        for ln in lines:
+            if ln.startswith("info string provenance "):
+                self.diag["provenance"] = ln[len("info string provenance "):].strip()
+            elif ln.startswith("info string mode "):
+                m = ln[len("info string mode "):].strip()
+                modes = self.diag["modes"]
+                modes[m if m in modes else "other"] += 1
+            elif ln.startswith("info infer status movetime"):
+                self.diag["infer_movetime_trunc"] += 1
+            elif ln.startswith("info infer skipped "):
+                reason = ln[len("info infer skipped "):].strip()
+                if reason == "NoInformation":
+                    self.diag["infer_skipped_noinfo"] += 1
+                else:
+                    self.diag["infer_skipped_other"] += 1
+            elif ln.startswith("info infer leaves "):
+                self.diag["infer_ran"] += 1
+                toks = ln.split()
+                for idx in range(len(toks) - 1):
+                    k, v = toks[idx], toks[idx + 1]
+                    if k == "sims":
+                        self.diag["infer_sims_sum"] += int(v)
+                    elif k == "measured":
+                        self.diag["infer_measured_sum"] += int(v)
+                    elif k == "bits":
+                        try:
+                            bval = float(v)
+                            if math.isfinite(bval):
+                                self.diag["infer_bits_sum"] += bval
+                                self.diag["infer_bits_count"] += 1
+                        except ValueError:
+                            pass
 
     def new_game(self) -> None:
         self._send("siunewgame")
@@ -485,13 +537,17 @@ class MacondoSIUClient:
                     cand_moves.append(toks[mv_idx])
                     cand_scores.append(int(toks[sc_idx]))
             if not cand_moves:
-                best = lines[-1].split()[1]
-                return best, (time.perf_counter() - t0) * 1000.0
+                raise RuntimeError(
+                    f"macondo-zig `go gen top {int(spec.ml_candidates)}` returned zero `info gen move` candidates "
+                    f"(fail-closed; refusing silent static fallback): {lines[:5]}"
+                )
             if len(cand_moves) == 1:
                 return cand_moves[0], (time.perf_counter() - t0) * 1000.0
 
             self._send(f"mleval oppbingo {int(opp_turns_since_bingo)} " + " ".join(cand_moves))
             ml_lines = self._read_until("mlevalok")
+            self.diag["ml_calls"] += 1
+            self.diag["ml_cands_sum"] += len(cand_moves)
             vals: list[float] = []
             spreads: list[float] = []
             for ln in ml_lines:
@@ -552,12 +608,19 @@ class MacondoSIUClient:
                 parts.append(f"cap {int(spec.sim_cap)}")
             if spec.sim_bestcap > 0:
                 parts.append(f"bestcap {int(spec.sim_bestcap)}")
-            if spec.movetime_ms > 0:
-                parts.append(f"movetime {int(spec.movetime_ms)}")
+            # Upstream goAuto defaults to movetime=180_000ms and infertime=20_000ms, which can
+            # silently truncate inferbudget=200 on 1 CPU thread. When movetime_ms/infer_time_ms==0
+            # (uncapped Stop99/budget mode), pass generous ceilings so budgets never clip on wall clock.
+            eff_movetime_ms = int(spec.movetime_ms) if spec.movetime_ms > 0 else 600_000
+            parts.append(f"movetime {eff_movetime_ms}")
             if spec.infer_budget >= 0:
                 parts.append(f"inferbudget {int(spec.infer_budget)}")
+                if spec.infer_budget > 0:
+                    eff_infer_ms = int(spec.infer_time_ms) if spec.infer_time_ms > 0 else 180_000
+                    parts.append(f"infertime {eff_infer_ms}")
             self._send(" ".join(parts))
             lines = self._read_until("bestmove")
+            self._record_auto_diag(lines)
             return lines[-1].split()[1], (time.perf_counter() - t0) * 1000.0
 
         raise ValueError(f"Unsupported MacondoBotSpec.kind: {spec.kind!r}")
