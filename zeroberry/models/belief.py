@@ -730,13 +730,16 @@ class NeuralRackBeliefPolicy:
             f_exch = out["f_exch"][0].float().cpu().numpy().astype(np.float64) if k_exch > 0 else None
 
         N = self.num_samples
-        eps = float(np.clip(self.defensive_eps, 0.0, 1.0))
+        # Phase-aware conservative tempering on bag <= 7 (PEG): protects against cross-policy PEG overconfidence
+        eff_eps = max(self.defensive_eps, 0.35) if bag_sz <= 7 else self.defensive_eps
+        eff_scale = min(self.logit_scale, 0.50) if bag_sz <= 7 else self.logit_scale
+        eps = float(np.clip(eff_eps, 0.0, 1.0))
         n_unif = int(round(eps * N))
 
         if k_keep > 0:
             leaves = sample_multiset_dp_numpy(
                 pi_probs, f_keep, unseen, k_keep, N, eps, rng,
-                logit_scale=self.logit_scale, shuffle=(k_exch == 0),
+                logit_scale=eff_scale, shuffle=(k_exch == 0),
             )
         else:
             leaves = np.zeros((N, ALPHABET_SIZE), dtype=np.uint8)
@@ -762,7 +765,7 @@ class NeuralRackBeliefPolicy:
                 rem_u = u_i64 - leaves[idxs[0]].astype(np.int64)
                 drawn = sample_multiset_dp_numpy(
                     pi_probs, f_exch, rem_u, k_exch, len(idxs), 0.0, rng,
-                    logit_scale=self.logit_scale, shuffle=False,
+                    logit_scale=eff_scale, shuffle=False,
                 )
                 for j_g, orig_i in enumerate(idxs):
                     exch[orig_i] = drawn[j_g]
