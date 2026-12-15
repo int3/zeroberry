@@ -262,3 +262,58 @@ def test_counterfactual_27_strictly_invariant_to_hidden_opp_rack():
                 cf2 = compute_counterfactual_27(cf_vec, v2_mut, pub, sc, unseen_after)
                 np.testing.assert_array_equal(cf1, cf2)
                 assert np.any(cf1 != 0.0), "Counterfactual features should be non-trivial"
+
+                # Also verify cf_dim=6 with a real NeuralQPolicy is 100% invariant to hidden opp rack!
+                from zeroberry.models.policy import ModelConfig, NeuralQPolicy, ZeroBerryQNet
+                q_net = ZeroBerryQNet(
+                    ModelConfig(d_model=64, n_heads=4, n_layers=1, d_ff=128),
+                    bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
+                    tile_counts=ctx.tile_counts,
+                )
+                q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False)
+                cf1_q = compute_counterfactual_27(cf_vec, v1, pub, sc, unseen_after, q_policy=q_pol, cf_dim=6)
+                cf2_q = compute_counterfactual_27(cf_vec, v2_mut, pub, sc, unseen_after, q_policy=q_pol, cf_dim=6)
+                np.testing.assert_array_equal(cf1_q, cf2_q)
+                assert cf1_q.shape == (ALPHABET_SIZE, 6)
+                assert np.all(np.isfinite(cf1_q))
+
+
+def test_v2_learned_uniform_component_and_hist12():
+    """Verify v2 use_unif_component=True prepends exact f_0==0 uniform component and trains cleanly."""
+    with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
+        bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+    cfg = BeliefModelConfig(
+        d_board=64, n_board_blocks=2, d_tile=96, n_tile_layers=2, n_tile_heads=4,
+        n_mix=4, cf_dim=6, hist_len=12, use_unif_component=True,
+    )
+    net = ZeroBerryBeliefNet(cfg, bonus_types=bonus_types)
+    B = 4
+    rng = np.random.default_rng(321)
+    bt = torch.from_numpy(rng.integers(0, ALPHABET_SIZE + 1, size=(B, 225), dtype=np.uint8))
+    bb = torch.zeros((B, 225), dtype=torch.uint8)
+    lpm = torch.zeros((B, 225), dtype=torch.uint8)
+    unseen = torch.zeros((B, ALPHABET_SIZE), dtype=torch.long)
+    tgt = torch.zeros((B, ALPHABET_SIZE), dtype=torch.long)
+    ks = torch.tensor([1, 3, 5, 7], dtype=torch.long)
+    for b in range(B):
+        u_b = rng.integers(0, 4, size=(ALPHABET_SIZE,))
+        u_b[5] = 8
+        unseen[b] = torch.from_numpy(u_b)
+        pool = np.repeat(np.arange(ALPHABET_SIZE), u_b)
+        for p in rng.choice(pool, size=int(ks[b]), replace=False):
+            tgt[b, p] += 1
+    out = net(
+        bt, bb, lpm, unseen, torch.zeros((B, ALPHABET_SIZE), dtype=torch.uint8),
+        torch.randn((B, SCALAR_DIM)), torch.randn((B, 12, HIST_FEAT_DIM)), torch.randn((B, ALPHABET_SIZE, 6)),
+    )
+    assert out["pi_logits"].shape == (B, 5)
+    assert out["f_keep"].shape == (B, 5, ALPHABET_SIZE, 8)
+    # Component 0 must be identically zero (exact hypergeometric prior!)
+    assert torch.all(out["f_keep"][:, 0] == 0.0)
+    assert torch.all(out["f_exch"][:, 0] == 0.0)
+    # Force pi_0 -> 1.0 and verify exact collapse to uniform hypergeometric even with large non-zero f_{1..4}!
+    pi_only_unif = torch.tensor([[100.0, -100.0, -100.0, -100.0, -100.0]]).expand(B, 5)
+    f_wild = out["f_keep"].clone()
+    f_wild[:, 1:] = 5.0
+    lp_m, lp_u = dp_multiset_log_prob(pi_only_unif, f_wild, unseen, tgt, ks, net.log_comb_table)
+    np.testing.assert_allclose(lp_m.detach().numpy(), lp_u.detach().numpy(), rtol=1e-5, atol=1e-5)

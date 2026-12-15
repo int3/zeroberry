@@ -35,10 +35,12 @@ def _git_sha() -> str:
         return "unknown"
 
 
-def _load_dir_npz(dir_path: str | Path) -> dict[str, np.ndarray]:
-    files = sorted(Path(dir_path).glob("*.npz"))
+def _load_dirs_npz(dir_paths: list[str | Path]) -> dict[str, np.ndarray]:
+    files: list[Path] = []
+    for dp in dir_paths:
+        files.extend(sorted(Path(dp).glob("*.npz")))
     if not files:
-        raise FileNotFoundError(f"No .npz shards found in {dir_path}")
+        raise FileNotFoundError(f"No .npz shards found in {dir_paths}")
     keys = [
         "board_tiles",
         "board_is_blank",
@@ -150,14 +152,16 @@ def _eval_val(
 def main() -> int:
     p = argparse.ArgumentParser(description="Train ZeroBerry-Belief on 8xH100 DDP.")
     p.add_argument("--run-id", required=True)
-    p.add_argument("--train-dir", required=True)
+    p.add_argument("--train-dir", nargs="+", required=True)
     p.add_argument("--val-dir", required=True)
+    p.add_argument("--val-search-dir", default=None, help="Optional held-out search/PEG self-play val directory.")
     p.add_argument("--d-board", type=int, default=128)
     p.add_argument("--n-board-blocks", type=int, default=6)
     p.add_argument("--d-tile", type=int, default=192)
     p.add_argument("--n-tile-layers", type=int, default=3)
     p.add_argument("--n-tile-heads", type=int, default=6)
     p.add_argument("--n-mix", type=int, default=4)
+    p.add_argument("--use-unif-component", action="store_true", help="Include fixed exact-uniform hypergeometric prior as component 0 with learned state-dependent gate.")
     p.add_argument("--no-cf", action="store_true")
     p.add_argument("--dropout", type=float, default=0.05)
     p.add_argument("--batch-size", type=int, default=256, help="Per-GPU batch size.")
@@ -185,20 +189,24 @@ def main() -> int:
     torch.manual_seed(args.seed + rank)
     np.random.seed(args.seed + rank)
 
-    train_all = _load_dir_npz(args.train_dir)
+    train_all = _load_dirs_npz(args.train_dir)
     n_total = len(train_all["k_keep"])
-    # Shard across DDP ranks
+    # Deterministic global permutation so every DDP rank gets a balanced mix of all policies/search shards
+    shuf_rng = np.random.default_rng(args.seed)
+    gperm = shuf_rng.permutation(n_total)
     n_local = n_total // world_size
-    sl_lo = rank * n_local
-    sl_hi = sl_lo + n_local
-    train_data = {k: v[sl_lo:sl_hi] for k, v in train_all.items()}
-    del train_all
+    loc_idx = gperm[rank * n_local : (rank + 1) * n_local]
+    train_data = {k: v[loc_idx] for k, v in train_all.items()}
+    del train_all, gperm, loc_idx
 
-    val_data = _load_dir_npz(args.val_dir) if is_main else {}
+    val_data = _load_dirs_npz([args.val_dir]) if is_main else {}
+    val_search_data = _load_dirs_npz([args.val_search_dir]) if (is_main and args.val_search_dir) else {}
 
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
 
+    hist_len = int(train_data["hist"].shape[1])
+    cf_dim = int(train_data["cf_feats"].shape[2])
     mcfg = BeliefModelConfig(
         d_board=args.d_board,
         n_board_blocks=args.n_board_blocks,
@@ -207,6 +215,9 @@ def main() -> int:
         n_tile_heads=args.n_tile_heads,
         n_mix=args.n_mix,
         use_cf=not args.no_cf,
+        cf_dim=cf_dim,
+        hist_len=hist_len,
+        use_unif_component=bool(args.use_unif_component),
         dropout=args.dropout,
     )
     model = ZeroBerryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
@@ -358,6 +369,13 @@ def main() -> int:
                 dist.barrier()
             if is_main and ema_model is not None:
                 vstats = _eval_val(ema_model, val_data, device)
+                sel_metric = vstats["val_bits_keep_all"]
+                if val_search_data:
+                    vs = _eval_val(ema_model, val_search_data, device)
+                    for k, v in vs.items():
+                        vstats["search_" + k] = v
+                    sel_metric = 0.5 * vstats["val_bits_keep_all"] + 0.5 * vs["val_bits_keep_all"]
+                vstats["val_select_bits"] = sel_metric
                 vstats["step"] = step
                 vstats["epoch"] = ep
                 if metrics_f is not None:
@@ -366,14 +384,22 @@ def main() -> int:
                 if wandb_run is not None:
                     wandb_run.log(vstats, step=step)
                 print(
-                    f"[belief:{args.run_id} VAL ep={ep}] dI_all={vstats['val_bits_keep_all']:+.4f} bits "
+                    f"[belief:{args.run_id} VAL-ZS ep={ep}] dI_all={vstats['val_bits_keep_all']:+.4f} bits "
                     f"(place={vstats['val_bits_keep_place']:+.4f}, exch_keep={vstats['val_bits_keep_exch']:+.4f}, "
                     f"exch_tiles={vstats['val_bits_exch_tiles']:+.4f}) | "
                     f"bag>=35:{vstats['val_bits_bag_ge35']:+.4f} 15..34:{vstats['val_bits_bag_15_34']:+.4f} "
-                    f"8..14:{vstats['val_bits_bag_8_14']:+.4f} 1..7:{vstats['val_bits_bag_1_7']:+.4f} | "
-                    f"k1-2:{vstats['val_bits_k1_2']:+.4f} k3-4:{vstats['val_bits_k3_4']:+.4f} k5-7:{vstats['val_bits_k5_7']:+.4f}",
+                    f"8..14:{vstats['val_bits_bag_8_14']:+.4f} 1..7:{vstats['val_bits_bag_1_7']:+.4f}",
                     flush=True,
                 )
+                if val_search_data:
+                    print(
+                        f"[belief:{args.run_id} VAL-SRCH ep={ep}] dI_all={vstats['search_val_bits_keep_all']:+.4f} bits "
+                        f"(place={vstats['search_val_bits_keep_place']:+.4f}, exch_keep={vstats['search_val_bits_keep_exch']:+.4f}) | "
+                        f"bag>=35:{vstats['search_val_bits_bag_ge35']:+.4f} 15..34:{vstats['search_val_bits_bag_15_34']:+.4f} "
+                        f"8..14:{vstats['search_val_bits_bag_8_14']:+.4f} 1..7:{vstats['search_val_bits_bag_1_7']:+.4f} | "
+                        f"sel={sel_metric:+.4f}",
+                        flush=True,
+                    )
                 payload = {
                     "model_config": mcfg.to_dict(),
                     "model_state_dict": model.state_dict(),
@@ -382,8 +408,8 @@ def main() -> int:
                     "epoch": ep,
                     "val_stats": vstats,
                 }
-                if vstats["val_bits_keep_all"] > best_bits:
-                    best_bits = vstats["val_bits_keep_all"]
+                if sel_metric > best_bits:
+                    best_bits = sel_metric
                     torch.save(payload, ckpt_dir / "ckpt_best.pt")
                 if ep == args.epochs:
                     torch.save(payload, ckpt_dir / "ckpt_final.pt")

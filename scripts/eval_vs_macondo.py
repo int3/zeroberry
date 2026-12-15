@@ -280,6 +280,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                     max_bag=int(cfg.get("belief_max_bag", 86)),
                     min_bag=int(cfg.get("belief_min_bag", 1)),
                     num_threads=int(cfg["search_threads"]),
+                    q_policy=as_pol_ctx.proposal_policy,
                 )
                 prev_opp_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
             elif cfg.get("search_rack_infer", False):
@@ -389,7 +390,9 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         if belief_ctx is not None:
                             from zeroberry.models.belief import PublicHistoryTracker
 
-                            opp_hist_tracker = PublicHistoryTracker()
+                            opp_hist_tracker = PublicHistoryTracker(
+                                hist_len=int(belief_ctx.model.config.hist_len)
+                            )
 
                         while not bool(obs.game_over[0]):
                             mover = int(obs.player_on_turn[0])

@@ -35,7 +35,7 @@ import torch.nn.functional as F
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES
 from zeroberry.env import CSRMovesView, GameContext, ObsView, VecGameEnv
-from zeroberry.models.policy import encode_bonus_types
+from zeroberry.models.policy import NeuralQPolicy, encode_bonus_types
 from zeroberry.rack_infer import PublicOppMove, RackPosterior
 
 MAX_RACK_K = 7
@@ -271,14 +271,44 @@ def sample_multiset_dp_numpy(
     return out
 
 
+def _match_placement_in_csr(
+    csr: CSRMovesView,
+    lo: int,
+    hi: int,
+    public_move: PublicOppMove,
+) -> int:
+    """Return local move index matching `public_move` in `csr[lo:hi]` (or -1 if absent)."""
+    if public_move.move_type != 0 or public_move.tiles is None or public_move.tile_is_blank is None:
+        return -1
+    tlen = int(public_move.tiles_length)
+    cand = np.flatnonzero(
+        (csr.move_type[lo:hi] == 0)
+        & (csr.row[lo:hi] == public_move.row)
+        & (csr.col[lo:hi] == public_move.col)
+        & (csr.dir[lo:hi] == public_move.direction)
+        & (csr.tiles_length[lo:hi] == tlen)
+    )
+    for loc in cand:
+        g = lo + int(loc)
+        if (
+            np.array_equal(csr.tiles[g, :tlen], public_move.tiles[:tlen])
+            and np.array_equal(csr.tile_is_blank[g, :tlen], public_move.tile_is_blank[:tlen])
+        ):
+            return int(loc)
+    return -1
+
+
 def compute_counterfactual_27(
     cf_vec: VecGameEnv,
     prev_vec: VecGameEnv,
     public_move: PublicOppMove,
     actual_score: int,
     unseen_after: np.ndarray,
+    *,
+    q_policy: NeuralQPolicy | None = None,
+    cf_dim: int = CF_FEAT_DIM,
 ) -> np.ndarray:
-    """Strictly public 27-tile counterfactual movegen features on pre-move board (`[27, 4]` float32).
+    """Strictly public 27-tile counterfactual movegen features on pre-move board (`[27, cf_dim]` float32).
 
     For each tile type `c` with `unseen_after[c] > 0` when opponent made a 1..6 tile placement,
     runs exact C movegen on hypothetical rack `placed_counts + e_c` (after erasing real hidden
@@ -287,10 +317,13 @@ def compute_counterfactual_27(
       1: `extra_tiles`     = clip((max_tiles_played(placed + c) - p) / 7.0, 0.0, 1.0)
       2: `log_higher_cnt`  = log1p(count(score > actual_score)) / 5.0
       3: `missed_bingo`    = 1.0 if (p == 6 and max_tiles_played(placed + c) == 7) else 0.0
+    When `cf_dim >= 6` and `q_policy` is provided, also runs ONE batched zero-prior Q pass:
+      4: `q_wp_regret`     = clip(max_a Q_wp(placed+c, a) - Q_wp(placed+c, actual), 0.0, 1.0)
+      5: `q_sp_regret`     = clip((max_a Q_sp(placed+c, a) - Q_sp(placed+c, actual)) / 50.0, 0.0, 3.0)
 
     100% strictly zero-prior & public (never touches hidden opponent rack).
     """
-    feats = np.zeros((ALPHABET_SIZE, CF_FEAT_DIM), dtype=np.float32)
+    feats = np.zeros((ALPHABET_SIZE, int(cf_dim)), dtype=np.float32)
     if (
         public_move.move_type != 0
         or public_move.placed_counts is None
@@ -316,7 +349,7 @@ def compute_counterfactual_27(
         racks[ci] = placed
         racks[ci, ci] += 1
 
-    _, csr_cf = cf_vec.fork_set_mover_rack_csr(
+    obs_cf, csr_cf = cf_vec.fork_set_mover_rack_csr(
         prev_vec, src_idx, racks, sort_by_equity=False, sort_moves=False
     )
     offsets = csr_cf.move_offsets
@@ -342,14 +375,38 @@ def compute_counterfactual_27(
         feats[ci, 1] = float(np.clip((max_tp - p) / 7.0, 0.0, 1.0))
         feats[ci, 2] = float(math.log1p(n_higher) / 5.0)
         feats[ci, 3] = 1.0 if (p == 6 and max_tp == 7) else 0.0
+
+    if int(cf_dim) >= 6 and q_policy is not None:
+        live_envs = active_c.astype(np.int32)
+        with torch.inference_mode():
+            _, q_wp_t, q_sp_t, _, _, valid_mask = q_policy._score_csr_tensors_with_probs(
+                obs_cf, csr_cf, live_envs
+            )
+        if valid_mask is None:
+            q_wp = q_wp_t.cpu().numpy()
+            q_sp = q_sp_t.cpu().numpy()
+            for c in active_c:
+                ci = int(c)
+                lo = int(offsets[ci])
+                hi = int(offsets[ci + 1])
+                if hi <= lo:
+                    continue
+                m_loc = _match_placement_in_csr(csr_cf, lo, hi, public_move)
+                if m_loc < 0:
+                    continue
+                seg_wp = q_wp[lo:hi]
+                seg_sp = q_sp[lo:hi]
+                feats[ci, 4] = float(np.clip(float(seg_wp.max()) - float(seg_wp[m_loc]), 0.0, 1.0))
+                feats[ci, 5] = float(np.clip((float(seg_sp.max()) - float(seg_sp[m_loc])) / 50.0, 0.0, 3.0))
     return feats
 
 
 class PublicHistoryTracker:
-    """Maintains a fixed-length `[HIST_LEN, HIST_FEAT_DIM]` buffer of strictly public opp moves."""
+    """Maintains a fixed-length `[hist_len, HIST_FEAT_DIM]` buffer of strictly public opp moves."""
 
-    def __init__(self) -> None:
-        self.hist = np.zeros((HIST_LEN, HIST_FEAT_DIM), dtype=np.float32)
+    def __init__(self, hist_len: int = HIST_LEN) -> None:
+        self.hist_len = int(hist_len)
+        self.hist = np.zeros((self.hist_len, HIST_FEAT_DIM), dtype=np.float32)
 
     def reset(self) -> None:
         self.hist.fill(0.0)
@@ -416,6 +473,9 @@ class BeliefModelConfig:
     n_tile_heads: int = 6
     n_mix: int = 4
     use_cf: bool = True
+    cf_dim: int = CF_FEAT_DIM
+    hist_len: int = HIST_LEN
+    use_unif_component: bool = False
     dropout: float = 0.05
 
     def to_dict(self) -> dict[str, Any]:
@@ -474,13 +534,13 @@ class ZeroBerryBeliefNet(nn.Module):
             [_BoardResBlock(config.d_board) for _ in range(config.n_board_blocks)]
         )
 
-        # History encoder: [B, H=6, 36] -> pooled global history representation
+        # History encoder: [B, H, 36] -> pooled global history representation
         self.hist_proj = nn.Sequential(
             nn.Linear(HIST_FEAT_DIM, config.d_tile),
             nn.SiLU(),
             nn.Linear(config.d_tile, config.d_tile),
         )
-        self.hist_pos = nn.Parameter(torch.randn(1, HIST_LEN, config.d_tile) * 0.02)
+        self.hist_pos = nn.Parameter(torch.randn(1, config.hist_len, config.d_tile) * 0.02)
         hist_layer = nn.TransformerEncoderLayer(
             d_model=config.d_tile,
             nhead=config.n_tile_heads,
@@ -501,9 +561,9 @@ class ZeroBerryBeliefNet(nn.Module):
             nn.Linear(config.d_tile, config.d_tile),
         )
 
-        # 27 tile tokens: tile_id_emb(32) + unseen_cnt/frac(2) + my_rack(1) + last_placed(1) + hist_placed_sum(1) + cf(4) + glob(d_tile)
+        # 27 tile tokens: tile_id_emb(32) + unseen_cnt/frac(2) + my_rack(1) + last_placed(1) + hist_placed_sum(1) + cf(cf_dim) + glob(d_tile)
         self.tile_id_emb = nn.Embedding(ALPHABET_SIZE, 32)
-        tile_in = 32 + 5 + CF_FEAT_DIM + config.d_tile
+        tile_in = 32 + 5 + config.cf_dim + config.d_tile
         self.tile_stem = nn.Sequential(
             nn.Linear(tile_in, config.d_tile),
             nn.LayerNorm(config.d_tile),
@@ -524,8 +584,11 @@ class ZeroBerryBeliefNet(nn.Module):
         self.tile_norm = nn.LayerNorm(config.d_tile)
 
         # Output heads (zero-initialized final layers -> exact uniform hypergeometric at step 0!)
+        # When use_unif_component=True, component 0 is a fixed exact-uniform hypergeometric prior (f_0 == 0)
+        # with a learned state-dependent gate pi_0(H) trained end-to-end purely from self-play NLL!
         M = config.n_mix
-        self.pi_head = nn.Linear(config.d_tile, M)
+        M_pi = M + (1 if config.use_unif_component else 0)
+        self.pi_head = nn.Linear(config.d_tile, M_pi)
         self.keep_head = nn.Linear(config.d_tile, M * (MAX_RACK_K + 1))
         self.exch_head = nn.Linear(config.d_tile, M * (MAX_RACK_K + 1))
         self.aux_pres_head = nn.Linear(config.d_tile, 1)  # auxiliary P(L_t >= 1)
@@ -586,12 +649,18 @@ class ZeroBerryBeliefNet(nn.Module):
         tok = self.tile_norm(self.tile_enc(tok))  # [B, 27, d_tile]
 
         M = self.config.n_mix
-        pi_logits = self.pi_head(tok.mean(dim=1) + glob)  # [B, M]
+        pi_logits = self.pi_head(tok.mean(dim=1) + glob)  # [B, M or M+1]
         f_keep = self.keep_head(tok).view(B, ALPHABET_SIZE, M, MAX_RACK_K + 1).permute(0, 2, 1, 3)  # [B, M, 27, 8]
         f_exch = self.exch_head(tok).view(B, ALPHABET_SIZE, M, MAX_RACK_K + 1).permute(0, 2, 1, 3)
         # Anchor f[..., 0] == 0 so potentials are uniquely identifiable relative to count 0
         f_keep = f_keep - f_keep[..., :1]
         f_exch = f_exch - f_exch[..., :1]
+        if self.config.use_unif_component:
+            zeros_comp = torch.zeros(
+                (B, 1, ALPHABET_SIZE, MAX_RACK_K + 1), dtype=f_keep.dtype, device=f_keep.device
+            )
+            f_keep = torch.cat([zeros_comp, f_keep], dim=1)
+            f_exch = torch.cat([zeros_comp, f_exch], dim=1)
         aux_pres_logits = self.aux_pres_head(tok).squeeze(-1)  # [B, 27]
         return {
             "pi_logits": pi_logits,
@@ -617,6 +686,7 @@ class NeuralRackBeliefPolicy:
         max_bag: int = 86,
         min_bag: int = 1,
         num_threads: int = 2,
+        q_policy: NeuralQPolicy | None = None,
     ) -> None:
         self.device = torch.device(device)
         self.model = model.to(self.device).eval()
@@ -626,6 +696,7 @@ class NeuralRackBeliefPolicy:
         self.logit_scale = float(logit_scale)
         self.max_bag = int(max_bag)
         self.min_bag = int(min_bag)
+        self.q_policy = q_policy
         self._cf_vec: VecGameEnv | None = (
             VecGameEnv(ctx, batch_size=ALPHABET_SIZE, num_threads=max(1, int(num_threads)), include_diagnostics=False)
             if self.model.config.use_cf
@@ -709,10 +780,14 @@ class NeuralRackBeliefPolicy:
             last_mtype=mtype,
             last_score=last_score,
         )
+        cf_dim = int(self.model.config.cf_dim)
         if self._cf_vec is not None and prev_vec is not None and mtype == 0:
-            cf = compute_counterfactual_27(self._cf_vec, prev_vec, public_move, last_score, unseen)
+            cf = compute_counterfactual_27(
+                self._cf_vec, prev_vec, public_move, last_score, unseen,
+                q_policy=self.q_policy, cf_dim=cf_dim,
+            )
         else:
-            cf = np.zeros((ALPHABET_SIZE, CF_FEAT_DIM), dtype=np.float32)
+            cf = np.zeros((ALPHABET_SIZE, cf_dim), dtype=np.float32)
 
         with torch.inference_mode():
             t_bt = torch.from_numpy(bt[None, :]).to(self.device)
@@ -730,10 +805,10 @@ class NeuralRackBeliefPolicy:
             f_exch = out["f_exch"][0].float().cpu().numpy().astype(np.float64) if k_exch > 0 else None
 
         N = self.num_samples
-        # Phase-aware conservative tempering on bag <= 7 (PEG): protects against cross-policy PEG overconfidence
-        eff_eps = max(self.defensive_eps, 0.35) if bag_sz <= 7 else self.defensive_eps
-        eff_scale = min(self.logit_scale, 0.50) if bag_sz <= 7 else self.logit_scale
-        eps = float(np.clip(eff_eps, 0.0, 1.0))
+        # Pure uniform-across-phases policy (NO hand-tuned per-phase Macondo scalars;
+        # phase-dependent hedging is learned end-to-end via component 0 when use_unif_component=True!)
+        eps = float(np.clip(self.defensive_eps, 0.0, 1.0))
+        eff_scale = float(self.logit_scale)
         n_unif = int(round(eps * N))
 
         if k_keep > 0:
