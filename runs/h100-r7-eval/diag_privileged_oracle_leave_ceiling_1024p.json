@@ -1,0 +1,15 @@
+{
+  "diagnostic": "PRIVILEGED_ORACLE_OPP_LEAVE_CEILING",
+  "pairs": 1024,
+  "games": 2048,
+  "elapsed_sec": 3139.28,
+  "win_rate": 0.522216796875,
+  "win_rate_ci95": 0.01700007591726336,
+  "win_rate_z": 2.561454553904709,
+  "spread": 2.82080078125,
+  "spread_ci95": 2.974560190561154,
+  "spread_z": 1.8586847053200803,
+  "bag0_lead_frac": 0.5249877511024008,
+  "bag0_mean_lead": 3.2640862322390984,
+  "oracle_turns_used": 17420
+}
