@@ -577,8 +577,8 @@ def _worker_search(cfg: dict[str, Any]) -> dict[str, Any]:
                 vec.reset_paired(np.array([seed], dtype=np.uint64), np.array([0], dtype=np.int32))
                 obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
                 hist_by_p = [PublicHistoryTracker(hist_len), PublicHistoryTracker(hist_len)]
-                # Randomized suffix threshold when suffix_only=True -> packs genuine bag 1..20 search/PEG!
-                bag_switch = int(rng.integers(12, 25)) if suffix_only else 100
+                # Randomized suffix threshold when suffix_only=True -> packs genuine bag 1..29 search/PEG!
+                bag_switch = int(rng.integers(14, 30)) if suffix_only else 100
                 ply = 0
 
                 while (not bool(obs.game_over[0])) and n_written < target_samples:
