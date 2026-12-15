@@ -1,0 +1,31 @@
+{
+  "run_id": "h100-r7-belief-m4-cf",
+  "train_dir": "artifacts/selfplay_data/h100_r7_belief_train",
+  "val_dir": "artifacts/selfplay_data/h100_r7_belief_val",
+  "d_board": 128,
+  "n_board_blocks": 6,
+  "d_tile": 192,
+  "n_tile_layers": 3,
+  "n_tile_heads": 6,
+  "n_mix": 4,
+  "no_cf": false,
+  "dropout": 0.05,
+  "batch_size": 256,
+  "epochs": 16,
+  "lr": 0.0008,
+  "min_lr": 2e-05,
+  "weight_decay": 0.0001,
+  "ema_decay": 0.996,
+  "seed": 8501,
+  "takeaway": "ZeroBerry-Belief (M=4 exact DP multiset mixture + 27-tile public counterfactual movegen) trained on 1.44M diverse zero-prior Gen-10/9 self-play transitions",
+  "model_config": {
+    "d_board": 128,
+    "n_board_blocks": 6,
+    "d_tile": 192,
+    "n_tile_layers": 3,
+    "n_tile_heads": 6,
+    "n_mix": 4,
+    "use_cf": true,
+    "dropout": 0.05
+  }
+}
