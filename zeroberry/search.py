@@ -59,6 +59,7 @@ class SearchConfig:
     late_include_stick: bool = False  # force-include pass & 1-in-the-bag sticking move when 1<=bag<=late_bag_thresh
     late_diverse_peg_cands: bool = False  # force-include pass + best empty/1-stick/2-stick/1-tile moves on bag<=late_bag_thresh
     late_peg_v2: bool = False  # Fable+Astra PEG v2: per-tiles_played candidate coverage + unbiased fresh Stage-2 confirmation
+    late_peg_prop_k: int = 0  # If >0, widen Stage-1 proposal K on 1<=bag<=7 (e.g., 48) without diluting midgame
     late_halve_m2: int = 6  # finalists confirmed on fresh independent worlds in late_peg_v2
     late_worlds_r2: int = 256  # fresh confirmation worlds in late_peg_v2
     late_stage1_tau_wp: float = 0.08  # moderate Stage-1 screening shrinkage in late_peg_v2
@@ -1214,11 +1215,11 @@ class OnlineASSearchPolicy:
 
         q_exit_gap = self.cfg.q_early_exit_wp_gap if bag_sz > self.cfg.late_bag_thresh else 0.0
         peg_v2_active = self.cfg.late_peg_v2 and (1 <= bag_sz <= min(7, self.cfg.late_bag_thresh))
-        eff_prop_k = (
-            max(int(self.cfg.prop_k), 32 if bag_sz <= 2 else 24)
-            if peg_v2_active
-            else int(self.cfg.prop_k)
-        )
+        if peg_v2_active:
+            peg_floor = int(self.cfg.late_peg_prop_k) if int(self.cfg.late_peg_prop_k) > 0 else (32 if bag_sz <= 2 else 24)
+            eff_prop_k = max(int(self.cfg.prop_k), peg_floor)
+        else:
+            eff_prop_k = int(self.cfg.prop_k)
         _, cand_local_2d, cand_wp_2d, cand_sp_2d, num_cands = self.as_policy.score_top_k(
             obs,
             csr,
@@ -1316,7 +1317,7 @@ class OnlineASSearchPolicy:
             or (self.cfg.late_include_stick and (1 <= bag_sz <= min(5, self.cfg.late_bag_thresh)))
         )
         if use_peg_v2_late:
-            eff_search_m = max(int(self.cfg.late_search_m), 32)
+            eff_search_m = max(int(self.cfg.late_search_m), 40 if int(self.cfg.late_peg_prop_k) >= 40 else 32)
         elif is_late_root and (not self.cfg.late_peg_v2) and self.cfg.late_search_m > 0:
             eff_search_m = int(self.cfg.late_search_m)
         else:

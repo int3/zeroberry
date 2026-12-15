@@ -198,6 +198,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
 
         search_ctx = None
         inferrer_ctx = None
+        belief_ctx = None
         prev_opp_vec = None
         if cfg.get("use_search", False):
             if as_pol_ctx is None:
@@ -222,6 +223,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 late_include_stick=bool(cfg["search_late_include_stick"]),
                 late_diverse_peg_cands=bool(cfg["search_late_diverse_peg"]),
                 late_peg_v2=bool(cfg["search_late_peg_v2"]),
+                late_peg_prop_k=int(cfg.get("search_late_peg_prop_k", 0)),
                 late_halve_m2=int(cfg["search_late_halve_m2"]),
                 late_worlds_r2=int(cfg["search_late_worlds_r2"]),
                 late_stage1_tau_wp=float(cfg["search_late_stage1_tau_wp"]),
@@ -251,14 +253,36 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 bag2_m=int(cfg["search_bag2_m"]),
                 bag2_eg_soft_sec=float(cfg["search_bag2_eg_soft_ms"]) / 1000.0,
                 bag2_eg_hard_sec=float(cfg["search_bag2_eg_hard_ms"]) / 1000.0,
-                infer_importance_weight=bool(cfg["search_infer_iw"]),
-                infer_max_bag=int(cfg["search_infer_max_bag"]),
+                infer_importance_weight=(
+                    False if cfg.get("belief_checkpoint") else bool(cfg["search_infer_iw"])
+                ),
+                infer_max_bag=(
+                    int(cfg.get("belief_max_bag", 86))
+                    if cfg.get("belief_checkpoint")
+                    else int(cfg["search_infer_max_bag"])
+                ),
                 use_draw_cv=bool(cfg.get("search_draw_cv", False)),
                 num_threads=int(cfg["search_threads"]),
                 seed=20261212 + gpu_id * 997,
             )
             search_ctx = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol_ctx, cfg=s_cfg)
-            if cfg.get("search_rack_infer", False):
+            if cfg.get("belief_checkpoint"):
+                from zeroberry.models.belief import NeuralRackBeliefPolicy
+
+                belief_ctx = NeuralRackBeliefPolicy.from_checkpoint(
+                    cfg["belief_checkpoint"],
+                    ctx=ctx,
+                    device=device,
+                    use_bf16=use_bf16,
+                    num_samples=int(cfg.get("belief_samples", 256)),
+                    defensive_eps=float(cfg.get("belief_eps", 0.25)),
+                    logit_scale=float(cfg.get("belief_scale", 1.0)),
+                    max_bag=int(cfg.get("belief_max_bag", 86)),
+                    min_bag=int(cfg.get("belief_min_bag", 1)),
+                    num_threads=int(cfg["search_threads"]),
+                )
+                prev_opp_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
+            elif cfg.get("search_rack_infer", False):
                 from zeroberry.rack_infer import ZeroPriorRackInferrer
 
                 inferrer_ctx = ZeroPriorRackInferrer(
@@ -356,8 +380,16 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         game_bag0_lead: int | None = None
                         has_prev_opp = False
                         last_public_opp_move = None
+                        last_opp_board_before = None
+                        last_opp_score = 0
+                        last_opp_spread_before = 0
                         prev_opp_post = None
                         prev_opp_unseen = None
+                        opp_hist_tracker = None
+                        if belief_ctx is not None:
+                            from zeroberry.models.belief import PublicHistoryTracker
+
+                            opp_hist_tracker = PublicHistoryTracker()
 
                         while not bool(obs.game_over[0]):
                             mover = int(obs.player_on_turn[0])
@@ -383,6 +415,25 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                     det_s = (0x5A42A6E7 ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
                                     opp_post = None
                                     if (
+                                        belief_ctx is not None
+                                        and prev_opp_vec is not None
+                                        and has_prev_opp
+                                        and last_public_opp_move is not None
+                                        and last_opp_board_before is not None
+                                        and opp_hist_tracker is not None
+                                        and int(cfg.get("belief_min_bag", 1)) <= bag_sz_now <= int(cfg.get("belief_max_bag", 86))
+                                    ):
+                                        inf_s = (0x5241434B ^ (p_idx * 1000033) ^ (start_seat * 65537) ^ (ply * 8191)) & 0x7FFFFFFF
+                                        opp_post = belief_ctx.infer(
+                                            obs,
+                                            prev_opp_vec,
+                                            last_opp_board_before,
+                                            last_public_opp_move,
+                                            last_opp_score,
+                                            opp_hist_tracker.copy_array(),
+                                            np.random.default_rng(max(1, inf_s)),
+                                        )
+                                    elif (
                                         inferrer_ctx is not None
                                         and prev_opp_vec is not None
                                         and has_prev_opp
@@ -478,13 +529,16 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                     mac_bingos += 1
                                 if int(csr.move_type[move_idx]) == 1:
                                     mac_exchanges += 1
-                                if inferrer_ctx is not None and prev_opp_vec is not None:
+                                if (inferrer_ctx is not None or belief_ctx is not None) and prev_opp_vec is not None:
                                     from zeroberry.rack_infer import extract_public_opp_move
 
                                     prev_opp_vec.copy_slot_from(vec, 0, 0)
+                                    last_opp_board_before = board_before.copy()
                                     last_public_opp_move = extract_public_opp_move(
                                         board_before, bag_sz, csr, move_idx
                                     )
+                                    last_opp_score = int(csr.score[move_idx])
+                                    last_opp_spread_before = spread_now
                                     has_prev_opp = True
 
                             # Record public last move & turns-since-bingo before stepping
@@ -509,6 +563,23 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                 sort_by_equity=use_hasty_diag,
                             )
                             last_movegen_ms = (time.perf_counter() - t_mg0) * 1000.0
+                            if (
+                                (not is_agent)
+                                and opp_hist_tracker is not None
+                                and last_public_opp_move is not None
+                            ):
+                                mt_o = int(last_public_opp_move.move_type)
+                                opp_rs_o = int(obs.opp_rack_size[0])
+                                if mt_o == 0:
+                                    dr_o = min(int(last_public_opp_move.bag_before), int(last_public_opp_move.tiles_played))
+                                    kk_o = max(0, opp_rs_o - dr_o)
+                                elif mt_o == 1:
+                                    kk_o = max(0, 7 - int(last_public_opp_move.tiles_played))
+                                else:
+                                    kk_o = opp_rs_o
+                                opp_hist_tracker.push(
+                                    last_public_opp_move, last_opp_score, last_opp_spread_before, kk_o
+                                )
 
                         s0, s1 = vec.get_scores()
                         a_sc = int(s0[0])
@@ -526,6 +597,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                     pair_wins.append(0.5 * p_win_sum)
                     pair_spreads.append(0.5 * p_sp_sum)
         finally:
+            if belief_ctx is not None:
+                belief_ctx.close()
             if inferrer_ctx is not None:
                 inferrer_ctx.close()
             if prev_opp_vec is not None:
@@ -630,6 +703,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-late-include-stick", action="store_true", help="Force-include pass & 1-in-the-bag sticking move on late roots.")
     p.add_argument("--search-late-diverse-peg", action="store_true", help="Force-include pass + best empty/1-stick/2-stick/1-tile moves on bag<=late_bag.")
     p.add_argument("--search-late-peg-v2", action="store_true", help="Fable+Astra PEG v2: per-tiles_played coverage + unbiased fresh Stage-2 confirmation.")
+    p.add_argument("--search-late-peg-prop-k", type=int, default=0, help="If >0, widen Stage-1 proposal K on 1<=bag<=7 (e.g. 48) without diluting midgame.")
     p.add_argument("--search-late-halve-m2", type=int, default=6, help="Finalists confirmed on fresh independent worlds in PEG v2.")
     p.add_argument("--search-late-worlds-r2", type=int, default=256, help="Fresh confirmation worlds in PEG v2.")
     p.add_argument("--search-late-stage1-tau-wp", type=float, default=0.08, help="Stage-1 screening shrinkage in PEG v2.")
@@ -661,6 +735,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-infer-mix", type=float, default=0.15, help="Mixture weight on exact hypergeometric prior for rack inference.")
     p.add_argument("--search-infer-iw", action="store_true", help="Use exact importance-weighted unique worlds + Kish ESS (zero resampling collapse).")
     p.add_argument("--search-infer-max-bag", type=int, default=86, help="Only run rack inference when 1 <= bag <= max_bag.")
+    p.add_argument("--belief-checkpoint", default=None, help="Optional ZeroBerry-Belief checkpoint (exact DP multiset opponent-rack posterior).")
+    p.add_argument("--belief-eps", type=float, default=0.25, help="World-level defensive uniform mixture weight for ZeroBerry-Belief.")
+    p.add_argument("--belief-scale", type=float, default=1.0, help="Logit temperature scale for ZeroBerry-Belief.")
+    p.add_argument("--belief-samples", type=int, default=256, help="Number of sampled posterior leaves per turn for ZeroBerry-Belief.")
+    p.add_argument("--belief-min-bag", type=int, default=1, help="Minimum bag size to apply ZeroBerry-Belief.")
+    p.add_argument("--belief-max-bag", type=int, default=86, help="Maximum bag size to apply ZeroBerry-Belief.")
     p.add_argument("--search-draw-cv", action="store_true", help="Enable exact zero-mean 2-fold cross-fitted ply-0 draw-luck control variate (bag>14, uniform worlds).")
     p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
@@ -761,6 +841,7 @@ def main(argv: list[str] | None = None) -> int:
                 "search_late_include_stick": args.search_late_include_stick,
                 "search_late_diverse_peg": args.search_late_diverse_peg,
                 "search_late_peg_v2": args.search_late_peg_v2,
+                "search_late_peg_prop_k": args.search_late_peg_prop_k,
                 "search_late_halve_m2": args.search_late_halve_m2,
                 "search_late_worlds_r2": args.search_late_worlds_r2,
                 "search_late_stage1_tau_wp": args.search_late_stage1_tau_wp,
@@ -792,6 +873,12 @@ def main(argv: list[str] | None = None) -> int:
                 "search_infer_mix": args.search_infer_mix,
                 "search_infer_iw": args.search_infer_iw,
                 "search_infer_max_bag": args.search_infer_max_bag,
+                "belief_checkpoint": args.belief_checkpoint,
+                "belief_eps": args.belief_eps,
+                "belief_scale": args.belief_scale,
+                "belief_samples": args.belief_samples,
+                "belief_min_bag": args.belief_min_bag,
+                "belief_max_bag": args.belief_max_bag,
                 "search_draw_cv": args.search_draw_cv,
                 "search_threads": args.search_threads,
                 "compile": args.compile,
