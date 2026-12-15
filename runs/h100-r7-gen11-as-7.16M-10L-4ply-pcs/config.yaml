@@ -1,0 +1,26 @@
+run_id: h100-r7-gen11-as-7.16M-10L-4ply-pcs
+rung: 7
+gen: 11
+model_type: ZeroBerryASNet
+model_config:
+  d_model: 256
+  n_heads: 8
+  n_layers: 10
+  d_ff: 768
+  d_head_hidden: 384
+  dropout: 0.0
+  residual_spread: true
+  use_opp_reply_aux: true
+  use_playable_cs: true
+num_parameters: 7152517
+proposal_checkpoint: artifacts/checkpoints/h100-r7-gen11-q-1.78M-warm/ckpt_best.pt
+as_top_k: 16
+sim_samples_global: 2048000
+top_k: 16
+sim_batch_size_per_rank: 64
+global_sim_batch_size: 512
+world_size: 8
+total_steps: 24000
+lr: 0.0002
+ema_decay: 0.996
+git_sha: 370cfc2
