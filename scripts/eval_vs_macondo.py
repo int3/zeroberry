@@ -762,6 +762,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--split", choices=["val", "test"], default="val")
     p.add_argument("--pairs", type=int, default=500, help="Number of paired seeds (2 * pairs games).")
+    p.add_argument("--pair-offset", type=int, default=0, help="Starting pair index offset for disjoint VAL/TEST slices.")
     p.add_argument("--workers", type=int, default=16, help="Parallel worker processes.")
     p.add_argument("--gpus", default="0,1,2,3,4,5,6,7", help="Comma-separated GPU IDs (or '-1' for CPU).")
     p.add_argument("--compile", action="store_true", help="Enable torch.compile on ZeroBerry policy.")
@@ -806,8 +807,9 @@ def main(argv: list[str] | None = None) -> int:
         spec = _build_macondo_spec(args, triton_url)
         n_workers = min(int(args.workers), int(args.pairs))
         shards: list[list[int]] = [[] for _ in range(n_workers)]
-        for p in range(int(args.pairs)):
-            shards[p % n_workers].append(p)
+        pair_offset = int(args.pair_offset)
+        for p in range(pair_offset, pair_offset + int(args.pairs)):
+            shards[(p - pair_offset) % n_workers].append(p)
 
         worker_cfgs = []
         for w in range(n_workers):
@@ -953,6 +955,7 @@ def main(argv: list[str] | None = None) -> int:
             "git_sha": _git_sha(),
             "split": args.split,
             "base_seed": base_seed,
+            "pair_offset": int(args.pair_offset),
             "pairs": n_pairs,
             "games": n_games,
             "elapsed_sec": round(elapsed, 2),
