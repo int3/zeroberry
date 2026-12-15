@@ -273,7 +273,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                     cfg["belief_checkpoint"],
                     ctx=ctx,
                     device=device,
-                    use_bf16=use_bf16,
+                    use_bf16=device.startswith("cuda"),
                     num_samples=int(cfg.get("belief_samples", 256)),
                     defensive_eps=float(cfg.get("belief_eps", 0.25)),
                     logit_scale=float(cfg.get("belief_scale", 1.0)),
