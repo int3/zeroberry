@@ -107,6 +107,7 @@ class OnlineASSearchPolicy:
         ctx: GameContext,
         as_policy: AfterStateRerankerPolicy,
         cfg: SearchConfig,
+        leaf_as_policy: AfterStateRerankerPolicy | None = None,
     ) -> None:
         valid_modes = (
             "q_ply2",
@@ -131,11 +132,12 @@ class OnlineASSearchPolicy:
             raise ValueError(f"Unsupported stage3_leaf_mode: {cfg.stage3_leaf_mode!r}")
         self.ctx = ctx
         self.as_policy = as_policy
+        self.leaf_as_policy = leaf_as_policy
         self.q_policy = as_policy.proposal_policy
         self.cfg = cfg
         self._rng = np.random.default_rng(cfg.seed)
 
-        eff_m1 = max(cfg.search_m, cfg.late_search_m, 36 if cfg.late_peg_v2 else 1)
+        eff_m1 = max(cfg.search_m, cfg.late_search_m, 40 if cfg.late_peg_v2 else 1)
         max_slots = max(
             1,
             eff_m1 * max(1, cfg.worlds_r1),
@@ -144,8 +146,8 @@ class OnlineASSearchPolicy:
             max(1, cfg.halve_m3) * max(1, cfg.worlds_r3),
             (cfg.bag2_m * 36) if cfg.use_exact_bag2 else 1,
         )
-        # Keep sim_vec sized to exact worst-case batch (cap at 512 and chunk if larger to bound GPU VRAM)
-        self.sim_batch_size = min(max_slots, 512)
+        # Keep sim_vec sized to exact worst-case batch (cap at 1024 to eliminate partial-chunk slow path)
+        self.sim_batch_size = min(max_slots, 1024)
         self._sim_vec = VecGameEnv(
             ctx,
             batch_size=self.sim_batch_size,
@@ -489,9 +491,15 @@ class OnlineASSearchPolicy:
                         if np.any(live_c):
                             if eff_leaf_mode == "as_de_ply4":
                                 q_acts4 = self.q_policy(obs_c, csr_c, live_c)
-                                l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
-                                    obs_c, csr_c, live_c, q_acts4
-                                )
+                                if self.leaf_as_policy is not None:
+                                    or_leaf = self._sim_vec.get_opp_racks()
+                                    l4_envs, l4_wdl, l4_sp = self.leaf_as_policy.score_selected_moves(
+                                        obs_c, csr_c, live_c, q_acts4, opp_racks=or_leaf
+                                    )
+                                else:
+                                    l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
+                                        obs_c, csr_c, live_c, q_acts4
+                                    )
                                 same_side = obs_c.player_on_turn[l4_envs] == root_mover
                                 if use_spread:
                                     sp_mover = l4_sp.astype(np.float64) / 100.0
@@ -540,7 +548,7 @@ class OnlineASSearchPolicy:
                             if eff_leaf_mode == "as_sym_de_ply2":
                                 # Symmetric AS-vs-AS cross-model double-estimator:
                                 # ply-1 opp picked by primary AS (model 0), ply-2 mover picked by secondary AS (model 1 if ensemble else 0),
-                                # then leaf evaluated once on that selected move by full ensemble+TTA!
+                                # then leaf evaluated by disjoint models (excluding m2_idx, Astra A07) or V_leaf(s', my_rack, opp_rack)!
                                 m2_idx = 1 if len(self.as_policy.extra_as_models) >= 1 else 0
                                 mv2_envs, mv2_loc, _, _, mv2_nc = self.as_policy.score_top_k(
                                     obs2, csr2, live2, top_k=max(1, self.cfg.opp_as_k),
@@ -549,9 +557,16 @@ class OnlineASSearchPolicy:
                                 acts2 = np.full((S,), -1, dtype=np.int32)
                                 for row_i, env_i in enumerate(mv2_envs):
                                     acts2[int(env_i)] = int(mv2_loc[row_i, 0]) if int(mv2_nc[row_i]) > 0 else 0
-                                l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
-                                    obs2, csr2, live2, acts2
-                                )
+                                if self.leaf_as_policy is not None:
+                                    or_leaf = self._sim_vec.get_opp_racks()
+                                    l2_envs, l2_wdl, l2_sp = self.leaf_as_policy.score_selected_moves(
+                                        obs2, csr2, live2, acts2, opp_racks=or_leaf
+                                    )
+                                else:
+                                    excl = m2_idx if len(self.as_policy.extra_as_models) >= 1 else None
+                                    l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
+                                        obs2, csr2, live2, acts2, exclude_model_idx=excl
+                                    )
                                 if use_spread:
                                     wp_chunk[l2_envs] = l2_sp.astype(np.float64) / 100.0
                                 else:
@@ -561,11 +576,17 @@ class OnlineASSearchPolicy:
                             elif eff_leaf_mode in ("as_ply2_k1", "as_opp_de_ply2") or (
                                 eff_leaf_mode == "as_ply2" and self.cfg.opp_as_k == 1
                             ):
-                                # Pure double-estimator leaf: Q picks 1 ply-2 move, AS scores its single after-state
+                                # Pure double-estimator leaf: Q picks 1 ply-2 move, AS (or V_leaf) scores its single after-state
                                 q_acts2 = self.q_policy(obs2, csr2, live2)
-                                l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
-                                    obs2, csr2, live2, q_acts2
-                                )
+                                if self.leaf_as_policy is not None:
+                                    or_leaf = self._sim_vec.get_opp_racks()
+                                    l2_envs, l2_wdl, l2_sp = self.leaf_as_policy.score_selected_moves(
+                                        obs2, csr2, live2, q_acts2, opp_racks=or_leaf
+                                    )
+                                else:
+                                    l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
+                                        obs2, csr2, live2, q_acts2
+                                    )
                                 if use_spread:
                                     wp_chunk[l2_envs] = l2_sp.astype(np.float64) / 100.0
                                 else:
@@ -606,9 +627,15 @@ class OnlineASSearchPolicy:
                         live_c = live_c & (obs_c.game_over == 0)
                     if np.any(live_c):
                         q_acts4 = self.q_policy(obs_c, csr_c, live_c)
-                        l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
-                            obs_c, csr_c, live_c, q_acts4
-                        )
+                        if self.leaf_as_policy is not None:
+                            or_leaf = self._sim_vec.get_opp_racks()
+                            l4_envs, l4_wdl, l4_sp = self.leaf_as_policy.score_selected_moves(
+                                obs_c, csr_c, live_c, q_acts4, opp_racks=or_leaf
+                            )
+                        else:
+                            l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
+                                obs_c, csr_c, live_c, q_acts4
+                            )
                         same_side = obs_c.player_on_turn[l4_envs] == root_mover
                         if use_spread:
                             sp_mover = l4_sp.astype(np.float64) / 100.0
@@ -618,16 +645,18 @@ class OnlineASSearchPolicy:
                             wp_chunk[l4_envs] = np.where(same_side, wp_mover, 1.0 - wp_mover)
                 elif eff_leaf_mode == "as_ply1":
                     # Astra S2: ZeroBerry-AS evaluates opponent's top-opp_as_k replies;
-                    # opponent picks max win probability -> root leaf value = 1 - max(opp_wp)!
-                    live1_envs, _, opp_wp, _, opp_nc = self.as_policy.score_top_k(
+                    # opponent picks max value -> root leaf value = 1 - max(opp_wp) or -max(opp_sp)/100 (Astra A03)!
+                    live1_envs, _, opp_wp, opp_sp, opp_nc = self.as_policy.score_top_k(
                         obs1, csr1, live1, top_k=self.cfg.opp_as_k
                     )
-                    wp_chunk[live1_envs] = 0.5
+                    wp_chunk[live1_envs] = 0.0 if use_spread else 0.5
                     for row_i, env_i in enumerate(live1_envs):
                         nc_i = int(opp_nc[row_i])
                         if nc_i > 0:
-                            best_opp_wp = float(np.max(opp_wp[row_i, :nc_i]))
-                            wp_chunk[env_i] = 1.0 - best_opp_wp
+                            if use_spread:
+                                wp_chunk[env_i] = -float(np.max(opp_sp[row_i, :nc_i])) / 100.0
+                            else:
+                                wp_chunk[env_i] = 1.0 - float(np.max(opp_wp[row_i, :nc_i]))
                 else:
                     # Even-ply Q rollouts ("q_ply2" = 1 step, "q_ply4" = 3 steps):
                     # evaluates from root's perspective with refilled rack (preserves leave & bingos!).
@@ -746,16 +775,17 @@ class OnlineASSearchPolicy:
             term = active & (obs_cur.game_over == 1)
             live_cur = active & (obs_cur.game_over == 0)
             _term_wp(term, wp_chunk)
+            tried_eg = np.zeros((S,), dtype=bool)
 
             for _ply in range(self.cfg.late_max_plies):
                 if not np.any(live_cur):
                     break
                 acts_cur = np.full((S,), -1, dtype=np.int32)
                 need_q = live_cur.copy()
-                # Solve bag==0 worlds on ply 0 (all tile placements) and ply 1 (PASS after opp empties bag);
-                # avoid 20x repeated hard-limit timeouts on rare unprovable trees.
-                eg_m = live_cur & (obs_cur.bag_size == 0) if _ply <= 1 else np.zeros((S,), dtype=bool)
+                # Attempt 1-shot exact first_win endgame solve the first time each world reaches bag==0 (Astra A09)
+                eg_m = live_cur & (obs_cur.bag_size == 0) & (~tried_eg)
                 if np.any(eg_m):
+                    tried_eg |= eg_m
                     eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
                         env_mask=eg_m.astype(np.uint8),
                         soft_time_limit=self.cfg.bag1_eg_soft_sec,
@@ -825,8 +855,7 @@ class OnlineASSearchPolicy:
 
         exact_wp = wp_mat @ u_probs  # [M]
         # Primary: exact hypergeometric win probability; tiny tie-breaker: AS prior WP & spread
-        tie_key = exact_wp + 1e-5 * prior_wp + 1e-8 * prior_sp
-        best_m = int(np.argmax(tie_key))
+        best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
         return int(cand_locals[best_m])
 
     def _solve_bag2_exact(
@@ -1069,8 +1098,7 @@ class OnlineASSearchPolicy:
 
             np.add.at(exact_wp, all_m[start:end], all_w[start:end] * wp_chunk)
 
-        tie_key = exact_wp + 1e-5 * prior_wp + 1e-8 * prior_sp
-        best_m = int(np.argmax(tie_key))
+        best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
         return int(cand_locals[best_m])
 
     def _shrinkage_posterior_deltas(
@@ -1102,13 +1130,17 @@ class OnlineASSearchPolicy:
             else:
                 d_bar = float(diffs.mean())
             if tau2 <= 0.0:
-                post[k] = d_bar + 1e-4 * float(prior_wp[k] - prior_wp[0])
+                post[k] = d_bar
                 continue
             if deterministic_world:
                 s2 = se_floor2
-            elif w_norm is not None and ess > 1.05:
-                var_w = float(np.sum(w_norm * (diffs - d_bar) ** 2))
-                s2 = max(var_w / max(ess - 1.0, 1.0), 0.01 / max(ess, 1.0), se_floor2)
+            elif w_norm is not None:
+                if ess <= 1.05:
+                    # Collapsed ESS fallback (Astra A05): never treat 1 effective observation as R!
+                    s2 = max(0.04, se_floor2)
+                else:
+                    var_w = float(np.sum(w_norm * (diffs - d_bar) ** 2))
+                    s2 = max(var_w / max(ess - 1.0, 1.0), 0.01 / max(ess, 1.0), se_floor2)
             elif R > 1:
                 # 1/R variance floor prevents small-R zero-variance collapse on discrete 0/0.5/1 outcomes
                 s2 = max(float(diffs.var(ddof=1)) / R, 0.01 / R, se_floor2)
@@ -1141,6 +1173,12 @@ class OnlineASSearchPolicy:
 
         bag_sz = int(obs.bag_size[0])
         lead_now = int(obs.my_score[0]) - int(obs.opp_score[0])
+        # Apply infer_max_bag consistently BEFORE exact bag-1/bag-2 solvers (Astra A15)
+        eff_opp_post = (
+            opp_posterior
+            if (opp_posterior is not None and 1 <= bag_sz <= int(self.cfg.infer_max_bag))
+            else None
+        )
 
         # 1. Exact pure-rules bag==0 endgame solver (with optional close-game first_win fallback)
         if (
@@ -1275,7 +1313,7 @@ class OnlineASSearchPolicy:
             chosen = self._solve_bag1_exact(
                 parent_vec, obs, int(obs.player_on_turn[0]),
                 c_loc[keep_b1], c_wp[keep_b1], c_sp[keep_b1],
-                opp_posterior=opp_posterior,
+                opp_posterior=eff_opp_post,
             )
             if chosen != best_as_local:
                 self.flip_moves += 1
@@ -1301,7 +1339,7 @@ class OnlineASSearchPolicy:
             chosen = self._solve_bag2_exact(
                 parent_vec, obs, csr, int(obs.player_on_turn[0]),
                 c_loc[keep_b2], c_wp[keep_b2], c_sp[keep_b2],
-                opp_posterior=opp_posterior,
+                opp_posterior=eff_opp_post,
             )
             if chosen != best_as_local:
                 self.flip_moves += 1
@@ -1318,7 +1356,7 @@ class OnlineASSearchPolicy:
         )
         if use_peg_v2_late:
             eff_search_m = max(int(self.cfg.late_search_m), 40 if int(self.cfg.late_peg_prop_k) >= 40 else 32)
-        elif is_late_root and (not self.cfg.late_peg_v2) and self.cfg.late_search_m > 0:
+        elif is_late_root and self.cfg.late_search_m > 0:
             eff_search_m = int(self.cfg.late_search_m)
         else:
             eff_search_m = int(self.cfg.search_m)
@@ -1366,7 +1404,12 @@ class OnlineASSearchPolicy:
         )
         if use_peg_v2_late:
             eff_tau_s1: float | None = float(self.cfg.late_stage1_tau_wp)
-            eff_tau_s2: float | None = 0.0
+            # Honor late_prior_tau_wp on fresh Stage-2 PEG confirmation (Fable P1-3; zero Stage-1 selection bias!)
+            eff_tau_s2: float | None = (
+                max(0.0, float(self.cfg.late_prior_tau_wp))
+                if self.cfg.late_prior_tau_wp >= 0.0
+                else 0.0
+            )
         elif is_late_root and self.cfg.late_prior_tau_wp >= 0.0:
             eff_tau_s1 = float(self.cfg.late_prior_tau_wp)
             eff_tau_s2 = float(self.cfg.late_prior_tau_wp)
@@ -1381,48 +1424,54 @@ class OnlineASSearchPolicy:
             R1 = min(R1, min(64, int(self.cfg.late_worlds_cap)))
         seeds_r1 = rng.integers(1, (1 << 63) - 1, size=R1, dtype=np.uint64)
 
-        eff_opp_post = (
-            opp_posterior
-            if (opp_posterior is not None and 1 <= bag_sz <= int(self.cfg.infer_max_bag))
-            else None
-        )
-        iw_perm: np.ndarray | None = None
-        iw_cursor = 0
+        # Without-replacement permutation walk for uniform-weight neural belief draws (Fable P2-1),
+        # eliminating cross-stage double-resampling collapse while keeping Stage 1/2/3 leaves disjoint!
+        perm_pool: np.ndarray | None = None
+        perm_cursor = 0
+        perm_return_weights = False
         if (
-            self.cfg.infer_importance_weight
-            and eff_opp_post is not None
+            eff_opp_post is not None
             and eff_opp_post.weights.size > 0
             and np.all(np.isfinite(eff_opp_post.weights))
         ):
-            iw_perm = opp_rng.permutation(eff_opp_post.weights.size)
+            w_arr = eff_opp_post.weights
+            is_unif_w = float(np.max(w_arr) - np.min(w_arr)) <= 1e-12 * max(1.0, float(np.max(w_arr)))
+            if is_unif_w:
+                perm_pool = opp_rng.permutation(w_arr.size)
+                perm_return_weights = False
+            elif self.cfg.infer_importance_weight:
+                perm_pool = opp_rng.permutation(w_arr.size)
+                perm_return_weights = True
 
         def _sample_opp_for_worlds(
             n_w: int,
         ) -> tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None]:
-            nonlocal iw_cursor
+            nonlocal perm_pool, perm_cursor
             if eff_opp_post is None or bag_sz <= 0:
                 return None, None, None
             w = eff_opp_post.weights
             if w.size == 0 or not np.all(np.isfinite(w)):
                 return None, None, None
-            if iw_perm is not None:
-                # Exact importance-weighted worlds without resampling collapse!
-                n_p = int(iw_perm.size)
-                if iw_cursor + n_w <= n_p:
-                    p_idx = iw_perm[iw_cursor : iw_cursor + n_w]
-                    iw_cursor += n_w
+            if perm_pool is not None:
+                n_p = int(perm_pool.size)
+                if perm_cursor >= n_p:
+                    perm_pool = opp_rng.permutation(n_p)
+                    perm_cursor = 0
+                if perm_cursor + n_w <= n_p:
+                    p_idx = perm_pool[perm_cursor : perm_cursor + n_w].copy()
+                    perm_cursor += n_w
                 else:
-                    # Wrap cleanly if more worlds requested than particles (preserves unique coverage first)
+                    # Copy slices before rebinding perm_pool (Astra A02!)
                     idx_list = []
                     rem_w = n_w
                     while rem_w > 0:
-                        take = min(rem_w, n_p - iw_cursor)
-                        idx_list.append(iw_perm[iw_cursor : iw_cursor + take])
-                        iw_cursor += take
+                        take = min(rem_w, n_p - perm_cursor)
+                        idx_list.append(perm_pool[perm_cursor : perm_cursor + take].copy())
+                        perm_cursor += take
                         rem_w -= take
-                        if iw_cursor >= n_p:
-                            iw_perm[:] = opp_rng.permutation(n_p)
-                            iw_cursor = 0
+                        if perm_cursor >= n_p and rem_w > 0:
+                            perm_pool = opp_rng.permutation(n_p)
+                            perm_cursor = 0
                     p_idx = np.concatenate(idx_list)
                 lv_w = eff_opp_post.opp_leaves[p_idx]
                 ex_w = (
@@ -1430,7 +1479,7 @@ class OnlineASSearchPolicy:
                     if eff_opp_post.opp_exchanged is not None
                     else None
                 )
-                return lv_w, ex_w, w[p_idx].copy()
+                return lv_w, ex_w, (w[p_idx].copy() if perm_return_weights else None)
             p_idx = opp_rng.choice(w.size, size=n_w, replace=True, p=w)
             lv_w = eff_opp_post.opp_leaves[p_idx]
             ex_w = (
@@ -1465,19 +1514,30 @@ class OnlineASSearchPolicy:
             and eff_worlds_r2 > 0
             and M >= 2
         )
-        if run_stage2 and (not use_peg_v2_late) and self.cfg.adaptive_halve_z > 0.0 and R1 > 1 and M >= 2:
+        if (
+            run_stage2
+            and (not use_peg_v2_late)
+            and ((not is_late_root) or s1_allow_late_as)
+            and self.cfg.adaptive_halve_z > 0.0
+            and R1 > 1
+            and M >= 2
+        ):
             ord1 = np.argsort(-post1)
             b0, b1 = int(ord1[0]), int(ord1[1])
             d01 = wp_r1[b0] - wp_r1[b1]
+            se_fl2 = float(self.cfg.se_floor_wp) ** 2
             if w_r1 is not None and float(w_r1.sum()) > 0.0:
                 wn1 = w_r1 / float(w_r1.sum())
                 m01 = float(np.sum(wn1 * d01))
                 ess1 = float(1.0 / max(float(np.sum(wn1 * wn1)), 1e-12))
-                var01 = float(np.sum(wn1 * (d01 - m01) ** 2))
-                se01 = max(float(np.sqrt(var01 / max(ess1 - 1.0, 1.0))), float(self.cfg.se_floor_wp))
+                if ess1 <= 1.05:
+                    se01 = float(np.sqrt(max(0.04, se_fl2)))
+                else:
+                    var01 = float(np.sum(wn1 * (d01 - m01) ** 2))
+                    se01 = float(np.sqrt(max(var01 / max(ess1 - 1.0, 1.0), 0.01 / max(ess1, 1.0), se_fl2)))
             else:
                 m01 = float(d01.mean())
-                se01 = max(float(d01.std(ddof=1)) / np.sqrt(R1), float(self.cfg.se_floor_wp))
+                se01 = float(np.sqrt(max(float(d01.var(ddof=1)) / R1, 0.01 / R1, se_fl2)))
             thresh = float(self.cfg.adaptive_halve_z) * se01
             if m01 >= thresh and float(post1[b0] - post1[b1]) >= thresh:
                 run_stage2 = False
@@ -1532,15 +1592,19 @@ class OnlineASSearchPolicy:
                 ord2 = np.argsort(-post2)
                 b0, b1 = int(ord2[0]), int(ord2[1])
                 d01 = wp_eval[b0] - wp_eval[b1]
+                se_fl2 = float(self.cfg.se_floor_wp) ** 2
                 if w_eval is not None and float(w_eval.sum()) > 0.0:
                     wn2 = w_eval / float(w_eval.sum())
                     m01 = float(np.sum(wn2 * d01))
                     ess2 = float(1.0 / max(float(np.sum(wn2 * wn2)), 1e-12))
-                    var01 = float(np.sum(wn2 * (d01 - m01) ** 2))
-                    se01 = max(float(np.sqrt(var01 / max(ess2 - 1.0, 1.0))), float(self.cfg.se_floor_wp))
+                    if ess2 <= 1.05:
+                        se01 = float(np.sqrt(max(0.04, se_fl2)))
+                    else:
+                        var01 = float(np.sum(wn2 * (d01 - m01) ** 2))
+                        se01 = float(np.sqrt(max(var01 / max(ess2 - 1.0, 1.0), 0.01 / max(ess2, 1.0), se_fl2)))
                 else:
                     m01 = float(d01.mean())
-                    se01 = max(float(d01.std(ddof=1)) / np.sqrt(R_cur), float(self.cfg.se_floor_wp))
+                    se01 = float(np.sqrt(max(float(d01.var(ddof=1)) / R_cur, 0.01 / R_cur, se_fl2)))
                 thresh = float(self.cfg.adaptive_halve_z) * se01
                 if m01 >= thresh and float(post2[b0] - post2[b1]) >= thresh:
                     run_stage3 = False
@@ -1573,13 +1637,13 @@ class OnlineASSearchPolicy:
                 post3 = self._shrinkage_posterior_deltas(
                     c_val_m[final_idx], wp_eval3, tau_override=eff_tau_s2, world_weights=w_eval3
                 )
-                win_sub3 = int(np.argmax(post3))
+                win_sub3 = int(np.lexsort((-c_val_m[final_idx], -np.round(post3, 12)))[0])
                 chosen = int(c_loc_m[final_idx[win_sub3]])
             else:
-                win_sub = int(np.argmax(post2))
+                win_sub = int(np.lexsort((-c_val_m[sub_idx], -np.round(post2, 12)))[0])
                 chosen = int(c_loc_m[sub_idx[win_sub]])
         else:
-            win_idx = int(np.argmax(post1))
+            win_idx = int(np.lexsort((-c_val_m, -np.round(post1, 12)))[0])
             chosen = int(c_loc_m[win_idx])
 
         if chosen != best_as_local:

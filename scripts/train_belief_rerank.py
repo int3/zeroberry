@@ -317,9 +317,8 @@ def _eval_split(
         for i in range(0, N, batch_size):
             j = min(N, i + batch_size)
             x = torch.from_numpy(feats[i:j].astype(np.float32)).to(device)
-            # Compute set context strictly from the K i.i.d. proposal negatives (matches test-time!)
+            # Symmetric all-candidate context (matches exact InfoNCE bound & test-time inference; Fable P1-4)
             w_ctx = torch.ones((j - i, Kp1), dtype=torch.float32, device=device)
-            w_ctx[:, 0] = 0.0
             g = model(x, set_weights=w_ctx)  # [B, 1+K]
             g0 = g[:, 0]
             g_neg = g[:, 1:]
@@ -497,7 +496,6 @@ def main() -> int:
                 x = torch.from_numpy(tr_feats[idx].astype(np.float32)).to(device)
                 B, Kp1, _ = x.shape
                 w_ctx = torch.ones((B, Kp1), dtype=torch.float32, device=device)
-                w_ctx[:, 0] = 0.0
                 g = model(x, set_weights=w_ctx)  # [B, 1+K]
                 targets = torch.zeros((B,), dtype=torch.long, device=device)
                 loss = F.cross_entropy(g, targets)

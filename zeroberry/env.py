@@ -1138,6 +1138,29 @@ class VecGameEnv:
         )
         return self._scores0.copy(), self._scores1.copy()
 
+    def get_opp_racks(self) -> np.ndarray:
+        """Return opponent rack tile counts `[B, 27]` uint8 for every slot.
+
+        Intended ONLY for simulated search worlds (where opponent racks are drawn
+        strictly from public belief/bag) and offline self-play training targets.
+        NEVER pass real-game opponent racks to any live root policy!
+        """
+        out = np.zeros((self.batch_size, ALPHABET_SIZE), dtype=np.uint8)
+        check_status(
+            self._lib.mrl_vec_get_opp_racks(self.handle, u8_ptr(out)),
+            "mrl_vec_get_opp_racks",
+        )
+        return out
+
+    def load_cgp(self, cgp: str, *, slot: int = 0, turn_number: int = 0) -> None:
+        """Load a CGP position string into `slot` of this VecGameEnv."""
+        check_status(
+            self._lib.mrl_vec_load_cgp(
+                self.handle, int(slot), cgp.encode("utf-8"), int(turn_number)
+            ),
+            "mrl_vec_load_cgp",
+        )
+
     def solve_endgame(
         self,
         env_mask: np.ndarray | None = None,

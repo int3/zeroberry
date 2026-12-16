@@ -477,6 +477,7 @@ class BeliefModelConfig:
     hist_len: int = HIST_LEN
     use_unif_component: bool = False
     dropout: float = 0.05
+    head_init_std: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -595,9 +596,14 @@ class ZeroBerryBeliefNet(nn.Module):
 
         nn.init.zeros_(self.pi_head.weight)
         nn.init.zeros_(self.pi_head.bias)
-        nn.init.zeros_(self.keep_head.weight)
+        if config.head_init_std > 0.0:
+            # Small random init breaks symmetry across M learned mixture components (Astra A01)
+            nn.init.normal_(self.keep_head.weight, mean=0.0, std=float(config.head_init_std))
+            nn.init.normal_(self.exch_head.weight, mean=0.0, std=float(config.head_init_std))
+        else:
+            nn.init.zeros_(self.keep_head.weight)
+            nn.init.zeros_(self.exch_head.weight)
         nn.init.zeros_(self.keep_head.bias)
-        nn.init.zeros_(self.exch_head.weight)
         nn.init.zeros_(self.exch_head.bias)
 
     def forward(
@@ -725,6 +731,8 @@ class NeuralRackBeliefPolicy:
         *,
         device: str | torch.device = "cuda",
         rerank_ckpt: str | Path | None = None,
+        observer_q_ckpt: str | Path | None = None,
+        compile_observer: bool = False,
         **kwargs: Any,
     ) -> NeuralRackBeliefPolicy:
         payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
@@ -734,10 +742,30 @@ class NeuralRackBeliefPolicy:
         sd = payload.get("ema_state_dict") or payload["model_state_dict"]
         model.load_state_dict(sd, strict=True)
         rerank_model = None
+        auto_obs_q: str | Path | None = observer_q_ckpt
         if rerank_ckpt is not None:
             from zeroberry.models.belief_rerank import load_belief_rerank_model
 
+            rr_payload = torch.load(str(rerank_ckpt), map_location="cpu", weights_only=False)
+            if auto_obs_q is None and rr_payload.get("observer_q_ckpt"):
+                auto_obs_q = rr_payload["observer_q_ckpt"]
             rerank_model = load_belief_rerank_model(rerank_ckpt, device=device)
+        if auto_obs_q is None and payload.get("observer_q_ckpt"):
+            auto_obs_q = payload["observer_q_ckpt"]
+        if auto_obs_q is not None:
+            from zeroberry.models.policy import NeuralQPolicy
+
+            obs_q_path = Path(auto_obs_q)
+            if not obs_q_path.exists():
+                raise FileNotFoundError(f"Belief observer_q_ckpt not found: {obs_q_path}")
+            kwargs["q_policy"] = NeuralQPolicy.from_checkpoint(
+                obs_q_path,
+                ctx=ctx,
+                device=device,
+                use_bf16=bool(kwargs.get("use_bf16", str(device).startswith("cuda"))),
+                rank_mode="wp",
+                compile_model=compile_observer,
+            )
         return cls(model, ctx, device=device, rerank_model=rerank_model, **kwargs)
 
     def close(self) -> None:

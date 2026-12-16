@@ -550,3 +550,88 @@ def test_as_de_ply4_and_crossfit_draw_cv():
             assert float(adj.var(axis=1).mean()) < float(vals.var(axis=1).mean())
         as_pol.close()
 
+
+def test_vleaf_zero_init_equivalence_and_hidden_state_invariance():
+    """Verify V_leaf(use_opp_rack=True):
+    1) Zero-init warm-start from blind ZeroBerryASNet gives bit-identical output even with opp_racks.
+    2) With large non-zero opp_rack weights, OnlineASSearchPolicy remains 100% invariant to
+       mutating the REAL hidden opponent rack & bag order on parent_vec!
+    """
+    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet, AfterStateRerankerPolicy
+    from zeroberry.models.qnet import encode_bonus_types
+
+    with GameContext() as ctx:
+        as_pol = _make_tiny_as_policy(ctx)
+        bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+        cfg_d = as_pol.as_model.config.to_dict()
+        cfg_d["use_opp_rack"] = True
+        vleaf_net = ZeroBerryASNet(
+            config=AfterstateModelConfig.from_dict(cfg_d),
+            bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
+        )
+        vleaf_net.load_state_dict(as_pol.as_model.state_dict(), strict=False)
+        vleaf_pol = AfterStateRerankerPolicy(
+            ctx, as_pol.proposal_policy, vleaf_net, top_k=6, num_threads=1,
+            device="cpu", use_bf16=False, rank_mode="wp", tie_tol=0.0, seed=0,
+        )
+
+        with VecGameEnv(ctx, batch_size=1, num_threads=1) as vec_a, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec_b:
+            vec_a.reset_paired(np.array([100_077], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs_a, csr_a = vec_a.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            live1 = np.array([True], dtype=np.bool_)
+            acts = np.array([0], dtype=np.int32)
+            opp_r = vec_a.get_opp_racks()
+            _, wdl_blind, sp_blind = as_pol.score_selected_moves(obs_a, csr_a, live1, acts)
+            _, wdl_vleaf0, sp_vleaf0 = vleaf_pol.score_selected_moves(obs_a, csr_a, live1, acts, opp_racks=opp_r)
+            assert np.allclose(wdl_blind, wdl_vleaf0, atol=1e-6)
+            assert np.allclose(sp_blind, sp_vleaf0, atol=1e-5)
+
+            # Now give V_leaf large non-zero opp_rack weights!
+            torch.manual_seed(99)
+            with torch.no_grad():
+                vleaf_net.opp_rack_pcs_proj.weight.normal_(0.0, 0.25)
+                vleaf_net.opp_rack_tile_proj.weight.normal_(0.0, 0.25)
+                vleaf_net.opp_pool_proj.weight.normal_(0.0, 0.25)
+
+            # Verify V_leaf DOES depend on opp_racks when given different simulated opp_racks
+            opp_r_alt = np.zeros_like(opp_r)
+            opp_r_alt[0, 0] = 2
+            opp_r_alt[0, 19] = 5
+            _, wdl_r1, sp_r1 = vleaf_pol.score_selected_moves(obs_a, csr_a, live1, acts, opp_racks=opp_r)
+            _, wdl_r2, sp_r2 = vleaf_pol.score_selected_moves(obs_a, csr_a, live1, acts, opp_racks=opp_r_alt)
+            assert not np.allclose(sp_r1, sp_r2, atol=1e-3)
+
+            # Build vec_b with IDENTICAL public state & my_rack, but DIFFERENT real hidden opp_rack + bag order!
+            vec_b.copy_slot_from(vec_a, 0, 0)
+            # Fork with a different world_seed on a pass/dummy? Easier: load_cgp with exact same board/my_rack/scores,
+            # different opp_rack drawn from unseen!
+            my_r = obs_a.my_rack[0]
+            un = obs_a.unseen_counts[0].copy()
+            r0_str = "".join(("?" if t == 0 else chr(ord("A") + t - 1)) * int(my_r[t]) for t in range(27))
+            # Pick a different 7-tile opp rack from unseen
+            opp_b_tiles = []
+            for t in range(26, -1, -1):
+                for _ in range(int(un[t])):
+                    if len(opp_b_tiles) < 7:
+                        opp_b_tiles.append("?" if t == 0 else chr(ord("A") + t - 1))
+            r1_str = "".join(opp_b_tiles)
+            cgp_b = f"15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 {r0_str}/{r1_str} 0/0 0"
+            vec_b.load_cgp(cgp_b, slot=0, turn_number=0)
+            obs_b, csr_b = vec_b.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            assert np.array_equal(obs_a.my_rack[0], obs_b.my_rack[0])
+            assert np.array_equal(obs_a.unseen_counts[0], obs_b.unseen_counts[0])
+            assert not np.array_equal(vec_a.get_opp_racks()[0], vec_b.get_opp_racks()[0])
+
+            cfg_s = SearchConfig(
+                prop_k=6, search_m=4, worlds_r1=8, halve_m2=2, worlds_r2=8,
+                stage1_leaf_mode="as_ply2_k1", leaf_mode="as_ply2_k1",
+                early_exit_wp_gap=0.9, prune_wp_gap=0.9, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg_s, leaf_as_policy=vleaf_pol) as search:
+                mv_a = search.choose_move(vec_a, obs_a, csr_a, det_seed=4242)
+                mv_b = search.choose_move(vec_b, obs_b, csr_b, det_seed=4242)
+                assert mv_a == mv_b
+        vleaf_pol.close()
+        as_pol.close()
+
+

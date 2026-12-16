@@ -426,6 +426,13 @@ def load_lib(path: Path | str | None = None) -> ctypes.CDLL:
         lib.mrl_vec_solve_endgame.restype = c_int
 
     # Paired match
+    if hasattr(lib, "mrl_vec_get_opp_racks"):
+        lib.mrl_vec_get_opp_racks.argtypes = [c_void_p, p_u8]
+        lib.mrl_vec_get_opp_racks.restype = c_int
+    if hasattr(lib, "mrl_vec_load_cgp"):
+        lib.mrl_vec_load_cgp.argtypes = [c_void_p, c_int, c_char_p, c_int]
+        lib.mrl_vec_load_cgp.restype = c_int
+
     lib.mrl_run_paired_match.argtypes = [
         c_void_p,
         c_int32,

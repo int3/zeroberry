@@ -137,8 +137,8 @@ def _build_macondo_spec(args: argparse.Namespace, triton_url: str) -> MacondoBot
     raise ValueError(f"Unknown --macondo-bot: {bot!r}")
 
 
-def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Run assigned paired seeds on one GPU + one persistent `macondo-zig` client."""
+def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.Queue | None = None) -> dict[str, Any]:
+    """Run assigned paired seeds (or pull dynamically from task_q) on one GPU + one persistent `macondo-zig` client."""
     gpu_id = int(cfg["gpu_id"])
     os.environ["OMP_NUM_THREADS"] = "1"
     os.environ["MKL_NUM_THREADS"] = "1"
@@ -210,6 +210,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
             )
 
         search_ctx = None
+        leaf_as_ctx = None
         inferrer_ctx = None
         belief_ctx = None
         prev_opp_vec = None
@@ -217,6 +218,24 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
             if as_pol_ctx is None:
                 raise ValueError("--search requires --as-checkpoint")
             from zeroberry.search import OnlineASSearchPolicy, SearchConfig
+
+            if cfg.get("leaf_as_checkpoint"):
+                from zeroberry.models.afterstate import AfterStateRerankerPolicy
+
+                leaf_as_ctx = AfterStateRerankerPolicy.from_checkpoints(
+                    ctx=ctx,
+                    proposal_ckpt=agent_str,
+                    as_ckpt=str(cfg["leaf_as_checkpoint"]),
+                    extra_as_ckpts=cfg.get("leaf_as_extra_checkpoints") or None,
+                    top_k=int(cfg["as_top_k"]),
+                    device=device,
+                    use_bf16=True,
+                    rank_mode=str(cfg["rank_mode"]),
+                    hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
+                    tta_transpose=bool(cfg.get("tta_transpose", False)),
+                    compile_models=bool(cfg["compile"]),
+                    num_threads=2,
+                )
 
             s_cfg = SearchConfig(
                 prop_k=int(cfg["as_top_k"]),
@@ -278,7 +297,9 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 num_threads=int(cfg["search_threads"]),
                 seed=20261212 + gpu_id * 997,
             )
-            search_ctx = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol_ctx, cfg=s_cfg)
+            search_ctx = OnlineASSearchPolicy(
+                ctx=ctx, as_policy=as_pol_ctx, cfg=s_cfg, leaf_as_policy=leaf_as_ctx
+            )
             if cfg.get("belief_checkpoint"):
                 from zeroberry.models.belief import NeuralRackBeliefPolicy
 
@@ -287,9 +308,11 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                     ctx=ctx,
                     device=device,
                     rerank_ckpt=cfg.get("belief_rerank_checkpoint"),
+                    observer_q_ckpt=cfg.get("belief_observer_q"),
+                    compile_observer=bool(cfg["compile"]),
                     rerank_scale=float(cfg.get("belief_rerank_scale", 1.0)),
                     use_bf16=device.startswith("cuda"),
-                    num_samples=int(cfg.get("belief_samples", 256)),
+                    num_samples=int(cfg.get("belief_samples", 1024)),
                     defensive_eps=float(cfg.get("belief_eps", 0.25)),
                     logit_scale=float(cfg.get("belief_scale", 1.0)),
                     max_bag=int(cfg.get("belief_max_bag", 86)),
@@ -315,7 +338,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                 prev_opp_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
 
         spec = MacondoBotSpec(**cfg["macondo_spec"])
-        pair_indices: list[int] = cfg["pair_indices"]
+        pair_indices: list[int] = list(cfg.get("pair_indices") or [])
         base_seed = int(cfg["base_seed"])
 
         # Per-pair accumulators (each pair has game0: agent=seat0, game1: agent=seat1)
@@ -371,10 +394,23 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         import torch
                         torch.cuda.synchronize(device)
 
-                for p_idx in pair_indices:
+                def _next_pair():
+                    if task_q is not None:
+                        while True:
+                            v = task_q.get()
+                            if v is None:
+                                break
+                            yield int(v)
+                    else:
+                        for v in pair_indices:
+                            yield int(v)
+
+                for p_idx in _next_pair():
                     seed = base_seed + p_idx
                     p_win_sum = 0.0
                     p_sp_sum = 0.0
+                    p_game_wins = []
+                    p_game_sps = []
 
                     # Player 0 is always Agent (ZeroBerry), Player 1 is always Macondo.
                     # start_seat=0 -> Agent goes first; start_seat=1 -> Macondo goes first (same bag/racks swapped).
@@ -612,9 +648,23 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                             bag0_wins.append(w)
                         p_win_sum += w
                         p_sp_sum += float(sp)
+                        p_game_wins.append(w)
+                        p_game_sps.append(float(sp))
 
                     pair_wins.append(0.5 * p_win_sum)
                     pair_spreads.append(0.5 * p_sp_sum)
+                    if res_q is not None:
+                        res_q.put(
+                            {
+                                "kind": "pair",
+                                "pair_idx": int(p_idx),
+                                "seed": int(seed),
+                                "pair_win": 0.5 * p_win_sum,
+                                "pair_spread": 0.5 * p_sp_sum,
+                                "game_wins": p_game_wins,
+                                "game_spreads": p_game_sps,
+                            }
+                        )
                 mac_diag = dict(mac.diag)
         finally:
             if belief_ctx is not None:
@@ -626,10 +676,13 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
             if search_ctx is not None:
                 eg_hits += search_ctx.eg_solved_moves
                 search_ctx.close()
+            if leaf_as_ctx is not None:
+                leaf_as_ctx.close()
             if as_pol_ctx is not None:
                 as_pol_ctx.close()
 
-    return {
+    worker_res = {
+        "kind": "worker_done",
         "pair_wins": pair_wins,
         "pair_spreads": pair_spreads,
         "agent_scores": agent_scores,
@@ -650,6 +703,18 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
         "bag0_wins": bag0_wins,
         "mac_diag": mac_diag,
     }
+    if res_q is not None:
+        res_q.put(worker_res)
+    return worker_res
+
+
+def _worker_entry(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None:
+    try:
+        _worker_main(cfg, task_q, res_q)
+    except BaseException:
+        import traceback
+        res_q.put({"kind": "error", "error": traceback.format_exc()})
+        raise
 
 
 def _start_triton_server(
@@ -758,12 +823,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-infer-max-bag", type=int, default=86, help="Only run rack inference when 1 <= bag <= max_bag.")
     p.add_argument("--belief-checkpoint", default=None, help="Optional ZeroBerry-Belief checkpoint (exact DP multiset opponent-rack posterior).")
     p.add_argument("--belief-rerank-checkpoint", default=None, help="Optional ZeroBerry-Belief v3 set-level full-rack residual energy checkpoint.")
+    p.add_argument("--belief-observer-q", default=None, help="Optional decoupled observer Q checkpoint for ZeroBerry-Belief features (Fable P1-1).")
     p.add_argument("--belief-rerank-scale", type=float, default=1.0, help="Temperature scale for Belief v3 residual energy logits.")
-    p.add_argument("--belief-eps", type=float, default=0.25, help="World-level defensive uniform mixture weight for ZeroBerry-Belief.")
+    p.add_argument("--belief-eps", type=float, default=0.15, help="World-level defensive uniform mixture weight for ZeroBerry-Belief.")
     p.add_argument("--belief-scale", type=float, default=1.0, help="Logit temperature scale for ZeroBerry-Belief.")
-    p.add_argument("--belief-samples", type=int, default=256, help="Number of sampled posterior leaves per turn for ZeroBerry-Belief.")
+    p.add_argument("--belief-samples", type=int, default=1024, help="Number of sampled posterior leaves per turn for ZeroBerry-Belief.")
     p.add_argument("--belief-min-bag", type=int, default=1, help="Minimum bag size to apply ZeroBerry-Belief.")
     p.add_argument("--belief-max-bag", type=int, default=86, help="Maximum bag size to apply ZeroBerry-Belief.")
+    p.add_argument("--leaf-as-checkpoint", default=None, help="Optional opponent-rack-aware V_leaf(s', my_rack, opp_rack) checkpoint used ONLY at simulated search leaves.")
+    p.add_argument("--leaf-as-extra-checkpoints", nargs="*", default=None, help="Optional extra V_leaf checkpoints for leaf ensembling.")
     p.add_argument("--search-draw-cv", action="store_true", help="Enable exact zero-mean 2-fold cross-fitted ply-0 draw-luck control variate (bag>14, uniform worlds).")
     p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
@@ -912,27 +980,97 @@ def main(argv: list[str] | None = None) -> int:
                 "search_infer_max_bag": args.search_infer_max_bag,
                 "belief_checkpoint": args.belief_checkpoint,
                 "belief_rerank_checkpoint": args.belief_rerank_checkpoint,
+                "belief_observer_q": args.belief_observer_q,
                 "belief_rerank_scale": args.belief_rerank_scale,
                 "belief_eps": args.belief_eps,
                 "belief_scale": args.belief_scale,
                 "belief_samples": args.belief_samples,
                 "belief_min_bag": args.belief_min_bag,
                 "belief_max_bag": args.belief_max_bag,
+                "leaf_as_checkpoint": args.leaf_as_checkpoint,
+                "leaf_as_extra_checkpoints": list(args.leaf_as_extra_checkpoints or []),
                 "search_draw_cv": args.search_draw_cv,
                 "search_threads": args.search_threads,
                 "compile": args.compile,
                 "macondo_spec": spec.__dict__,
                 "macondo_dir": args.macondo_dir,
                 "base_seed": base_seed,
-                "pair_indices": shards[w],
+                "pair_indices": [],
             })
 
         t0 = time.perf_counter()
         ctx_mp = mp.get_context("spawn")
-        with ctx_mp.Pool(processes=n_workers) as pool:
-            results = []
-            for r in pool.imap_unordered(_worker_main, worker_cfgs):
-                results.append(r)
+        task_q: mp.Queue = ctx_mp.Queue()
+        res_q: mp.Queue = ctx_mp.Queue()
+        for p_idx in range(pair_offset, pair_offset + int(args.pairs)):
+            task_q.put(p_idx)
+        for _ in range(n_workers):
+            task_q.put(None)
+
+        sidecar_f = None
+        if args.out:
+            out_p_sc = Path(args.out)
+            out_p_sc.parent.mkdir(parents=True, exist_ok=True)
+            sidecar_f = out_p_sc.with_suffix(".pairs.jsonl").open("w", encoding="utf-8")
+
+        procs = []
+        for w in range(n_workers):
+            pr = ctx_mp.Process(target=_worker_entry, args=(worker_cfgs[w], task_q, res_q))
+            pr.start()
+            procs.append(pr)
+
+        results = []
+        pairs_done = 0
+        workers_done = 0
+        import queue as _queue
+
+        failed = False
+        try:
+            while workers_done < n_workers:
+                try:
+                    msg = res_q.get(timeout=5.0)
+                except _queue.Empty:
+                    dead = [pr for pr in procs if (not pr.is_alive()) and (pr.exitcode not in (0, None))]
+                    if dead:
+                        raise RuntimeError(f"Worker process died unexpectedly (exitcode={dead[0].exitcode})")
+                    continue
+                if msg.get("kind") == "error":
+                    raise RuntimeError(f"Worker crashed:\n{msg['error']}")
+                if msg.get("kind") == "pair":
+                    pairs_done += 1
+                    if sidecar_f is not None:
+                        sidecar_f.write(
+                            json.dumps(
+                                {
+                                    "pair_idx": msg["pair_idx"],
+                                    "seed": msg["seed"],
+                                    "pair_win": msg["pair_win"],
+                                    "pair_spread": msg["pair_spread"],
+                                    "game_wins": msg["game_wins"],
+                                    "game_spreads": msg["game_spreads"],
+                                }
+                            )
+                            + "\n"
+                        )
+                        if pairs_done % 32 == 0:
+                            sidecar_f.flush()
+                else:
+                    workers_done += 1
+                    results.append(msg)
+        except BaseException:
+            failed = True
+            for pr in procs:
+                if pr.is_alive():
+                    pr.terminate()
+            raise
+        finally:
+            for pr in procs:
+                pr.join(timeout=5.0 if failed else None)
+                if pr.is_alive():
+                    pr.kill()
+                    pr.join()
+            if sidecar_f is not None:
+                sidecar_f.close()
         elapsed = time.perf_counter() - t0
 
         pair_wins = np.concatenate([np.asarray(r["pair_wins"], dtype=np.float64) for r in results])
@@ -1040,8 +1178,12 @@ def main(argv: list[str] | None = None) -> int:
             "as_top_k": args.as_top_k if args.as_checkpoint else 0,
             "belief_checkpoint": args.belief_checkpoint,
             "belief_rerank_checkpoint": args.belief_rerank_checkpoint,
+            "belief_observer_q": args.belief_observer_q,
+            "leaf_as_checkpoint": args.leaf_as_checkpoint,
             "belief_eps": args.belief_eps if args.belief_checkpoint else None,
             "belief_scale": args.belief_scale if args.belief_checkpoint else None,
+            "belief_samples": args.belief_samples if args.belief_checkpoint else None,
+            "cli_args": vars(args),
             "macondo_bot": args.macondo_bot,
             "macondo_spec": spec.__dict__,
             "win_rate": wr,

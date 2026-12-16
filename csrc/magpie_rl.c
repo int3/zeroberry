@@ -26,6 +26,7 @@
 #include "ent/thread_control.h"
 #include "ent/transposition_table.h"
 #include "ent/xoshiro.h"
+#include "impl/cgp.h"
 #include "impl/endgame.h"
 #include "impl/gameplay.h"
 #include "impl/move_gen.h"
@@ -2697,6 +2698,51 @@ int mrl_vec_get_scores(const MRLVecEnv *vec, int32_t *out_score0,
     }
   }
   return MRL_OK;
+}
+
+int mrl_vec_get_opp_racks(const MRLVecEnv *vec, uint8_t *out_opp_racks) {
+  if (!vec || !out_opp_racks) {
+    return MRL_ERR_INVALID_ARG;
+  }
+  for (int b = 0; b < vec->batch_size; b++) {
+    const Game *game = vec->games[b].game;
+    const int cur = game_get_player_on_turn_index(game);
+    const int opp = 1 - cur;
+    const Rack *opp_rack = player_get_rack(game_get_player(game, opp));
+    uint8_t *dst = out_opp_racks + (size_t)b * (size_t)MRL_ALPHABET_SIZE;
+    for (int ml = 0; ml < MRL_ALPHABET_SIZE; ml++) {
+      dst[ml] = (uint8_t)rack_get_letter(opp_rack, (MachineLetter)ml);
+    }
+  }
+  return MRL_OK;
+}
+
+int mrl_vec_load_cgp(MRLVecEnv *vec, int slot, const char *cgp,
+                     int turn_number) {
+  if (!vec || !cgp || slot < 0 || slot >= vec->batch_size || turn_number < 0) {
+    return MRL_ERR_INVALID_ARG;
+  }
+  int lock_rc = vec_acquire(vec);
+  if (lock_rc != MRL_OK) {
+    return lock_rc;
+  }
+  MRLGame *g = &vec->games[slot];
+  ErrorStack *es = error_stack_create();
+  if (!es) {
+    vec_release(vec);
+    return MRL_ERR_INTERNAL;
+  }
+  game_load_cgp(g->game, cgp, es);
+  int rc = error_stack_is_empty(es) ? MRL_OK : MRL_ERR_INVALID_ARG;
+  error_stack_destroy(es);
+  g->last_gen_valid = 0;
+  move_list_reset(g->ml);
+  clear_leave_tracking(g);
+  if (rc == MRL_OK) {
+    g->turn_number = turn_number;
+  }
+  vec_release(vec);
+  return rc;
 }
 
 /* -------- Pure-rules exact bag==0 endgame solver (zero-prior) -------- */

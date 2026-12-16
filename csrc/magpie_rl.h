@@ -430,6 +430,11 @@ int mrl_afterstate_pool_compute(
 
 /* -------- Pure-C multi-threaded paired-seed match runner -------- */
 
+int mrl_vec_get_opp_racks(const MRLVecEnv *vec, uint8_t *out_opp_racks);
+
+int mrl_vec_load_cgp(MRLVecEnv *vec, int slot, const char *cgp,
+                     int turn_number);
+
 int mrl_run_paired_match(const MRLContext *ctx, int32_t policy0,
                          int32_t policy1, const uint64_t *seeds,
                          int64_t num_pairs, int32_t num_threads,

@@ -45,6 +45,7 @@ class AfterstateModelConfig:
     residual_spread: bool = True
     use_opp_reply_aux: bool = True
     use_playable_cs: bool = False
+    use_opp_rack: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -122,6 +123,18 @@ class ZeroBerryASNet(nn.Module):
         self.playable_cs_proj: nn.Linear | None = (
             nn.Linear(66, d, bias=False) if c.use_playable_cs else None
         )
+        # Optional world-conditioned simulated-leaf opponent-rack branch (used ONLY at simulated
+        # search leaves where opp_rack is drawn from public belief/bag, NEVER on real games at root!).
+        # All projections zero-init for bit-identical warm-start from blind ZeroBerry-AS.
+        self.opp_rack_pcs_proj: nn.Linear | None = (
+            nn.Linear(58, d, bias=False) if c.use_opp_rack else None
+        )
+        self.opp_rack_tile_proj: nn.Linear | None = (
+            nn.Linear(5, d, bias=False) if c.use_opp_rack else None
+        )
+        self.opp_pool_proj: nn.Linear | None = (
+            nn.Linear(d, c.d_head_hidden, bias=False) if c.use_opp_rack else None
+        )
 
         # 3) Retained leave + unseen tile-type tokens (27)
         self.tile_token_emb = nn.Parameter(torch.randn(1, ALPHABET_SIZE, d) * 0.02)
@@ -162,6 +175,12 @@ class ZeroBerryASNet(nn.Module):
             nn.init.constant_(self.opp_reply_score_head.bias, 0.64)
         if self.playable_cs_proj is not None:
             nn.init.zeros_(self.playable_cs_proj.weight)
+        if self.opp_rack_pcs_proj is not None:
+            nn.init.zeros_(self.opp_rack_pcs_proj.weight)
+        if self.opp_rack_tile_proj is not None:
+            nn.init.zeros_(self.opp_rack_tile_proj.weight)
+        if self.opp_pool_proj is not None:
+            nn.init.zeros_(self.opp_pool_proj.weight)
 
     @property
     def num_parameters(self) -> int:
@@ -182,6 +201,7 @@ class ZeroBerryASNet(nn.Module):
         move_score: torch.Tensor,       # [N] int16/int32/float
         tiles_played: torch.Tensor,     # [N] uint8/float
         is_bingo: torch.Tensor,         # [N] uint8/float
+        opp_rack: torch.Tensor | None = None,  # [N, 27] uint8/float (ONLY when use_opp_rack=True)
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Return `(wdl_logits [N, 3], spread_pred [N] (norm /100), opp_reply_pred [N] (norm /50) or None)`."""
         n = board_tiles.shape[0]
@@ -324,6 +344,28 @@ class ZeroBerryASNet(nn.Module):
             )  # [N, 225, 66]
             board_tok = board_tok + self.playable_cs_proj(pcs_feats)
 
+        opp_f: torch.Tensor | None = None
+        if self.opp_rack_pcs_proj is not None and opp_rack is not None:
+            opp_f = opp_rack.reshape(n, ALPHABET_SIZE).to(dtype)
+            empty_sq = (bt == 0).to(dtype).view(n, BOARD_SQUARES, 1, 1)
+            cs_letters = cs_bits[:, :, :, 1:] * empty_sq
+            cs_any = (cs_letters.sum(dim=-1) > 0.5).to(dtype)
+            tile_sc_26 = self.tile_scores_norm[1:].to(dtype).view(1, 1, 1, 26)
+
+            or_has_bl = (opp_f[:, 0:1] > 0.5).to(dtype)
+            or_let_av = (opp_f[:, 1:] > 0.5).to(dtype)
+            or_av_26 = torch.maximum(or_let_av, or_has_bl).view(n, 1, 1, 26)
+            or_play_cs = (cs_letters * or_av_26).reshape(n, BOARD_SQUARES, 52)
+            or_fit_cnt = (
+                (cs_letters * opp_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
+                + cs_any * opp_f[:, 0].view(n, 1, 1)
+            )
+            or_fit_frac = or_fit_cnt / opp_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
+            or_has_fit = (or_fit_cnt > 0.5).to(dtype)
+            or_max_sc = (cs_letters * or_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+            or_pcs = torch.cat([or_play_cs, or_fit_frac, or_has_fit, or_max_sc], dim=-1)  # [N, 225, 58]
+            board_tok = board_tok + self.opp_rack_pcs_proj(or_pcs)
+
         # 3) Leave + unseen tile-type tokens [N, 27, d]
         init_c = self.tile_init_counts.to(dtype).unsqueeze(0).expand(n, -1)
         t_score = self.tile_scores_norm.to(dtype).unsqueeze(0).expand(n, -1)
@@ -340,6 +382,20 @@ class ZeroBerryASNet(nn.Module):
             dim=-1,
         )  # [N, 27, 7]
         tile_tok = self.tile_token_emb.expand(n, -1, -1) + self.tile_stat_proj(tile_stats)
+        if self.opp_rack_tile_proj is not None and opp_f is not None:
+            bag_rem = (unseen_f - opp_f).clamp(min=0.0)
+            has_or = (opp_f.sum(dim=-1, keepdim=True) > 0.5).to(dtype).expand(n, ALPHABET_SIZE)
+            or_tile_stats = torch.stack(
+                [
+                    opp_f / 7.0,
+                    (opp_f > 0).to(dtype),
+                    (opp_f >= 2).to(dtype),
+                    bag_rem / init_c.clamp(min=1.0),
+                    has_or,
+                ],
+                dim=-1,
+            )  # [N, 27, 5]
+            tile_tok = tile_tok + self.opp_rack_tile_proj(or_tile_stats)
 
         x = torch.cat([cls_tok, board_tok, tile_tok], dim=1)  # [N, 253, d]
         for blk in self.blocks:
@@ -359,7 +415,12 @@ class ZeroBerryASNet(nn.Module):
         np_pool = torch.bmm(np_mask.unsqueeze(1), sq_out).squeeze(1) / np_denom  # [N, d]
 
         h = torch.cat([cls_out, leave_pool, np_pool], dim=-1)
-        h = F.gelu(self.head_ln1(self.head_fc1(h)))
+        h_fc1 = self.head_fc1(h)
+        if self.opp_pool_proj is not None and opp_f is not None:
+            opp_denom = opp_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
+            opp_pool = torch.bmm(opp_f.unsqueeze(1), tile_out).squeeze(1) / opp_denom
+            h_fc1 = h_fc1 + self.opp_pool_proj(opp_pool)
+        h = F.gelu(self.head_ln1(h_fc1))
         h = F.gelu(self.head_ln2(self.head_fc2(h)))
         h32 = h.float()
 
@@ -399,7 +460,7 @@ class AfterStateRerankerPolicy:
         tta_transpose: bool = False,
         tie_tol: float = 1e-6,
         seed: int = 0,
-        as_batch_size: int = 256,
+        as_batch_size: int = 1024,
         compile_as: bool = False,
         extra_as_models: list[ZeroBerryASNet] | None = None,
     ) -> None:
@@ -450,31 +511,50 @@ class AfterStateRerankerPolicy:
         *,
         fast_single: bool = False,
         model_idx: int | None = None,
+        exclude_model_idx: int | None = None,
+        opp_rack_t: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Run primary + optional ensemble AS models (and optional TTA transpose), returning `(probs, sp_norm)`.
 
         When `fast_single=True`, evaluates ONLY the primary AS model (or `model_idx` if provided) without TTA.
+        When `exclude_model_idx` is set (and ensemble has >1 model), excludes that model for clean double-estimation.
         """
         all_fwds = [self._as_forward, *self._extra_as_forwards]
+        all_models = [self.as_model, *self.extra_as_models]
         if model_idx is not None and 0 <= int(model_idx) < len(all_fwds):
-            fwds = [all_fwds[int(model_idx)]]
+            idxs = [int(model_idx)]
             use_tta = False
         elif fast_single:
-            fwds = [self._as_forward]
+            idxs = [0]
             use_tta = False
+        elif (
+            exclude_model_idx is not None
+            and len(all_fwds) > 1
+            and 0 <= int(exclude_model_idx) < len(all_fwds)
+        ):
+            idxs = [i for i in range(len(all_fwds)) if i != int(exclude_model_idx)]
+            use_tta = self.tta_transpose
         else:
-            fwds = all_fwds
+            idxs = list(range(len(all_fwds)))
             use_tta = self.tta_transpose
         probs_acc: torch.Tensor | None = None
         sp_acc: torch.Tensor | None = None
         n_views = 0
-        for fwd in fwds:
+        for idx_m in idxs:
+            fwd = all_fwds[idx_m]
+            needs_or = bool(all_models[idx_m].config.use_opp_rack)
             with torch.amp.autocast(
                 device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
             ):
-                w_log, sp_norm, _ = fwd(
-                    bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
-                )
+                if needs_or and opp_rack_t is not None:
+                    w_log, sp_norm, _ = fwd(
+                        bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                        opp_rack_t,
+                    )
+                else:
+                    w_log, sp_norm, _ = fwd(
+                        bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                    )
             p = torch.softmax(w_log.float(), dim=-1)
             s = sp_norm.float()
             probs_acc = p if probs_acc is None else (probs_acc + p)
@@ -485,21 +565,39 @@ class AfterStateRerankerPolicy:
                 with torch.amp.autocast(
                     device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
                 ):
-                    w_log_t, sp_norm_t, _ = fwd(
-                        bt_t[:, perm],
-                        bb_t[:, perm],
-                        cs_t[:, perm].flip(-1),
-                        csc_t[:, perm].flip(-1),
-                        anc_t[:, perm].flip(-1),
-                        np_t[:, perm],
-                        lv_t,
-                        un_t,
-                        sc_t,
-                        mt_t,
-                        ms_t,
-                        tp_t,
-                        bg_t,
-                    )
+                    if needs_or and opp_rack_t is not None:
+                        w_log_t, sp_norm_t, _ = fwd(
+                            bt_t[:, perm],
+                            bb_t[:, perm],
+                            cs_t[:, perm].flip(-1),
+                            csc_t[:, perm].flip(-1),
+                            anc_t[:, perm].flip(-1),
+                            np_t[:, perm],
+                            lv_t,
+                            un_t,
+                            sc_t,
+                            mt_t,
+                            ms_t,
+                            tp_t,
+                            bg_t,
+                            opp_rack_t,
+                        )
+                    else:
+                        w_log_t, sp_norm_t, _ = fwd(
+                            bt_t[:, perm],
+                            bb_t[:, perm],
+                            cs_t[:, perm].flip(-1),
+                            csc_t[:, perm].flip(-1),
+                            anc_t[:, perm].flip(-1),
+                            np_t[:, perm],
+                            lv_t,
+                            un_t,
+                            sc_t,
+                            mt_t,
+                            ms_t,
+                            tp_t,
+                            bg_t,
+                        )
                 probs_acc = probs_acc + torch.softmax(w_log_t.float(), dim=-1)
                 sp_acc = sp_acc + sp_norm_t.float()
                 n_views += 1
@@ -835,6 +933,8 @@ class AfterStateRerankerPolicy:
         *,
         fast_single: bool = False,
         model_idx: int | None = None,
+        exclude_model_idx: int | None = None,
+        opp_racks: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Score one already-selected local move per live env with `ZeroBerryASNet`.
 
@@ -915,11 +1015,14 @@ class AfterStateRerankerPolicy:
             ms_t = _t(ms_arr[s:e])
             tp_t = _t(tp_arr[s:e])
             bg_t = _t(bg_arr[s:e])
+            or_t = _t(opp_racks[live_envs[s:e]]) if opp_racks is not None else None
 
             probs, sp_f = self._eval_as_batch(
                 bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
                 fast_single=fast_single,
                 model_idx=model_idx,
+                exclude_model_idx=exclude_model_idx,
+                opp_rack_t=or_t,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()

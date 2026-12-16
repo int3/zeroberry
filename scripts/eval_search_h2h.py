@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Fast paired-seed head-to-head evaluator for two ZeroBerry search/policy configs.
 
-Supports:
-  - Full-game paired evaluation (`start_seat=0` A first, `start_seat=1` B first)
-  - Optional `--peg-prefix-bag K` shared-prefix PEG benchmark: plays opening/midgame
-    identically with a fast shared `ZeroBerry-AS` policy until `bag <= K`, then switches
-    to Agent A vs Agent B for the paired pre-endgame + endgame finish (4x faster & much
-    lower variance for isolating bag 1..7 PEG improvements!).
+Features:
+  - Dynamic single-pair work queue (zero static-shard stragglers; models loaded once per worker)
+  - Incremental per-pair JSONL sidecar (`<out>.pairs.jsonl`) for crash-safety & paired diffs
+  - Shared mirrored search/belief seeds `(base_seed + pair_idx, ply)` for lower H2H variance
+  - Strict VAL/TEST split-range validation
+  - Supports `Belief v2/v3` (with decoupled `belief_observer_q_ckpt`) and `V_leaf` (`leaf_as_checkpoint`)
+  - Optional `--peg-prefix-bag K` shared-prefix PEG benchmark
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import multiprocessing as mp
@@ -24,6 +26,11 @@ import numpy as np
 
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.eval import TEST_SEED, VAL_SEED
+
+
+def _derived_seed(tag: str, abs_seed: int, ply: int) -> int:
+    h = hashlib.blake2b(f"{tag}:{abs_seed}:{ply}".encode(), digest_size=4).digest()
+    return max(1, int.from_bytes(h, "little") & 0x7FFFFFFF)
 
 
 def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int, side_tag: int):
@@ -45,8 +52,26 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
         compile_models=bool(spec.get("compile", False)),
         num_threads=2,
     )
+    leaf_as_pol = None
+    if spec.get("leaf_as_checkpoint"):
+        leaf_as_pol = AfterStateRerankerPolicy.from_checkpoints(
+            ctx=ctx,
+            proposal_ckpt=str(spec["agent"]),
+            as_ckpt=str(spec["leaf_as_checkpoint"]),
+            extra_as_ckpts=list(spec.get("leaf_as_extra_checkpoints") or []) or None,
+            top_k=int(spec.get("as_top_k", 24)),
+            device=device,
+            use_bf16=True,
+            rank_mode=str(spec.get("rank_mode", "wp")),
+            hybrid_bag_threshold=int(spec.get("hybrid_bag_threshold", 21)),
+            tta_transpose=bool(spec.get("leaf_tta_transpose", spec.get("tta_transpose", False))),
+            compile_models=bool(spec.get("compile", False)),
+            num_threads=2,
+        )
+
     search_pol = None
     inferrer = None
+    belief_pol = None
     prev_vec = None
     if bool(spec.get("use_search", True)):
         s_cfg = SearchConfig(
@@ -67,6 +92,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             late_include_stick=bool(spec.get("search_late_include_stick", False)),
             late_diverse_peg_cands=bool(spec.get("search_late_diverse_peg", False)),
             late_peg_v2=bool(spec.get("search_late_peg_v2", False)),
+            late_peg_prop_k=int(spec.get("search_late_peg_prop_k", 0)),
             late_halve_m2=int(spec.get("search_late_halve_m2", 6)),
             late_worlds_r2=int(spec.get("search_late_worlds_r2", 256)),
             late_stage1_tau_wp=float(spec.get("search_late_stage1_tau_wp", 0.08)),
@@ -96,14 +122,43 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             bag2_m=int(spec.get("search_bag2_m", 14)),
             bag2_eg_soft_sec=float(spec.get("search_bag2_eg_soft_ms", 50.0)) / 1000.0,
             bag2_eg_hard_sec=float(spec.get("search_bag2_eg_hard_ms", 150.0)) / 1000.0,
-            infer_importance_weight=bool(spec.get("search_infer_iw", False)),
-            infer_max_bag=int(spec.get("search_infer_max_bag", 86)),
+            infer_importance_weight=(
+                False if spec.get("belief_checkpoint") else bool(spec.get("search_infer_iw", False))
+            ),
+            infer_max_bag=(
+                int(spec.get("belief_max_bag", 86))
+                if spec.get("belief_checkpoint")
+                else int(spec.get("search_infer_max_bag", 86))
+            ),
             use_draw_cv=bool(spec.get("search_draw_cv", False)),
             num_threads=int(spec.get("search_threads", 2)),
             seed=20261212 + gpu_id * 997 + side_tag * 7919,
         )
-        search_pol = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol, cfg=s_cfg)
-        if bool(spec.get("search_rack_infer", False)):
+        search_pol = OnlineASSearchPolicy(
+            ctx=ctx, as_policy=as_pol, cfg=s_cfg, leaf_as_policy=leaf_as_pol
+        )
+        if spec.get("belief_checkpoint"):
+            from zeroberry.models.belief import NeuralRackBeliefPolicy
+
+            belief_pol = NeuralRackBeliefPolicy.from_checkpoint(
+                str(spec["belief_checkpoint"]),
+                ctx=ctx,
+                device=device,
+                rerank_ckpt=spec.get("belief_rerank_checkpoint"),
+                observer_q_ckpt=spec.get("belief_observer_q_ckpt"),
+                compile_observer=bool(spec.get("compile", False)),
+                rerank_scale=float(spec.get("belief_rerank_scale", 1.0)),
+                use_bf16=device.startswith("cuda"),
+                num_samples=int(spec.get("belief_samples", 1024)),
+                defensive_eps=float(spec.get("belief_eps", 0.15)),
+                logit_scale=float(spec.get("belief_scale", 1.0)),
+                max_bag=int(spec.get("belief_max_bag", 86)),
+                min_bag=int(spec.get("belief_min_bag", 1)),
+                num_threads=int(spec.get("search_threads", 2)),
+                q_policy=as_pol.proposal_policy,
+            )
+            prev_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
+        elif bool(spec.get("search_rack_infer", False)):
             inferrer = ZeroPriorRackInferrer(
                 ctx=ctx,
                 q_policy=as_pol.proposal_policy,
@@ -116,10 +171,10 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
                 num_threads=int(spec.get("search_threads", 2)),
             )
             prev_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
-    return as_pol, search_pol, inferrer, prev_vec
+    return as_pol, leaf_as_pol, search_pol, inferrer, belief_pol, prev_vec
 
 
-def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
+def _worker_loop(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None:
     import torch
     from zeroberry.rack_infer import extract_public_opp_move
 
@@ -133,31 +188,34 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
         torch.cuda.set_device(gpu_id)
 
     peg_prefix_bag = int(cfg["peg_prefix_bag"])
-    pair_indices: list[int] = cfg["pair_indices"]
     base_seed = int(cfg["base_seed"])
 
-    with GameContext() as ctx:
-        a_as, a_srch, a_inf, a_prev = _build_side(ctx, cfg["a_spec"], device, gpu_id, 0)
-        b_as, b_srch, b_inf, b_prev = _build_side(ctx, cfg["b_spec"], device, gpu_id, 1)
+    try:
+      with GameContext() as ctx:
+        a_as, a_lf, a_srch, a_inf, a_bel, a_prev = _build_side(ctx, cfg["a_spec"], device, gpu_id, 0)
+        b_as, b_lf, b_srch, b_inf, b_bel, b_prev = _build_side(ctx, cfg["b_spec"], device, gpu_id, 1)
         sides_as = [a_as, b_as]
+        sides_lf = [a_lf, b_lf]
         sides_srch = [a_srch, b_srch]
         sides_inf = [a_inf, b_inf]
+        sides_bel = [a_bel, b_bel]
         sides_prev = [a_prev, b_prev]
         live1 = np.array([True], dtype=np.bool_)
 
-        pair_wins: list[float] = []
-        pair_spreads: list[float] = []
-        a_lat_ms: list[float] = []
-        b_lat_ms: list[float] = []
-        bag0_leads: list[int] = []
-        bag0_wins: list[float] = []
-
         try:
             with VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as vec:
-                for p_idx in pair_indices:
-                    seed = base_seed + p_idx
-                    p_win_sum = 0.0
-                    p_sp_sum = 0.0
+                while True:
+                    p_idx = task_q.get()
+                    if p_idx is None:
+                        break
+                    seed = base_seed + int(p_idx)
+                    game_wins = []
+                    game_spreads = []
+                    a_lat_p: list[float] = []
+                    b_lat_p: list[float] = []
+                    bag0_l_p: list[int] = []
+                    bag0_w_p: list[float] = []
+
                     for start_seat in (0, 1):
                         vec.reset_paired(
                             np.array([seed], dtype=np.uint64),
@@ -169,8 +227,19 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                         game_bag0_lead: int | None = None
                         has_prev = [False, False]
                         last_pub = [None, None]
+                        last_board = [None, None]
+                        last_score = [0, 0]
+                        last_spread = [0, 0]
                         prev_post = [None, None]
                         prev_unseen = [None, None]
+                        hist_trackers = [None, None]
+                        for s_i in (0, 1):
+                            if sides_bel[s_i] is not None:
+                                from zeroberry.models.belief import PublicHistoryTracker
+
+                                hist_trackers[s_i] = PublicHistoryTracker(
+                                    hist_len=int(sides_bel[s_i].model.config.hist_len)
+                                )
 
                         while not bool(obs.game_over[0]):
                             mover = int(obs.player_on_turn[0])  # 0 = Agent A, 1 = Agent B
@@ -184,40 +253,50 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
 
                             lo = int(csr.move_offsets[0])
                             board_before = obs.board_tiles[0].copy()
+                            spread_before = int(obs.my_score[0]) - int(obs.opp_score[0])
                             in_prefix = peg_prefix_bag > 0 and bag_sz > peg_prefix_bag
 
                             t0 = time.perf_counter()
                             if in_prefix:
-                                # Shared fast AS opening/midgame prefix (identical for both sides!)
                                 acts = a_as(obs, csr, live1)
                                 move_local = int(acts[0])
                             elif sides_srch[mover] is not None:
-                                det_s = (
-                                    (0x5A42A6E7 if mover == 0 else 0x5A42B7F8)
-                                    ^ (p_idx * 1000033)
-                                    ^ (start_seat * 65537)
-                                    ^ (ply * 8191)
-                                ) & 0x7FFFFFFF
+                                # Shared mirrored seed across start_seat/mover for variance reduction (Fable Eff #2)
+                                det_s = _derived_seed("h2h_search", seed, ply)
                                 opp_post = None
                                 if (
+                                    sides_bel[mover] is not None
+                                    and sides_prev[mover] is not None
+                                    and has_prev[mover]
+                                    and last_pub[mover] is not None
+                                    and last_board[mover] is not None
+                                    and hist_trackers[mover] is not None
+                                    and int(sides_bel[mover].min_bag) <= bag_sz <= int(sides_bel[mover].max_bag)
+                                ):
+                                    inf_s = _derived_seed("h2h_belief", seed, ply)
+                                    opp_post = sides_bel[mover].infer(
+                                        obs,
+                                        sides_prev[mover],
+                                        last_board[mover],
+                                        last_pub[mover],
+                                        last_score[mover],
+                                        hist_trackers[mover].copy_array(),
+                                        np.random.default_rng(inf_s),
+                                    )
+                                elif (
                                     sides_inf[mover] is not None
                                     and sides_prev[mover] is not None
                                     and has_prev[mover]
                                     and last_pub[mover] is not None
                                     and 1 <= bag_sz <= int(sides_srch[mover].cfg.infer_max_bag)
                                 ):
-                                    inf_s = (
-                                        (0x5241434B if mover == 0 else 0x5241434C)
-                                        ^ (p_idx * 1000033)
-                                        ^ (start_seat * 65537)
-                                        ^ (ply * 8191)
-                                    ) & 0x7FFFFFFF
+                                    inf_s = _derived_seed("h2h_infer", seed, ply)
                                     opp_post = sides_inf[mover].infer(
                                         sides_prev[mover],
                                         last_pub[mover],
                                         obs.unseen_counts[0],
                                         bag_sz,
-                                        np.random.default_rng(max(1, inf_s)),
+                                        np.random.default_rng(inf_s),
                                         prev_posterior=prev_post[mover],
                                         prev_unseen=prev_unseen[mover],
                                     )
@@ -226,7 +305,7 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                         obs.unseen_counts[0].copy() if opp_post is not None else None
                                     )
                                 move_local = sides_srch[mover].choose_move(
-                                    vec, obs, csr, det_seed=max(1, det_s), opp_posterior=opp_post
+                                    vec, obs, csr, det_seed=det_s, opp_posterior=opp_post
                                 )
                                 has_prev[mover] = False
                                 last_pub[mover] = None
@@ -237,21 +316,23 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
 
                             if not in_prefix:
                                 if mover == 0:
-                                    a_lat_ms.append(dt_ms)
+                                    a_lat_p.append(dt_ms)
                                 else:
-                                    b_lat_ms.append(dt_ms)
+                                    b_lat_p.append(dt_ms)
 
                             move_idx = lo + move_local
                             if int(csr.move_type[move_idx]) == 1:
                                 prev_post[mover] = None
                                 prev_unseen[mover] = None
 
-                            # Snapshot pre-move state for the OTHER player's rack inferrer
-                            if sides_inf[opp] is not None and sides_prev[opp] is not None:
+                            if (sides_inf[opp] is not None or sides_bel[opp] is not None) and sides_prev[opp] is not None:
                                 sides_prev[opp].copy_slot_from(vec, 0, 0)
+                                last_board[opp] = board_before.copy()
                                 last_pub[opp] = extract_public_opp_move(
                                     board_before, bag_sz, csr, move_idx
                                 )
+                                last_score[opp] = int(csr.score[move_idx])
+                                last_spread[opp] = spread_before
                                 has_prev[opp] = True
 
                             obs, csr = vec.step_obs_gen_csr(
@@ -259,32 +340,52 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                                 sort_moves=False,
                                 sort_by_equity=False,
                             )
+                            if hist_trackers[opp] is not None and last_pub[opp] is not None:
+                                mt_o = int(last_pub[opp].move_type)
+                                opp_rs_o = int(obs.opp_rack_size[0])
+                                if mt_o == 0:
+                                    dr_o = min(int(last_pub[opp].bag_before), int(last_pub[opp].tiles_played))
+                                    kk_o = max(0, opp_rs_o - dr_o)
+                                elif mt_o == 1:
+                                    kk_o = max(0, 7 - int(last_pub[opp].tiles_played))
+                                else:
+                                    kk_o = opp_rs_o
+                                hist_trackers[opp].push(
+                                    last_pub[opp], last_score[opp], last_spread[opp], kk_o
+                                )
                             ply += 1
 
                         s0, s1 = vec.get_scores()
                         sp = int(s0[0]) - int(s1[0])
                         w = 1.0 if sp > 0 else (0.5 if sp == 0 else 0.0)
                         if game_bag0_lead is not None:
-                            bag0_leads.append(game_bag0_lead)
-                            bag0_wins.append(w)
-                        p_win_sum += w
-                        p_sp_sum += float(sp)
+                            bag0_l_p.append(game_bag0_lead)
+                            bag0_w_p.append(w)
+                        game_wins.append(w)
+                        game_spreads.append(float(sp))
 
-                    pair_wins.append(0.5 * p_win_sum)
-                    pair_spreads.append(0.5 * p_sp_sum)
+                    res_q.put(
+                        {
+                            "pair_idx": int(p_idx),
+                            "seed": int(seed),
+                            "pair_win": 0.5 * sum(game_wins),
+                            "pair_spread": 0.5 * sum(game_spreads),
+                            "game_wins": game_wins,
+                            "game_spreads": game_spreads,
+                            "a_lat_ms": a_lat_p,
+                            "b_lat_ms": b_lat_p,
+                            "bag0_leads": bag0_l_p,
+                            "bag0_wins": bag0_w_p,
+                        }
+                    )
         finally:
-            for x in (*sides_inf, *sides_prev, *sides_srch, *sides_as):
+            for x in (*sides_bel, *sides_inf, *sides_prev, *sides_srch, *sides_lf, *sides_as):
                 if x is not None:
                     x.close()
-
-    return {
-        "pair_wins": pair_wins,
-        "pair_spreads": pair_spreads,
-        "a_lat_ms": a_lat_ms,
-        "b_lat_ms": b_lat_ms,
-        "bag0_leads": bag0_leads,
-        "bag0_wins": bag0_wins,
-    }
+    except BaseException as exc:
+        import traceback
+        res_q.put({"kind": "error", "error": traceback.format_exc()})
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -292,6 +393,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--a-json", required=True, help="JSON string or path to JSON config for Agent A (challenger).")
     p.add_argument("--b-json", required=True, help="JSON string or path to JSON config for Agent B (baseline).")
     p.add_argument("--split", choices=["val", "test"], default="val")
+    p.add_argument("--pair-offset", type=int, default=0)
     p.add_argument("--pairs", type=int, default=1024)
     p.add_argument("--workers", type=int, default=48)
     p.add_argument("--gpus", default="0,1,2,3,4,5,6,7")
@@ -299,7 +401,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default=None)
     args = p.parse_args(argv)
 
+    # Strict split-range validation (Astra A13)
+    if args.pairs <= 0:
+        p.error("--pairs must be > 0")
+    if args.pair_offset < 0:
+        p.error("--pair-offset must be >= 0")
+    base_seed = TEST_SEED if args.split == "test" else VAL_SEED
+    if args.split == "test" and (base_seed + args.pair_offset + args.pairs > VAL_SEED):
+        p.error("TEST split seed range would collide with VAL_SEED!")
+    if args.split == "val" and (base_seed + args.pair_offset + args.pairs > 1_000_000):
+        p.error("VAL split seed range would collide with TRAIN seeds (>= 1_000_000)!")
+
     def _load_spec(s: str) -> dict[str, Any]:
+        if s.lstrip().startswith("{"):
+            return json.loads(s)
         pth = Path(s)
         if pth.exists():
             return json.loads(pth.read_text())
@@ -307,38 +422,102 @@ def main(argv: list[str] | None = None) -> int:
 
     a_spec = _load_spec(args.a_json)
     b_spec = _load_spec(args.b_json)
-    base_seed = TEST_SEED if args.split == "test" else VAL_SEED
     gpu_ids = [int(x.strip()) for x in args.gpus.split(",") if x.strip()]
+    if not gpu_ids:
+        p.error("--gpus must be non-empty")
 
     n_workers = min(int(args.workers), int(args.pairs))
-    shards: list[list[int]] = [[] for _ in range(n_workers)]
-    for i in range(int(args.pairs)):
-        shards[i % n_workers].append(i)
+    ctx_mp = mp.get_context("spawn")
+    task_q: mp.Queue = ctx_mp.Queue()
+    res_q: mp.Queue = ctx_mp.Queue()
 
-    cfgs = [
-        {
+    for i in range(int(args.pairs)):
+        task_q.put(int(args.pair_offset) + i)
+    for _ in range(n_workers):
+        task_q.put(None)
+
+    sidecar_f = None
+    if args.out:
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        sidecar_p = out_p.with_suffix(".pairs.jsonl")
+        sidecar_f = sidecar_p.open("w", encoding="utf-8")
+
+    t0 = time.perf_counter()
+    procs = []
+    for w in range(n_workers):
+        w_cfg = {
             "gpu_id": gpu_ids[w % len(gpu_ids)],
             "a_spec": a_spec,
             "b_spec": b_spec,
             "base_seed": base_seed,
-            "pair_indices": shards[w],
             "peg_prefix_bag": int(args.peg_prefix_bag),
         }
-        for w in range(n_workers)
-    ]
+        pr = ctx_mp.Process(target=_worker_loop, args=(w_cfg, task_q, res_q))
+        pr.start()
+        procs.append(pr)
 
-    t0 = time.perf_counter()
-    ctx_mp = mp.get_context("spawn")
-    with ctx_mp.Pool(processes=n_workers) as pool:
-        res = pool.map(_worker_main, cfgs)
+    pair_wins_list: list[float] = []
+    pair_spreads_list: list[float] = []
+    a_lat_list: list[float] = []
+    b_lat_list: list[float] = []
+    b0_l_list: list[float] = []
+    b0_w_list: list[float] = []
+    import queue as _queue
+
+    failed = False
+    try:
+        done_i = 0
+        while done_i < int(args.pairs):
+            try:
+                r = res_q.get(timeout=5.0)
+            except _queue.Empty:
+                dead = [pr for pr in procs if (not pr.is_alive()) and (pr.exitcode not in (0, None))]
+                if dead:
+                    raise RuntimeError(f"Worker process died unexpectedly (exitcode={dead[0].exitcode})")
+                continue
+            if r.get("kind") == "error":
+                raise RuntimeError(f"Worker crashed:\n{r['error']}")
+            done_i += 1
+            pair_wins_list.append(float(r["pair_win"]))
+            pair_spreads_list.append(float(r["pair_spread"]))
+            a_lat_list.extend(r["a_lat_ms"])
+            b_lat_list.extend(r["b_lat_ms"])
+            b0_l_list.extend(r["bag0_leads"])
+            b0_w_list.extend(r["bag0_wins"])
+            if sidecar_f is not None:
+                rec = {
+                    "pair_idx": r["pair_idx"],
+                    "seed": r["seed"],
+                    "pair_win": r["pair_win"],
+                    "pair_spread": r["pair_spread"],
+                    "game_wins": r["game_wins"],
+                    "game_spreads": r["game_spreads"],
+                }
+                sidecar_f.write(json.dumps(rec) + "\n")
+                if done_i % 32 == 0:
+                    sidecar_f.flush()
+    except BaseException:
+        failed = True
+        for pr in procs:
+            if pr.is_alive():
+                pr.terminate()
+        raise
+    finally:
+        for pr in procs:
+            pr.join(timeout=5.0 if failed else None)
+            if pr.is_alive():
+                pr.kill()
+                pr.join()
+        if sidecar_f is not None:
+            sidecar_f.close()
     elapsed = time.perf_counter() - t0
 
-    pw = np.concatenate([np.asarray(r["pair_wins"], dtype=np.float64) for r in res])
-    ps = np.concatenate([np.asarray(r["pair_spreads"], dtype=np.float64) for r in res])
-    a_lat = np.concatenate([np.asarray(r["a_lat_ms"], dtype=np.float64) for r in res])
-    b_lat = np.concatenate([np.asarray(r["b_lat_ms"], dtype=np.float64) for r in res])
-    b0_l = np.concatenate([np.asarray(r["bag0_leads"], dtype=np.float64) for r in res])
-    b0_w = np.concatenate([np.asarray(r["bag0_wins"], dtype=np.float64) for r in res])
+    pw = np.asarray(pair_wins_list, dtype=np.float64)
+    ps = np.asarray(pair_spreads_list, dtype=np.float64)
+    a_lat = np.asarray(a_lat_list, dtype=np.float64)
+    b_lat = np.asarray(b_lat_list, dtype=np.float64)
+    b0_l = np.asarray(b0_l_list, dtype=np.float64)
 
     n_p = int(pw.size)
     wr = float(pw.mean())
@@ -350,6 +529,8 @@ def main(argv: list[str] | None = None) -> int:
 
     summary = {
         "split": args.split,
+        "base_seed": int(base_seed),
+        "pair_offset": int(args.pair_offset),
         "pairs": n_p,
         "games": 2 * n_p,
         "peg_prefix_bag": int(args.peg_prefix_bag),
@@ -365,7 +546,9 @@ def main(argv: list[str] | None = None) -> int:
         "b_ms_p50": float(np.median(b_lat)) if b_lat.size else 0.0,
         "b_ms_mean": float(b_lat.mean()) if b_lat.size else 0.0,
         "bag0_mean_lead": float(b0_l.mean()) if b0_l.size else 0.0,
-        "bag0_lead_frac": float((b0_l > 0).mean() + 0.5 * (b0_l == 0).mean()) if b0_l.size else float("nan"),
+        "bag0_lead_frac": (
+            float((b0_l > 0).mean() + 0.5 * (b0_l == 0).mean()) if b0_l.size else None
+        ),
         "a_spec": a_spec,
         "b_spec": b_spec,
     }

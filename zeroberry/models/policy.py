@@ -43,7 +43,7 @@ class NeuralQPolicy:
         random_opening_plies: int = 0,
         tie_tol: float = 1e-6,
         seed: int = 0,
-        chunk_size: int = 32768,
+        chunk_size: int = 262144,
         compile_model: bool = False,
     ) -> None:
         if rank_mode not in ("wp", "spread", "hybrid"):
