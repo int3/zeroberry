@@ -1443,12 +1443,13 @@ class OnlineASSearchPolicy:
         lv_r1, ex_r1, w_r1 = _sample_opp_for_worlds(R1)
         self.searched_moves += 1
         s1_mode = self.cfg.stage1_leaf_mode if self.cfg.stage1_leaf_mode else self.cfg.leaf_mode
+        s1_allow_late_as = (not is_late_root) or (M <= 8)
         wp_r1 = self._eval_worlds_for_cands(
             parent_vec, root_mover, bag_sz, c_loc_m, seeds_r1,
             leaf_mode_override=s1_mode, use_spread=use_spread,
             world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
             parent_obs=obs, parent_csr=csr,
-            allow_late_as=(not is_late_root) or (M <= 8),
+            allow_late_as=s1_allow_late_as,
         )
         post1 = self._shrinkage_posterior_deltas(
             c_val_m, wp_r1, deterministic_world=(bag_sz == 0),
@@ -1503,11 +1504,12 @@ class OnlineASSearchPolicy:
                 parent_obs=obs, parent_csr=csr,
             )
             # In late_peg_v2, decide SOLELY on fresh independent R2 worlds (zero Stage-1 selection bias!)
-            # Otherwise pool Stage 2a + 2b worlds only when both used the same leaf depth.
+            # For bag 8..14 (is_late_root & not use_peg_v2_late), NEVER pool Stage-1 Q-rollout worlds
+            # into Stage-2 AS-rollout worlds (only pool if Stage 1 also used AS rollouts).
             if use_peg_v2_late:
                 wp_eval = wp_r2
                 w_eval = w_r2
-            elif s1_mode == self.cfg.leaf_mode or is_late_root:
+            elif (not is_late_root and s1_mode == self.cfg.leaf_mode) or (is_late_root and s1_allow_late_as):
                 wp_eval = np.concatenate([wp_r1[sub_idx], wp_r2], axis=1)
                 w_eval = np.concatenate([w_r1, w_r2]) if (w_r1 is not None and w_r2 is not None) else None
             else:

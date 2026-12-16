@@ -38,6 +38,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--actor-open-plies", type=int, default=1)
     p.add_argument("--p-midgame", type=float, default=0.25)
     p.add_argument("--p-endgame", type=float, default=0.75)
+    p.add_argument("--p-bag0", type=float, default=None, help="Optional separate sampling probability for bag==0 states.")
     p.add_argument("--endgame-bag-thresh", type=int, default=10)
     p.add_argument("--endgame-4ply-bag-thresh", type=int, default=-1, help="Extend CRN rollouts to 4 plies whenever root bag_size <= this threshold (e.g. 7).")
     p.add_argument("--midgame-plies", type=int, choices=[2, 4, 6], default=2, help="Midgame CRN rollout depth (2, 4, or 6 plies).")
@@ -172,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
                     shard_size=args.shard_size,
                     p_sample_midgame=args.p_midgame,
                     p_sample_endgame=args.p_endgame,
+                    p_sample_bag0=args.p_bag0,
                     endgame_bag_thresh=args.endgame_bag_thresh,
                     actor_follow_teacher_prob=args.actor_follow_teacher_prob,
                     log_every_states=args.log_every,

@@ -345,6 +345,7 @@ def generate_sim_distill_data(
     shard_size: int = 50_000,
     p_sample_midgame: float = 0.25,
     p_sample_endgame: float = 0.75,
+    p_sample_bag0: float | None = None,
     endgame_bag_thresh: int = 10,
     actor_follow_teacher_prob: float = 0.0,
     log_every_states: int = 5_000,
@@ -422,9 +423,11 @@ def generate_sim_distill_data(
             if live_envs.size == 0:
                 break
 
-            # Choose which live envs to label with 2-ply CRN this turn
+            # Choose which live envs to label with CRN this turn
             bags_live = obs.bag_size[live_envs]
             probs_sel = np.where(bags_live <= endgame_bag_thresh, p_sample_endgame, p_sample_midgame)
+            if p_sample_bag0 is not None:
+                probs_sel = np.where(bags_live == 0, float(p_sample_bag0), probs_sel)
             sel_mask = np.zeros((B,), dtype=bool)
             sel_mask[live_envs] = rng.random(live_envs.size) < probs_sel
 

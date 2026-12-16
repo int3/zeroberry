@@ -30,6 +30,9 @@ PEG_DIVERSE_BAG="${PEG_DIVERSE_BAG:--1}"
 ROLLOUT_AS_K="${ROLLOUT_AS_K:-0}"
 ACTOR_FOLLOW_TEACHER_PROB="${ACTOR_FOLLOW_TEACHER_PROB:-0.0}"
 ENDGAME_BAG_THRESH="${ENDGAME_BAG_THRESH:-10}"
+P_MIDGAME="${P_MIDGAME:-0.25}"
+P_ENDGAME="${P_ENDGAME:-0.75}"
+P_BAG0="${P_BAG0:-}"
 PRESERVE_OPP_LEAVE="${PRESERVE_OPP_LEAVE:-0}"
 CANDIDATE_MODE="${CANDIDATE_MODE:-neural_plus_explore}"
 RANK_MODE="${RANK_MODE:-hybrid}"
@@ -55,6 +58,9 @@ if [ "$PRESERVE_OPP_LEAVE" = "1" ]; then
 fi
 if [ "$COMPILE" = "1" ]; then
   EXTRA_FLAGS+=(--compile)
+fi
+if [ -n "$P_BAG0" ]; then
+  EXTRA_FLAGS+=(--p-bag0 "$P_BAG0")
 fi
 if [ -n "$AS_CKPT" ]; then
   EXTRA_FLAGS+=(--as-checkpoint "$AS_CKPT" --as-prop-k "$AS_PROP_K")
@@ -87,6 +93,8 @@ for ((w = 0; w < TOTAL_WORKERS; w++)); do
     --chunk-size "$CHUNK_SIZE" \
     --shard-size 50000 \
     --rank-mode "$RANK_MODE" --hybrid-bag-threshold 21 \
+    --p-midgame "$P_MIDGAME" \
+    --p-endgame "$P_ENDGAME" \
     --endgame-bag-thresh "$ENDGAME_BAG_THRESH" \
     --endgame-4ply-bag-thresh "$ENDGAME_4PLY" \
     --midgame-plies "$MIDGAME_PLIES" \
