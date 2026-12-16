@@ -317,3 +317,93 @@ def test_v2_learned_uniform_component_and_hist12():
     f_wild[:, 1:] = 5.0
     lp_m, lp_u = dp_multiset_log_prob(pi_only_unif, f_wild, unseen, tgt, ks, net.log_comb_table)
     np.testing.assert_allclose(lp_m.detach().numpy(), lp_u.detach().numpy(), rtol=1e-5, atol=1e-5)
+
+
+def test_belief_v3_rerank_zero_init_dedup_and_hidden_rack_invariance():
+    """Verify Belief v3 zero-init, dedup-weighted set-context exactness, and hidden-rack invariance."""
+    from zeroberry.models.belief import NeuralRackBeliefPolicy
+    from zeroberry.models.belief_rerank import (
+        RERANK_FEAT_DIM,
+        BeliefRerankConfig,
+        BeliefRerankNet,
+    )
+    from zeroberry.models.policy import ModelConfig, NeuralQPolicy, ZeroBerryQNet
+
+    # 1. Zero-init -> g === 0 identically
+    rr_net = BeliefRerankNet(BeliefRerankConfig(in_dim=RERANK_FEAT_DIM, d_hidden=32, n_layers=2, dropout=0.0)).eval()
+    x_raw = torch.randn((2, 5, RERANK_FEAT_DIM))
+    g0 = rr_net(x_raw)
+    assert torch.all(g0 == 0.0)
+
+    # 2. Non-zero weights: duplicated elements vs deduplicated + set_weights MUST be bit-identical!
+    with torch.no_grad():
+        for p in rr_net.parameters():
+            p.normal_(0.0, 0.2)
+    u_feats = torch.randn((1, 3, RERANK_FEAT_DIM))
+    # Duplicated sequence: [0, 0, 0, 1, 2, 2] -> counts [3, 1, 2]
+    dup_feats = u_feats[:, [0, 0, 0, 1, 2, 2], :]
+    g_dup = rr_net(dup_feats)
+    g_dedup = rr_net(u_feats, set_weights=torch.tensor([[3.0, 1.0, 2.0]]))
+    np.testing.assert_allclose(
+        g_dup[0, [0, 3, 4]].detach().numpy(), g_dedup[0].detach().numpy(), rtol=1e-5, atol=1e-5
+    )
+
+    # 3. End-to-end NeuralRackBeliefPolicy + BeliefRerankNet hidden-rack invariance!
+    with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
+        bonus = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+        q_net = ZeroBerryQNet(
+            ModelConfig(d_model=64, n_heads=4, n_layers=1, d_ff=128),
+            bonus_types=bonus,
+            tile_counts=ctx.tile_counts,
+        ).eval()
+        q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False)
+        b_net = ZeroBerryBeliefNet(
+            BeliefModelConfig(
+                d_board=32, n_board_blocks=1, d_tile=48, n_tile_layers=1, n_tile_heads=4,
+                n_mix=4, cf_dim=6, hist_len=12, use_unif_component=True,
+            ),
+            bonus_types=bonus,
+        ).eval()
+        with torch.no_grad():
+            for p in b_net.parameters():
+                p.normal_(0.0, 0.1)
+        b_pol = NeuralRackBeliefPolicy(
+            b_net, ctx, device="cpu", use_bf16=False, num_samples=32, defensive_eps=0.15,
+            num_threads=1, q_policy=q_pol, rerank_model=rr_net, rerank_batch_size=32,
+        )
+        try:
+            with VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as v1, \
+                 VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as v_prev, \
+                 VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as v_prev_mut:
+                v1.reset_paired(np.array([12345], dtype=np.uint64), np.array([0], dtype=np.int32))
+                obs, csr = v1.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                hist = PublicHistoryTracker(hist_len=12)
+                for _ in range(3):
+                    lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                    pm = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] <= 4))
+                    mv = int(pm[0]) if pm.size > 0 else 0
+                    obs, csr = v1.step_obs_gen_csr(np.array([mv], dtype=np.int32), Policy.NONE, sort_moves=False, sort_by_equity=False)
+                v_prev.copy_slot_from(v1, 0, 0)
+                board_bef = obs.board_tiles[0].copy()
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                pm = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 1) & (csr.tiles_played[lo:hi] <= 4))
+                mv = int(pm[0])
+                pub = extract_public_opp_move(board_bef, int(obs.bag_size[0]), csr, lo + mv)
+                sc = int(csr.score[lo + mv])
+                obs_aft, _ = v1.step_obs_gen_csr(np.array([mv], dtype=np.int32), Policy.NONE, sort_moves=False, sort_by_equity=False)
+                hist.push(pub, sc, 0, max(1, 7 - int(pub.tiles_played)))
+
+                # Mutate v_prev's true mover rack into v_prev_mut!
+                u_bef = obs_aft.unseen_counts[0].astype(np.int64) + pub.placed_counts.astype(np.int64)
+                pool = np.repeat(np.arange(ALPHABET_SIZE, dtype=np.uint8), u_bef)
+                rand_r = np.zeros((1, ALPHABET_SIZE), dtype=np.uint8)
+                np.add.at(rand_r[0], np.random.default_rng(777).choice(pool, size=7, replace=False), 1)
+                v_prev_mut.fork_set_mover_rack_csr(v_prev, np.array([0], dtype=np.int32), rand_r, sort_by_equity=False, sort_moves=False)
+
+                post1 = b_pol.infer(obs_aft, v_prev, board_bef, pub, sc, hist.copy_array(), np.random.default_rng(42))
+                post2 = b_pol.infer(obs_aft, v_prev_mut, board_bef, pub, sc, hist.copy_array(), np.random.default_rng(42))
+                assert post1 is not None and post2 is not None
+                np.testing.assert_array_equal(post1.opp_leaves, post2.opp_leaves)
+                assert abs(post1.ess - post2.ess) < 1e-6
+        finally:
+            b_pol.close()

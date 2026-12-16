@@ -687,6 +687,9 @@ class NeuralRackBeliefPolicy:
         min_bag: int = 1,
         num_threads: int = 2,
         q_policy: NeuralQPolicy | None = None,
+        rerank_model: nn.Module | None = None,
+        rerank_scale: float = 1.0,
+        rerank_batch_size: int = 128,
     ) -> None:
         self.device = torch.device(device)
         self.model = model.to(self.device).eval()
@@ -697,9 +700,20 @@ class NeuralRackBeliefPolicy:
         self.max_bag = int(max_bag)
         self.min_bag = int(min_bag)
         self.q_policy = q_policy
+        self.rerank_model = rerank_model.to(self.device).eval() if rerank_model is not None else None
+        self.rerank_scale = float(rerank_scale)
+        if self.rerank_model is not None and abs(self.logit_scale - 1.0) > 1e-6:
+            raise ValueError(
+                f"Belief v3 reranker requires belief logit_scale==1.0 (got {self.logit_scale})"
+            )
         self._cf_vec: VecGameEnv | None = (
             VecGameEnv(ctx, batch_size=ALPHABET_SIZE, num_threads=max(1, int(num_threads)), include_diagnostics=False)
             if self.model.config.use_cf
+            else None
+        )
+        self._rerank_vec: VecGameEnv | None = (
+            VecGameEnv(ctx, batch_size=max(1, int(rerank_batch_size)), num_threads=max(1, int(num_threads)), include_diagnostics=False)
+            if self.rerank_model is not None
             else None
         )
 
@@ -710,6 +724,7 @@ class NeuralRackBeliefPolicy:
         ctx: GameContext,
         *,
         device: str | torch.device = "cuda",
+        rerank_ckpt: str | Path | None = None,
         **kwargs: Any,
     ) -> NeuralRackBeliefPolicy:
         payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
@@ -718,12 +733,20 @@ class NeuralRackBeliefPolicy:
         model = ZeroBerryBeliefNet(cfg, bonus_types=bonus_types)
         sd = payload.get("ema_state_dict") or payload["model_state_dict"]
         model.load_state_dict(sd, strict=True)
-        return cls(model, ctx, device=device, **kwargs)
+        rerank_model = None
+        if rerank_ckpt is not None:
+            from zeroberry.models.belief_rerank import load_belief_rerank_model
+
+            rerank_model = load_belief_rerank_model(rerank_ckpt, device=device)
+        return cls(model, ctx, device=device, rerank_model=rerank_model, **kwargs)
 
     def close(self) -> None:
         if getattr(self, "_cf_vec", None) is not None:
             self._cf_vec.close()
             self._cf_vec = None
+        if getattr(self, "_rerank_vec", None) is not None:
+            self._rerank_vec.close()
+            self._rerank_vec = None
 
     def __enter__(self) -> NeuralRackBeliefPolicy:
         return self
@@ -800,8 +823,10 @@ class NeuralRackBeliefPolicy:
             t_cf = torch.from_numpy(cf[None, :, :]).to(self.device)
             with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=self.use_bf16):
                 out = self.model(t_bt, t_bb, t_lpm, t_u, t_mr, t_sc, t_h, t_cf)
-            pi_probs = F.softmax(out["pi_logits"][0].float(), dim=-1).cpu().numpy().astype(np.float64)
-            f_keep = out["f_keep"][0].float().cpu().numpy().astype(np.float64)
+            pi_logits_t = out["pi_logits"][0].float()
+            f_keep_t = out["f_keep"][0].float()
+            pi_probs = F.softmax(pi_logits_t, dim=-1).cpu().numpy().astype(np.float64)
+            f_keep = f_keep_t.cpu().numpy().astype(np.float64)
             f_exch = out["f_exch"][0].float().cpu().numpy().astype(np.float64) if k_exch > 0 else None
 
         N = self.num_samples
@@ -810,8 +835,80 @@ class NeuralRackBeliefPolicy:
         eps = float(np.clip(self.defensive_eps, 0.0, 1.0))
         eff_scale = float(self.logit_scale)
         n_unif = int(round(eps * N))
+        ess_val = float(N)
 
-        if k_keep > 0:
+        use_rerank = (
+            self.rerank_model is not None
+            and self._rerank_vec is not None
+            and self.q_policy is not None
+            and prev_vec is not None
+            and mtype == 0
+            and k_keep > 0
+            and (N - n_unif) >= 2
+        )
+
+        if k_keep > 0 and use_rerank:
+            from zeroberry.models.belief_rerank import (
+                compute_full_rack_features,
+                systematic_resample_indices,
+            )
+
+            n_prop = N - n_unif
+            # Stratified uniform defensive worlds [0 .. n_unif-1]
+            unif_leaves = (
+                sample_multiset_dp_numpy(
+                    pi_probs, f_keep, unseen, k_keep, n_unif, 1.0, rng,
+                    logit_scale=eff_scale, shuffle=False,
+                )
+                if n_unif > 0
+                else np.zeros((0, ALPHABET_SIZE), dtype=np.uint8)
+            )
+            # Proposal worlds from Belief v2
+            prop_leaves = sample_multiset_dp_numpy(
+                pi_probs, f_keep, unseen, k_keep, n_prop, 0.0, rng,
+                logit_scale=eff_scale, shuffle=False,
+            )
+            uniq_leaves, inv_idx, counts = np.unique(prop_leaves, axis=0, return_inverse=True, return_counts=True)
+            U = int(uniq_leaves.shape[0])
+            if U >= 2:
+                with torch.inference_mode():
+                    u_rep = t_u.expand(U, ALPHABET_SIZE)
+                    lk_t = torch.from_numpy(uniq_leaves).to(self.device)
+                    k_t = torch.full((U,), int(k_keep), dtype=torch.long, device=self.device)
+                    lp_m, lp_u = dp_multiset_log_prob(
+                        pi_logits_t.unsqueeze(0).expand(U, -1),
+                        (f_keep_t * eff_scale).unsqueeze(0).expand(U, -1, -1, -1),
+                        u_rep, lk_t, k_t, self.model.log_comb_table,
+                    )
+                    q_v2_log_ratios = (lp_m - lp_u).cpu().numpy().astype(np.float32)
+
+                rr_feats = compute_full_rack_features(
+                    self._rerank_vec, prev_vec, public_move, last_score, uniq_leaves,
+                    q_policy=self.q_policy, q_v2_log_ratios=q_v2_log_ratios,
+                    bag_size=bag_sz, k_keep=k_keep, opp_spread=opp_sp,
+                )
+                with torch.inference_mode():
+                    t_rr = torch.from_numpy(rr_feats[None, :, :]).to(self.device)
+                    t_sw = torch.from_numpy(counts.astype(np.float32)[None, :]).to(self.device)
+                    g_u = (self.rerank_model(t_rr, set_weights=t_sw)[0].float() * self.rerank_scale).cpu().numpy().astype(np.float64)
+                log_w_u = np.log(counts.astype(np.float64)) + g_u
+                log_w_u -= float(np.max(log_w_u))
+                p_u = np.exp(log_w_u)
+                p_u /= float(p_u.sum())
+                # Effective sample size over the n_prop importance-weighted draws
+                g_draw = g_u[inv_idx]
+                g_draw -= float(np.max(g_draw))
+                w_draw = np.exp(g_draw)
+                w_draw /= float(w_draw.sum())
+                ess_val = float(1.0 / max(float(np.sum(w_draw * w_draw)), 1e-12))
+                res_idx = systematic_resample_indices(p_u, n_prop, rng)
+                model_leaves = uniq_leaves[res_idx]
+            else:
+                model_leaves = prop_leaves
+
+            leaves = np.concatenate([unif_leaves, model_leaves], axis=0)
+            leaves = leaves[rng.permutation(N)]
+        elif k_keep > 0:
             leaves = sample_multiset_dp_numpy(
                 pi_probs, f_keep, unseen, k_keep, N, eps, rng,
                 logit_scale=eff_scale, shuffle=(k_exch == 0),
@@ -856,5 +953,5 @@ class NeuralRackBeliefPolicy:
             weights=w,
             prior_weights=w.copy(),
             regrets=np.zeros((N,), dtype=np.float64),
-            ess=float(N),
+            ess=ess_val,
         )

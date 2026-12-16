@@ -286,6 +286,8 @@ def _worker_main(cfg: dict[str, Any]) -> dict[str, Any]:
                     cfg["belief_checkpoint"],
                     ctx=ctx,
                     device=device,
+                    rerank_ckpt=cfg.get("belief_rerank_checkpoint"),
+                    rerank_scale=float(cfg.get("belief_rerank_scale", 1.0)),
                     use_bf16=device.startswith("cuda"),
                     num_samples=int(cfg.get("belief_samples", 256)),
                     defensive_eps=float(cfg.get("belief_eps", 0.25)),
@@ -755,6 +757,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-infer-iw", action="store_true", help="Use exact importance-weighted unique worlds + Kish ESS (zero resampling collapse).")
     p.add_argument("--search-infer-max-bag", type=int, default=86, help="Only run rack inference when 1 <= bag <= max_bag.")
     p.add_argument("--belief-checkpoint", default=None, help="Optional ZeroBerry-Belief checkpoint (exact DP multiset opponent-rack posterior).")
+    p.add_argument("--belief-rerank-checkpoint", default=None, help="Optional ZeroBerry-Belief v3 set-level full-rack residual energy checkpoint.")
+    p.add_argument("--belief-rerank-scale", type=float, default=1.0, help="Temperature scale for Belief v3 residual energy logits.")
     p.add_argument("--belief-eps", type=float, default=0.25, help="World-level defensive uniform mixture weight for ZeroBerry-Belief.")
     p.add_argument("--belief-scale", type=float, default=1.0, help="Logit temperature scale for ZeroBerry-Belief.")
     p.add_argument("--belief-samples", type=int, default=256, help="Number of sampled posterior leaves per turn for ZeroBerry-Belief.")
@@ -907,6 +911,8 @@ def main(argv: list[str] | None = None) -> int:
                 "search_infer_iw": args.search_infer_iw,
                 "search_infer_max_bag": args.search_infer_max_bag,
                 "belief_checkpoint": args.belief_checkpoint,
+                "belief_rerank_checkpoint": args.belief_rerank_checkpoint,
+                "belief_rerank_scale": args.belief_rerank_scale,
                 "belief_eps": args.belief_eps,
                 "belief_scale": args.belief_scale,
                 "belief_samples": args.belief_samples,
@@ -1029,7 +1035,13 @@ def main(argv: list[str] | None = None) -> int:
             "games_per_sec": round(n_games / max(elapsed, 1e-6), 2),
             "agent": args.agent,
             "as_checkpoint": args.as_checkpoint,
+            "as_extra_checkpoints": list(args.as_extra_checkpoints or []),
+            "tta_transpose": bool(args.tta_transpose),
             "as_top_k": args.as_top_k if args.as_checkpoint else 0,
+            "belief_checkpoint": args.belief_checkpoint,
+            "belief_rerank_checkpoint": args.belief_rerank_checkpoint,
+            "belief_eps": args.belief_eps if args.belief_checkpoint else None,
+            "belief_scale": args.belief_scale if args.belief_checkpoint else None,
             "macondo_bot": args.macondo_bot,
             "macondo_spec": spec.__dict__,
             "win_rate": wr,
