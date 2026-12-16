@@ -1,0 +1,26 @@
+run_id: h100-r7-gen12-as-11.1M-16L-ext
+rung: 7
+gen: 12
+model_type: ZeroBerryASNet
+model_config:
+  d_model: 256
+  n_heads: 8
+  n_layers: 16
+  d_ff: 768
+  d_head_hidden: 384
+  dropout: 0.0
+  residual_spread: true
+  use_opp_reply_aux: true
+  use_playable_cs: true
+num_parameters: 11103109
+proposal_checkpoint: artifacts/checkpoints/h100-r7-gen12-q-1.78M-warm/ckpt_final.pt
+as_top_k: 16
+sim_samples_global: 2048000
+top_k: 16
+sim_batch_size_per_rank: 64
+global_sim_batch_size: 512
+world_size: 8
+total_steps: 24000
+lr: 0.0002
+ema_decay: 0.996
+git_sha: '4968891'
