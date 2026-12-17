@@ -74,6 +74,7 @@ class NeuralQPolicy:
 
         if compile_model and self.device.type == "cuda":
             torch.set_float32_matmul_precision("high")
+            torch._dynamo.config.cache_size_limit = max(64, int(torch._dynamo.config.cache_size_limit))
             self._encode_fn = torch.compile(self.model.encode_board_with_perim, dynamic=True)
             self._score_chunk_fn = torch.compile(self.model._score_moves_chunk, dynamic=True)
         else:

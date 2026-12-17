@@ -485,6 +485,7 @@ class AfterStateRerankerPolicy:
         self._pool = AfterstatePool(ctx, num_threads=num_threads, initial_capacity=max(4096, top_k * 256))
         if compile_as and self.device.type == "cuda":
             torch.set_float32_matmul_precision("high")
+            torch._dynamo.config.cache_size_limit = max(64, int(torch._dynamo.config.cache_size_limit))
             self._as_forward = torch.compile(self.as_model, dynamic=True)
             self._extra_as_forwards = [torch.compile(m, dynamic=True) for m in self.extra_as_models]
         else:

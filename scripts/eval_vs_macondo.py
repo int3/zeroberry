@@ -255,6 +255,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 late_include_stick=bool(cfg["search_late_include_stick"]),
                 late_diverse_peg_cands=bool(cfg["search_late_diverse_peg"]),
                 late_peg_v2=bool(cfg["search_late_peg_v2"]),
+                late_peg_all_legal=bool(cfg.get("search_late_peg_all_legal", False)),
                 late_peg_prop_k=int(cfg.get("search_late_peg_prop_k", 0)),
                 late_halve_m2=int(cfg["search_late_halve_m2"]),
                 late_worlds_r2=int(cfg["search_late_worlds_r2"]),
@@ -263,6 +264,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 late_prior_tau_wp=float(cfg["search_late_tau_wp"]),
                 late_rollout_as_k=int(cfg["search_late_rollout_as_k"]),
                 prior_tau_wp=float(cfg["search_tau_wp"]),
+                calibrated_tau=tuple(cfg["search_calibrated_tau"]) if cfg.get("search_calibrated_tau") else None,
                 q_early_exit_wp_gap=float(cfg["search_q_early_gap"]),
                 early_exit_wp_gap=float(cfg["search_early_gap"]),
                 prune_wp_gap=float(cfg["search_prune_gap"]),
@@ -789,6 +791,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-late-include-stick", action="store_true", help="Force-include pass & 1-in-the-bag sticking move on late roots.")
     p.add_argument("--search-late-diverse-peg", action="store_true", help="Force-include pass + best empty/1-stick/2-stick/1-tile moves on bag<=late_bag.")
     p.add_argument("--search-late-peg-v2", action="store_true", help="Fable+Astra PEG v2: per-tiles_played coverage + unbiased fresh Stage-2 confirmation.")
+    p.add_argument("--search-late-peg-all-legal", action="store_true", help="Fable bitter-lesson PEG: score ALL legal moves directly with AS on 1<=bag<=7.")
+    p.add_argument("--search-calibrated-tau", nargs=4, type=float, default=None, help="Self-play split-half calibrated tau(bag): ge35, 15_34, 8_14, 3_7.")
     p.add_argument("--search-late-peg-prop-k", type=int, default=0, help="If >0, widen Stage-1 proposal K on 1<=bag<=7 (e.g. 48) without diluting midgame.")
     p.add_argument("--search-late-halve-m2", type=int, default=6, help="Finalists confirmed on fresh independent worlds in PEG v2.")
     p.add_argument("--search-late-worlds-r2", type=int, default=256, help="Fresh confirmation worlds in PEG v2.")
@@ -946,6 +950,8 @@ def main(argv: list[str] | None = None) -> int:
                 "search_late_include_stick": args.search_late_include_stick,
                 "search_late_diverse_peg": args.search_late_diverse_peg,
                 "search_late_peg_v2": args.search_late_peg_v2,
+                "search_late_peg_all_legal": args.search_late_peg_all_legal,
+                "search_calibrated_tau": list(args.search_calibrated_tau) if args.search_calibrated_tau else None,
                 "search_late_peg_prop_k": args.search_late_peg_prop_k,
                 "search_late_halve_m2": args.search_late_halve_m2,
                 "search_late_worlds_r2": args.search_late_worlds_r2,

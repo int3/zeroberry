@@ -59,6 +59,7 @@ class SearchConfig:
     late_include_stick: bool = False  # force-include pass & 1-in-the-bag sticking move when 1<=bag<=late_bag_thresh
     late_diverse_peg_cands: bool = False  # force-include pass + best empty/1-stick/2-stick/1-tile moves on bag<=late_bag_thresh
     late_peg_v2: bool = False  # Fable+Astra PEG v2: per-tiles_played candidate coverage + unbiased fresh Stage-2 confirmation
+    late_peg_all_legal: bool = False  # Fable bitter-lesson PEG: score ALL legal moves with AS on 1<=bag<=7 (no Q/bucket scaffolding!)
     late_peg_prop_k: int = 0  # If >0, widen Stage-1 proposal K on 1<=bag<=7 (e.g., 48) without diluting midgame
     late_halve_m2: int = 6  # finalists confirmed on fresh independent worlds in late_peg_v2
     late_worlds_r2: int = 256  # fresh confirmation worlds in late_peg_v2
@@ -67,6 +68,7 @@ class SearchConfig:
     late_prior_tau_wp: float = -1.0  # if >=0, override prior_tau_wp on bag<=late_bag_thresh (0.0 = unshrunk terminal WP!)
     late_rollout_as_k: int = 0  # if >0, use AS top-K instead of Q-greedy for pre-bag0 plies in bag 1..late_bag_thresh
     prior_tau_wp: float = 0.045
+    calibrated_tau: tuple[float, float, float, float] | None = None  # Self-play split-half measured (ge35, 15_34, 8_14, 3_7) tau(b)!
     se_floor_wp: float = 0.005
     q_early_exit_wp_gap: float = 0.0  # if >0 and bag>late_bag_thresh, exit on confident Q before AS/search!
     early_exit_wp_gap: float = 0.08
@@ -1252,12 +1254,21 @@ class OnlineASSearchPolicy:
                 force_inc = np.asarray(sorted(extras_set), dtype=np.int32)
 
         q_exit_gap = self.cfg.q_early_exit_wp_gap if bag_sz > self.cfg.late_bag_thresh else 0.0
+        all_legal_peg = self.cfg.late_peg_all_legal and (1 <= bag_sz <= min(7, self.cfg.late_bag_thresh))
         peg_v2_active = self.cfg.late_peg_v2 and (1 <= bag_sz <= min(7, self.cfg.late_bag_thresh))
-        if peg_v2_active:
+        if all_legal_peg:
+            eff_prop_k = n_moves
+            eff_per_tp_k = 0
+            # Keep PASS force-included in Stage 2a since static AS can underrank PASS on bag<=7
+            pass_i_al = np.flatnonzero(csr.move_type[lo:hi] == 2)
+            force_inc = np.array([int(pass_i_al[0])], dtype=np.int32) if pass_i_al.size > 0 else None
+        elif peg_v2_active:
             peg_floor = int(self.cfg.late_peg_prop_k) if int(self.cfg.late_peg_prop_k) > 0 else (32 if bag_sz <= 2 else 24)
             eff_prop_k = max(int(self.cfg.prop_k), peg_floor)
+            eff_per_tp_k = 2
         else:
             eff_prop_k = int(self.cfg.prop_k)
+            eff_per_tp_k = 0
         _, cand_local_2d, cand_wp_2d, cand_sp_2d, num_cands = self.as_policy.score_top_k(
             obs,
             csr,
@@ -1266,7 +1277,7 @@ class OnlineASSearchPolicy:
             q_early_exit_wp_gap=q_exit_gap,
             q_decided_wp_thresh=self.cfg.decided_wp_thresh,
             force_include_local=force_inc,
-            include_per_tp_k=2 if peg_v2_active else 0,
+            include_per_tp_k=eff_per_tp_k,
         )
         nc = int(num_cands[0])
         if nc <= 1:
@@ -1402,10 +1413,21 @@ class OnlineASSearchPolicy:
             if det_seed is not None
             else self._rng
         )
-        if use_peg_v2_late:
-            eff_tau_s1: float | None = float(self.cfg.late_stage1_tau_wp)
+        if self.cfg.calibrated_tau is not None and len(self.cfg.calibrated_tau) == 4:
+            t_ge35, t_15_34, t_8_14, t_3_7 = (float(x) for x in self.cfg.calibrated_tau)
+            if bag_sz >= 35:
+                eff_tau_s1 = t_ge35
+            elif bag_sz >= 15:
+                eff_tau_s1 = t_15_34
+            elif bag_sz >= 8:
+                eff_tau_s1 = t_8_14
+            else:
+                eff_tau_s1 = t_3_7
+            eff_tau_s2 = eff_tau_s1
+        elif use_peg_v2_late:
+            eff_tau_s1 = float(self.cfg.late_stage1_tau_wp)
             # Honor late_prior_tau_wp on fresh Stage-2 PEG confirmation (Fable P1-3; zero Stage-1 selection bias!)
-            eff_tau_s2: float | None = (
+            eff_tau_s2 = (
                 max(0.0, float(self.cfg.late_prior_tau_wp))
                 if self.cfg.late_prior_tau_wp >= 0.0
                 else 0.0
