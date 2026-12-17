@@ -91,3 +91,24 @@ Evaluated 4 candidate simplifications of `zeroberry/search.py`: (1) learned unce
 | **5** | **Port generator batching fixes to live search** | **1.2–1.5× H2H** | Small | Raise `sim_batch_size` cap `512 → 1024`, `AS` batch `256 → 1024`, `Q` chunk `32768 → 262144` (eliminates partial-chunk masked-copy slow path). |
 | **6** | **Sweep Macondo worker concurrency (`128 → 160 / 192` on 224 cores)** with strict `trunc=0` / `mean_sims` parity check | **1.2–1.4× Macondo evals** | Trivial | Watch wall-clock solver timeouts; consider node-based endgame limits before raising concurrency. |
 | **7** | **Two-stage CRN data-gen (`R=16` all → `+32` on contenders within `2 SE`) + `fused=True` AdamW** | **~1.8× CRN datagen** | Medium | Focuses rollouts on real contenders without reducing `R=48` label precision on close moves. |
+
+---
+
+## 4. Pre-Freeze Strategic Audit & TEST Pre-Registration (2026-12-17)
+
+After implementing all bugfixes, efficiency upgrades, self-play split-half $\hat\tau(b)$ calibration (`[0.0098, 0.0176, 0.0341, 0.0861]`), and Fable's bitter-lesson `late_peg_all_legal=True` on `bag <= 7`, fresh untouched validation (`--split val --pair-offset 4096`, `1,024p = 2,048g`, `trunc = 0/17,171`) of **`R7-Champ-BitterLesson`** scored **`51.34% ± 1.61% (+1.64σ)`**, `Spread = -0.56 ± 2.83 pts` (`median = +2.0`), `close(<=10) = 59.6% (204g)`, at **`2.3×` lower mean move latency** (`15.36s` vs `34.93s`) and **`5.1×` lower p50 latency** (`6.76s` vs `34.70s`) than uncapped `MacondoZig v1.0.2 bestbot-infer`.
+
+Both **Fable** and **Astra 6.3** independently reviewed four final Rung 7 options — (A) Gen-13 width/Q flywheel, (B) hybrid CRN + `opp_rack` `V_leaf`, (C) deeper midgame search, vs (D) **Freeze `R7-Champ-BitterLesson` now** — and returned a **unanimous verdict: Pick (D) — Freeze NOW**.
+
+### Shared Advisor Findings
+1. **Statistical power dominates speculative +0.1–0.3 pp tweaks:** At `1,024p = 2.95h`, a `4,096`-pair (`8,192`-game) held-out TEST run needs ~10–12h. Every 1,024 pairs sacrificed for training/validation costs ~`+0.21 pp` of equivalent signal just to break even on `z`-score.
+2. **Don't over-read `close<=10 = 59.6%` (`204g`):** Both noted its standalone 95% CI is `±6.7 pp`, and Fable flagged an offsetting `-3σ` dip in the `51–100pt` margin band (`44.1%` on `624g`). Treat both as noisy diagnostics; working prior on true strength is **~51.1–51.4%**.
+3. **Why not (A)/(B)/(C) in Rung 7:**
+   - **(A) Gen-13 (`10L×384`):** Gen-12 moved the ensemble only `+0.16 pp` vs `macondo-tf` (within noise) and `16L` underperformed `10L`; 4.5h+ before promotion validation cannot clear the break-even bar. Save for Rung 8.
+   - **(B) `V_leaf` v2:** Outcome-only `V_leaf` (`-0.026` nats on oracle VAL) was flat in H2H-5 (`50.24% / -0.52`). Even a clean frozen-trunk logit-space residual (Astra's preferred design) requires full multi-hour H2H + belief-sampled regret validation before promotion. Save for Rung 8.
+   - **(C) Deeper midgame search:** Position-regret sweep showed zero midgame gain from `C2`/`C3` (`best z = 0.26`), and burning the `2.3×` latency advantage slows TEST throughput.
+4. **Strict Freeze & Pre-Registration Protocol (locked in `runs/h100-r7-eval/frozen_champion_r7.json`):**
+   - Run a short **Macondo native `autoplay` `CUSTOM_BOT` parity gate** *before* opening `TEST` so any harness bug is caught upfront.
+   - Open a completely untouched, strictly disjoint `TEST_SEED = 42` range: **`--split test --pair-offset 20000`** (`seeds 20042..24137`, disjoint from standard `0..9999` AND Gen-11's `10000..12047`).
+   - Pre-commit fixed **`4,096` pairs (`8,192` games)**, primary endpoint = **paired WinRate**, **zero peeking/early stopping**, **zero opportunistic extension**, and **zero pooling with Gen-11**.
+   - Follow with Macondo native `autoplay` `CUSTOM_BOT` cross-check (`512p = 1,024g`, `autoanalyze`), held-out `TEST` vs `macondo-tf` (`4,000p`), `HastyBot`/`Greedy` (`10,000p`), and uncapped `BestBot` (`1,024p`).
