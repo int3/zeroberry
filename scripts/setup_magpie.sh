@@ -7,18 +7,6 @@ MAGPIE_REPO="https://github.com/jvc56/MAGPIE.git"
 MAGPIE_COMMIT="${MAGPIE_COMMIT:-b94dae9}"
 LEXICON="${LEXICON:-NWL23}"
 THREADS="${THREADS:-$(nproc)}"
-WITH_RIT=0
-
-for arg in "$@"; do
-  case "$arg" in
-    --with-rit) WITH_RIT=1 ;;
-    *)
-      echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--with-rit]" >&2
-      exit 1
-      ;;
-  esac
-done
 
 mkdir -p "${ROOT_DIR}/third_party"
 
@@ -31,8 +19,18 @@ cd "${MAGPIE_DIR}"
 
 echo "==> Checking out pinned MAGPIE commit ${MAGPIE_COMMIT}"
 git fetch --quiet origin || true
-git checkout "${MAGPIE_COMMIT}"
+git checkout --force "${MAGPIE_COMMIT}"
 echo "MAGPIE HEAD: $(git rev-parse HEAD)"
+
+for patch in "${ROOT_DIR}"/csrc/patches/*.patch; do
+  [ -f "${patch}" ] || continue
+  if git apply --reverse --check "${patch}" 2>/dev/null; then
+    echo "==> Patch already applied: $(basename "${patch}")"
+  else
+    echo "==> Applying patch: $(basename "${patch}")"
+    git apply "${patch}"
+  fi
+done
 
 echo "==> Downloading MAGPIE data (NWL23, layouts, letter distributions, leaves)"
 ./download_data.sh
@@ -46,16 +44,6 @@ if [ ! -f "data/lexica/${LEXICON}.wmp" ]; then
   ./bin/magpie convert text2wordmap "${LEXICON}" -threads "${THREADS}"
 else
   echo "==> Found existing data/lexica/${LEXICON}.wmp"
-fi
-
-if [ "${WITH_RIT}" -eq 1 ]; then
-  if [ ! -f "data/leaves/${LEXICON}.rit" ] && [ ! -f "data/lexica/${LEXICON}.rit" ]; then
-    echo "==> Building magpie_convert and generating ${LEXICON}.rit (~1.9 GB)"
-    make -j"${THREADS}" magpie_convert BUILD=no_pgo_release
-    ./bin/magpie_convert klvwmp2rit "${LEXICON}" ./data
-  else
-    echo "==> Found existing ${LEXICON}.rit"
-  fi
 fi
 
 echo "==> Building static core archive libmagpie_core.a (BUILD=lib)"

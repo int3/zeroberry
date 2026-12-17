@@ -25,7 +25,7 @@ This durable engineering log records all independent **Fable** and **Astra 6.3**
 
 ## 3. Bitter-Lesson Audit of Search & `Belief <-> Q/AS` Boundary (2026-12-16)
 
-Evaluated 4 candidate simplifications of `zeroberry/search.py`: (1) learned uncertainty head $\hat\sigma(s,a)$ on `AS`, (2) unified anytime/bandit world allocator (Thompson/IDS/Gumbel), (3) removing `bag <= 7` `late_peg_v2` candidate-coverage buckets, and (4) feeding external `Belief` vectors directly into `ZeroBerry-AS`.
+Evaluated 4 candidate simplifications of `zeroberry/search.py`: (1) learned uncertainty head $\hat\sigma(s,a)$ on `AS`, (2) unified anytime/bandit world allocator (Thompson/IDS/Gumbel), (3) removing `bag <= 7` `late_peg_v2` candidate-coverage buckets, and (4) feeding external `Belief` vectors directly into `Zeroberry-AS`.
 
 | Proposal | Joint Verdict | Mechanism |
 |---|---|---|
@@ -36,7 +36,7 @@ Evaluated 4 candidate simplifications of `zeroberry/search.py`: (1) learned unce
 
 ### Two Higher-Leverage Breakthroughs Identified
 1. **Opponent-Rack-Aware Leaf Value Net `V_leaf(after-state, my_rack, opp_rack)` (Fable B — top Rung 7/8 bet):**
-   Inside every simulated CRN world, `search.py` already knows the sampled `opp_rack` (drawn from public `ZeroBerry-Belief`), yet at the ply-2 leaf `ZeroBerry-AS` discards `opp_rack`. Thus rack belief only affects ply-1 and is forgotten at the leaf—explaining why midgame search (`bag >= 35`) barely improves over static AS (`0.35–0.38%` vs `0.39%` regret). Training `V_leaf(after-state, my_rack, opp_rack)` on blind-policy self-play outcomes (used *only* at simulated leaves, never at root; hidden-state-invariant because worlds come strictly from public belief) propagates belief through the leaf AND provides massive CRN Rao-Blackwell variance reduction, with zero strategy fusion and a clean held-out log-loss gate.
+   Inside every simulated CRN world, `search.py` already knows the sampled `opp_rack` (drawn from public `Zeroberry-Belief`), yet at the ply-2 leaf `Zeroberry-AS` discards `opp_rack`. Thus rack belief only affects ply-1 and is forgotten at the leaf—explaining why midgame search (`bag >= 35`) barely improves over static AS (`0.35–0.38%` vs `0.39%` regret). Training `V_leaf(after-state, my_rack, opp_rack)` on blind-policy self-play outcomes (used *only* at simulated leaves, never at root; hidden-state-invariant because worlds come strictly from public belief) propagates belief through the leaf AND provides massive CRN Rao-Blackwell variance reduction, with zero strategy fusion and a clean held-out log-loss gate.
 2. **Strong-Search Pairwise Counterfactual Distillation (`L_pair`) & Continuation Quality (Astra #5):**
    Distill within-position move differences `(V(a) - V(b))` from stronger/broader searches and improve ply-1/2 continuations (rollout policy bias costs more Elo than finite-world sampling noise).
 

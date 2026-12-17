@@ -1,16 +1,41 @@
 # zeroberry
 
-Zero-prior self-play ZeroBerry + concept-emergence study on NVIDIA DGX Spark (GB10 GPU, 20 Arm64 Grace cores, 128 GB unified memory).
+Zero-prior self-play Zeroberry + concept-emergence study (developed across NVIDIA DGX Spark GB10 and 8×H100 nodes).
 
 Read [BRIEF.md](BRIEF.md), [TODO.md](TODO.md), and [runs/index.jsonl](runs/index.jsonl) at session start (plus [H100_RUNBOOK.md](H100_RUNBOOK.md) if resuming on an 8×H100 node). Keep this file tight (<150 lines); put deep analyses in `notes/`, not here.
 
 ## Repo layout & source of truth
 
+```text
+zeroberry/
+├── csrc/                           # Thin GPL-3.0 C adapter over MAGPIE (magpie_rl.h/.c, pthread pool, CSR, CRN)
+├── zeroberry/
+│   ├── _lib.py, env.py, eval.py    # ctypes bindings, VecGameEnv, disjoint-seed paired evaluator
+│   ├── models/                     # qnet.py (ZeroBerryQNet), afterstate.py (ZeroBerry-AS), belief.py, policy.py
+│   ├── search.py, crn_sim.py       # Online CRN + PEG + exact bag 0/1/2 search & offline CRN rollout generator
+│   ├── macondo_bridge.py, gcg_redactor.py  # MacondoZig SIU bridge & strictly zero-leak CUSTOM_BOT GCG redactor
+│   ├── train.py, distill.py, replay.py     # Outcome/spatial-aux training, multi-move CRN distillation (DDP), replay
+│   └── dashboard.py                # FastAPI + Plotly local experiment dashboard
+├── scripts/                        # Setup, data-gen, DDP training, eval_paired.py, eval_vs_macondo.py, HF download
+├── runs/                           # Append-only index.jsonl + per-run configs, metrics, evals & notes
+├── notes/                          # Chronological index (notes/README.md) & rung reports
+├── tests/                          # Unit tests (C ABI, CSR parity, zero-prior, CRN, afterstate, belief, redactor)
+└── artifacts/ & third_party/       # Gitignored checkpoints, weights, selfplay_data, tmp, MAGPIE, Macondo
+```
+
 - `runs/index.jsonl`: append-only 1-line-per-run ledger (`run_id`, `rung`, `gen`, `git_sha`, `parent_run`, eval stats, `gpu_hours`, `status`, 1-line `takeaway`). Every real training/eval run appends a row—including rejected ideas and dead ends.
 - `runs/<run_id>/`: `config.yaml`, `metrics.jsonl`, `eval.json`, and short `notes.md` (<=50 lines: hypothesis, result, diagnosed cause). Commit `runs/` to git; never commit giant binaries/checkpoints.
-- `notes/`: durable deep dives only when warranted (e.g. `notes/rung0-report.md`).
-- `artifacts/` (gitignored): `checkpoints/`, `selfplay_data/`, `tmp/`. Put ephemeral agent scratch in `artifacts/tmp/`, never in git.
+- `notes/`: durable deep dives only when warranted (e.g. `notes/rung7-report.md`).
+- `artifacts/` (gitignored): `checkpoints/`, `weights/`, `selfplay_data/`, `tmp/`. Put ephemeral agent scratch in `artifacts/tmp/`, never in git.
 - `SCRATCHPAD.md` (gitignored): lightweight message relay file where external agents (e.g., Jez's local MacBook agent) can leave messages or thoughts for you. Read it when Jez tells you to, and clear its contents once you're done acting on it.
+
+## Training & scaling workflow
+
+- **Rung 1–2 (outcome + spatial-aux self-play):** `scripts/generate_selfplay.py` → `scripts/train_rung1.py`.
+- **Rung 3+ (CRN distillation flywheel):** `scripts/launch_multi_gpu_gen.sh` / `scripts/generate_sim_distill.py` (disjoint `seed >= 1_000_000`) → `torchrun --nproc_per_node=8 scripts/train_distill.py` (supports `ZeroBerryQNet`, `ZeroBerryASNet` with `--use-playable-cs`, replay co-training, and `--compile`).
+- **Belief network:** `scripts/generate_belief_data.py` → `scripts/train_belief.py` (always pair each belief checkpoint with its exact training observer Q via `--belief-observer-q`).
+- **Search calibration:** `scripts/calibrate_search_tau.py` estimates unbiased split-half $\hat\tau(b)$ directly from self-play (never hand-pick phase scalars).
+- **8×H100 sprint details & Dropbox sync:** See [H100_RUNBOOK.md](H100_RUNBOOK.md) (`scripts/bootstrap_h100.sh`, `scripts/sync_dropbox.sh`, `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`).
 
 ## Measurement & zero-prior discipline
 

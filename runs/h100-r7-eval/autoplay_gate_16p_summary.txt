@@ -1,0 +1,35 @@
+  Wins                14.0 (50.000%)          14.0 (50.000%)        
+  Mean Score          434.250 ± 25.124        439.929 ± 25.234        (p = 7.93e-01)
+  Mean Bingos           2.286 ± 0.375           2.250 ± 0.398       
+  Mean PPT             36.850 ± 2.696          36.679 ± 2.487       
+
+  Went first          50.000%                 50.000%               
+  First player wins: 35.714%
+
+  (± values are 95% confidence intervals on the mean)
+
+  The figures above count each game on its own. For a paired run that
+  overstates the uncertainty, because the two games of a pair share a bag.
+
+Game pairs
+  14 pairs (28 games), 14 divergent, 0 exact ties
+  SimmingInferBot won both games in 0 pairs (0.0%), split 14 (100.0%), lost both in 0 (0.0%)
+  net +0 pairs swept over lost
+
+  CustomBot over SimmingInferBot +5.68 ± 25.16 points per game
+  SimmingInferBot win share 50.000% ± 0.000% (50% = even)
+
+  score p = 6.50e-01, win p = 1.00e+00   (exact sign-flip test over 14 pairs)
+  score p = 6.34e-01 by t-test, for comparison
+
+  The two halves of a pair correlate at -0.727: tile luck largely cancels
+  inside a pair, which is what the pairing is for.
+  Standard error 11.65 per game, against 21.66 if the games were counted
+  separately: pairing is worth about 3.5x the games here.
+
+Error: artifacts/tmp/autoplay_gate_16p/zb_r7_gate_16p.txt has no inference columns; it was not produced by a run with an inferring bot
+2026-12-17T06:59:57Z | INFO  | got quit signal...
+2026-12-17T06:59:57Z | INFO  | server gracefully shutting down
+[gate] elapsed=5137s
+29 artifacts/tmp/autoplay_gate_16p/games-zb_r7_gate_16p.txt
+[zb-server] 16 workers ready on GPUs [0, 1, 2, 3, 4, 5, 6, 7]; listening on http://127.0.0.1:18765

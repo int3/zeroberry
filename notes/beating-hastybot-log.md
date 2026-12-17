@@ -1,6 +1,6 @@
 # Beating Classic HastyBot — Idea & Experiment Log
 
-**Goal:** Train a **strictly zero-prior** neural ZeroBerry (zero KLV2 inputs, zero static equity, zero hand-crafted strategy heuristics, permutation-invariant move scoring) that **decisively beats Classic HastyBot** on held-out `TEST_SEED=42` (10,000 paired seeds = 20,000 games):
+**Goal:** Train a **strictly zero-prior** neural Zeroberry (zero KLV2 inputs, zero static equity, zero hand-crafted strategy heuristics, permutation-invariant move scoring) that **decisively beats Classic HastyBot** on held-out `TEST_SEED=42` (10,000 paired seeds = 20,000 games):
 - Win rate `> 50.0%` with **95% CI lower bound `> 50.0%`**
 - Mean spread `> 0.0` with **95% CI lower bound `> 0.0`**
 

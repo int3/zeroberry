@@ -1,3 +1,8 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 Jez Ng
+ *
+ * Thin C adapter bridging Zeroberry to MAGPIE (GPL-3.0). See csrc/LICENSE.
+ */
 #ifndef MAGPIE_RL_H
 #define MAGPIE_RL_H
 

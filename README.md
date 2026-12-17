@@ -1,131 +1,138 @@
-# ZeroBerry
+# Zeroberry
 
-**Zero-prior self-play crossword board-game AI + concept-emergence study.**
+**A strictly zero-prior self-play crossword board-game AI.**
 
-ZeroBerry trains neural crossword board-game models (`ZeroBerryQNet` single-pass, `ZeroBerry-AS` post-move after-state evaluator, and zero-prior CRN search) from scratch using **only game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, zero hand-crafted strategy features, and permutation-invariant move scoring verified by unit tests.
+Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, zero hand-crafted strategy features, and permutation-invariant move scoring verified by unit tests.
 
-Built across NVIDIA DGX Spark (GB10) and 8×H100 nodes on top of [MAGPIE](https://github.com/jvc56/MAGPIE) via a zero-copy C wrapper (`build/libmagpie_rl.so`).
+On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** decisively beats both **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`MacondoZig v1.0.2 bestbot-infer`** with no binding wall-clock cap (`5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,486` inference truncations, `600s`/move ceiling), while running **2.4× faster mean / 5.1× faster median** per move (8×H100 GPU vs. 1 CPU thread per Macondo game).
 
-- **Chronological project log & notes index:** [notes/README.md](notes/README.md)
-- **Active Rung 5 weekend roadmap (beating `macondo-tf` & Macondo sim bots):** [notes/roadmap.md](notes/roadmap.md)
-
----
-
-## Results (Strictly Zero-Prior, Zero Search)
-
-All evaluations use paired seeds (`scripts/eval_paired.py`) against Classic HastyBot (KLV2 static equity, without PAT/pegadjust/poolshift) on NWL23. `TEST_SEED=42` (10,000 paired seeds = 20,000 games) is strictly held out for milestone evaluations only.
-
-| Milestone | Params | VAL Confirm (10k pairs) vs HastyBot | Held-Out `TEST_SEED=42` (10k pairs) vs HastyBot | Key Lever |
-|---|---|---|---|---|
-| Greedy Baseline (`r0`) | — | `33.68% (-40.65)` | `33.20% (-41.32)` | Raw immediate score |
-| Rung 1 Gen 2 (`r1-gen2-res-slide`) | `1.78M` | `47.60% (-6.27)` | `47.86% (-6.26)` | Encode-once `ZeroBerryQNet` + residual spread |
-| Rung 1 Gen 3+EMA (`r1-ab-ema-5ep`) | `1.78M` | `48.66% (-4.10)` | — | `5` epochs + `EMA(0.998)` |
-| Rung 2a (`r2-01-spatial-aux`) | `1.78M` | `49.18% (-2.40)` | `49.40% (-1.34)` | 4 per-square spatial auxiliary heads |
-| Rung 2b (`r2b-all54m-trans-oppreply`) | `1.78M` | `50.38% (-1.09)` | — | `5.4M` diverse shards + main-diagonal transpose aug + `opp_reply_score` aux + `hybrid bag>21` |
-| Rung 3 Gen 1 (`r3-01-crn-distill`) | `1.78M` | `52.45% (+4.25)` | **`52.64% ± 0.57% (+5.04 ± 0.97)`** | `100k` zero-prior 2-ply CRN (`K=6, R=12`) multi-move distillation |
-| Rung 3 Gen 2 (`r3-gen2-1.78M`) | `1.78M` | `52.98% (+5.65)` | **`53.16% ± 0.57% (+6.56 ± 0.97)`** | `120k` Gen-2 CRN w/ 4-ply for `bag <= 7` (`141.6 games/s`, `69.88%` vs Greedy, `+3.5σ` vs Gen 1) |
-| Rung 3 Gen 2 Leave-Pres (`r3-gen2-1.78M-leavepres`) | `1.78M` | `53.39% (+6.37)` | — | Leave-preserving offline CRN (`preserve_opp_leave=1`; `70.19%` vs Greedy) |
-| Rung 4 Gen 5 Single-Pass (`h100-r4-gen5-1.78M-asdistill`) | `1.78M` | **`56.16% (+10.13)`** | **`55.43% ± 0.55% (+10.05 ± 0.95)`** | 8×H100 Gen 3–5 (`6M` CRN states) + sq-tile interaction + noiseless AS→Q distill (`425 g/s`, `72.35%` vs Greedy, **`52.80% / +10.1σ` H2H vs Spark Gen 2**) |
-| Rung 4 Gen 5 After-State (`h100-r4-gen5-as-6L256`, 2-stage top-12) | `4.50M` (+ `1.78M` prop) | **`57.12% (+11.32)`** | **`57.16% ± 0.55% (+11.35 ± 0.95)`** | Zero-prior `ZeroBerry-AS` post-move Transformer (exact post-move board/cross-checks/anchors, zero search, `113 g/s`, `72.25%` vs Greedy, **`51.20% / +4.4σ` H2H vs single-pass**) |
-| Rung 5 Outcome-Cal Single-Pass (`h100-r5-q-outcome-asdistill`) | `1.78M` | **`56.76% (+10.50)`** *(2k VAL)* | **`55.92% ± 0.55% (+9.92 ± 0.95)`** | Co-trained on `4.0M` exact-EG real-outcome games (`421 g/s`; beats `macondo-tf` `+3.37 pts / +4.49σ` at `9.0 ms/mv` with pure-rules `bag==0`) |
-| Rung 5 Gen 6 After-State (`h100-r5-gen6-as-6L256-warm`, top-12) | `4.50M` (+ `1.78M` prop) | **`57.96% (+11.40)`** *(2k VAL)* | **`56.77% ± 0.56% (+9.97 ± 0.96)`** | `2.0M × K=12` WP-CRN + phase-weighted exact-EG replay (`113 g/s`; beats `macondo-tf` `51.46%` zero midgame search) |
-| Rung 6 Gen 8 Single-Pass (`h100-r6-gen8-q-1.78M-warm`) | `1.78M` | **`57.36% (+11.77)`** *(2k VAL)* | **`56.46% ± 0.56% (+10.16 ± 0.97)`** | AS-leaf CRN (`K=16`) + `4.0M` fresh Gen-7 exact-EG outcomes (`72.21%` vs Greedy) |
-| Rung 6 Gen 7 After-State (`h100-r6-gen7-as-4.50M-warm`, top-24) | `4.50M` (+ `1.78M` prop) | **`58.53% (+11.91)`** *(2k VAL)* | **`57.60% ± 0.56% (+11.35 ± 0.97)`** | `2.0M × K=16` AS-leaf CRN + phase-weighted replay (`73.06%` vs Greedy; beats `macondo-tf` **`51.61% (+6.61, +8.85σ)`** zero midgame search at `14.5 ms` p50!) |
-
-### Rung 6 Head-to-Head vs External Engines (`TEST_SEED = 42`, Strictly Zero-Prior)
-
-Full methodology, controlled parameter/depth scaling study, exact `bag == 2` PEG v2, rack-inference calibration, and honest hardware accounting in [notes/rung6-report.md](notes/rung6-report.md) (and Rung 5 archive in [notes/rung5-report.md](notes/rung5-report.md)).
-
-| ZeroBerry Tier | Same-Run Latency | Opponent | `TEST_SEED=42` Pairs (Games) | Win Rate | Spread |
-|---|---|---|---:|---:|---:|
-| **Tier 0b (Compact Single `AS7-M`, `4.50M`, zero midgame search)** | **`14.5 ms` p50 / `19.6 ms` mean** *(vs `19.7/20.0 ms`)* | `macondo-tf` (`9.6M`) | `4,000` (`8,000`) | **`51.61% ± 0.85%`** (`+3.72σ`) | **`+6.61 ± 1.46`** (`+8.85σ`) |
-| **Tier 0b (`ens3 + TTA`, zero midgame search)** | `40.8 ms` p50 / `43.4 ms` mean *(vs `27.6/27.7 ms`)* | `macondo-tf` (`9.6M`) | `4,000` (`8,000`) | **`52.01% ± 0.85%`** (`+4.65σ`) | **`+7.88 ± 1.45`** (`+10.62σ`) |
-| **Rung 6 Champion Search** (`as_ply2_k1` 256w + `ens3+TTA` + `PEG v2`) | `1,485 ms` p50 / `3,706 ms` mean *(64w)* | `macondo-tf` (`9.6M`) | `1,000` (`2,000`) | **`55.17% ± 1.69%`** (`+5.99σ`) | **`+9.61 ± 2.97`** (`+6.35σ`) |
-| **Rung 6 Champion Search** *(zero rack inference)* | `1.70s` p50 / `5.90s` mean *(128w vs `7.28s`/`10.11s` 1c; **`4.3×` faster p50**)* | **Uncapped `BestBot`** (`v1.0.2`, `infer=0`) | `1,024` (`2,048`) | **`50.22% ± 1.70%`** *(parity)* | `-1.04 ± 2.95` *(median `+1.0`, `close=56.4%`)* |
-| **Rung 6 Champion Search** *(zero rack inference)* | `1.64s` p50 / `5.74s` mean *(128w vs `23.55s`/`21.87s` 1c; **`14.3×` faster p50**)* | **Uncapped `bestbot-infer`** (`v1.0.2`, `infer=200`) | `1,024` (`2,048`) *(+`1,024`p VAL = `4,096`g)* | **`49.73% ± 1.68%`** *(combined `4,096`g: **`49.98% ± 1.18%`**)* | **`+0.04 ± 2.80`** *(combined `4,096`g: **`+0.20 ± 2.03`**, `close=53.9%`)* |
-
-See [notes/README.md](notes/README.md) for the full chronological timeline & notes index, [notes/rung6-report.md](notes/rung6-report.md) for the Rung 6 final report, [notes/rung5-report.md](notes/rung5-report.md) for the Rung 5 report, and [runs/index.jsonl](runs/index.jsonl) for the complete run ledger.
+- **Pre-trained weights (`v1.0` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
+- **Full Rung 7 report & methodology:** [notes/rung7-report.md](notes/rung7-report.md)
+- **Chronological progression (Rung 0 → Rung 7) & notes index:** [notes/README.md](notes/README.md)
+- **Future improvements roadmap (Rung 8+ audit):** [notes/future-improvements-audit.md](notes/future-improvements-audit.md)
 
 ---
 
-## Repository Layout
+## Headline Results (`TEST_SEED = 42`, Strictly Zero-Prior)
 
-```text
-ZeroBerry/
-├── AGENTS.md                       # Discipline, seed ranges & agent instructions
-├── BRIEF.md                        # Project roadmap (Rung 0 → Rung 3+)
-├── TODO.md                         # Living task queue
-├── H100_RUNBOOK.md                 # Self-contained 8xH100 sprint & artifact-sync runbook
-├── Makefile                        # Builds build/libmagpie_rl.so (LTO against libmagpie_core.a)
-├── pyproject.toml
-├── csrc/
-│   ├── magpie_rl.h                 # Flat C ABI header (single-game, VecGameEnv, CSR, CRN fork)
-│   └── magpie_rl.c                 # Thin C wrapper, persistent pthread pool & paired match runner
-├── zeroberry/
-│   ├── _lib.py                     # ctypes bindings & enums
-│   ├── env.py                      # GameContext, CrosswordGame, VecGameEnv (padded + CSR + CRN)
-│   ├── eval.py                     # Disjoint-seed paired evaluator (TEST_SEED=42, VAL_SEED=100_000)
-│   ├── models/
-│   │   ├── qnet.py                 # Encode-once ZeroBerryQNet Transformer + sq-tile interaction + aux
-│   │   ├── afterstate.py           # ZeroBerry-AS post-move Transformer + 2-stage reranker policy
-│   │   └── policy.py               # Batched NeuralQPolicy (strictly zero-prior)
-│   ├── replay.py                   # Self-play replay dataset writer & loader
-│   ├── train.py                    # Rung 1–2 outcome + spatial-aux training loop
-│   ├── crn_sim.py                  # Zero-prior 2-ply / 4-ply CRN neural simulator
-│   ├── distill.py                  # Multi-move CRN distillation + replay co-training (torchrun DDP)
-│   └── dashboard.py                # FastAPI + Plotly local dashboard (Ladder, Curves, Emergence, Board)
-├── scripts/
-│   ├── setup_magpie.sh             # Clones pinned MAGPIE (b94dae9), downloads NWL23, builds core & .wmp
-│   ├── bootstrap_h100.sh           # One-shot Linux/8xH100 VM bootstrap
-│   ├── sync_dropbox.sh             # Bandwidth-capped rclone artifact sync (<=2 Gbps default)
-│   ├── launch_multi_gpu_gen.sh     # Parallel N-GPU disjoint-seed CRN shard generator
-│   ├── generate_selfplay.py        # Self-play replay shard generator
-│   ├── generate_sim_distill.py     # Multi-move CRN distillation shard generator
-│   ├── train_rung1.py              # Rung 1–2 training entrypoint
-│   ├── train_distill.py            # Rung 3+ CRN distillation + DDP training entrypoint
-│   ├── eval_paired.py              # Canonical paired-seed evaluator
-│   ├── run_probes.py               # Concept-emergence linear probes across checkpoints
-│   ├── mine_disagreements.py       # 4-ply MAGPIE disagreement mining vs. HastyBot
-│   ├── serve_dashboard.sh          # Launches local dashboard on 0.0.0.0:8000
-│   └── gpu_lock.sh                 # flock guard for single-GPU hosts
-├── runs/                           # Append-only experiment ledger, configs, metrics, evals & notes
-├── notes/                          # Deep dives (Rung 0 report, experiment log, H100 scaling report)
-├── tests/                          # 47 unit tests (C ABI, CSR parity, zero-prior, CRN, afterstate & Macondo bridge)
-└── third_party/
-    └── MAGPIE/                     # Gitignored; created by scripts/setup_magpie.sh
-```
+All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`. The headline `bestbot-infer` match was pre-registered at a fixed `4,096` pairs (`8,192` games) on an untouched seed slice (`pair_offset = 20000`) with zero peeking or pooling.
+
+| Zeroberry `v1.0` Mode | Opponent | Pairs (Games) | Win Rate | Spread | Latency (mean / p50) |
+|---|---|---:|---:|---:|---:|
+| **Full Search + Belief (`v1.0`)** | **`MacondoZig v1.0.2 bestbot-infer`** (`infer=200`, `0/68,486` truncs, `600s`/mv ceiling) | `4,096` (`8,192`) | **`51.61% ± 0.83%`** (`+3.78σ`, `p=0.00015`) | **`+1.65 ± 1.42`** (`+2.28σ`) | `16.9s / 8.2s` *(vs `40.9s / 41.6s`)* |
+| **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`macondo-tf` (`9.6M`, zero EG)** | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) | `54.6 ms / 43.1 ms` *(vs `77.8 / 58.0 ms`)* |
+| **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **Classic `HastyBot`** (`KLV2`, no PAT/pegadjust) | `10,000` (`20,000`) | **`58.27% ± 0.55%`** | **`+13.48 ± 0.96`** | `36.9 games/s` *(1× H100)* |
+| **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **`Greedy`** (max immediate score) | `10,000` (`20,000`) | **`73.37% ± 0.54%`** | **`+52.72 ± 1.02`** | `48.5 games/s` *(1× H100)* |
+
+> **Hardware note:** Zeroberry runs neural inference on GPU (benchmarked across 8× NVIDIA H100s at 192 concurrent workers vs. 1 CPU thread per Macondo game), so wall-clock timings reflect that hardware asymmetry rather than equal-FLOP parity.
 
 ---
 
-## Quickstart
+## How Zeroberry Works
 
-### One-Shot Setup (Linux / CUDA GPU)
+Zeroberry `v1.0` combines four strictly zero-prior components trained purely from self-play (~131 MB total weights):
+
+1. **Proposal Network (`ZeroBerryQNet`, `1.78M` params):** An encode-once 4-layer Pre-LN board Transformer with square-tile multiplicative interaction that scores all legal moves in a single forward pass to propose top-`K` candidates.
+2. **Post-Move After-State Evaluator (`ZeroBerry-AS`, `3 × 7.15M` params):** A 10-layer board Transformer operating on exact post-move board geometry, cross-checks, and rule-derived playable cross-sets, distilled from multi-move 4-ply common-random-numbers (CRN) self-play rollouts.
+3. **Opponent Rack-Belief Network (`Zeroberry-Belief`, `3.79M` params):** An `M=4` multiset dynamic-programming mixture conditioned on public game history and counterfactual observer `Q`-values, sampling opponent racks without replacement.
+4. **Calibrated CRN Search & Pure-Rules Endgame:** Successive-halving CRN lookahead (`R1=128 → R2=256 → R3=384`) with self-play split-half calibrated shrinkage $\hat\tau(b) = (0.0098, 0.0176, 0.0341, 0.0861)$, all-legal-move pre-endgame evaluation on `bag ≤ 7`, exact `bag == 1` & `bag == 2` enumeration, and exact `bag == 0` endgame solving.
+
+---
+
+## Getting Started & Running Benchmarks
+
+### 1. Setup
+
 ```bash
-./scripts/bootstrap_h100.sh
-```
-This creates `.venv`, installs CUDA PyTorch + `zeroberry[dev,train,web]`, builds pinned MAGPIE (`b94dae9`, `NWL23.wmp`, `libmagpie_core.a`) and `build/libmagpie_rl.so`, checks GPU visibility, and runs all 47 CPU unit tests.
+git clone https://github.com/int3/zeroberry.git
+cd zeroberry
 
-### Manual Setup (CPU-only or Custom PyTorch)
-```bash
-# 1. Create Python virtualenv
+# Create virtualenv and install Zeroberry (add `eval` extra for onnxruntime / macondo-tf)
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[dev,train,web]"
+uv pip install --python .venv/bin/python -e ".[dev,train,eval,web]"
 
-# 2. Clone & build MAGPIE (b94dae9), NWL23 data, NWL23.wmp, and libmagpie_core.a
+# Clone & build pinned MAGPIE (b94dae9 + csrc/patches/), NWL23 lexicon data, and build/libmagpie_rl.so
 ./scripts/setup_magpie.sh
-
-# 3. Build libmagpie_rl.so
 make all
 
-# 4. Run full unit-test suite (47 tests)
+# Verify installation with CPU unit tests
 CUDA_VISIBLE_DEVICES="" .venv/bin/pytest -q
-
-# 5. Launch local experiment dashboard on :8000
-./scripts/serve_dashboard.sh
 ```
 
-### Scaling on an 8×H100 Node
-See [H100_RUNBOOK.md](H100_RUNBOOK.md) for the full self-contained 8×H100 execution plan (`scripts/launch_multi_gpu_gen.sh`, `torchrun` DDP with coalesced gradient all-reduce, replay refresh, and bandwidth-capped `rclone` checkpoint backup via `scripts/sync_dropbox.sh`).
+*(On an 8×H100 Linux box, `./scripts/bootstrap_h100.sh` runs the full setup in one shot.)*
 
-### Optional `.rit` Generation
-`scripts/setup_magpie.sh` builds `NWL23.kwg`, `NWL23.klv2`, and `NWL23.wmp` (~123 MB) and skips the optional ~1.9 GB `NWL23.rit` by default. Pass `--with-rit` if you want to generate it later, and pass `use_rit=True` to `GameContext`.
+### 2. Download Pre-Trained Weights (`v1.0`)
+
+```bash
+.venv/bin/python scripts/download_weights.py --revision v1.0
+```
+
+This downloads all 6 checkpoints (`131 MB`), `tau-calibration.json`, and `manifest.json` from [int3/zeroberry](https://huggingface.co/int3/zeroberry) into `artifacts/weights/v1.0/nwl23/`.
+
+### 3. Benchmark vs. Classic HastyBot & Greedy (`eval_paired.py`)
+
+Fast single-pass zero-search evaluation (`2,000` paired validation games via `--screen`, or `10,000` held-out test pairs via `--test`):
+
+```bash
+W=artifacts/weights/v1.0/nwl23
+.venv/bin/python scripts/eval_paired.py \
+  --screen --opponents hasty greedy \
+  --agent "$W/zeroberry-q-1.8m.pt" \
+  --as-checkpoint "$W/zeroberry-as-7.2m-a.pt" \
+  --as-top-k 24 --rank-mode wp --tta-transpose --compile \
+  --batch-size 256 --num-threads 16 --device cuda:0
+```
+
+### 4. Benchmark vs. Macondo (`macondo-tf`, `BestBot`, `bestbot-infer`)
+
+First install the official `Macondo v1.0.2` release (`macondo` + `macondo-zig` + `data/`) into `artifacts/external/macondo/` (from [domino14/macondo v1.0.2](https://github.com/domino14/macondo/releases/tag/v1.0.2), or pass `--macondo-dir <path>`). For `macondo-tf`, also download `macondo-tf` ONNX weights from [domino14/macondo-value-nets](https://huggingface.co/domino14/macondo-value-nets) into `artifacts/external/macondo-models/` (or pass `--model-repo <path>`) and ensure `onnxruntime` is installed (`-e ".[eval]"`).
+
+**Single-pass neural vs. `macondo-tf` (both zero endgame solver):**
+
+```bash
+W=artifacts/weights/v1.0/nwl23
+.venv/bin/python scripts/eval_vs_macondo.py \
+  --split val --pairs 2000 --macondo-bot macondo-tf \
+  --agent "$W/zeroberry-q-1.8m.pt" \
+  --as-checkpoint "$W/zeroberry-as-7.2m-a.pt" \
+  --as-extra-checkpoints "$W/zeroberry-as-7.2m-b.pt" "$W/zeroberry-as-7.2m-c.pt" \
+  --as-top-k 24 --rank-mode wp --hybrid-bag-threshold 21 --tta-transpose --compile \
+  --gpus 0 --workers 8
+```
+
+**Full Zeroberry `v1.0` search + belief vs. uncapped `bestbot-infer`:**
+
+```bash
+W=artifacts/weights/v1.0/nwl23
+.venv/bin/python scripts/eval_vs_macondo.py \
+  --split val --pairs 128 --macondo-bot bestbot-infer \
+  --macondo-sim-cap 1000 --macondo-sim-bestcap 10000 --macondo-infer-budget 200 --macondo-threads 1 \
+  --agent "$W/zeroberry-q-1.8m.pt" \
+  --as-checkpoint "$W/zeroberry-as-7.2m-a.pt" \
+  --as-extra-checkpoints "$W/zeroberry-as-7.2m-b.pt" "$W/zeroberry-as-7.2m-c.pt" \
+  --as-top-k 24 --rank-mode wp --hybrid-bag-threshold 21 --tta-transpose --compile \
+  --search --search-m 18 --search-r1 128 --search-halve-m2 6 --search-r2 256 --search-halve-m3 3 --search-r3 384 \
+  --search-stage1-leaf-mode as_ply2_k1 --search-leaf-mode as_ply2_k1 --search-stage3-leaf-mode as_sym_de_ply2 --search-opp-as-k 8 \
+  --search-calibrated-tau 0.0098 0.0176 0.0341 0.0861 \
+  --search-late-bag 14 --search-late-search-m 18 --search-late-halve-m2 6 \
+  --search-late-worlds-cap 160 --search-late-worlds-r2 256 --search-late-rollout-as-k 8 \
+  --search-late-peg-v2 --search-late-peg-all-legal --search-late-peg-prop-k 0 \
+  --search-late-eg-solve --search-late-eg-soft-ms 10 --search-late-eg-hard-ms 30 \
+  --search-exact-bag1 --search-bag1-m 48 --search-bag1-eg-soft-ms 30 --search-bag1-eg-hard-ms 100 \
+  --search-exact-bag2 --search-bag2-m 28 --search-bag2-eg-soft-ms 50 --search-bag2-eg-hard-ms 150 \
+  --endgame-solver --eg-plies 15 --eg-soft-ms 1000 --eg-hard-ms 3000 --eg-close-fw-margin 20 --eg-margin 0 \
+  --belief-checkpoint "$W/zeroberry-belief-3.8m.pt" \
+  --belief-observer-q "$W/zeroberry-belief-observer-q-1.8m.pt" \
+  --belief-scale 1.0 --belief-eps 0.15 --belief-samples 1024 --belief-min-bag 1 --belief-max-bag 86 \
+  --gpus 0 --workers 16 --search-threads 1
+```
+
+*(Adjust `--gpus` and `--workers` to match your machine; `--split test --pair-offset 20000 --pairs 4096` reproduces the pre-registered held-out `TEST` run.)*
+
+---
+
+## Licensing
+
+- **Zeroberry Python codebase, neural architectures, training/evaluation scripts, documentation, and trained model weights:** [MIT License](LICENSE).
+- **C engine adapter (`csrc/magpie_rl.h`, `csrc/magpie_rl.c`, `csrc/patches/`) and compiled shared library (`build/libmagpie_rl.so`):** [GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](csrc/LICENSE), because `csrc/` links directly against [MAGPIE](https://github.com/jvc56/MAGPIE) (`GPL-3.0`). Note that distributing or running the Python code together with the compiled `libmagpie_rl.so` in a single combined process is governed by `GPL-3.0` as a combined work.
+- **Lexicon files (`NWL23.kwg`):** Not distributed by Zeroberry; generated locally via MAGPIE's setup script and subject to NASPA's lexicon terms.

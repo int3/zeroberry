@@ -1,0 +1,20 @@
+diff --git a/src/ent/bag.c b/src/ent/bag.c
+index b9390fa5..4846a088 100644
+--- a/src/ent/bag.c
++++ b/src/ent/bag.c
+@@ -248,11 +248,12 @@ void bag_set_to_tiles(Bag *bag, const MachineLetter *tiles, int n) {
+     log_fatal("bag_set_to_tiles: n=%d out of range for bag capacity %d", n,
+               bag->size);
+   }
++  const int start = (bag->size - n) / 2;
+   for (int i = 0; i < n; i++) {
+-    bag->letters[i] = tiles[i];
++    bag->letters[start + i] = tiles[i];
+   }
+-  bag->start_tile_index = 0;
+-  bag->end_tile_index = n;
++  bag->start_tile_index = start;
++  bag->end_tile_index = start + n;
+ }
+ 
+ int bag_peek_tiles(const Bag *bag, MachineLetter *out) {

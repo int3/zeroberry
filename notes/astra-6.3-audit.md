@@ -1,8 +1,8 @@
-# ZeroBerry — Technical audit and H100 investment recommendation
+# Zeroberry — Technical audit and H100 investment recommendation
 
 ## Executive verdict
 
-**ZeroBerry has demonstrated a genuinely effective learning algorithm. It has not yet demonstrated a scaling law.**
+**Zeroberry has demonstrated a genuinely effective learning algorithm. It has not yet demonstrated a scaling law.**
 
 The distinction matters because the H100 runbook implicitly assumes the latter.
 
@@ -44,7 +44,7 @@ My subjective probabilities for the **unchanged H100 sprint**, assuming the infr
 
 I would budget the sprint around **55%**, consider 56% an excellent result, and remove 60% from the runbook's realistic expectations.
 
-**Can strictly zero-prior ZeroBerry beat macondo-tf?** Yes, realistically. I think the strongest route involves architectural changes and a better improvement operator.
+**Can strictly zero-prior Zeroberry beat macondo-tf?** Yes, realistically. I think the strongest route involves architectural changes and a better improvement operator.
 
 **Can it beat Scribblez?** Conceivably, with a substantially more complete system. I would bet against the current single-pass architecture in a match against a strong search-enabled Scribblez configuration.
 
@@ -1486,11 +1486,11 @@ You need widespread improvements in ordinary midgame equity.
 
 # 7. Competitive assessment
 
-## 7.1 ZeroBerry versus macondo-tf
+## 7.1 Zeroberry versus macondo-tf
 
 The largest structural differences are:
 
-| Property | ZeroBerry | macondo-tf, as described |
+| Property | Zeroberry | macondo-tf, as described |
 |---|---|---|
 | Root candidates | All legal moves scored by neural Q | Static-equity prefilter |
 | Main representation | Pre-move board | Resulting board |
@@ -1582,8 +1582,8 @@ The residual predicts future score differential.
 
 If single-pass inference remains scientifically important, keep two tracks:
 
-- **ZeroBerry-Q:** the original encode-once student.
-- **ZeroBerry-AS:** a stronger after-state evaluator serving as teacher and competitive engine.
+- **Zeroberry-Q:** the original encode-once student.
+- **Zeroberry-AS:** a stronger after-state evaluator serving as teacher and competitive engine.
 
 Distill AS into Q and report them separately.
 
@@ -1591,11 +1591,11 @@ A middle-ground design can use sparse action-conditioned updates to shared board
 
 I think a zero-prior AS model trained with sufficiently strong CRN targets has a credible route to the supplied 58.4% benchmark.
 
-## 7.2 ZeroBerry versus Scribblez
+## 7.2 Zeroberry versus Scribblez
 
 Scribblez, as described, is attacking several distinct sources of strength.
 
-| Capability | Current ZeroBerry |
+| Capability | Current Zeroberry |
 |---|---|
 | Learned move evaluation | Strong |
 | After-state evaluation | Missing |

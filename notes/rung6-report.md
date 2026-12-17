@@ -1,4 +1,4 @@
-# ZeroBerry Rung 6 Report — AS-Leaf Flywheel, Scaling Study, Exact `bag==2` PEG & Parity with Uncapped `Macondo v1.0.2 bestbot-infer`
+# Zeroberry Rung 6 Report — AS-Leaf Flywheel, Scaling Study, Exact `bag==2` PEG & Parity with Uncapped `Macondo v1.0.2 bestbot-infer`
 
 **Dates:** 2026-12-13 – 2026-12-14  
 **Hardware:** 8× NVIDIA H100 80GB SXM + 224 Intel Xeon 8480+ cores  
@@ -14,22 +14,22 @@
 ## 1. Headline Held-Out `TEST_SEED = 42` Results (Frozen Champions)
 
 **Frozen Rung 6 Champion Checkpoints** (backed up at `dropbox:ZeroBerry/h100_checkpoints/`):
-- **`ZeroBerry-Q` (`Q8-S`, `1.78M` params):** `artifacts/checkpoints/h100-r6-gen8-q-1.78M-warm/ckpt_best.pt`
-- **`ZeroBerry-AS` Single Compact (`AS7-M`, `4.50M` params):** `artifacts/checkpoints/h100-r6-gen7-as-4.50M-warm/ckpt_best.pt`
-- **`ZeroBerry-AS` 3-Model Ensemble (`ens3`):** `AS7-M` (`4.50M`) + `AS8-M` (`4.50M`, `h100-r6-gen8-as-4.50M-warm`) + `AS7-10L` (`7.14M`, `h100-r6-gen7-as-7.14M-10L256-ext`) with exact Scrabble board-transpose symmetry (`--tta-transpose`). *(Note: `eval_vs_macondo.py` JSON summaries record the primary `as_checkpoint` path; exact CLI flags including `--as-extra-checkpoints`, `--tta-transpose`, and search settings are preserved in Section 4 and `runs/index.jsonl`.)*
+- **`Zeroberry-Q` (`Q8-S`, `1.78M` params):** `artifacts/checkpoints/h100-r6-gen8-q-1.78M-warm/ckpt_best.pt`
+- **`Zeroberry-AS` Single Compact (`AS7-M`, `4.50M` params):** `artifacts/checkpoints/h100-r6-gen7-as-4.50M-warm/ckpt_best.pt`
+- **`Zeroberry-AS` 3-Model Ensemble (`ens3`):** `AS7-M` (`4.50M`) + `AS8-M` (`4.50M`, `h100-r6-gen8-as-4.50M-warm`) + `AS7-10L` (`7.14M`, `h100-r6-gen7-as-7.14M-10L256-ext`) with exact Scrabble board-transpose symmetry (`--tta-transpose`). *(Note: `eval_vs_macondo.py` JSON summaries record the primary `as_checkpoint` path; exact CLI flags including `--as-extra-checkpoints`, `--tta-transpose`, and search settings are preserved in Section 4 and `runs/index.jsonl`.)*
 
 ### Table 1A — Held-Out `TEST_SEED = 42` vs Classic HastyBot & Greedy (Zero Search, Zero Endgame Solver)
 
 | Agent | Params | Pairs (Games) | Win Rate vs HastyBot | Mean Spread vs HastyBot | vs Greedy (10k pairs) | Rung 5 → Rung 6 Gain |
 |---|---:|---:|---:|---:|---:|---:|
-| `ZeroBerry-Q` (`Q8-S`, single-pass) | `1.78M` | `10,000` (`20,000`) | **`56.46% ± 0.56%`** | **`+10.16 ± 0.97`** | `72.21% (+50.03)` | **`+0.54 pp`** (`55.92% → 56.46%`) |
-| `ZeroBerry-AS` (`AS7-M`, single compact, `K=24`) | `4.50M` (+`1.78M`) | `10,000` (`20,000`) | **`57.60% ± 0.56%`** | **`+11.35 ± 0.97`** | `73.06% (+51.10)` | **`+0.83 pp, +1.38 pts`** (`56.77% → 57.60%`) |
+| `Zeroberry-Q` (`Q8-S`, single-pass) | `1.78M` | `10,000` (`20,000`) | **`56.46% ± 0.56%`** | **`+10.16 ± 0.97`** | `72.21% (+50.03)` | **`+0.54 pp`** (`55.92% → 56.46%`) |
+| `Zeroberry-AS` (`AS7-M`, single compact, `K=24`) | `4.50M` (+`1.78M`) | `10,000` (`20,000`) | **`57.60% ± 0.56%`** | **`+11.35 ± 0.97`** | `73.06% (+51.10)` | **`+0.83 pp, +1.38 pts`** (`56.77% → 57.60%`) |
 
 *(Raw JSONs: `runs/h100-r6-final-test/test_q8s_vs_hasty_10k.json`, `test_as7m_k24_vs_hasty_10k.json`.)*
 
 ### Table 1B — Held-Out `TEST_SEED = 42` Pareto Curve vs **`macondo-tf`** (`9.6M`, GPU KServe v2)
 
-| ZeroBerry Tier (Strictly Zero-Prior) | Same-Run Latency (32w/64w) | Pairs (Games) | Win Rate vs `macondo-tf` | Spread vs `macondo-tf` | `median_sp` | `WR\|lead@bag0` |
+| Zeroberry Tier (Strictly Zero-Prior) | Same-Run Latency (32w/64w) | Pairs (Games) | Win Rate vs `macondo-tf` | Spread vs `macondo-tf` | `median_sp` | `WR\|lead@bag0` |
 |---|---|---:|---:|---:|---:|---:|
 | **Tier 0b (Compact Single `AS7-M`, `4.50M`, zero midgame search)** | **`14.5 ms` p50 / `19.6 ms` mean** *(vs `19.7 / 20.0 ms`)* | `4,000` (`8,000`) | **`51.61% ± 0.85%`** (`+3.72σ`) | **`+6.61 ± 1.46`** (`+8.85σ`) | `+4.0` | `90.8%` |
 | **Tier 0b (`ens3 + TTA`, zero midgame search)** | `40.8 ms` p50 / `43.4 ms` mean *(vs `27.6 / 27.7 ms`)* | `4,000` (`8,000`) | **`52.01% ± 0.85%`** (`+4.65σ`) | **`+7.88 ± 1.45`** (`+10.62σ`) | `+5.0` | `91.1%` |
@@ -39,17 +39,17 @@
 
 ### Table 1C — Rung 6 Champion vs Uncapped **`Macondo v1.0.2 BestBot`** & **`bestbot-infer`** (`threads=1`, 128w)
 
-| Opponent | Split | Pairs (Games) | ZeroBerry Win Rate | Mean Spread | `close(<=10)` | `WR\|lead` / `WR\|trail` | Same-Run Latency (ZeroBerry vs Macondo 1c) |
+| Opponent | Split | Pairs (Games) | Zeroberry Win Rate | Mean Spread | `close(<=10)` | `WR\|lead` / `WR\|trail` | Same-Run Latency (Zeroberry vs Macondo 1c) |
 |---|---|---:|---:|---:|---:|---:|---|
 | Uncapped **`BestBot`** (`inferbudget=0`) | **`TEST_SEED = 42`** | `1,024` (`2,048`) | **`50.22% ± 1.70%`** (`+0.25σ`) | `-1.04 ± 2.95` (`median +1.0`) | `56.4%` (`210`g) | `89.6%` / `13.1%` | **`1.70s` p50 / `5.90s` mean** vs `7.28s` p50 / `10.11s` mean (**`4.3×` faster p50**) |
 | Uncapped **`bestbot-infer`** (`inferbudget=200`) | `VAL_SEED = 100_000` | `1,024` (`2,048`) | `50.22% ± 1.65%` (`+0.26σ`) | `+0.36 ± 2.94` | `54.3%` (`196`g) | `90.0%` / `11.2%` | **`1.66s` p50 / `5.97s` mean** vs `23.53s` p50 / `21.79s` mean (`14.2×` p50 / `3.65×` mean) |
 | Uncapped **`bestbot-infer`** (`inferbudget=200`) | **`TEST_SEED = 42`** | `1,024` (`2,048`) | **`49.73% ± 1.68%`** (`-0.31σ`) | **`+0.04 ± 2.80`** | `53.5%` (`201`g) | `89.8%` / `11.8%` | **`1.64s` p50 / `5.74s` mean** vs `23.55s` p50 / `21.87s` mean (**`14.3×` p50 / `3.81×` mean**) |
-| Uncapped **`bestbot-infer`** (`inferbudget=200`) | Combined Disjoint (`VAL + TEST`) *(reference)* | `2,048` (`4,096`) | `49.98% ± 1.18%` (`-0.04σ`) | `+0.20 ± 2.03` (`+0.19σ`) | `53.9%` (`397`g, `±4.9pp`) | `89.9%` / `11.5%` | **`14.3×` p50 (TEST) / `3.73×` avg mean** *(zero rack inference on ZeroBerry)* |
+| Uncapped **`bestbot-infer`** (`inferbudget=200`) | Combined Disjoint (`VAL + TEST`) *(reference)* | `2,048` (`4,096`) | `49.98% ± 1.18%` (`-0.04σ`) | `+0.20 ± 2.03` (`+0.19σ`) | `53.9%` (`397`g, `±4.9pp`) | `89.9%` / `11.5%` | **`14.3×` p50 (TEST) / `3.73×` avg mean** *(zero rack inference on Zeroberry)* |
 
 *(Raw JSONs: `runs/h100-r6-final-test/test_champ_vs_bestbot_1024p.json`, `runs/h100-r6-gen8-eval/val_champ_ens3tta_pegv2_vs_bestbot_infer_1024p.json`, `runs/h100-r6-final-test/test_champ_vs_bestbot_infer_1024p.json`. Because `VAL_SEED=100_000` guided Rung 6 promotion decisions such as PEG v2, **`TEST_SEED=42` alone (`49.73% ± 1.68%`, `+0.04 ± 2.80 pts`)** is the strictly held-out measurement; the pooled `VAL+TEST` row is shown as reference.)*
 
 **Honest Scientific Verdict:**
-- On held-out `TEST_SEED = 42`, strictly zero-prior `ZeroBerry` (with zero KLV2, zero static equity, and zero opponent-rack inference) is **statistically indistinguishable from 50% parity** against both uncapped `Macondo v1.0.2 BestBot` (`50.22% ± 1.70%`, `2,048` games) and uncapped **`bestbot-infer`** (`49.73% ± 1.68%`, `+0.04 ± 2.80 pts`, `2,048` games; `49.98% ± 1.18%` / 95% CI `[48.8%, 51.2%]` across `4,096` combined VAL+TEST games), while running **`14.3×` faster p50 (`1.64s` vs `23.55s`)** and **`3.8×` faster mean (`5.74s` vs `21.87s`)** on TEST (`3.7×` mean combined). Close-game (`<= 10` pt) win rate was `53.5%` on TEST (`53.9% ± 4.9 pp` combined, not statistically significant at `z ≈ 1.6`).
+- On held-out `TEST_SEED = 42`, strictly zero-prior `Zeroberry` (with zero KLV2, zero static equity, and zero opponent-rack inference) is **statistically indistinguishable from 50% parity** against both uncapped `Macondo v1.0.2 BestBot` (`50.22% ± 1.70%`, `2,048` games) and uncapped **`bestbot-infer`** (`49.73% ± 1.68%`, `+0.04 ± 2.80 pts`, `2,048` games; `49.98% ± 1.18%` / 95% CI `[48.8%, 51.2%]` across `4,096` combined VAL+TEST games), while running **`14.3×` faster p50 (`1.64s` vs `23.55s`)** and **`3.8×` faster mean (`5.74s` vs `21.87s`)** on TEST (`3.7×` mean combined). Close-game (`<= 10` pt) win rate was `53.5%` on TEST (`53.9% ± 4.9 pp` combined, not statistically significant at `z ≈ 1.6`).
 - **We did NOT yet achieve a statistically significant win over `bestbot-infer`.** Across nine controlled VAL ablations below, single-pass capacity scaling, 4-ply rollouts, hybrid spread/WP switching, and single-turn rack inference all produced null or negative online gains — consistent with our 2-ply CRN training/search operator plateauing near parity against 5-to-14-ply `bestbot-infer`.
 
 ---
@@ -90,8 +90,8 @@ To test whether scaling model width or depth improves strength, we trained a mat
 
 ### 3.2 Phase-by-Phase X-Ray vs `bestbot-infer` (`runs/h100-r6-gen8-eval/xray_vs_bestbot_infer_64p.json`)
 Profiling `128` paired games (`64` pairs) of `ens3 + as_ply2_k1 + exact bag1/2` (no rack infer) against uncapped `bestbot-infer` (`49.61%`, `-0.09` spread) revealed:
-- **Midgame coverage:** ZeroBerry entered `bag <= 7` at `+0.54 pts/game`, with `Q top-24` containing `98.7–99.2%` and `AS top-10` containing `96.7–98.9%` of `bestbot-infer`'s midgame moves (`bag >= 25`).
-- **Pre-endgame (`bag 2..7`) candidate truncation:** `AS top-10` coverage of `bestbot-infer`'s moves dropped to **`75.2%`** (`Q top-24` = `88.5%`, `AS #1` = `28.3%`), and at `bag == 1`, `Q top-24` missed `10.0%`. In `bag 2..7`, `bestbot-infer` scored lower per turn (`24.78` vs `29.03 pts/turn`), ZeroBerry faced `bag == 1` `1.8×` more often (`0.29` vs `0.16` turns/game), and `bag_emptier == 0` (ZeroBerry emptying the bag) occurred in `74` games vs `54` for `bestbot-infer` (`bag_emptier == 1`).
+- **Midgame coverage:** Zeroberry entered `bag <= 7` at `+0.54 pts/game`, with `Q top-24` containing `98.7–99.2%` and `AS top-10` containing `96.7–98.9%` of `bestbot-infer`'s midgame moves (`bag >= 25`).
+- **Pre-endgame (`bag 2..7`) candidate truncation:** `AS top-10` coverage of `bestbot-infer`'s moves dropped to **`75.2%`** (`Q top-24` = `88.5%`, `AS #1` = `28.3%`), and at `bag == 1`, `Q top-24` missed `10.0%`. In `bag 2..7`, `bestbot-infer` scored lower per turn (`24.78` vs `29.03 pts/turn`), Zeroberry faced `bag == 1` `1.8×` more often (`0.29` vs `0.16` turns/game), and `bag_emptier == 0` (Zeroberry emptying the bag) occurred in `74` games vs `54` for `bestbot-infer` (`bag_emptier == 1`).
 
 ### 3.3 Exact `bag == 2` Enumeration & Unbiased 2-Stage PEG v2
 - Added **`mrl_vec_fork_bag2_exact_csr`** (`csrc/magpie_rl.c`) using MAGPIE's PRNG-free `bag_set_to_tiles` for exact deterministic draw ordering, paired with `_solve_bag2_exact` (`zeroberry/search.py`, deduplicating `<= 36` unordered pairs for bag-emptying moves and enumerating exact ordered pairs for 1-tile/PASS moves with zero strategy fusion; Opus-audited).
@@ -99,7 +99,7 @@ Profiling `128` paired games (`64` pairs) of `ens3 + as_ply2_k1 + exact bag1/2` 
 - Built **PEG v2** (`--search-late-peg-v2`): adds strictly zero-prior per-`tiles_played` candidate coverage (`include_per_tp_k=2` in `score_top_k`: top-2 by Q WP + top-2 by score for every `tiles_played` in `1..7` + `PASS`), exact `bag == 1` (`M = 48`), exact `bag == 2` (`M = 24`), and unbiased 2-stage `bag 3..7` CRN racing (screen `M = 32` on `R1 = 64` with `tau = 0.08`, then confirm top-6 — always retaining AS #1 — on **`R2 = 256` fresh independent** exact-EG worlds without Stage-1 pooling).
 
 ### 3.4 Strictly Zero-Prior Bayesian Rack Inference & Calibration (`runs/h100-r6-gen8-eval/rack_infer_calibration.json`)
-Implemented `ZeroPriorRackInferrer` (`zeroberry/rack_infer.py`) with exact hypergeometric importance weighting `∏_i 1 / C(l_i + p_i, p_i)` (Opus-audited), `ZeroBerry-AS` top-12 likelihood, multi-turn SMC propagation, and importance-weighted unique worlds with Kish `ESS` variance (`--search-infer-iw`).
+Implemented `ZeroPriorRackInferrer` (`zeroberry/rack_infer.py`) with exact hypergeometric importance weighting `∏_i 1 / C(l_i + p_i, p_i)` (Opus-audited), `Zeroberry-AS` top-12 likelihood, multi-turn SMC propagation, and importance-weighted unique worlds with Kish `ESS` variance (`--search-infer-iw`).
 - **Offline Calibration (`518–523` held-out VAL self-play turns across 60 games, `0` unmatched particles; note turn counts vary slightly across configs due to trajectory/tie differences):**
   - `prior_exact` (`521`t): `L1 = 4.7788`, `L2 = 1.6031`, `bl_Brier = 0.0531`, `S_Brier = 0.1711`, `ESS = 56.8`.
   - `q_b35_m15` (`522`t): lowered L1/L2 (`4.6655 / 1.5643`) but worsened blank (`0.0597`) and S (`0.1731`) Brier scores.
@@ -158,6 +158,6 @@ Implemented `ZeroPriorRackInferrer` (`zeroberry/rack_infer.py`) with exact hyper
     --split test --pairs 1024 --workers 128 --gpus 0,1,2,3,4,5,6,7
   ```
 - **Rung 7 Frontier (Breaking Past 50% Parity vs `bestbot-infer`):**
-  1. **Search-Distilled Self-Play Teacher (Breaking the 2-Ply CRN Ceiling):** Distill `ZeroBerry-Q` and `ZeroBerry-AS` on `OnlineASSearch` (`256`-world + exact-EG PEG v2) search targets rather than `R=32` 2-ply CRN rollouts so static models learn PEG parity and deeper midgame foresight.
-  2. **Learned Behavioral Opponent-Action Policy + Large-`N` Sequential Belief (`P(a_opp | s, R_opp)`):** Train a calibrated behavioral policy head directly on ZeroBerry's own search trajectories (replacing `softmax(beta * Q/AS)`) with `N >= 512` sequential SMC particles so opponent-rack inference transfers cleanly to searching opponents like `bestbot-infer`.
+  1. **Search-Distilled Self-Play Teacher (Breaking the 2-Ply CRN Ceiling):** Distill `Zeroberry-Q` and `Zeroberry-AS` on `OnlineASSearch` (`256`-world + exact-EG PEG v2) search targets rather than `R=32` 2-ply CRN rollouts so static models learn PEG parity and deeper midgame foresight.
+  2. **Learned Behavioral Opponent-Action Policy + Large-`N` Sequential Belief (`P(a_opp | s, R_opp)`):** Train a calibrated behavioral policy head directly on Zeroberry's own search trajectories (replacing `softmax(beta * Q/AS)`) with `N >= 512` sequential SMC particles so opponent-rack inference transfers cleanly to searching opponents like `bestbot-infer`.
   3. **Native M4 Max MacBook Pro Port:** Benchmark the compact `1.78M Q8-S + 4.50M AS7-M` (`12.5 MB` bf16) checkpoints natively on Apple Silicon MPS/CoreML head-to-head against 12-core `BestBot` under matched wall-clock budgets.

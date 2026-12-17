@@ -1,4 +1,4 @@
-# ZeroBerry Rung 5 Report — Beating `macondo-tf` and Matching Uncapped `BestBot` (Strictly Zero-Prior)
+# Zeroberry Rung 5 Report — Beating `macondo-tf` and Matching Uncapped `BestBot` (Strictly Zero-Prior)
 
 **Dates:** 2026-12-12 – 2026-12-13  
 **Hardware:** 8× NVIDIA H100 80GB SXM + 224 Intel Xeon 8480+ cores  
@@ -10,24 +10,24 @@
 ## 1. Headline Held-Out `TEST_SEED = 42` Results (Frozen Champions, Touched Once)
 
 **Frozen Champion Checkpoints** (backed up at `dropbox:ZeroBerry/h100_checkpoints/`):
-- **`ZeroBerry-Q` (`1.78M` params):** `artifacts/checkpoints/h100-r5-q-outcome-asdistill/ckpt_best.pt`
-- **`ZeroBerry-AS` (`4.50M` params):** `artifacts/checkpoints/h100-r5-gen6-as-6L256-warm/ckpt_best.pt`
+- **`Zeroberry-Q` (`1.78M` params):** `artifacts/checkpoints/h100-r5-q-outcome-asdistill/ckpt_best.pt`
+- **`Zeroberry-AS` (`4.50M` params):** `artifacts/checkpoints/h100-r5-gen6-as-6L256-warm/ckpt_best.pt`
 
 ### Table 1A — Held-Out `TEST_SEED = 42` vs Classic HastyBot (Zero Search, Zero Endgame Solver)
 
 | Agent | Params | Pairs (Games) | Win Rate vs HastyBot | Mean Spread | vs Greedy (10k pairs) | Throughput (1×H100) |
 |---|---:|---:|---:|---:|---:|---:|
-| `ZeroBerry-Q` (`h100-r5-q-outcome-asdistill`) | `1.78M` | `10,000` (`20,000`) | **`55.92% ± 0.55%`** | `+9.92 ± 0.95` | `71.86% (+49.15)` | `421.1 g/s` |
-| `ZeroBerry-AS` (`h100-r5-gen6-as-6L256-warm`, `K=12`) | `4.50M` (+`1.78M` prop) | `10,000` (`20,000`) | **`56.77% ± 0.56%`** | `+9.97 ± 0.96` | `72.12% (+50.35)` | `113.0 g/s` |
+| `Zeroberry-Q` (`h100-r5-q-outcome-asdistill`) | `1.78M` | `10,000` (`20,000`) | **`55.92% ± 0.55%`** | `+9.92 ± 0.95` | `71.86% (+49.15)` | `421.1 g/s` |
+| `Zeroberry-AS` (`h100-r5-gen6-as-6L256-warm`, `K=12`) | `4.50M` (+`1.78M` prop) | `10,000` (`20,000`) | **`56.77% ± 0.56%`** | `+9.97 ± 0.96` | `72.12% (+50.35)` | `113.0 g/s` |
 
 *(Raw JSONs: `runs/h100-r5-final-test/test_q_outcal_vs_hasty_10k.json`, `test_g6as_k12_vs_hasty_10k.json`.)*
 
 ### Table 1B — Held-Out `TEST_SEED = 42` Pareto Curve vs **`macondo-tf`** (`9.6M`, GPU KServe v2)
 
-| ZeroBerry Tier (Strictly Zero-Prior) | Uncontended Latency (1 GPU) | Pairs (Games) | Win Rate vs `macondo-tf` | Spread vs `macondo-tf` | `close(<=10)` | `WR\|lead@bag0` |
+| Zeroberry Tier (Strictly Zero-Prior) | Uncontended Latency (1 GPU) | Pairs (Games) | Win Rate vs `macondo-tf` | Spread vs `macondo-tf` | `close(<=10)` | `WR\|lead@bag0` |
 |---|---|---:|---:|---:|---:|---:|
-| **Tier 0a:** `ZeroBerry-Q` (`1.78M`) + pure-rules `bag==0` *(single-pass, 5.4× smaller, 2.7× faster)* | `6.8 ms` p50 / `9.0 ms` mean *(32w)* | `4,000` (`8,000`) | `50.14% ± 0.86%` (`+0.33σ`) | **`+3.37 ± 1.47` (`+4.49σ`)** | `49.0%` | `90.8%` |
-| **Tier 0b:** `ZeroBerry-AS` (`4.5M`, `K=12`) + pure-rules `bag==0` *(zero midgame search, 25% faster)* | `14.4 ms` p50 / `16.5 ms` mean *(32w)* | `4,000` (`8,000`) | **`51.46% ± 0.86%` (`+3.32σ`)** | **`+4.80 ± 1.46` (`+6.45σ`)** | `50.5%` | `91.8%` |
+| **Tier 0a:** `Zeroberry-Q` (`1.78M`) + pure-rules `bag==0` *(single-pass, 5.4× smaller, 2.7× faster)* | `6.8 ms` p50 / `9.0 ms` mean *(32w)* | `4,000` (`8,000`) | `50.14% ± 0.86%` (`+0.33σ`) | **`+3.37 ± 1.47` (`+4.49σ`)** | `49.0%` | `90.8%` |
+| **Tier 0b:** `Zeroberry-AS` (`4.5M`, `K=12`) + pure-rules `bag==0` *(zero midgame search, 25% faster)* | `14.4 ms` p50 / `16.5 ms` mean *(32w)* | `4,000` (`8,000`) | **`51.46% ± 0.86%` (`+3.32σ`)** | **`+4.80 ± 1.46` (`+6.45σ`)** | `50.5%` | `91.8%` |
 | **Tier 1:** `q_ply2` (`M=6, R1=32, lc=16`) + hybrid `bag==0` + exact `bag==1` PEG | `56.5 ms` p50 / `90.9 ms` mean *(1w VAL)*; `125.5 / 152.1 ms` *(32w TEST)* | `2,000` (`4,000`) | **`52.16% ± 1.21%` (`+3.49σ`)** | **`+2.66 ± 2.15` (`+2.42σ`)** | **`61.2%`** | `92.9%` |
 | **Tier 2 (Arm 4):** `q_ply2` (`M=10, 64→192`) + hybrid `bag==0` + exact `bag==1` PEG | `336 ms` p50 / `681 ms` mean *(1w VAL)*; `497 / 911 ms` *(32w TEST)* | `1,000` (`2,000`) | **`54.02% ± 1.72%` (`+4.59σ`)** | **`+6.78 ± 3.02` (`+4.39σ`)** | **`62.8%`** | **`93.8%`** |
 
@@ -35,7 +35,7 @@
 
 ### Table 1C — Tier 2 (Arm 4) vs **Uncapped Macondo `BestBot`** (`SIMMING_BOT`, `threads=1`)
 
-| Split | Pairs (Games) | ZeroBerry Win Rate | Mean Spread | `median_sp` | `close(<=10)` | `bag0_lead` | Same-Run Contended Time (ZeroBerry vs `BestBot` 1c) |
+| Split | Pairs (Games) | Zeroberry Win Rate | Mean Spread | `median_sp` | `close(<=10)` | `bag0_lead` | Same-Run Contended Time (Zeroberry vs `BestBot` 1c) |
 |---|---:|---:|---:|---:|---:|---:|---|
 | Baseline zero-search AS (no EG, `VAL`, `runs/h100-r5-macondo-baselines/as_wp_vs_bestbot_128p.json`) | `128` (`256`) | `44.14% ± 5.26%` | `-4.13 ± 9.34` | — | — | — | `8.7 ms` vs `7.1s` p50 / `9.9s` mean |
 | **Tier 2 Arm 4 (`VAL_SEED = 100_000`)** | `256` (`512`) | **`51.07% ± 3.35%`** (`+0.63σ`) | `+2.03 ± 5.93` | `+2.0` | `54.4%` | `53.7% (+6.7pt)` | **`522 ms` p50 / `1,283 ms` mean** vs `5,835 ms` p50 / `8,403 ms` mean |
@@ -44,9 +44,9 @@
 
 **Honest Compute / Hardware Accounting:**
 - **Statistical interpretation:** Both `TEST_SEED=42` (`50.54% ± 2.41%`, `z=+0.44`, spread `-1.12`) and combined (`50.72% ± 1.96%`, spread `-0.07`) are **statistically indistinguishable from 50% parity** with uncapped `BestBot` (`threads=1`) — a `+6.4 pp` jump from our zero-search baseline (`44.14%`).
-- **Same-run contended comparison (`64` workers on 8×H100 + 224 Xeon cores):** ZeroBerry ran at **`503 ms` p50 / `1,212 ms` mean** vs 1-core `BestBot` at **`5,787 ms` p50 / `8,250 ms` mean** (**`11.5×` faster p50, `6.8×` faster mean** under identical runner conditions).
+- **Same-run contended comparison (`64` workers on 8×H100 + 224 Xeon cores):** Zeroberry ran at **`503 ms` p50 / `1,212 ms` mean** vs 1-core `BestBot` at **`5,787 ms` p50 / `8,250 ms` mean** (**`11.5×` faster p50, `6.8×` faster mean** under identical runner conditions).
 - **Uncontended single-stream comparison (reference only, separate runs):** On 1×H100 + 8 Xeon cores against `macondo-tf` (12p, `lat_arm4_highR_qply2_uncontended.json`), Arm 4 ran at **`336 ms` p50 / `681 ms` mean**. In a separate 8-pair (16-game) uncontended timing run against **8-thread `BestBot`** (`--macondo-threads 8`, `runs/h100-r5-bestbot-v2/lat_g6_tier2_vs_bestbot_8threads.json`), 8-thread `BestBot` averaged **`889 ms` p50 / `2,197 ms` mean** (note: 16 games is a timing measurement only, not a strength benchmark; all strength tables above are against `threads=1` `BestBot`).
-- **Compute estimate:** `ZeroBerry-Q` (`1.78M`, 3.5 MB bf16) and `ZeroBerry-AS` (`4.50M`, 9.0 MB bf16) require only an estimated `~1.3 TFLOPs` of neural math per Tier-2 move; most H100 wall time is CPU C move generation, PCIe H2D transfers, and CPU endgame solving. Consumer hardware timing (e.g. M4 Max MacBook Pro) is an unmeasured back-of-the-envelope projection until benchmarked natively on Apple Silicon.
+- **Compute estimate:** `Zeroberry-Q` (`1.78M`, 3.5 MB bf16) and `Zeroberry-AS` (`4.50M`, 9.0 MB bf16) require only an estimated `~1.3 TFLOPs` of neural math per Tier-2 move; most H100 wall time is CPU C move generation, PCIe H2D transfers, and CPU endgame solving. Consumer hardware timing (e.g. M4 Max MacBook Pro) is an unmeasured back-of-the-envelope projection until benchmarked natively on Apple Silicon.
 
 ---
 
@@ -58,14 +58,14 @@
 
 ### 2.2 Pure-Rules Exact `bag == 0` Solver & Exact `bag == 1` Hypergeometric PEG
 - Wrapped MAGPIE's exact alpha-beta solver into `mrl_vec_solve_endgame` (`csrc/magpie_rl.c`) with `static_leaf_playouts = false` (strictly zero-prior, zero KLV2, fixed seed `0x5EED1234`, `eff_plies = min(24, n0+n1+5)`). Verified `0.00 pt` self-play error on 12 real endgames (`tests/test_endgame_solver.py`).
-- Adding pure-rules `bag == 0` alone turned `ZeroBerry-AS` (`49.43%`) into a **zero-midgame-search winner** over `macondo-tf` (`50.87%` VAL → **`51.46% ± 0.86% (+3.32σ)`** on held-out `TEST_SEED=42` after Gen-6).
+- Adding pure-rules `bag == 0` alone turned `Zeroberry-AS` (`49.43%`) into a **zero-midgame-search winner** over `macondo-tf` (`50.87%` VAL → **`51.46% ± 0.86% (+3.32σ)`** on held-out `TEST_SEED=42` after Gen-6).
 - Implemented **`mrl_vec_fork_bag1_exact_csr`** (`csrc/magpie_rl.c`) + `OnlineASSearchPolicy._solve_bag1_exact` (`zeroberry/search.py`): at `bag == 1`, enumerates all `<= 8` distinct unseen tile letters weighted by exact hypergeometric multiplicity `n_j / 8` × top-`M` AS candidates + PASS, solving every resulting perfect-information `bag == 0` endgame in parallel via `first_win`.
 - **Hybrid `bag == 0` solver (`--eg-close-fw-margin 35`):** On Arm 3 (500p VAL), unconditional `--eg-first-win` dropped spread by `-5.38 pts` (`+3.53 → -1.85`, `win/loss_margin = 74.0 / 84.7`) by stopping on any `+1` win or arbitrary loss, while raising `close(<=10)` from `50.6% → 62.8%`. Running exact-spread first and falling back to `first_win` *only* on unresolved close endgames (`|lead| <= 35`) preserved symmetric `78.4 / 81.2` (VAL Arm 4) and `80.2 / 79.5` (TEST Tier 2) margins while keeping `62.8%–65.9%` close-game win rates.
 
 ### 2.3 Real-Outcome WDL Calibration & Gen-6 `K=12` CRN Flywheel
 - **Diagnosed spread-to-win conversion gap:** Rung 4 models bootstrapped WDL off Q's own WDL head for 5 generations (`0.54 pp/pt` on Q vs `0.83 pp/pt` on `macondo-tf`).
 - Generated **`4.0M` fresh Gen-5 real-outcome after-states** (`scripts/launch_outcome_selfplay.sh`, 1,000,000 games with `top-24` exploration + exact-spread `bag == 0` solving).
-- Co-training **`ZeroBerry-Q` (`h100-r5-q-outcome-asdistill`)** on Arm-A-relabeled CRN + `4.0M` exact-EG replay lifted single-pass Q from `55.43%` (Rung 4 TEST) to **`55.92%` (`TEST_SEED=42`, 10k pairs; `56.76%` 2k VAL)**; against `macondo-tf` + EG (`9.0 ms/mv`) it scored `51.21% / +4.97 pts` on VAL (`runs/h100-r5-outcome-eval/`) and `50.14% ± 0.86%` WR (parity on WR, **`+3.37 ± 1.47 pts / +4.49σ` spread**) on `TEST_SEED=42`.
+- Co-training **`Zeroberry-Q` (`h100-r5-q-outcome-asdistill`)** on Arm-A-relabeled CRN + `4.0M` exact-EG replay lifted single-pass Q from `55.43%` (Rung 4 TEST) to **`55.92%` (`TEST_SEED=42`, 10k pairs; `56.76%` 2k VAL)**; against `macondo-tf` + EG (`9.0 ms/mv`) it scored `51.21% / +4.97 pts` on VAL (`runs/h100-r5-outcome-eval/`) and `50.14% ± 0.86%` WR (parity on WR, **`+3.37 ± 1.47 pts / +4.49σ` spread**) on `TEST_SEED=42`.
 - Generated **`2.0M` Gen-6 `K=12` WP-CRN states (`24.0M` labeled after-states)** using `WORKERS_PER_GPU=4` (32 workers, `502 states/s`). Training **`h100-r5-gen6-as-6L256-warm`** with **phase-weighted real-outcome replay** (`0.25` at `bag >= 28` ramping to `1.0` at `bag <= 8`) recovered `+0.71 pts` of midgame spread over unweighted Arm A on 4k VAL (`+3.90 → +4.61`, `runs/h100-r5-outcome-ab/` & `runs/h100-r5-gen6-eval/`) and reached **`51.46% ± 0.86% (+3.32σ), +4.80 pts`** zero midgame search on `TEST_SEED=42`.
 - **Unseen/leave playable cross-set feature (`--use-playable-cs`):** Implemented 66 strictly rule-derived channels (`opp_playable_cs`, dead-hook flags, unseen/leave fit counts & max scores) in `ZeroBerryASNet` with occupied-square masking and zero-init warm-start (`tests/test_afterstate.py`). Both a 0.75-epoch zero-init warm-start (`50.81%` vs Arm A `51.19%`, `pcs_rms=0.0067`) and a 4-epoch from-scratch run (`56.19%` vs 21-epoch warm-start `57.96%`) were under-trained relative to our deeply pretrained warm-start lineage; the feature remains cleanly wired for longer future scratch runs.
 
@@ -95,9 +95,9 @@ Arms 1–8 were evaluated on the same 500 paired seeds (`1,000` games) vs `macon
 
 ### 2.5 Retrospective `bag == 0` Oracle Decomposition vs `BestBot`
 On 48 Arm 4 vs `BestBot` games (`artifacts/tmp/diag_bag0_oracle.py`), solving every first `bag == 0` state with a 1.5s/3.5s oracle (`V0`) revealed:
-- **Exact 50.0% / 50.0% bag-emptying split** (`ZeroBerry` vs `BestBot`).
-- **`bag == 0` execution:** **0 WDL flips** (`Oracle WR = 52.08%`, `Actual WR = 52.08%`), only `1.08 pts` spread regret (`ZeroBerry`) vs `0.06 pts` (`BestBot`).
-- **Pre-endgame entry (`V0 - S0`):** `-26.21 pts` when ZeroBerry empties the bag vs `+23.04 pts` when BestBot empties the bag (`-1.58 pts` net PEG deficit, with `74.0%` of `bag == 1` worlds solved exactly at `30/100 ms`).
+- **Exact 50.0% / 50.0% bag-emptying split** (`Zeroberry` vs `BestBot`).
+- **`bag == 0` execution:** **0 WDL flips** (`Oracle WR = 52.08%`, `Actual WR = 52.08%`), only `1.08 pts` spread regret (`Zeroberry`) vs `0.06 pts` (`BestBot`).
+- **Pre-endgame entry (`V0 - S0`):** `-26.21 pts` when Zeroberry empties the bag vs `+23.04 pts` when BestBot empties the bag (`-1.58 pts` net PEG deficit, with `74.0%` of `bag == 1` worlds solved exactly at `30/100 ms`).
 
 ---
 
