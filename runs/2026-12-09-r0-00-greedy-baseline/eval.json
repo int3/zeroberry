@@ -14,7 +14,20 @@
     "spread_ci95": 1.03,
     "wins": 6608,
     "losses": 13329,
-    "draws": 63
+    "draws": 63,
+    "behavior": {
+      "turns": 234185,
+      "placements": 233840,
+      "exchanges": 90,
+      "passes": 255,
+      "bingos": 24073,
+      "exchange_rate": 0.000384,
+      "pass_rate": 0.001089,
+      "bingo_rate": 0.102795,
+      "avg_tiles_played": 4.0786,
+      "avg_tiles_placed": 4.0842,
+      "avg_move_score": 34.2711
+    }
   },
   "vs_greedy": {
     "split": "test",

@@ -56,6 +56,22 @@ def _read_json(path: Path) -> Any:
         return None
 
 
+def _infer_rung_gen(run_id: str) -> tuple[int | None, int | None]:
+    m_rung = re.search(r"(?:^|-)r(\d+)(?:-|[a-z]|$)", run_id)
+    m_gen = re.search(r"(?:^|-)gen(\d+)(?:-|[a-z]|$)", run_id)
+    rung = int(m_rung.group(1)) if m_rung else None
+    gen = int(m_gen.group(1)) if m_gen else None
+    return rung, gen
+
+
+def _infer_train_family(run_id: str, rung: int | None) -> str:
+    if re.search(r"(?:^|-)as(?:-|$)", run_id):
+        return "afterstate"
+    if rung is not None and rung >= 3:
+        return "q_distill"
+    return "selfplay"
+
+
 def load_runs_list() -> list[dict[str, Any]]:
     runs_root = _runs_dir()
     index_rows = _read_jsonl(runs_root / "index.jsonl")
@@ -83,11 +99,12 @@ def load_runs_list() -> list[dict[str, Any]]:
                 or (child / "config.yaml").exists()
                 or (child / "eval.json").exists()
             ):
+                inferred_rung, inferred_gen = _infer_rung_gen(rid)
                 ordered_ids.append(rid)
                 by_id[rid] = {
                     "run_id": rid,
-                    "rung": 1,
-                    "gen": None,
+                    "rung": inferred_rung if inferred_rung is not None else 1,
+                    "gen": inferred_gen,
                     "status": "running",
                     "takeaway": "(in progress)",
                 }
@@ -96,27 +113,288 @@ def load_runs_list() -> list[dict[str, Any]]:
     for rid in ordered_ids:
         entry = by_id[rid]
         rdir = runs_root / rid
-        entry["has_metrics"] = (rdir / "metrics.jsonl").exists()
+        metrics_path = rdir / "metrics.jsonl"
+        entry["has_metrics"] = metrics_path.exists()
         entry["has_config"] = (rdir / "config.yaml").exists()
         entry["has_eval"] = (rdir / "eval.json").exists()
         entry["has_notes"] = (rdir / "notes.md").exists()
+        rung_val = entry.get("rung")
+        if rung_val is None:
+            rung_val, _ = _infer_rung_gen(rid)
+        entry["train_family"] = _infer_train_family(rid, int(rung_val) if rung_val is not None else None)
+        if entry["has_metrics"]:
+            try:
+                entry["metrics_mtime"] = metrics_path.stat().st_mtime
+            except OSError:
+                entry["metrics_mtime"] = 0.0
 
         # Enrich with behavior stats and vs_prev from eval.json if available
         ev = _read_json(rdir / "eval.json")
         if isinstance(ev, dict):
             vs_h = ev.get("vs_hasty")
             if isinstance(vs_h, dict):
+                entry.setdefault("spread_ci95_vs_hasty", vs_h.get("spread_ci95"))
+                entry.setdefault("mean_p0_score_vs_hasty", vs_h.get("mean_p0_score"))
+                entry.setdefault("mean_p1_score_vs_hasty", vs_h.get("mean_p1_score"))
                 beh = vs_h.get("behavior")
                 if isinstance(beh, dict):
                     entry.setdefault("exchange_rate", beh.get("exchange_rate"))
                     entry.setdefault("bingo_rate", beh.get("bingo_rate"))
                     entry.setdefault("avg_tiles_played", beh.get("avg_tiles_played"))
+            vs_g = ev.get("vs_greedy")
+            if isinstance(vs_g, dict):
+                entry.setdefault("spread_vs_greedy", vs_g.get("mean_spread"))
+                entry.setdefault("spread_ci95_vs_greedy", vs_g.get("spread_ci95"))
+                entry.setdefault("mean_p0_score_vs_greedy", vs_g.get("mean_p0_score"))
+                entry.setdefault("mean_p1_score_vs_greedy", vs_g.get("mean_p1_score"))
+                gbeh = vs_g.get("behavior")
+                if isinstance(gbeh, dict):
+                    entry.setdefault("exchange_rate_vs_greedy", gbeh.get("exchange_rate"))
+                    entry.setdefault("bingo_rate_vs_greedy", gbeh.get("bingo_rate"))
             vs_prev = ev.get("vs_prev")
             if isinstance(vs_prev, dict):
                 entry.setdefault("win_rate_vs_prev", vs_prev.get("win_rate"))
                 entry.setdefault("ci95_vs_prev", vs_prev.get("ci95"))
         out.append(entry)
     return out
+
+
+_MACONDO_EVAL_CACHE: dict[Path, tuple[int, int, dict[str, Any] | None]] = {}
+
+_OPPONENT_LABELS: dict[str, str] = {
+    "hasty": "HastyBot (Classic KLV2)",
+    "greedy": "Greedy (Raw Score)",
+    "macondo-tf": "macondo-tf",
+    "bestbot": "BestBot (Macondo)",
+    "macondo-tf-selfplay": "macondo-tf-selfplay",
+    "macondo-sim2": "macondo-sim2",
+    "macondo-sim5": "macondo-sim5",
+    "macondo-auto": "macondo-auto",
+}
+
+_OPPONENT_ORDER: tuple[str, ...] = (
+    "hasty",
+    "greedy",
+    "macondo-tf",
+    "bestbot",
+    "macondo-tf-selfplay",
+    "macondo-sim2",
+    "macondo-sim5",
+    "macondo-auto",
+)
+
+
+def _short_ckpt_name(path_str: Any) -> str | None:
+    if not path_str:
+        return None
+    s = str(path_str)
+    if s in ("hasty", "greedy"):
+        return s
+    p = Path(s)
+    if p.name.endswith(".pt") and p.parent.name:
+        return p.parent.name
+    return p.stem
+
+
+def _format_macondo_budget(bot: str, spec: Any) -> str:
+    if not isinstance(spec, dict):
+        return ""
+    kind = str(spec.get("kind") or "")
+    parts: list[str] = []
+    movetime = int(spec.get("movetime_ms") or 0)
+    if kind in ("sim", "auto"):
+        parts.append(f"{movetime}ms" if movetime > 0 else "uncapped")
+        cands = spec.get("sim_candidates")
+        if cands is not None and int(cands) not in (50, 100):
+            parts.append(f"c={int(cands)}")
+        if kind == "auto" and int(spec.get("infer_budget") or 0) == 0 and movetime > 0:
+            parts.append("no-infer")
+    return ", ".join(parts)
+
+
+def _clean_macondo_label(stem: str, bot: str, agent: Any) -> str:
+    if str(agent) == "hasty" and stem.startswith("hasty_"):
+        return "hasty (baseline)"
+    bot_us = bot.replace("-", "_")
+    label = stem
+    for tok in (f"_vs_{bot_us}", f"_vs_{bot}", "_vs_tf"):
+        if tok in label:
+            label = label.replace(tok, "")
+    return label or stem
+
+
+def _read_macondo_eval_cached(path: Path) -> dict[str, Any] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        _MACONDO_EVAL_CACHE.pop(path, None)
+        return None
+    cached = _MACONDO_EVAL_CACHE.get(path)
+    if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+    data = _read_json(path)
+    if not isinstance(data, dict) or not data.get("macondo_bot") or data.get("win_rate") is None:
+        _MACONDO_EVAL_CACHE[path] = (st.st_mtime_ns, st.st_size, None)
+        return None
+    _MACONDO_EVAL_CACHE[path] = (st.st_mtime_ns, st.st_size, data)
+    return data
+
+
+def load_matchups() -> dict[str, Any]:
+    """Build per-opponent progression series across built-in MAGPIE and external Macondo bots."""
+    runs = load_runs_list()
+    by_opp: dict[str, list[dict[str, Any]]] = {"hasty": [], "greedy": []}
+
+    for r in runs:
+        rid = str(r.get("run_id") or "")
+        short = re.sub(r"^2026-\d\d-\d\d-", "", rid)
+        status = str(r.get("status") or "unknown")
+        is_smoke = status == "smoke"
+        is_base = status == "baseline" or rid == "2026-12-09-r0-00-greedy-baseline"
+
+        if r.get("win_rate_vs_hasty") is not None:
+            by_opp["hasty"].append(
+                {
+                    "id": rid,
+                    "run_id": rid,
+                    "label": short,
+                    "opponent": "hasty",
+                    "split": r.get("eval_split"),
+                    "pairs": r.get("eval_pairs"),
+                    "win_rate": r.get("win_rate_vs_hasty"),
+                    "ci95": r.get("ci95_vs_hasty"),
+                    "spread": r.get("spread_vs_hasty"),
+                    "spread_ci95": r.get("spread_ci95_vs_hasty"),
+                    "exchange_rate": r.get("exchange_rate"),
+                    "bingo_rate": r.get("bingo_rate"),
+                    "agent_mean_score": r.get("mean_p0_score_vs_hasty"),
+                    "opp_mean_score": r.get("mean_p1_score_vs_hasty"),
+                    "win_rate_vs_greedy": r.get("win_rate_vs_greedy"),
+                    "ci95_vs_greedy": r.get("ci95_vs_greedy"),
+                    "status": status,
+                    "is_smoke_or_latency": is_smoke,
+                    "is_baseline": is_base,
+                }
+            )
+
+        if r.get("win_rate_vs_greedy") is not None:
+            by_opp["greedy"].append(
+                {
+                    "id": rid,
+                    "run_id": rid,
+                    "label": short,
+                    "opponent": "greedy",
+                    "split": r.get("eval_split"),
+                    "pairs": r.get("eval_pairs"),
+                    "win_rate": r.get("win_rate_vs_greedy"),
+                    "ci95": r.get("ci95_vs_greedy"),
+                    "spread": r.get("spread_vs_greedy"),
+                    "spread_ci95": r.get("spread_ci95_vs_greedy"),
+                    "exchange_rate": r.get("exchange_rate_vs_greedy"),
+                    "bingo_rate": r.get("bingo_rate_vs_greedy"),
+                    "agent_mean_score": r.get("mean_p0_score_vs_greedy"),
+                    "opp_mean_score": r.get("mean_p1_score_vs_greedy"),
+                    "status": status,
+                    "is_smoke_or_latency": is_smoke,
+                    "is_baseline": is_base,
+                }
+            )
+
+    # Discover all Macondo H2H eval JSONs under runs/<run_dir>/*.json
+    runs_root = _runs_dir()
+    macondo_raw: dict[str, list[tuple[tuple[int, float, str, str], dict[str, Any]]]] = {}
+    if runs_root.is_dir():
+        for child in sorted(runs_root.iterdir()):
+            if not child.is_dir() or child.name in ("disagreements", "probes"):
+                continue
+            if not _SAFE_RUN_ID.match(child.name):
+                continue
+            for jpath in sorted(child.glob("*.json")):
+                if jpath.name == "eval.json" or jpath.name.startswith("."):
+                    continue
+                data = _read_macondo_eval_cached(jpath)
+                if data is None:
+                    continue
+                bot = str(data["macondo_bot"]).strip()
+                pairs = int(data.get("pairs") or 0)
+                is_lat = jpath.stem.startswith("lat_") or (0 < pairs < 50)
+                agent_raw = data.get("agent")
+                is_base = str(agent_raw) in ("hasty", "greedy")
+                agent_ms = data.get("agent_ms_per_move") if isinstance(data.get("agent_ms_per_move"), dict) else {}
+                opp_ms = data.get("macondo_ms_per_move") if isinstance(data.get("macondo_ms_per_move"), dict) else {}
+                try:
+                    mtime = jpath.stat().st_mtime
+                except OSError:
+                    mtime = 0.0
+                entry = {
+                    "id": f"{child.name}/{jpath.stem}",
+                    "run_id": child.name,
+                    "label": _clean_macondo_label(jpath.stem, bot, agent_raw),
+                    "opponent": bot,
+                    "split": data.get("split"),
+                    "pairs": pairs,
+                    "win_rate": data.get("win_rate"),
+                    "ci95": data.get("win_rate_ci95"),
+                    "spread": data.get("spread"),
+                    "spread_ci95": data.get("spread_ci95"),
+                    "exchange_rate": data.get("agent_exchange_rate"),
+                    "bingo_rate": data.get("agent_bingo_rate"),
+                    "opp_exchange_rate": data.get("macondo_exchange_rate"),
+                    "opp_bingo_rate": data.get("macondo_bingo_rate"),
+                    "agent_mean_score": data.get("agent_mean_score"),
+                    "opp_mean_score": data.get("macondo_mean_score"),
+                    "agent_ms_p50": agent_ms.get("p50"),
+                    "agent_ms_mean": agent_ms.get("mean"),
+                    "opp_ms_p50": opp_ms.get("p50"),
+                    "opp_ms_mean": opp_ms.get("mean"),
+                    "agent_name": _short_ckpt_name(agent_raw),
+                    "as_checkpoint": _short_ckpt_name(data.get("as_checkpoint")),
+                    "endgame_solver": data.get("endgame_solver"),
+                    "macondo_budget": _format_macondo_budget(bot, data.get("macondo_spec")),
+                    "status": "baseline" if is_base else ("latency" if is_lat else "complete"),
+                    "is_smoke_or_latency": is_lat,
+                    "is_baseline": is_base,
+                    "source_file": f"{child.name}/{jpath.name}",
+                }
+                sort_key = (0 if is_base else 1, mtime, child.name, jpath.stem)
+                macondo_raw.setdefault(bot, []).append((sort_key, entry))
+
+    for bot, items in macondo_raw.items():
+        items.sort(key=lambda pair: pair[0])
+        entries = [e for _, e in items]
+        # Disambiguate any duplicate labels across run directories
+        counts: dict[str, int] = {}
+        for e in entries:
+            counts[e["label"]] = counts.get(e["label"], 0) + 1
+        for e in entries:
+            if counts[e["label"]] > 1:
+                short_dir = e["run_id"].replace("h100-", "")
+                e["label"] = f"{short_dir}/{e['label']}"
+        by_opp[bot] = entries
+
+    ordered_ids: list[str] = []
+    for oid in _OPPONENT_ORDER:
+        if by_opp.get(oid):
+            ordered_ids.append(oid)
+    for oid in sorted(by_opp.keys()):
+        if oid not in ordered_ids and by_opp[oid]:
+            ordered_ids.append(oid)
+
+    opponents: list[dict[str, Any]] = []
+    for oid in ordered_ids:
+        entries = by_opp[oid]
+        non_smoke = [e for e in entries if not e.get("is_smoke_or_latency")]
+        opponents.append(
+            {
+                "id": oid,
+                "label": _OPPONENT_LABELS.get(oid, oid),
+                "kind": "builtin" if oid in ("hasty", "greedy") else "macondo",
+                "count": len(non_smoke),
+                "total_count": len(entries),
+            }
+        )
+
+    return {"opponents": opponents, "by_opponent": {oid: by_opp[oid] for oid in ordered_ids}}
 
 
 app = FastAPI(title="zeroberry dashboard", version="0.1.0")
@@ -132,19 +410,34 @@ def api_runs() -> dict[str, Any]:
     return {"runs": load_runs_list()}
 
 
+@app.get("/api/matchups")
+def api_matchups() -> dict[str, Any]:
+    return load_matchups()
+
+
 @app.get("/api/runs/{run_id}")
 def api_run_detail(run_id: str) -> dict[str, Any]:
     rdir = _validate_run_id(run_id)
     runs = {r["run_id"]: r for r in load_runs_list()}
     if run_id not in runs and not rdir.exists():
         raise HTTPException(status_code=404, detail=f"Run {run_id!r} not found")
+    eval_data = _read_json(rdir / "eval.json")
+    if eval_data is None and rdir.is_dir():
+        extra = {
+            p.name: _read_json(p)
+            for p in sorted(rdir.glob("*.json"))
+            if not p.name.startswith(".")
+        }
+        extra = {k: v for k, v in extra.items() if v is not None}
+        if extra:
+            eval_data = extra
     return {
         "run_id": run_id,
         "index_entry": runs.get(run_id),
         "config_yaml": (rdir / "config.yaml").read_text(errors="replace")
         if (rdir / "config.yaml").exists()
         else None,
-        "eval_json": _read_json(rdir / "eval.json"),
+        "eval_json": eval_data,
         "notes_md": (rdir / "notes.md").read_text(errors="replace")
         if (rdir / "notes.md").exists()
         else None,
@@ -168,12 +461,110 @@ def api_probes() -> dict[str, Any]:
     return {"available": True, **data}
 
 
+_DISAGREEMENT_CACHE: dict[Path, tuple[int, int, dict[str, Any]]] = {}
+
+
+def _read_disagreement_file(path: Path) -> dict[str, Any] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        _DISAGREEMENT_CACHE.pop(path, None)
+        return None
+    cached = _DISAGREEMENT_CACHE.get(path)
+    if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+    data = _read_json(path)
+    if not isinstance(data, dict) or not isinstance(data.get("disagreements"), list):
+        return None
+    _DISAGREEMENT_CACHE[path] = (st.st_mtime_ns, st.st_size, data)
+    return data
+
+
+def _discover_disagreement_datasets() -> list[tuple[dict[str, Any], Path, dict[str, Any]]]:
+    """Discover all disagreement JSON files under `runs/disagreements/*.json` and `runs/<run_id>/disagreements.json`."""
+    runs_root = _runs_dir()
+    candidates: list[tuple[str, Path]] = []
+
+    disagree_dir = runs_root / "disagreements"
+    if disagree_dir.is_dir():
+        for child in sorted(disagree_dir.iterdir()):
+            if not child.is_file() or child.suffix != ".json" or child.name.startswith("."):
+                continue
+            stem = child.stem
+            if not _SAFE_RUN_ID.match(stem):
+                continue
+            candidates.append((stem, child))
+
+    if runs_root.is_dir():
+        for child in sorted(runs_root.iterdir()):
+            if not child.is_dir() or child.name in ("disagreements", "probes"):
+                continue
+            if not _SAFE_RUN_ID.match(child.name):
+                continue
+            per_run = child / "disagreements.json"
+            if per_run.is_file():
+                candidates.append((f"run:{child.name}", per_run))
+
+    discovered: list[tuple[dict[str, Any], Path, dict[str, Any]]] = []
+    seen_paths: set[Path] = set()
+    for ds_id, path in candidates:
+        resolved = path.resolve()
+        if resolved in seen_paths:
+            continue
+        data = _read_disagreement_file(resolved)
+        if data is None:
+            continue
+        seen_paths.add(resolved)
+        summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+        run_id = str(summary.get("run_id") or ds_id)
+        total_judged = summary.get("total_judged")
+        if total_judged is None:
+            total_judged = len(data.get("disagreements", []))
+        meta = {
+            "id": ds_id,
+            "run_id": run_id,
+            "label": run_id,
+            "total_judged": total_judged,
+            "smart_wins_count": summary.get("smart_wins_count"),
+            "blind_spots_count": summary.get("blind_spots_count"),
+            "tossups_count": summary.get("tossups_count"),
+            "mean_sim_eq_delta": summary.get("mean_sim_eq_delta"),
+            "rank_mode": summary.get("rank_mode"),
+            "sim_plies": summary.get("sim_plies"),
+        }
+        discovered.append((meta, resolved, data))
+
+    # Sort newest / highest-rung models first, deterministic by id
+    discovered.sort(key=lambda item: (item[0]["run_id"], item[0]["id"]), reverse=True)
+    return discovered
+
+
 @app.get("/api/disagreements")
-def api_disagreements() -> dict[str, Any]:
-    data = _read_json(_runs_dir() / "disagreements" / "top_disagreements.json")
-    if not isinstance(data, dict):
-        return {"available": False, "summary": None, "disagreements": []}
-    return {"available": True, **data}
+def api_disagreements(dataset: str | None = None) -> dict[str, Any]:
+    discovered = _discover_disagreement_datasets()
+    datasets_meta = [meta for meta, _, _ in discovered]
+    if not discovered:
+        return {
+            "available": False,
+            "dataset_id": None,
+            "datasets": [],
+            "summary": None,
+            "disagreements": [],
+        }
+
+    chosen_meta, _, chosen_data = discovered[0]
+    if dataset is not None:
+        match = next((item for item in discovered if item[0]["id"] == dataset), None)
+        if match is None:
+            raise HTTPException(status_code=404, detail=f"Disagreement dataset {dataset!r} not found")
+        chosen_meta, _, chosen_data = match
+
+    return {
+        "available": True,
+        "dataset_id": chosen_meta["id"],
+        "datasets": datasets_meta,
+        **chosen_data,
+    }
 
 
 DASHBOARD_HTML = r"""<!DOCTYPE html>
@@ -255,7 +646,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   .plot-box { width: 100%; height: 340px; }
   .plot-box-tall { width: 100%; height: 380px; }
-  button.btn {
+  button.btn, select.btn {
     background: var(--panel-2);
     color: var(--text);
     border: 1px solid var(--border);
@@ -264,7 +655,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     font-size: 13px;
     cursor: pointer;
   }
-  button.btn:hover { border-color: var(--accent); }
+  button.btn:hover, select.btn:hover { border-color: var(--accent); }
+  button.btn.active {
+    border-color: var(--accent);
+    background: rgba(88, 166, 255, 0.16);
+    color: var(--text);
+  }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td {
     text-align: left;
@@ -307,7 +703,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     margin-bottom: 14px;
     font-size: 13px;
   }
-  .run-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .run-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 165px; overflow-y: auto; }
   .run-pill {
     display: inline-flex;
     align-items: center;
@@ -318,7 +714,29 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     background: var(--panel-2);
     font-size: 12px;
     cursor: pointer;
+    user-select: none;
   }
+  .run-pill.checked {
+    border-color: var(--accent);
+    background: rgba(88, 166, 255, 0.12);
+  }
+  .run-swatch {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .curve-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+  .curve-chip-group { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .btn-sm { padding: 3px 9px; font-size: 12px; }
   .detail-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
@@ -474,23 +892,61 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <main>
   <!-- TAB 1: RUNS & LADDER -->
   <section id="tab-ladder" class="tab-panel active">
+    <div class="card">
+      <div class="controls-bar" style="margin-bottom:0; justify-content:space-between;">
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+          <strong>Opponent:</strong>
+          <div id="opponent-pills" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+        </div>
+        <div style="display:flex; align-items:center; gap:14px;">
+          <span id="opponent-summary" class="muted mono" style="font-size:12px;"></span>
+          <label style="font-size:12px; color:var(--muted);">
+            <input type="checkbox" id="hide-smoke" checked /> Hide smoke / latency (&lt;50p)
+          </label>
+        </div>
+      </div>
+    </div>
+
     <div class="chart-grid-2">
       <div class="card">
-        <h2>Paired Win Rate Progression (95% CI)</h2>
+        <h2 id="ladder-wr-title">Paired Win Rate Progression (95% CI)</h2>
         <div id="chart-ladder-wr" class="plot-box-tall"></div>
       </div>
       <div class="card">
-        <h2>Mean Spread vs. HastyBot &amp; Behavioral Stats</h2>
+        <h2 id="ladder-spread-title">Mean Spread vs. HastyBot &amp; Behavioral Stats</h2>
         <div id="chart-ladder-spread" class="plot-box-tall"></div>
+      </div>
+    </div>
+
+    <div id="macondo-table-card" class="card" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 id="macondo-table-title" style="margin:0;">Matchups</h2>
+        <span class="muted" style="font-size:12px;">Click a row to inspect run details &amp; JSON</span>
+      </div>
+      <div class="table-wrap">
+        <table id="macondo-table">
+          <thead>
+            <tr>
+              <th>Eval</th>
+              <th>Run Dir</th>
+              <th>Pairs</th>
+              <th>Win Rate (95% CI)</th>
+              <th>Spread (95% CI)</th>
+              <th>Exch%</th>
+              <th>Bingo%</th>
+              <th>Agent ms (p50)</th>
+              <th>Opp ms (p50)</th>
+              <th>Config / Budget</th>
+            </tr>
+          </thead>
+          <tbody id="macondo-tbody"></tbody>
+        </table>
       </div>
     </div>
 
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
         <h2 style="margin:0;">Runs Ledger (<span class="mono">runs/index.jsonl</span>) — click a row for details</h2>
-        <label style="font-size:12px; color:var(--muted);">
-          <input type="checkbox" id="hide-smoke" /> Hide smoke runs
-        </label>
       </div>
       <div class="table-wrap">
         <table id="runs-table">
@@ -520,7 +976,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <!-- TAB 2: TRAINING CURVES -->
   <section id="tab-curves" class="tab-panel">
     <div class="card">
-      <div class="controls-bar">
+      <div class="curve-row" style="justify-content:space-between;">
+        <div class="curve-chip-group">
+          <strong>Presets:</strong>
+          <div id="curve-presets" class="curve-chip-group"></div>
+        </div>
+        <div class="curve-chip-group">
+          <strong>Rung:</strong>
+          <div id="curve-rung-filters" class="curve-chip-group"></div>
+          <strong style="margin-left:8px;">Family:</strong>
+          <div id="curve-family-filters" class="curve-chip-group"></div>
+        </div>
+      </div>
+
+      <div class="controls-bar" style="margin-bottom:10px;">
         <div>
           <strong>EMA Smoothing:</strong>
           <input type="range" id="ema-slider" min="0" max="0.96" step="0.02" value="0.60" />
@@ -530,24 +999,39 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div>
           <strong>X-axis:</strong>
           <label><input type="radio" name="xaxis" value="step" checked /> Step</label>
+          <label><input type="radio" name="xaxis" value="progress" /> Progress (%)</label>
           <label><input type="radio" name="xaxis" value="wall_time_min" /> Wall time (min)</label>
         </div>
+        <span id="curve-sel-summary" class="muted mono" style="font-size:12px;"></span>
       </div>
+
       <div>
-        <strong style="font-size:13px;">Select runs to overlay:</strong>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:13px;">Runs (<span id="curve-shown-count">0</span> matching filter — newest first):</strong>
+          <span id="curve-density-hint" class="muted" style="font-size:12px;"></span>
+        </div>
         <div id="curve-run-pills" class="run-pills"></div>
       </div>
     </div>
 
-    <div class="chart-grid-2">
-      <div class="card"><h2>Total Loss</h2><div id="plot-loss" class="plot-box"></div></div>
-      <div class="card"><h2>WDL Loss &amp; Spread Loss</h2><div id="plot-head-loss" class="plot-box"></div></div>
-      <div class="card"><h2>Gradient Norms (Total / WDL / Spread)</h2><div id="plot-grads" class="plot-box"></div></div>
-      <div class="card"><h2>Periodic Validation Win Rate (%)</h2><div id="plot-val-wr" class="plot-box"></div></div>
-      <div class="card"><h2>Throughput (Steps/s &amp; Samples/s)</h2><div id="plot-tput" class="plot-box"></div></div>
-      <div class="card"><h2>Learning Rate</h2><div id="plot-lr" class="plot-box"></div></div>
-      <div class="card"><h2>Rung 2 Spatial Aux Losses (BCE)</h2><div id="plot-aux-loss" class="plot-box"></div></div>
-      <div class="card"><h2>Rung 2 Spatial Aux Grad Pull Ratios</h2><div id="plot-aux-ratio" class="plot-box"></div></div>
+    <div id="curves-empty" class="card muted" style="display:none;">
+      Select 1 or more runs above (or click a preset) to plot training curves.
+    </div>
+
+    <div id="curves-grid" class="chart-grid-2">
+      <div id="card-plot-loss" class="card"><h2>Total Loss</h2><div id="plot-loss" class="plot-box"></div></div>
+      <div id="card-plot-top1" class="card"><h2>Teacher Top-1 Agreement (%)</h2><div id="plot-top1" class="plot-box"></div></div>
+      <div id="card-plot-head-loss" class="card"><h2>Primary WDL &amp; Spread Loss</h2><div id="plot-head-loss" class="plot-box"></div></div>
+      <div id="card-plot-pair-loss" class="card"><h2>Pairwise Ranking Loss (WP &amp; Spread)</h2><div id="plot-pair-loss" class="plot-box"></div></div>
+      <div id="card-plot-val-wr" class="card"><h2>Periodic Validation Win Rate (%)</h2><div id="plot-val-wr" class="plot-box"></div></div>
+      <div id="card-plot-val-sp" class="card"><h2>Periodic Validation Spread vs. HastyBot (pts)</h2><div id="plot-val-sp" class="plot-box"></div></div>
+      <div id="card-plot-rep-loss" class="card"><h2>Outcome-Cal / Replay Co-Training Loss</h2><div id="plot-rep-loss" class="plot-box"></div></div>
+      <div id="card-plot-sp-mae" class="card"><h2>Spread MAE (pts)</h2><div id="plot-sp-mae" class="plot-box"></div></div>
+      <div id="card-plot-grads" class="card"><h2>Gradient Norms</h2><div id="plot-grads" class="plot-box"></div></div>
+      <div id="card-plot-lr" class="card"><h2>Learning Rate</h2><div id="plot-lr" class="plot-box"></div></div>
+      <div id="card-plot-tput" class="card"><h2>Throughput (Steps/s &amp; Games/s)</h2><div id="plot-tput" class="plot-box"></div></div>
+      <div id="card-plot-aux-loss" class="card"><h2>Rung 2 Spatial Aux Losses (BCE)</h2><div id="plot-aux-loss" class="plot-box"></div></div>
+      <div id="card-plot-aux-ratio" class="card"><h2>Rung 2 Spatial Aux Grad Pull Ratios</h2><div id="plot-aux-ratio" class="plot-box"></div></div>
     </div>
   </section>
 
@@ -597,15 +1081,19 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <!-- TAB 4: BOARD & DISAGREEMENTS -->
   <section id="tab-board" class="tab-panel">
     <div id="board-empty" class="card muted" style="display:none;">
-      No disagreement mining data found yet (<span class="mono">runs/disagreements/top_disagreements.json</span>).
+      No disagreement mining data found yet (<span class="mono">runs/disagreements/*.json</span> or <span class="mono">runs/&lt;run_id&gt;/disagreements.json</span>).
     </div>
     <div id="board-content">
       <div id="disagree-kpis" class="kpi-strip"></div>
       <div class="card">
         <div class="controls-bar" style="margin-bottom:0;">
           <div>
+            <strong>Model:</strong>
+            <select id="disagree-dataset-sel" class="btn" style="min-width:240px;"></select>
+          </div>
+          <div>
             <strong>Filter:</strong>
-            <button class="btn disagree-filter" data-filter="all">All</button>
+            <button class="btn disagree-filter active" data-filter="all">All</button>
             <button class="btn disagree-filter" data-filter="smart_win">Smart Wins</button>
             <button class="btn disagree-filter" data-filter="blind_spot">Blind Spots</button>
             <button class="btn disagree-filter" data-filter="tossup">Tossups</button>
@@ -670,27 +1158,56 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <script>
 const STATE = {
   runs: [],
+  matchups: { opponents: [], by_opponent: {} },
+  selectedOpponent: "hasty",
   sortKey: null,
   sortAsc: true,
   selectedRunId: null,
   selectedCurveRuns: new Set(),
+  curveRungFilter: "all",
+  curveFamilyFilter: "all",
   metricsCache: {},
   initializedCurves: false,
   probesData: null,
   disagreementsData: null,
+  selectedDisagreeDataset: null,
   disagreeFilter: "all",
   selectedDisagreeId: null,
 };
 
-const PLOT_LAYOUT_BASE = {
-  paper_bgcolor: "rgba(0,0,0,0)",
-  plot_bgcolor: "rgba(0,0,0,0)",
-  font: { color: "#e6edf3", size: 12 },
-  margin: { l: 55, r: 24, t: 20, b: 60 },
-  xaxis: { gridcolor: "#262c36", zerolinecolor: "#30363d" },
-  yaxis: { gridcolor: "#262c36", zerolinecolor: "#30363d" },
-  legend: { orientation: "h", y: -0.22 },
-};
+function escHtml(v) {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function shortRunId(rid) {
+  return String(rid || "").replace(/^2026-\d\d-\d\d-/, "");
+}
+
+function makePlotLayout(overrides = {}) {
+  const base = {
+    paper_bgcolor: "rgba(0,0,0,0)",
+    plot_bgcolor: "rgba(0,0,0,0)",
+    font: { color: "#e6edf3", size: 12 },
+    margin: { l: 55, r: 24, t: 20, b: 60 },
+    xaxis: { gridcolor: "#262c36", zerolinecolor: "#30363d" },
+    yaxis: { gridcolor: "#262c36", zerolinecolor: "#30363d" },
+    legend: { orientation: "h", y: -0.22 },
+  };
+  return {
+    ...base,
+    ...overrides,
+    font: { ...base.font, ...(overrides.font || {}) },
+    margin: { ...base.margin, ...(overrides.margin || {}) },
+    xaxis: { ...base.xaxis, ...(overrides.xaxis || {}) },
+    yaxis: { ...base.yaxis, ...(overrides.yaxis || {}) },
+    legend: { ...base.legend, ...(overrides.legend || {}) },
+  };
+}
 
 function fmtPct(v, ci) {
   if (v == null || Number.isNaN(v)) return "—";
@@ -768,51 +1285,215 @@ function renderTable() {
   }
 }
 
-function renderLadderCharts() {
-  const rows = filteredRuns().filter(r => r.win_rate_vs_hasty != null || r.win_rate_vs_greedy != null);
-  const labels = rows.map(r => r.run_id.replace(/^2026-\d\d-\d\d-/, ""));
+function renderOpponentPills() {
+  const container = document.getElementById("opponent-pills");
+  const opps = STATE.matchups?.opponents || [];
+  if (!opps.length) {
+    container.innerHTML = `<span class="muted">Loading opponents...</span>`;
+    return;
+  }
+  if (!opps.some(o => o.id === STATE.selectedOpponent)) {
+    STATE.selectedOpponent = opps[0].id;
+  }
+  const hideSmoke = document.getElementById("hide-smoke").checked;
+  container.innerHTML = "";
+  for (const opp of opps) {
+    const cnt = hideSmoke ? opp.count : opp.total_count;
+    const btn = document.createElement("button");
+    btn.className = "btn" + (opp.id === STATE.selectedOpponent ? " active" : "");
+    btn.textContent = `${opp.label} (${cnt})`;
+    btn.addEventListener("click", () => {
+      STATE.selectedOpponent = opp.id;
+      renderOpponentPills();
+      renderLadderCharts();
+    });
+    container.appendChild(btn);
+  }
+}
 
-  const traceHasty = {
+function getOpponentMeta(oppId) {
+  return (STATE.matchups?.opponents || []).find(o => o.id === oppId) || { id: oppId, label: oppId, kind: "macondo" };
+}
+
+function buildHoverText(r, oppLabel) {
+  const lines = [`<b>${escHtml(r.label)}</b>`];
+  if (r.run_id && r.run_id !== r.label) lines.push(`Run: ${escHtml(r.run_id)}`);
+  if (r.pairs) lines.push(`Pairs: ${Number(r.pairs).toLocaleString()} (${escHtml(r.split || "val")})`);
+  if (r.win_rate != null) lines.push(`WR vs ${escHtml(oppLabel)}: ${fmtPct(r.win_rate, r.ci95)}`);
+  if (r.spread != null) {
+    const sgn = r.spread >= 0 ? "+" : "";
+    const sci = r.spread_ci95 != null ? ` ± ${fmtNum(r.spread_ci95, 2)}` : "";
+    lines.push(`Spread: ${sgn}${fmtNum(r.spread, 2)}${sci} pts`);
+  }
+  if (r.agent_mean_score != null && r.opp_mean_score != null) {
+    lines.push(`Score: ${fmtNum(r.agent_mean_score, 1)} vs ${fmtNum(r.opp_mean_score, 1)}`);
+  }
+  if (r.exchange_rate != null || r.bingo_rate != null) {
+    const ex = r.exchange_rate != null ? `${(r.exchange_rate * 100).toFixed(2)}%` : "—";
+    const bg = r.bingo_rate != null ? `${(r.bingo_rate * 100).toFixed(2)}%` : "—";
+    lines.push(`Exch: ${ex} | Bingo: ${bg}`);
+  }
+  if (r.opp_exchange_rate != null || r.opp_bingo_rate != null) {
+    const oex = r.opp_exchange_rate != null ? `${(r.opp_exchange_rate * 100).toFixed(2)}%` : "—";
+    const obg = r.opp_bingo_rate != null ? `${(r.opp_bingo_rate * 100).toFixed(2)}%` : "—";
+    lines.push(`Opp Exch: ${oex} | Opp Bingo: ${obg}`);
+  }
+  if (r.agent_ms_p50 != null || r.opp_ms_p50 != null) {
+    lines.push(`p50 ms/mv: ${fmtNum(r.agent_ms_p50, 1)} vs ${fmtNum(r.opp_ms_p50, 1)}`);
+  }
+  if (r.macondo_budget) lines.push(`Opp Budget: ${escHtml(r.macondo_budget)}`);
+  return lines.join("<br>");
+}
+
+function renderMacondoTable(oppMeta, rows) {
+  const card = document.getElementById("macondo-table-card");
+  if (oppMeta.kind === "builtin") {
+    card.style.display = "none";
+    return;
+  }
+  card.style.display = "block";
+  document.getElementById("macondo-table-title").textContent = `Matchups vs. ${oppMeta.label} (${rows.length})`;
+  const tbody = document.getElementById("macondo-tbody");
+  tbody.innerHTML = "";
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    tr.className = "run-row" + (r.run_id === STATE.selectedRunId ? " selected" : "");
+    const cfgParts = [];
+    if (r.agent_name) cfgParts.push(`Q:${shortRunId(r.agent_name)}`);
+    if (r.as_checkpoint) cfgParts.push(`AS:${shortRunId(r.as_checkpoint)}`);
+    if (r.endgame_solver) cfgParts.push("EG");
+    if (r.macondo_budget) cfgParts.push(`opp:${r.macondo_budget}`);
+    const spreadStr = r.spread != null
+      ? `${r.spread >= 0 ? "+" : ""}${fmtNum(r.spread, 2)}${r.spread_ci95 != null ? ` ± ${fmtNum(r.spread_ci95, 2)}` : ""}`
+      : "—";
+    tr.innerHTML = `
+      <td class="mono">${escHtml(r.label)}${r.is_smoke_or_latency ? ' <span class="badge smoke">lat</span>' : ""}${r.is_baseline ? ' <span class="badge baseline">base</span>' : ""}</td>
+      <td class="mono muted">${escHtml(r.run_id)}</td>
+      <td class="mono">${r.pairs != null ? Number(r.pairs).toLocaleString() : "—"}</td>
+      <td class="mono">${fmtPct(r.win_rate, r.ci95)}</td>
+      <td class="mono">${spreadStr}</td>
+      <td class="mono">${r.exchange_rate != null ? (r.exchange_rate * 100).toFixed(2) + "%" : "—"}</td>
+      <td class="mono">${r.bingo_rate != null ? (r.bingo_rate * 100).toFixed(2) + "%" : "—"}</td>
+      <td class="mono">${r.agent_ms_p50 != null ? fmtNum(r.agent_ms_p50, 1) : "—"}</td>
+      <td class="mono">${r.opp_ms_p50 != null ? fmtNum(r.opp_ms_p50, 1) : "—"}</td>
+      <td class="takeaway mono" style="font-size:11px;">${escHtml(cfgParts.join(" • "))}</td>
+    `;
+    tr.addEventListener("click", () => openRunDetail(r.run_id, true));
+    tbody.appendChild(tr);
+  }
+}
+
+function renderLadderCharts() {
+  const oppId = STATE.selectedOpponent || "hasty";
+  const oppMeta = getOpponentMeta(oppId);
+  const hideSmoke = document.getElementById("hide-smoke").checked;
+  const allRows = (STATE.matchups?.by_opponent?.[oppId] || []);
+  const rows = hideSmoke ? allRows.filter(r => !r.is_smoke_or_latency) : allRows;
+  const hiddenCount = allRows.length - rows.length;
+
+  document.getElementById("ladder-wr-title").textContent = `Paired Win Rate Progression vs. ${oppMeta.label} (95% CI)`;
+  document.getElementById("ladder-spread-title").textContent = `Mean Spread vs. ${oppMeta.label} & Behavioral Stats`;
+
+  const nonBase = rows.filter(r => !r.is_baseline && r.win_rate != null);
+  const bestRow = nonBase.reduce((best, r) => (!best || r.win_rate > best.win_rate ? r : best), null);
+  const summaryBits = [`${rows.length} eval${rows.length === 1 ? "" : "s"}`];
+  if (hiddenCount > 0) summaryBits.push(`${hiddenCount} hidden`);
+  if (bestRow) {
+    const sp = bestRow.spread != null ? ` (${bestRow.spread >= 0 ? "+" : ""}${fmtNum(bestRow.spread, 2)} pts)` : "";
+    summaryBits.push(`Best: ${(bestRow.win_rate * 100).toFixed(2)}%${sp}`);
+  }
+  document.getElementById("opponent-summary").textContent = summaryBits.join(" • ");
+
+  renderMacondoTable(oppMeta, rows);
+
+  const labels = rows.map(r => r.label);
+  const hoverTexts = rows.map(r => buildHoverText(r, oppMeta.label));
+
+  const wrTraces = [];
+  const mainTrace = {
     x: labels,
-    y: rows.map(r => r.win_rate_vs_hasty != null ? r.win_rate_vs_hasty * 100 : null),
+    y: rows.map(r => r.win_rate != null ? r.win_rate * 100 : null),
     error_y: {
       type: "data",
-      array: rows.map(r => r.ci95_vs_hasty != null ? r.ci95_vs_hasty * 100 : 0),
+      array: rows.map(r => r.ci95 != null ? r.ci95 * 100 : 0),
       visible: true,
     },
+    hovertext: hoverTexts,
+    hovertemplate: "%{hovertext}<extra></extra>",
     mode: "lines+markers",
-    name: "vs HastyBot",
-    line: { color: "#58a6ff", width: 2.5 },
+    name: `vs ${oppMeta.label}`,
+    line: { color: oppId === "greedy" ? "#3fb950" : "#58a6ff", width: 2.5 },
     marker: { size: 8 },
   };
-  const traceGreedy = {
-    x: labels,
-    y: rows.map(r => r.win_rate_vs_greedy != null ? r.win_rate_vs_greedy * 100 : null),
-    error_y: {
-      type: "data",
-      array: rows.map(r => r.ci95_vs_greedy != null ? r.ci95_vs_greedy * 100 : 0),
-      visible: true,
-    },
-    mode: "lines+markers",
-    name: "vs Greedy",
-    line: { color: "#3fb950", width: 2.5 },
-    marker: { size: 8 },
-  };
-  Plotly.react("chart-ladder-wr", [traceHasty, traceGreedy], {
-    ...PLOT_LAYOUT_BASE,
-    yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Win Rate (%)", range: [0, 100] },
-    shapes: [
-      { type: "line", xref: "paper", x0: 0, x1: 1, y0: 50, y1: 50, line: { color: "#8b949e", dash: "dot", width: 1 } },
-      { type: "line", xref: "paper", x0: 0, x1: 1, y0: 33.2, y1: 33.2, line: { color: "#58a6ff", dash: "dash", width: 1 } },
-    ],
-  }, { responsive: true });
+  wrTraces.push(mainTrace);
+
+  // Preserve the vs Greedy companion curve on the default HastyBot view
+  if (oppId === "hasty") {
+    wrTraces.push({
+      x: labels,
+      y: rows.map(r => r.win_rate_vs_greedy != null ? r.win_rate_vs_greedy * 100 : null),
+      error_y: {
+        type: "data",
+        array: rows.map(r => r.ci95_vs_greedy != null ? r.ci95_vs_greedy * 100 : 0),
+        visible: true,
+      },
+      mode: "lines+markers",
+      name: "vs Greedy",
+      line: { color: "#3fb950", width: 2.5 },
+      marker: { size: 8 },
+    });
+  }
+
+  const wrShapes = [
+    { type: "line", xref: "paper", x0: 0, x1: 1, y0: 50, y1: 50, line: { color: "#8b949e", dash: "dot", width: 1 } },
+  ];
+  if (oppId === "hasty") {
+    wrShapes.push({
+      type: "line", xref: "paper", x0: 0, x1: 1, y0: 33.2, y1: 33.2,
+      line: { color: "#58a6ff", dash: "dash", width: 1 },
+    });
+  } else {
+    const baseRow = rows.find(r => r.is_baseline && r.win_rate != null);
+    if (baseRow) {
+      wrShapes.push({
+        type: "line", xref: "paper", x0: 0, x1: 1,
+        y0: baseRow.win_rate * 100, y1: baseRow.win_rate * 100,
+        line: { color: "#d29922", dash: "dash", width: 1 },
+      });
+    }
+  }
+
+  let yRange = [0, 100];
+  if (oppId !== "hasty" && rows.length > 0) {
+    const vals = [];
+    for (const r of rows) {
+      if (r.win_rate != null) {
+        const ci = (r.ci95 ?? 0) * 100;
+        vals.push(r.win_rate * 100 - ci, r.win_rate * 100 + ci);
+      }
+    }
+    vals.push(50);
+    const lo = Math.max(0, Math.floor(Math.min(...vals) - 5));
+    const hi = Math.min(100, Math.ceil(Math.max(...vals) + 5));
+    if (hi > lo) yRange = [lo, hi];
+  }
+
+  Plotly.react("chart-ladder-wr", wrTraces, makePlotLayout({
+    margin: { l: 55, r: 24, t: 36, b: 95 },
+    legend: { orientation: "h", y: 1.12, x: 0 },
+    xaxis: { type: "category" },
+    yaxis: { title: "Win Rate (%)", range: yRange },
+    shapes: wrShapes,
+  }), { responsive: true });
 
   const traceSpread = {
     x: labels,
-    y: rows.map(r => r.spread_vs_hasty ?? null),
+    y: rows.map(r => r.spread ?? null),
     type: "bar",
-    name: "Spread vs HastyBot",
-    marker: { color: rows.map(r => (r.spread_vs_hasty ?? 0) >= 0 ? "#3fb950" : "#58a6ff") },
+    name: `Spread vs ${oppMeta.label}`,
+    hovertext: hoverTexts,
+    hovertemplate: "%{hovertext}<extra></extra>",
+    marker: { color: rows.map(r => (r.spread ?? 0) >= 0 ? "#3fb950" : "#58a6ff") },
     yaxis: "y",
   };
   const traceExch = {
@@ -831,96 +1512,341 @@ function renderLadderCharts() {
     line: { color: "#bc8cff", width: 2 },
     yaxis: "y2",
   };
-  Plotly.react("chart-ladder-spread", [traceSpread, traceExch, traceBingo], {
-    ...PLOT_LAYOUT_BASE,
-    margin: { l: 55, r: 55, t: 20, b: 60 },
-    yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Mean Spread (pts)" },
+  Plotly.react("chart-ladder-spread", [traceSpread, traceExch, traceBingo], makePlotLayout({
+    margin: { l: 55, r: 55, t: 36, b: 95 },
+    legend: { orientation: "h", y: 1.12, x: 0 },
+    xaxis: { type: "category" },
+    yaxis: { title: "Mean Spread (pts)" },
     yaxis2: { title: "Rate (%)", overlaying: "y", side: "right", showgrid: false, rangemode: "tozero" },
-  }, { responsive: true });
+  }), { responsive: true });
 }
 
-function renderCurvePills() {
-  const container = document.getElementById("curve-run-pills");
-  const metricRuns = STATE.runs.filter(r => r.has_metrics);
-  if (!STATE.initializedCurves && metricRuns.length > 0) {
-    for (const r of metricRuns) {
-      if (r.status !== "smoke") STATE.selectedCurveRuns.add(r.run_id);
-    }
-    if (STATE.selectedCurveRuns.size === 0) STATE.selectedCurveRuns.add(metricRuns[metricRuns.length - 1].run_id);
-    STATE.initializedCurves = true;
+const CURVE_COLORS = [
+  "#58a6ff", "#3fb950", "#f0883e", "#bc8cff", "#f85149",
+  "#39c5cf", "#d29922", "#ff7b72", "#79c0ff", "#a5d6ff",
+];
+
+const FAMILY_LABELS = {
+  all: "All",
+  afterstate: "After-State (AS)",
+  q_distill: "Q-Distill",
+  selfplay: "Self-Play (R1–R2)",
+};
+
+function getMetricRunsNewestFirst() {
+  return STATE.runs
+    .filter(r => r.has_metrics)
+    .slice()
+    .sort((a, b) => {
+      const ma = a.metrics_mtime ?? 0;
+      const mb = b.metrics_mtime ?? 0;
+      if (mb !== ma) return mb - ma;
+      return String(b.run_id).localeCompare(String(a.run_id));
+    });
+}
+
+function getSelectedColorMap() {
+  const map = new Map();
+  let idx = 0;
+  for (const rid of STATE.selectedCurveRuns) {
+    map.set(rid, CURVE_COLORS[idx % CURVE_COLORS.length]);
+    idx += 1;
   }
-  container.innerHTML = "";
-  if (metricRuns.length === 0) {
-    container.innerHTML = `<span class="muted">No runs with metrics.jsonl yet.</span>`;
+  return map;
+}
+
+function applyCurvePreset(kind) {
+  const runs = getMetricRunsNewestFirst();
+  const maxRung = runs.reduce((m, r) => Math.max(m, r.rung ?? 0), 0);
+  STATE.selectedCurveRuns.clear();
+  if (kind === "clear") {
+    renderCurveControls();
+    renderTrainingCurves();
     return;
   }
-  for (const r of metricRuns) {
+  if (kind === "latest3") {
+    const newest = runs[0];
+    const targetFamily = newest?.train_family;
+    const targetRung = newest?.rung;
+    let pick = runs.filter(r => r.rung === targetRung && r.train_family === targetFamily).slice(0, 3);
+    if (pick.length < 2) pick = runs.slice(0, 3);
+    for (const r of pick) STATE.selectedCurveRuns.add(r.run_id);
+    if (targetRung != null) STATE.curveRungFilter = String(targetRung);
+    STATE.curveFamilyFilter = "all";
+  } else if (kind === "latest_as") {
+    const pick = runs.filter(r => r.rung === maxRung && r.train_family === "afterstate").slice(0, 5);
+    for (const r of pick) STATE.selectedCurveRuns.add(r.run_id);
+    STATE.curveRungFilter = String(maxRung);
+    STATE.curveFamilyFilter = "afterstate";
+  } else if (kind === "latest_q") {
+    const pick = runs.filter(r => r.rung === maxRung && r.train_family === "q_distill").slice(0, 5);
+    for (const r of pick) STATE.selectedCurveRuns.add(r.run_id);
+    STATE.curveRungFilter = String(maxRung);
+    STATE.curveFamilyFilter = "q_distill";
+  } else if (kind === "prev_as") {
+    const prevRung = maxRung - 1;
+    const pick = runs.filter(r => r.rung === prevRung && r.train_family === "afterstate").slice(0, 5);
+    for (const r of pick) STATE.selectedCurveRuns.add(r.run_id);
+    STATE.curveRungFilter = String(prevRung);
+    STATE.curveFamilyFilter = "afterstate";
+  } else if (kind === "prev_q") {
+    const prevRung = maxRung - 1;
+    const pick = runs.filter(r => r.rung === prevRung && r.train_family === "q_distill").slice(0, 5);
+    for (const r of pick) STATE.selectedCurveRuns.add(r.run_id);
+    STATE.curveRungFilter = String(prevRung);
+    STATE.curveFamilyFilter = "q_distill";
+  }
+  renderCurveControls();
+  renderTrainingCurves();
+}
+
+function renderCurveControls() {
+  const metricRuns = getMetricRunsNewestFirst();
+  const maxRung = metricRuns.reduce((m, r) => Math.max(m, r.rung ?? 0), 0);
+
+  if (!STATE.initializedCurves && metricRuns.length > 0) {
+    STATE.initializedCurves = true;
+    const newest = metricRuns[0];
+    let pick = metricRuns.filter(
+      r => r.rung === newest.rung && r.train_family === newest.train_family && r.status !== "smoke"
+    ).slice(0, 3);
+    if (!pick.length) pick = metricRuns.slice(0, 3);
+    for (const r of pick) STATE.selectedCurveRuns.add(r.run_id);
+    if (newest.rung != null) STATE.curveRungFilter = String(newest.rung);
+  }
+
+  // Presets
+  const presetsEl = document.getElementById("curve-presets");
+  presetsEl.innerHTML = "";
+  const presetDefs = [
+    ["latest3", "Latest 3"],
+  ];
+  if (metricRuns.some(r => r.rung === maxRung && r.train_family === "afterstate")) {
+    presetDefs.push(["latest_as", `R${maxRung} AS`]);
+  }
+  if (metricRuns.some(r => r.rung === maxRung && r.train_family === "q_distill")) {
+    presetDefs.push(["latest_q", `R${maxRung} Q`]);
+  }
+  if (maxRung > 1 && metricRuns.some(r => r.rung === maxRung - 1 && r.train_family === "afterstate")) {
+    presetDefs.push(["prev_as", `R${maxRung - 1} AS`]);
+  }
+  if (maxRung > 1 && metricRuns.some(r => r.rung === maxRung - 1 && r.train_family === "q_distill")) {
+    presetDefs.push(["prev_q", `R${maxRung - 1} Q`]);
+  }
+  presetDefs.push(["clear", "Clear"]);
+  for (const [key, label] of presetDefs) {
+    const b = document.createElement("button");
+    b.className = "btn btn-sm";
+    b.textContent = label;
+    b.addEventListener("click", () => applyCurvePreset(key));
+    presetsEl.appendChild(b);
+  }
+
+  // Rung filter chips
+  const rungs = [...new Set(metricRuns.map(r => r.rung).filter(v => v != null))].sort((a, b) => b - a);
+  const rungEl = document.getElementById("curve-rung-filters");
+  rungEl.innerHTML = "";
+  for (const rv of ["all", ...rungs.map(String)]) {
+    const b = document.createElement("button");
+    b.className = "btn btn-sm" + (STATE.curveRungFilter === rv ? " active" : "");
+    b.textContent = rv === "all" ? "All" : `R${rv}`;
+    b.addEventListener("click", () => {
+      STATE.curveRungFilter = rv;
+      renderCurveControls();
+    });
+    rungEl.appendChild(b);
+  }
+
+  // Family filter chips
+  const famEl = document.getElementById("curve-family-filters");
+  famEl.innerHTML = "";
+  for (const fv of ["all", "afterstate", "q_distill", "selfplay"]) {
+    const b = document.createElement("button");
+    b.className = "btn btn-sm" + (STATE.curveFamilyFilter === fv ? " active" : "");
+    b.textContent = FAMILY_LABELS[fv];
+    b.addEventListener("click", () => {
+      STATE.curveFamilyFilter = fv;
+      renderCurveControls();
+    });
+    famEl.appendChild(b);
+  }
+
+  // Filter visible run pills
+  const visible = metricRuns.filter(r => {
+    if (STATE.curveRungFilter !== "all" && String(r.rung) !== STATE.curveRungFilter) return false;
+    if (STATE.curveFamilyFilter !== "all" && r.train_family !== STATE.curveFamilyFilter) return false;
+    return true;
+  });
+  document.getElementById("curve-shown-count").textContent = `${visible.length}/${metricRuns.length}`;
+
+  const selCount = STATE.selectedCurveRuns.size;
+  document.getElementById("curve-sel-summary").textContent = `${selCount} selected`;
+  const selRuns = metricRuns.filter(r => STATE.selectedCurveRuns.has(r.run_id));
+  const fams = new Set(selRuns.map(r => r.train_family));
+  const hintEl = document.getElementById("curve-density-hint");
+  if (fams.size > 1) {
+    hintEl.textContent = "Note: mixing training families (different loss scales)";
+    hintEl.style.color = "var(--amber)";
+  } else if (selCount > 6) {
+    hintEl.textContent = "Tip: 2–5 runs is usually easiest to read";
+    hintEl.style.color = "var(--amber)";
+  } else {
+    hintEl.textContent = "Colors stay pinned per run across all charts";
+    hintEl.style.color = "var(--muted)";
+  }
+
+  const colorMap = getSelectedColorMap();
+  const container = document.getElementById("curve-run-pills");
+  container.innerHTML = "";
+  if (visible.length === 0) {
+    container.innerHTML = `<span class="muted">No runs match this rung/family filter.</span>`;
+    return;
+  }
+  for (const r of visible) {
+    const isSel = STATE.selectedCurveRuns.has(r.run_id);
     const lbl = document.createElement("label");
-    lbl.className = "run-pill";
+    lbl.className = "run-pill" + (isSel ? " checked" : "");
     const cb = document.createElement("input");
     cb.type = "checkbox";
-    cb.checked = STATE.selectedCurveRuns.has(r.run_id);
+    cb.checked = isSel;
     cb.addEventListener("change", () => {
       if (cb.checked) STATE.selectedCurveRuns.add(r.run_id);
       else STATE.selectedCurveRuns.delete(r.run_id);
+      renderCurveControls();
       renderTrainingCurves();
     });
     lbl.appendChild(cb);
-    lbl.appendChild(document.createTextNode(r.run_id));
+    if (isSel) {
+      const sw = document.createElement("span");
+      sw.className = "run-swatch";
+      sw.style.background = colorMap.get(r.run_id) || "#58a6ff";
+      lbl.appendChild(sw);
+    }
+    const famTag = r.train_family === "afterstate" ? "AS" : (r.train_family === "q_distill" ? "Q" : "SP");
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "mono";
+    nameSpan.textContent = shortRunId(r.run_id);
+    lbl.appendChild(nameSpan);
+    const metaSpan = document.createElement("span");
+    metaSpan.className = "muted";
+    metaSpan.style.fontSize = "11px";
+    metaSpan.textContent = `R${r.rung ?? "?"}·${famTag}${r.status === "running" ? " ●" : ""}`;
+    lbl.appendChild(metaSpan);
     container.appendChild(lbl);
   }
 }
 
-async function renderTrainingCurves() {
+async function renderTrainingCurves(forceRefresh = false) {
   const selected = [...STATE.selectedCurveRuns];
+  const emptyEl = document.getElementById("curves-empty");
+  const gridEl = document.getElementById("curves-grid");
+  if (!selected.length) {
+    emptyEl.style.display = "block";
+    gridEl.style.display = "none";
+    return;
+  }
+  emptyEl.style.display = "none";
+  gridEl.style.display = "grid";
+
   const alpha = parseFloat(document.getElementById("ema-slider").value);
   const logY = document.getElementById("log-y").checked;
   const xKey = document.querySelector('input[name="xaxis"]:checked').value;
+  const runById = new Map(STATE.runs.map(r => [r.run_id, r]));
 
-  await Promise.all(selected.map(async rid => {
+  // Only fetch uncached runs, live running runs, or when manually refreshed
+  const toFetch = selected.filter(rid => {
+    if (forceRefresh || !(rid in STATE.metricsCache)) return true;
+    const r = runById.get(rid);
+    return r && r.status === "running";
+  });
+  await Promise.all(toFetch.map(async rid => {
     const res = await fetchJson(`/api/runs/${encodeURIComponent(rid)}/metrics`);
     STATE.metricsCache[rid] = res.metrics || [];
   }));
 
-  const lossT = [], headT = [], gradT = [], valT = [], tputT = [], lrT = [], auxLossT = [], auxRatioT = [];
+  const colorMap = getSelectedColorMap();
+  const lossT = [], top1T = [], headT = [], pairT = [], valWrT = [], valSpT = [];
+  const repT = [], maeT = [], gradT = [], lrT = [], tputT = [], auxLossT = [], auxRatioT = [];
 
   for (const rid of selected) {
     const rows = STATE.metricsCache[rid] || [];
     if (!rows.length) continue;
-    const shortName = rid.replace(/^2026-\d\d-\d\d-/, "");
+    const runMeta = runById.get(rid) || {};
+    const fam = runMeta.train_family || "selfplay";
+    const shortName = shortRunId(rid);
+    const color = colorMap.get(rid) || "#58a6ff";
     const t0 = rows[0].wall_time ?? 0;
-    const xs = rows.map(m => xKey === "wall_time_min"
-      ? (m.wall_time != null ? (m.wall_time - t0) / 60.0 : (m.elapsed_sec ?? 0) / 60.0)
-      : (m.step ?? 0));
+    const lastStep = rows[rows.length - 1].step ?? 0;
 
-    const addSeries = (arr, field, label, dash = "solid", scale = 1.0) => {
+    const xs = rows.map((m, idx) => {
+      if (xKey === "progress") {
+        if (lastStep > 0 && m.step != null) return (m.step / lastStep) * 100.0;
+        return rows.length > 1 ? (idx / (rows.length - 1)) * 100.0 : 100.0;
+      }
+      if (xKey === "wall_time_min") {
+        if (m.wall_sec != null) return m.wall_sec / 60.0;
+        if (m.elapsed_sec != null) return m.elapsed_sec / 60.0;
+        if (m.wall_time != null) return (m.wall_time - t0) / 60.0;
+        return 0;
+      }
+      return m.step ?? idx;
+    });
+
+    const addSeries = (arr, fields, label, dash = "solid", scale = 1.0) => {
+      const fieldList = Array.isArray(fields) ? fields : [fields];
       const fx = [], fy = [];
       for (let i = 0; i < rows.length; i++) {
-        const v = rows[i][field];
-        if (v != null && !Number.isNaN(v)) { fx.push(xs[i]); fy.push(v * scale); }
+        let v = null;
+        for (const f of fieldList) {
+          if (rows[i][f] != null && !Number.isNaN(rows[i][f])) { v = rows[i][f]; break; }
+        }
+        if (v != null) { fx.push(xs[i]); fy.push(v * scale); }
       }
       if (fy.length) {
         arr.push({
           x: fx,
           y: emaSmooth(fy, alpha),
           mode: fy.length < 25 ? "lines+markers" : "lines",
-          name: `${shortName} ${label}`,
-          line: { dash, width: 2 },
+          name: label ? `${shortName} (${label})` : shortName,
+          line: { color, dash, width: 2 },
+          marker: { color, size: 6 },
         });
       }
     };
 
-    addSeries(lossT, "loss", "total");
-    addSeries(headT, "wdl_loss", "wdl", "solid");
-    addSeries(headT, "spread_loss", "spread", "dot");
-    addSeries(gradT, "grad_norm_total", "total", "solid");
+    addSeries(lossT, "loss", "");
+    addSeries(top1T, "distill_top1_acc", "", "solid", 100.0);
+
+    if (fam === "q_distill") {
+      addSeries(headT, ["distill_wdl", "wdl_loss"], "wdl", "solid");
+      addSeries(headT, ["distill_spread", "spread_loss"], "spread", "dot");
+      addSeries(pairT, "distill_pair_wp", "pair wp", "solid");
+      addSeries(pairT, "distill_pair_sp", "pair sp", "dot");
+      addSeries(repT, "wdl_loss", "replay wdl", "solid");
+      addSeries(repT, "spread_loss", "replay sp", "dot");
+    } else if (fam === "afterstate") {
+      addSeries(headT, "loss_wdl", "wdl", "solid");
+      addSeries(headT, "loss_spread", "spread", "dot");
+      addSeries(pairT, "loss_pair_wp", "pair wp", "solid");
+      addSeries(pairT, "loss_pair_spread", "pair sp", "dot");
+      addSeries(repT, "loss_rep_wdl", "cal wdl", "solid");
+      addSeries(repT, "loss_rep_spread", "cal sp", "dot");
+      addSeries(repT, "loss_opp_reply", "opp reply", "dash");
+    } else {
+      addSeries(headT, "wdl_loss", "wdl", "solid");
+      addSeries(headT, "spread_loss", "spread", "dot");
+    }
+
+    addSeries(maeT, ["distill_sp_mae_pts", "spread_mae_pts"], "", "solid");
+    addSeries(gradT, ["grad_norm_total", "grad_norm"], "total", "solid");
     addSeries(gradT, "grad_norm_wdl", "wdl", "dash");
     addSeries(gradT, "grad_norm_spread", "spread", "dot");
-    addSeries(valT, "val_wr_vs_hasty", "vs Hasty", "solid", 100.0);
-    addSeries(valT, "val_wr_vs_greedy", "vs Greedy", "dash", 100.0);
+    addSeries(valWrT, "val_wr_vs_hasty", "vs Hasty", "solid", 100.0);
+    addSeries(valWrT, "val_wr_vs_greedy", "vs Greedy", "dash", 100.0);
+    addSeries(valSpT, "val_spread_vs_hasty", "", "solid");
+    addSeries(lrT, "lr", "", "solid");
     addSeries(tputT, "steps_per_sec", "steps/s", "solid");
     addSeries(tputT, "games_per_sec", "games/s", "dot");
-    addSeries(lrT, "lr", "lr", "solid");
     addSeries(auxLossT, "aux_loss_my", "my", "solid");
     addSeries(auxLossT, "aux_loss_opp", "opp", "dash");
     addSeries(auxLossT, "aux_loss_my_win", "my|win", "dot");
@@ -931,22 +1857,38 @@ async function renderTrainingCurves() {
     addSeries(auxRatioT, "aux_ratio_opp_win", "opp|owin", "dashdot");
   }
 
-  const xTitle = xKey === "wall_time_min" ? "Wall Time (min)" : "Training Step";
+  const xTitle = xKey === "progress"
+    ? "Run Progress (%)"
+    : (xKey === "wall_time_min" ? "Wall Time (min)" : "Training Step");
   const yType = logY ? "log" : "linear";
-  const mkLayout = (yTitle, useLog = false) => ({
-    ...PLOT_LAYOUT_BASE,
-    xaxis: { ...PLOT_LAYOUT_BASE.xaxis, title: xTitle },
-    yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: yTitle, type: useLog ? yType : "linear" },
-  });
+  const renderCardPlot = (plotId, traces, yTitle, useLog = false) => {
+    const card = document.getElementById(`card-${plotId}`);
+    if (!traces.length) {
+      if (card) card.style.display = "none";
+      return;
+    }
+    if (card) card.style.display = "block";
+    Plotly.react(plotId, traces, makePlotLayout({
+      margin: { l: 55, r: 24, t: 40, b: 48 },
+      legend: { orientation: "h", y: 1.15, x: 0 },
+      xaxis: { title: xTitle, type: "linear" },
+      yaxis: { title: yTitle, type: useLog ? yType : "linear" },
+    }), { responsive: true });
+  };
 
-  Plotly.react("plot-loss", lossT, mkLayout("Loss", true), { responsive: true });
-  Plotly.react("plot-head-loss", headT, mkLayout("Head Loss", true), { responsive: true });
-  Plotly.react("plot-grads", gradT, mkLayout("L2 Grad Norm", true), { responsive: true });
-  Plotly.react("plot-val-wr", valT, mkLayout("Win Rate (%)", false), { responsive: true });
-  Plotly.react("plot-tput", tputT, mkLayout("Rate (/s)", false), { responsive: true });
-  Plotly.react("plot-lr", lrT, mkLayout("LR", false), { responsive: true });
-  Plotly.react("plot-aux-loss", auxLossT, mkLayout("Spatial BCE", true), { responsive: true });
-  Plotly.react("plot-aux-ratio", auxRatioT, mkLayout("Grad Ratio vs Primary", false), { responsive: true });
+  renderCardPlot("plot-loss", lossT, "Loss", true);
+  renderCardPlot("plot-top1", top1T, "Top-1 Agreement (%)", false);
+  renderCardPlot("plot-head-loss", headT, "Pointwise Loss", true);
+  renderCardPlot("plot-pair-loss", pairT, "Pairwise Loss", true);
+  renderCardPlot("plot-val-wr", valWrT, "Win Rate (%)", false);
+  renderCardPlot("plot-val-sp", valSpT, "Mean Spread (pts)", false);
+  renderCardPlot("plot-rep-loss", repT, "Outcome / Replay Loss", true);
+  renderCardPlot("plot-sp-mae", maeT, "Spread MAE (pts)", false);
+  renderCardPlot("plot-grads", gradT, "L2 Grad Norm", true);
+  renderCardPlot("plot-lr", lrT, "LR", false);
+  renderCardPlot("plot-tput", tputT, "Rate (/s)", false);
+  renderCardPlot("plot-aux-loss", auxLossT, "Spatial BCE", true);
+  renderCardPlot("plot-aux-ratio", auxRatioT, "Grad Ratio vs Primary", false);
 }
 
 /* ---------- EMERGENCE TAB ---------- */
@@ -979,10 +1921,10 @@ async function renderEmergence() {
     mk("trunk_best_klv2_r2", "Trunk Best KLV2 R²", "#79c0ff", "dash"),
     mk("leave_vc_balance_r2", "Leave V/C Balance R²", "#3fb950"),
     mk("leave_s_blank_auc", "Leave S/Blank AUC", "#d29922", "dot"),
-  ], {
-    ...PLOT_LAYOUT_BASE,
-    yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Probe R² / ROC-AUC", range: [0, 1.02] },
-  }, { responsive: true });
+  ], makePlotLayout({
+    xaxis: { type: "category" },
+    yaxis: { title: "Probe R² / ROC-AUC", range: [0, 1.02] },
+  }), { responsive: true });
 
   Plotly.react("plot-emerge-defense", [
     mk("opp_next_score_r2", "Opp Next Score R²", "#f85149"),
@@ -990,10 +1932,10 @@ async function renderEmergence() {
     mk("lane_openness_r2", "Open TW/DW Lanes R²", "#bc8cff"),
     mk("next_turn_bingo_auc", "Next-Turn Bingo AUC (t+2)", "#3fb950"),
     mk("current_has_bingo_auc", "Current Has Bingo AUC", "#58a6ff", "dot"),
-  ], {
-    ...PLOT_LAYOUT_BASE,
-    yaxis: { ...PLOT_LAYOUT_BASE.yaxis, title: "Probe R² / ROC-AUC" },
-  }, { responsive: true });
+  ], makePlotLayout({
+    xaxis: { type: "category" },
+    yaxis: { title: "Probe R² / ROC-AUC" },
+  }), { responsive: true });
 
   const tbody = document.getElementById("probes-tbody");
   tbody.innerHTML = "";
@@ -1029,6 +1971,25 @@ const BONUS_GRID = (() => {
   return g;
 })();
 
+function populateDisagreeDatasetSelect(data) {
+  const sel = document.getElementById("disagree-dataset-sel");
+  const datasets = data?.datasets || [];
+  sel.innerHTML = "";
+  for (const ds of datasets) {
+    const opt = document.createElement("option");
+    opt.value = ds.id;
+    const eqStr = ds.mean_sim_eq_delta != null
+      ? `, Δ ${ds.mean_sim_eq_delta >= 0 ? "+" : ""}${Number(ds.mean_sim_eq_delta).toFixed(2)}`
+      : "";
+    opt.textContent = `${shortRunId(ds.run_id)} (${ds.total_judged ?? "?"} pos${eqStr})`;
+    sel.appendChild(opt);
+  }
+  if (data?.dataset_id) {
+    sel.value = data.dataset_id;
+    STATE.selectedDisagreeDataset = data.dataset_id;
+  }
+}
+
 function renderBoardAndDisagreements() {
   const data = STATE.disagreementsData;
   const emptyEl = document.getElementById("board-empty");
@@ -1041,14 +2002,20 @@ function renderBoardAndDisagreements() {
   emptyEl.style.display = "none";
   contEl.style.display = "block";
 
+  populateDisagreeDatasetSelect(data);
+  document.querySelectorAll(".disagree-filter").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.filter === STATE.disagreeFilter);
+  });
+
   const s = data.summary || {};
+  const modelLabel = shortRunId(s.run_id) || "ZeroBerry Model";
   document.getElementById("disagree-kpis").innerHTML = `
-    <div class="kpi-box"><div class="kpi-label">Model</div><div class="kpi-val mono" style="font-size:13px;">${(s.run_id || "").replace(/^2026-\d\d-\d\d-/, "")}</div></div>
-    <div class="kpi-box"><div class="kpi-label">Judged (4-Ply Sim)</div><div class="kpi-val mono">${s.total_judged ?? 0}</div></div>
+    <div class="kpi-box"><div class="kpi-label">Model</div><div class="kpi-val mono" style="font-size:13px;">${escHtml(modelLabel)}</div></div>
+    <div class="kpi-box"><div class="kpi-label">Judged (${escHtml(s.sim_plies ?? 4)}-Ply Sim)</div><div class="kpi-val mono">${s.total_judged ?? 0}</div></div>
     <div class="kpi-box"><div class="kpi-label">Smart Wins</div><div class="kpi-val mono" style="color:var(--green);">${s.smart_wins_count ?? 0}</div></div>
     <div class="kpi-box"><div class="kpi-label">Blind Spots</div><div class="kpi-val mono" style="color:var(--red);">${s.blind_spots_count ?? 0}</div></div>
     <div class="kpi-box"><div class="kpi-label">Tossups</div><div class="kpi-val mono" style="color:var(--amber);">${s.tossups_count ?? 0}</div></div>
-    <div class="kpi-box"><div class="kpi-label">Mean 4-Ply Eq Δ</div><div class="kpi-val mono">${s.mean_sim_eq_delta >= 0 ? "+" : ""}${fmtNum(s.mean_sim_eq_delta, 2)}</div></div>
+    <div class="kpi-box"><div class="kpi-label">Mean ${escHtml(s.sim_plies ?? 4)}-Ply Eq Δ</div><div class="kpi-val mono">${s.mean_sim_eq_delta >= 0 ? "+" : ""}${fmtNum(s.mean_sim_eq_delta, 2)}</div></div>
   `;
 
   const all = data.disagreements;
@@ -1187,10 +2154,15 @@ function renderSingleBoard(item) {
 
   const sim = item.sim || {};
   const v = sim.verdict || "tossup";
+  const modelColLabel = shortRunId(STATE.disagreementsData?.summary?.run_id) || "ZeroBerry Model";
+  const hasHeatmaps = Boolean(item.heatmaps && Object.keys(item.heatmaps).length > 0);
+  const heatNote = (!hasHeatmaps && heatKey !== "none")
+    ? `<div class="muted" style="margin-top:6px; font-size:11px;">No spatial aux heatmaps saved for this model.</div>`
+    : "";
   document.getElementById("move-compare-card").innerHTML = `
     <div style="margin-bottom:10px;">
-      Verdict (MAGPIE ${sim.plies ?? 4}-Ply Sim):
-      <span class="badge ${v}" style="font-size:12px;">${v.replace("_", " ").toUpperCase()}</span>
+      Verdict (MAGPIE ${escHtml(sim.plies ?? 4)}-Ply Sim):
+      <span class="badge ${escHtml(v)}" style="font-size:12px;">${escHtml(v.replace("_", " ").toUpperCase())}</span>
       <span class="mono" style="margin-left:8px;">
         Sim Eq Δ: <strong>${sim.sim_eq_delta >= 0 ? "+" : ""}${fmtNum(sim.sim_eq_delta, 2)}</strong> |
         Sim WP Δ: <strong>${sim.sim_wp_delta >= 0 ? "+" : ""}${fmtNum(sim.sim_wp_delta, 2)}%</strong>
@@ -1200,14 +2172,14 @@ function renderSingleBoard(item) {
       <thead>
         <tr>
           <th>Metric</th>
-          <th style="color:#3fb950;">Rung 2 Model</th>
+          <th style="color:#3fb950;">${escHtml(modelColLabel)}</th>
           <th style="color:#f0883e;">HastyBot (KLV2)</th>
         </tr>
       </thead>
       <tbody>
-        <tr><td>Move</td><td class="mono"><strong>${item.model_move}</strong></td><td class="mono"><strong>${item.hasty_move}</strong></td></tr>
-        <tr><td>Immediate Score</td><td class="mono">${item.model_score}</td><td class="mono">${item.hasty_score}</td></tr>
-        <tr><td>Leave</td><td class="mono">${item.model_leave || "∅"}</td><td class="mono">${item.hasty_leave || "∅"}</td></tr>
+        <tr><td>Move</td><td class="mono"><strong>${escHtml(item.model_move)}</strong></td><td class="mono"><strong>${escHtml(item.hasty_move)}</strong></td></tr>
+        <tr><td>Immediate Score</td><td class="mono">${escHtml(item.model_score)}</td><td class="mono">${escHtml(item.hasty_score)}</td></tr>
+        <tr><td>Leave</td><td class="mono">${escHtml(item.model_leave || "∅")}</td><td class="mono">${escHtml(item.hasty_leave || "∅")}</td></tr>
         <tr><td>KLV2 Leave (ref)</td><td class="mono">${item.model_klv != null ? fmtNum(item.model_klv, 2) : "—"}</td><td class="mono">${item.hasty_klv != null ? fmtNum(item.hasty_klv, 2) : "—"}</td></tr>
         <tr><td>Model Pred WP</td><td class="mono">${fmtNum(item.model_wp, 2)}%</td><td class="mono">${fmtNum(item.hasty_wp, 2)}%</td></tr>
         <tr><td>Model Pred Spread</td><td class="mono">${item.model_spread >= 0 ? "+" : ""}${fmtNum(item.model_spread, 1)}</td><td class="mono">${item.hasty_spread >= 0 ? "+" : ""}${fmtNum(item.hasty_spread, 1)}</td></tr>
@@ -1215,12 +2187,27 @@ function renderSingleBoard(item) {
         <tr><td><strong>MAGPIE Sim Eq</strong></td><td class="mono"><strong>${fmtNum(sim.model_sim_eq, 2)}</strong></td><td class="mono"><strong>${fmtNum(sim.hasty_sim_eq, 2)}</strong></td></tr>
       </tbody>
     </table>
-    <div class="muted mono" style="margin-top:10px; font-size:11px; word-break:break-all;">CGP: ${item.cgp}</div>
+    ${heatNote}
+    <div class="muted mono" style="margin-top:10px; font-size:11px; word-break:break-all;">CGP: ${escHtml(item.cgp)}</div>
   `;
 }
 
-async function loadDisagreements() {
-  STATE.disagreementsData = await fetchJson("/api/disagreements");
+async function loadDisagreements(datasetId = STATE.selectedDisagreeDataset) {
+  const prevDataset = STATE.selectedDisagreeDataset;
+  const qs = datasetId ? `?dataset=${encodeURIComponent(datasetId)}` : "";
+  try {
+    STATE.disagreementsData = await fetchJson(`/api/disagreements${qs}`);
+  } catch (e) {
+    if (datasetId) {
+      STATE.selectedDisagreeDataset = null;
+      STATE.disagreementsData = await fetchJson("/api/disagreements");
+    } else {
+      throw e;
+    }
+  }
+  if (STATE.disagreementsData?.dataset_id !== prevDataset) {
+    STATE.selectedDisagreeId = null;
+  }
   renderBoardAndDisagreements();
 }
 
@@ -1228,13 +2215,27 @@ function populateDetailSelect() {
   const sel = document.getElementById("detail-select");
   const prev = STATE.selectedRunId;
   sel.innerHTML = "";
+  const seen = new Set();
   for (const r of STATE.runs) {
+    seen.add(r.run_id);
     const opt = document.createElement("option");
     opt.value = r.run_id;
     opt.textContent = `${r.run_id} [${r.status ?? "?"}]`;
     sel.appendChild(opt);
   }
-  if (prev && STATE.runs.some(r => r.run_id === prev)) {
+  const byOpp = STATE.matchups?.by_opponent || {};
+  for (const entries of Object.values(byOpp)) {
+    for (const e of entries) {
+      if (e.run_id && !seen.has(e.run_id)) {
+        seen.add(e.run_id);
+        const opt = document.createElement("option");
+        opt.value = e.run_id;
+        opt.textContent = `${e.run_id} [eval]`;
+        sel.appendChild(opt);
+      }
+    }
+  }
+  if (prev && seen.has(prev)) {
     sel.value = prev;
   } else if (STATE.runs.length > 0) {
     STATE.selectedRunId = STATE.runs[STATE.runs.length - 1].run_id;
@@ -1270,18 +2271,27 @@ function activateTab(tabName) {
   if (tabName === "detail" && STATE.selectedRunId) openRunDetail(STATE.selectedRunId, false);
 }
 
-async function refreshAll() {
+async function refreshAll(forceRefresh = false) {
   try {
-    const data = await fetchJson("/api/runs");
+    const [data, matchups] = await Promise.all([
+      fetchJson("/api/runs"),
+      fetchJson("/api/matchups"),
+    ]);
     STATE.runs = data.runs || [];
+    STATE.matchups = matchups || { opponents: [], by_opponent: {} };
+    const oppCount = (STATE.matchups.opponents || []).length;
     document.getElementById("status-text").textContent =
-      `${STATE.runs.length} runs • updated ${new Date().toLocaleTimeString()}`;
+      `${STATE.runs.length} runs • ${oppCount} opponents • updated ${new Date().toLocaleTimeString()}`;
     populateDetailSelect();
+    renderOpponentPills();
     renderTable();
     renderLadderCharts();
-    renderCurvePills();
+    renderCurveControls();
     if (document.getElementById("tab-curves").classList.contains("active")) {
-      await renderTrainingCurves();
+      await renderTrainingCurves(forceRefresh);
+    }
+    if (document.getElementById("tab-board").classList.contains("active")) {
+      await loadDisagreements(STATE.selectedDisagreeDataset);
     }
     if (STATE.selectedRunId) {
       await openRunDetail(STATE.selectedRunId, false);
@@ -1302,15 +2312,24 @@ document.querySelectorAll("#runs-table th[data-key]").forEach(th => {
     renderTable();
   });
 });
-document.getElementById("hide-smoke").addEventListener("change", () => { renderTable(); renderLadderCharts(); });
-document.getElementById("refresh-btn").addEventListener("click", refreshAll);
+document.getElementById("hide-smoke").addEventListener("change", () => {
+  renderOpponentPills();
+  renderTable();
+  renderLadderCharts();
+});
+document.getElementById("refresh-btn").addEventListener("click", () => refreshAll(true));
 document.getElementById("detail-select").addEventListener("change", e => openRunDetail(e.target.value, false));
 document.getElementById("ema-slider").addEventListener("input", e => {
   document.getElementById("ema-val").textContent = Number(e.target.value).toFixed(2);
-  renderTrainingCurves();
+  renderTrainingCurves(false);
 });
-document.getElementById("log-y").addEventListener("change", renderTrainingCurves);
-document.querySelectorAll('input[name="xaxis"]').forEach(el => el.addEventListener("change", renderTrainingCurves));
+document.getElementById("log-y").addEventListener("change", () => renderTrainingCurves(false));
+document.querySelectorAll('input[name="xaxis"]').forEach(el => el.addEventListener("change", () => renderTrainingCurves(false)));
+document.getElementById("disagree-dataset-sel").addEventListener("change", e => {
+  STATE.selectedDisagreeDataset = e.target.value;
+  STATE.selectedDisagreeId = null;
+  loadDisagreements(STATE.selectedDisagreeDataset);
+});
 document.querySelectorAll(".disagree-filter").forEach(btn => {
   btn.addEventListener("click", () => {
     STATE.disagreeFilter = btn.dataset.filter;
@@ -1321,10 +2340,10 @@ document.getElementById("move-overlay-sel").addEventListener("change", renderBoa
 document.getElementById("heatmap-sel").addEventListener("change", renderBoardAndDisagreements);
 
 setInterval(() => {
-  if (document.getElementById("auto-refresh").checked) refreshAll();
+  if (document.getElementById("auto-refresh").checked) refreshAll(false);
 }, 15000);
 
-refreshAll();
+refreshAll(false);
 </script>
 </body>
 </html>
