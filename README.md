@@ -67,67 +67,41 @@ CUDA_VISIBLE_DEVICES="" .venv/bin/pytest -q
 .venv/bin/python scripts/download_weights.py --revision v1.0
 ```
 
-This downloads all 6 checkpoints (`131 MB`), `tau-calibration.json`, and `manifest.json` from [int3/zeroberry](https://huggingface.co/int3/zeroberry) into `artifacts/weights/v1.0/nwl23/`.
+This downloads all 6 checkpoints (`131 MB`), `tau-calibration.json`, and a self-contained `manifest.json` from [int3/zeroberry](https://huggingface.co/int3/zeroberry) into `artifacts/weights/v1.0/nwl23/` and verifies SHA256 checksums. Passing `--weights-dir artifacts/weights/v1.0/nwl23` automatically loads all checkpoints, calibrated $\hat\tau(b)$, and search/belief settings from `manifest.json` (and any individual CLI flag overrides the manifest).
 
 ### 3. Benchmark vs. Classic HastyBot & Greedy (`eval_paired.py`)
 
 Fast single-pass zero-search evaluation (`2,000` paired validation games via `--screen`, or `10,000` held-out test pairs via `--test`):
 
 ```bash
-W=artifacts/weights/v1.0/nwl23
 .venv/bin/python scripts/eval_paired.py \
-  --screen --opponents hasty greedy \
-  --agent "$W/zeroberry-q-1.8m.pt" \
-  --as-checkpoint "$W/zeroberry-as-7.2m-a.pt" \
-  --as-top-k 24 --rank-mode wp --tta-transpose --compile \
-  --batch-size 256 --num-threads 16 --device cuda:0
+  --weights-dir artifacts/weights/v1.0/nwl23 \
+  --screen --opponents hasty greedy --device cuda:0
 ```
 
 ### 4. Benchmark vs. Macondo (`macondo-tf`, `BestBot`, `bestbot-infer`)
 
 First install the official `Macondo v1.0.2` release (`macondo` + `macondo-zig` + `data/`) into `artifacts/external/macondo/` (from [domino14/macondo v1.0.2](https://github.com/domino14/macondo/releases/tag/v1.0.2), or pass `--macondo-dir <path>`). For `macondo-tf`, also download `macondo-tf` ONNX weights from [domino14/macondo-value-nets](https://huggingface.co/domino14/macondo-value-nets) into `artifacts/external/macondo-models/` (or pass `--model-repo <path>`) and ensure `onnxruntime` is installed (`-e ".[eval]"`).
 
-**Single-pass neural vs. `macondo-tf` (both zero endgame solver):**
+**Single-pass neural vs. `macondo-tf` (zero search, zero endgame solver):**
 
 ```bash
-W=artifacts/weights/v1.0/nwl23
 .venv/bin/python scripts/eval_vs_macondo.py \
+  --weights-dir artifacts/weights/v1.0/nwl23 --preset single-pass \
   --split val --pairs 2000 --macondo-bot macondo-tf \
-  --agent "$W/zeroberry-q-1.8m.pt" \
-  --as-checkpoint "$W/zeroberry-as-7.2m-a.pt" \
-  --as-extra-checkpoints "$W/zeroberry-as-7.2m-b.pt" "$W/zeroberry-as-7.2m-c.pt" \
-  --as-top-k 24 --rank-mode wp --hybrid-bag-threshold 21 --tta-transpose --compile \
   --gpus 0 --workers 8
 ```
 
-**Full Zeroberry `v1.0` search + belief vs. uncapped `bestbot-infer`:**
+**Full Zeroberry `v1.0` search + belief vs. `bestbot-infer`:**
 
 ```bash
-W=artifacts/weights/v1.0/nwl23
 .venv/bin/python scripts/eval_vs_macondo.py \
+  --weights-dir artifacts/weights/v1.0/nwl23 \
   --split val --pairs 128 --macondo-bot bestbot-infer \
-  --macondo-sim-cap 1000 --macondo-sim-bestcap 10000 --macondo-infer-budget 200 --macondo-threads 1 \
-  --agent "$W/zeroberry-q-1.8m.pt" \
-  --as-checkpoint "$W/zeroberry-as-7.2m-a.pt" \
-  --as-extra-checkpoints "$W/zeroberry-as-7.2m-b.pt" "$W/zeroberry-as-7.2m-c.pt" \
-  --as-top-k 24 --rank-mode wp --hybrid-bag-threshold 21 --tta-transpose --compile \
-  --search --search-m 18 --search-r1 128 --search-halve-m2 6 --search-r2 256 --search-halve-m3 3 --search-r3 384 \
-  --search-stage1-leaf-mode as_ply2_k1 --search-leaf-mode as_ply2_k1 --search-stage3-leaf-mode as_sym_de_ply2 --search-opp-as-k 8 \
-  --search-calibrated-tau 0.0098 0.0176 0.0341 0.0861 \
-  --search-late-bag 14 --search-late-search-m 18 --search-late-halve-m2 6 \
-  --search-late-worlds-cap 160 --search-late-worlds-r2 256 --search-late-rollout-as-k 8 \
-  --search-late-peg-v2 --search-late-peg-all-legal --search-late-peg-prop-k 0 \
-  --search-late-eg-solve --search-late-eg-soft-ms 10 --search-late-eg-hard-ms 30 \
-  --search-exact-bag1 --search-bag1-m 48 --search-bag1-eg-soft-ms 30 --search-bag1-eg-hard-ms 100 \
-  --search-exact-bag2 --search-bag2-m 28 --search-bag2-eg-soft-ms 50 --search-bag2-eg-hard-ms 150 \
-  --endgame-solver --eg-plies 15 --eg-soft-ms 1000 --eg-hard-ms 3000 --eg-close-fw-margin 20 --eg-margin 0 \
-  --belief-checkpoint "$W/zeroberry-belief-3.8m.pt" \
-  --belief-observer-q "$W/zeroberry-belief-observer-q-1.8m.pt" \
-  --belief-scale 1.0 --belief-eps 0.15 --belief-samples 1024 --belief-min-bag 1 --belief-max-bag 86 \
-  --gpus 0 --workers 16 --search-threads 1
+  --gpus 0 --workers 16
 ```
 
-*(Adjust `--gpus` and `--workers` to match your machine; `--split test --pair-offset 20000 --pairs 4096` reproduces the pre-registered held-out `TEST` run.)*
+*(Adjust `--gpus` and `--workers` to match your machine; `--split test --pair-offset 20000 --pairs 4096` reproduces the pre-registered held-out `TEST` run. Override any individual knob via CLI flags, e.g. `--no-compile`, `--no-belief`, `--search-r1 64`.)*
 
 ---
 

@@ -758,15 +758,35 @@ def _start_triton_server(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Paired-seed ZeroBerry vs Macondo (`macondo-zig`) evaluator.")
-    p.add_argument("--agent", required=True, help="'hasty', 'greedy', or path to ZeroBerry-Q .pt checkpoint.")
+    # Pass 1: check for --weights-dir / --preset so manifest.json supplies defaults
+    # that any explicit CLI flag can still override cleanly.
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    wants_help = "-h" in raw_argv or "--help" in raw_argv
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--weights-dir", default=None)
+    pre.add_argument("--preset", choices=["search", "single-pass"], default=None)
+    pre_args, _ = pre.parse_known_args(raw_argv)
+
+    p = argparse.ArgumentParser(description="Paired-seed Zeroberry vs Macondo (`macondo-zig`) evaluator.")
+    p.add_argument(
+        "--weights-dir",
+        default=None,
+        help="Path to downloaded Zeroberry weights directory (or manifest.json) to auto-load checkpoints and search/belief config.",
+    )
+    p.add_argument(
+        "--preset",
+        choices=["search", "single-pass"],
+        default=None,
+        help="Config preset when --weights-dir is set: 'search' (default: full search+belief+EG) or 'single-pass' (Q+AS ens+TTA, zero search/EG).",
+    )
+    p.add_argument("--agent", default=None, help="'hasty', 'greedy', or path to ZeroBerry-Q .pt checkpoint (auto-filled by --weights-dir).")
     p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to rerank --agent's top-K.")
     p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra ZeroBerry-AS checkpoints to ensemble with --as-checkpoint.")
-    p.add_argument("--tta-transpose", action="store_true", help="Average board and transposed board in ZeroBerry-AS (exact Scrabble symmetry).")
+    p.add_argument("--tta-transpose", action=argparse.BooleanOptionalAction, default=False, help="Average board and transposed board in ZeroBerry-AS (exact Scrabble symmetry).")
     p.add_argument("--as-top-k", type=int, default=12, help="Top-K candidates for ZeroBerry-AS (default: 12).")
     p.add_argument("--rank-mode", choices=["hybrid", "wp", "spread"], default="hybrid")
     p.add_argument("--hybrid-bag-threshold", type=int, default=21)
-    p.add_argument("--endgame-solver", action="store_true", help="Use pure-rules MAGPIE exact bag==0 solver for agent.")
+    p.add_argument("--endgame-solver", action=argparse.BooleanOptionalAction, default=False, help="Use pure-rules MAGPIE exact bag==0 solver for agent.")
     p.add_argument("--eg-plies", type=int, default=0, help="Endgame solver max plies (0 = auto).")
     p.add_argument("--eg-soft-ms", type=float, default=25.0, help="Endgame solver soft time limit (ms).")
     p.add_argument("--eg-hard-ms", type=float, default=60.0, help="Endgame solver hard time limit (ms).")
@@ -774,7 +794,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--eg-close-fw-margin", type=int, default=0, help="Fallback to first_win only when |lead|<=margin and exact-spread did not finish full depth.")
     p.add_argument("--eg-margin", type=int, default=0, help="If >0, only invoke endgame solver when |spread| <= margin.")
     # Online GPU CRN search wrapping ZeroBerry-AS
-    p.add_argument("--search", action="store_true", help="Enable OnlineASSearchPolicy (requires --as-checkpoint).")
+    p.add_argument("--search", action=argparse.BooleanOptionalAction, default=False, help="Enable OnlineASSearchPolicy (requires --as-checkpoint).")
     p.add_argument("--search-m", type=int, default=4, help="Stage 2 contender width M.")
     p.add_argument("--search-r1", type=int, default=16, help="Stage 2a CRN shared worlds R1.")
     p.add_argument("--search-halve-m2", type=int, default=0, help="Stage 2b sequential halving contenders M2 (0=off).")
@@ -826,6 +846,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-infer-iw", action="store_true", help="Use exact importance-weighted unique worlds + Kish ESS (zero resampling collapse).")
     p.add_argument("--search-infer-max-bag", type=int, default=86, help="Only run rack inference when 1 <= bag <= max_bag.")
     p.add_argument("--belief-checkpoint", default=None, help="Optional ZeroBerry-Belief checkpoint (exact DP multiset opponent-rack posterior).")
+    p.add_argument("--no-belief", action="store_true", help="Disable belief network even when loaded from --weights-dir.")
     p.add_argument("--belief-rerank-checkpoint", default=None, help="Optional ZeroBerry-Belief v3 set-level full-rack residual energy checkpoint.")
     p.add_argument("--belief-observer-q", default=None, help="Optional decoupled observer Q checkpoint for ZeroBerry-Belief features (Fable P1-1).")
     p.add_argument("--belief-rerank-scale", type=float, default=1.0, help="Temperature scale for Belief v3 residual energy logits.")
@@ -857,7 +878,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--pair-offset", type=int, default=0, help="Starting pair index offset for disjoint VAL/TEST slices.")
     p.add_argument("--workers", type=int, default=16, help="Parallel worker processes.")
     p.add_argument("--gpus", default="0,1,2,3,4,5,6,7", help="Comma-separated GPU IDs (or '-1' for CPU).")
-    p.add_argument("--compile", action="store_true", help="Enable torch.compile on ZeroBerry policy.")
+    p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=False, help="Enable torch.compile on Zeroberry policy.")
     p.add_argument("--triton-url", default="", help="Existing Triton URL; if empty and ML bot selected, auto-spawns one.")
     p.add_argument("--triton-port", type=int, default=8095)
     p.add_argument("--macondo-dir", default="artifacts/external/macondo")
@@ -876,7 +897,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--macondo-infer-time-ms", type=int, default=0, help="Optional inference time cap in ms for auto (0 = uncapped 180s ceiling).")
     p.add_argument("--macondo-threads", type=int, default=1)
     p.add_argument("--out", default=None, help="Optional output JSON path.")
-    return p.parse_args(argv)
+
+    if pre_args.weights_dir and not wants_help:
+        from zeroberry.manifest import load_release_defaults
+
+        known_dests = {a.dest for a in p._actions}
+        eff_preset = pre_args.preset or "search"
+        try:
+            manifest_defaults = load_release_defaults(pre_args.weights_dir, preset=eff_preset)
+        except (FileNotFoundError, ValueError) as exc:
+            p.error(str(exc))
+        p.set_defaults(**{k: v for k, v in manifest_defaults.items() if k in known_dests})
+
+    args = p.parse_args(raw_argv)
+    if args.preset is not None and not args.weights_dir:
+        p.error("--preset requires --weights-dir")
+    if args.preset == "single-pass" and args.search:
+        p.error("--preset single-pass cannot be combined with --search; use --preset search instead")
+    if args.no_belief or not args.search:
+        args.belief_checkpoint = None
+        args.belief_observer_q = None
+    if not args.agent:
+        p.error("the following arguments are required: --agent (or provide --weights-dir)")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:

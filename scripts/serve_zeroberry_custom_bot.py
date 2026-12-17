@@ -230,10 +230,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--workers", type=int, default=16)
     p.add_argument("--gpus", default="0,1,2,3,4,5,6,7")
-    p.add_argument("--spec-json", required=True, help="Path to JSON config matching eval_search_h2h spec.")
+    src_grp = p.add_mutually_exclusive_group(required=True)
+    src_grp.add_argument("--weights-dir", default=None, help="Path to downloaded Zeroberry weights directory (or manifest.json).")
+    src_grp.add_argument("--spec-json", default=None, help="Path to JSON config matching eval_search_h2h spec.")
     args = p.parse_args(argv)
 
-    spec = json.loads(Path(args.spec_json).read_text())
+    if args.weights_dir:
+        from zeroberry.manifest import load_release_defaults
+
+        try:
+            spec = load_release_defaults(args.weights_dir, preset="search")
+        except (FileNotFoundError, ValueError) as exc:
+            p.error(str(exc))
+    else:
+        spec = json.loads(Path(args.spec_json).read_text())
     gpu_ids = [int(x.strip()) for x in args.gpus.split(",") if x.strip()]
 
     # Fill standard defaults

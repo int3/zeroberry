@@ -90,7 +90,18 @@ def _load_checkpoint_policy(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    wants_help = "-h" in raw_argv or "--help" in raw_argv
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--weights-dir", default=None)
+    pre_args, _ = pre.parse_known_args(raw_argv)
+
     p = argparse.ArgumentParser(description="Canonical paired-seed evaluator for zeroberry.")
+    p.add_argument(
+        "--weights-dir",
+        default=None,
+        help="Path to downloaded Zeroberry weights directory (or manifest.json) to auto-load primary Q+AS+TTA config.",
+    )
     split_grp = p.add_mutually_exclusive_group(required=True)
     split_grp.add_argument(
         "--screen", action="store_true", help="Validation screen (VAL_SEED=100_000, 2k pairs)"
@@ -124,7 +135,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--device", default="cuda")
     p.add_argument("--rank-mode", choices=["wp", "spread", "hybrid"], default="wp")
     p.add_argument("--hybrid-bag-threshold", type=int, default=7)
-    p.add_argument("--tta-transpose", action="store_true")
+    p.add_argument("--tta-transpose", action=argparse.BooleanOptionalAction, default=False)
     p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to rerank --agent's top-K moves.")
     p.add_argument("--as-top-k", type=int, default=8, help="Top-K candidates passed to ZeroBerry-AS when --as-checkpoint is set.")
     p.add_argument("--crn-top-k", type=int, default=0, help="If >0, wrap agent in 2-ply CRN sim.")
@@ -133,13 +144,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--crn-candidate-mode", choices=["neural_topk", "neural_plus_explore", "legacy_reserved"], default="neural_topk", help="Root candidate mode when --crn-top-k>0 (default: neural_topk).")
     p.add_argument("--crn-endgame-4ply", type=int, default=-1, help="Enable 4-ply CRN for bag <= threshold when --crn-top-k>0.")
     p.add_argument("--no-bf16", action="store_true")
-    p.add_argument("--compile", action="store_true", help="Enable torch.compile(dynamic=True) for faster GPU eval.")
+    p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=False, help="Enable torch.compile(dynamic=True) for faster GPU eval.")
     p.add_argument("--chunk-size", type=int, default=262144)
     p.add_argument("--tie-seed", type=int, default=0)
     p.add_argument("--lexicon", default="NWL23")
     p.add_argument("--run-id", default=None)
     p.add_argument("--out", type=Path, default=None, help="Write JSON output to this path.")
-    return p.parse_args(argv)
+
+    if pre_args.weights_dir and not wants_help:
+        from zeroberry.manifest import load_release_defaults
+
+        known_dests = {a.dest for a in p._actions}
+        try:
+            manifest_defaults = load_release_defaults(pre_args.weights_dir, for_paired_eval=True)
+        except (FileNotFoundError, ValueError) as exc:
+            p.error(str(exc))
+        p.set_defaults(**{k: v for k, v in manifest_defaults.items() if k in known_dests})
+
+    return p.parse_args(raw_argv)
 
 
 def main(argv: list[str] | None = None) -> int:
