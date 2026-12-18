@@ -1,0 +1,154 @@
+{
+  "args": {
+    "weights_dir": "artifacts/weights/v1.0/nwl23",
+    "device": "mps",
+    "amp_dtype": "fp16",
+    "search_threads": 4,
+    "as_batch_size": 256,
+    "games": 1,
+    "seed": 100500,
+    "out": "runs/m4-mini-bench/profile_v1_mps_fp16_t4.json"
+  },
+  "turns": 12,
+  "turn_logs": [
+    {
+      "game": 0,
+      "ply": 0,
+      "bag": 86,
+      "n_legal": 230,
+      "ms": 117883.58987495303
+    },
+    {
+      "game": 0,
+      "ply": 2,
+      "bag": 76,
+      "n_legal": 306,
+      "ms": 113618.34537424147
+    },
+    {
+      "game": 0,
+      "ply": 4,
+      "bag": 70,
+      "n_legal": 239,
+      "ms": 116594.3049993366
+    },
+    {
+      "game": 0,
+      "ply": 6,
+      "bag": 59,
+      "n_legal": 448,
+      "ms": 117491.79741553962
+    },
+    {
+      "game": 0,
+      "ply": 8,
+      "bag": 51,
+      "n_legal": 694,
+      "ms": 49447.74720817804
+    },
+    {
+      "game": 0,
+      "ply": 10,
+      "bag": 38,
+      "n_legal": 774,
+      "ms": 52653.07141747326
+    },
+    {
+      "game": 0,
+      "ply": 12,
+      "bag": 30,
+      "n_legal": 765,
+      "ms": 135370.9374172613
+    },
+    {
+      "game": 0,
+      "ply": 14,
+      "bag": 23,
+      "n_legal": 581,
+      "ms": 137284.64483376592
+    },
+    {
+      "game": 0,
+      "ply": 16,
+      "bag": 11,
+      "n_legal": 407,
+      "ms": 74000.1357505098
+    },
+    {
+      "game": 0,
+      "ply": 18,
+      "bag": 3,
+      "n_legal": 400,
+      "ms": 84166.01154208183
+    },
+    {
+      "game": 0,
+      "ply": 20,
+      "bag": 0,
+      "n_legal": 782,
+      "ms": 93.50533317774534
+    },
+    {
+      "game": 0,
+      "ply": 22,
+      "bag": 0,
+      "n_legal": 57,
+      "ms": 0.5003754049539566
+    }
+  ],
+  "mean_ms": 83217.0492951603,
+  "p50_ms": 98892.17845816165,
+  "p95_ms": 136232.10575468838,
+  "peak_rss_mb": 1625.96875,
+  "total_wall_sec": 998.6045915419236,
+  "timers_sec": {
+    "q_root": 0.05690079182386398,
+    "c_afterstate_pool": 0.3447006205096841,
+    "as_gpu_root_k24": 2.267313664779067,
+    "c_magpie_fork_step": 2.9915194120258093,
+    "q_inner": 208.43812978081405,
+    "as_gpu_search_leaves": 755.460879649967,
+    "belief_cf27_and_obsq": 1.4583580195903778e-05,
+    "belief_nn_fwd": 0.018968455493450165,
+    "belief_dp_sample": 0.3494692901149392,
+    "belief_total": 0.381029455922544,
+    "c_endgame_solver": 22.15546941384673,
+    "as_gpu_root_all_legal": 4.927554625086486,
+    "as_gpu_other": 0.0
+  },
+  "counts": {
+    "q_root": 14,
+    "c_afterstate_pool": 126,
+    "as_gpu_root_k24": 12,
+    "as_gpu_root_k24_items": 240,
+    "c_magpie_fork_step": 166,
+    "q_inner": 154,
+    "as_gpu_search_leaves": 895,
+    "as_gpu_search_leaves_items": 224462,
+    "belief_cf27_and_obsq": 6,
+    "belief_nn_fwd": 6,
+    "belief_dp_sample": 6,
+    "belief_total": 9,
+    "c_endgame_solver": 31,
+    "as_gpu_root_all_legal": 2,
+    "as_gpu_root_all_legal_items": 400
+  },
+  "breakdown_pct": {
+    "ZeroBerry-Q GPU/MPS (root + inner)": 20.88,
+    "- Q root": 0.01,
+    "- Q inner search plies": 20.87,
+    "ZeroBerry-AS GPU/MPS (all)": 76.37,
+    "- AS root (K=24, ens3+TTA)": 0.23,
+    "- AS root (bag<=7 all-legal)": 0.49,
+    "- AS search leaves": 75.65,
+    "ZeroBerry-Belief v2 (total)": 0.04,
+    "- Belief 27-tile CF + obsQ": 0.0,
+    "- Belief NN forward": 0.0,
+    "- Belief DP sampling": 0.03,
+    "CPU C MAGPIE movegen/fork/afterstate": 0.33,
+    "- C fork_crn / step_obs_gen": 0.3,
+    "- C AfterstatePool.compute": 0.03,
+    "CPU C exact endgame solver (bag 0/1/2)": 2.22,
+    "Python / NumPy / tensor-transfer glue": 0.16
+  }
+}

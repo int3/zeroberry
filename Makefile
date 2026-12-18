@@ -1,12 +1,26 @@
-CC ?= gcc
+UNAME_S := $(shell uname -s)
 MAGPIE_DIR ?= third_party/MAGPIE
 BUILD_DIR ?= build
-LIB_OUT := $(BUILD_DIR)/libmagpie_rl.so
 
-CFLAGS := -O3 -flto=auto -march=native -DNDEBUG -fPIC -Wall -Wextra \
-          -DBOARD_DIM=15 -DRACK_SIZE=7 \
-          -I$(MAGPIE_DIR)/src -Icsrc
-LDFLAGS := -shared -flto=auto -pthread -lm -ldl
+ifeq ($(UNAME_S),Darwin)
+  ifeq ($(origin CC),default)
+    CC := clang
+  endif
+  LIB_OUT := $(BUILD_DIR)/libmagpie_rl.dylib
+  CFLAGS := -O3 -flto -mcpu=native -DNDEBUG -fPIC -Wall -Wextra \
+            -DBOARD_DIM=15 -DRACK_SIZE=7 \
+            -I$(MAGPIE_DIR)/src -Icsrc
+  LDFLAGS := -dynamiclib -flto -pthread -lm -ldl
+else
+  ifeq ($(origin CC),default)
+    CC := gcc
+  endif
+  LIB_OUT := $(BUILD_DIR)/libmagpie_rl.so
+  CFLAGS := -O3 -flto=auto -march=native -DNDEBUG -fPIC -Wall -Wextra \
+            -DBOARD_DIM=15 -DRACK_SIZE=7 \
+            -I$(MAGPIE_DIR)/src -Icsrc
+  LDFLAGS := -shared -flto=auto -pthread -lm -ldl
+endif
 
 .PHONY: all clean test
 

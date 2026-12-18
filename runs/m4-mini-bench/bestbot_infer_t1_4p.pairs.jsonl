@@ -1,0 +1,4 @@
+{"pair_idx": 0, "seed": 100000, "pair_win": 0.5, "pair_spread": 18.5, "game_wins": [1.0, 0.0], "game_spreads": [127.0, -90.0]}
+{"pair_idx": 1, "seed": 100001, "pair_win": 1.0, "pair_spread": 43.5, "game_wins": [1.0, 1.0], "game_spreads": [11.0, 76.0]}
+{"pair_idx": 2, "seed": 100002, "pair_win": 0.5, "pair_spread": -47.5, "game_wins": [0.0, 1.0], "game_spreads": [-163.0, 68.0]}
+{"pair_idx": 3, "seed": 100003, "pair_win": 0.0, "pair_spread": -79.5, "game_wins": [0.0, 0.0], "game_spreads": [-134.0, -25.0]}

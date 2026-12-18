@@ -71,7 +71,7 @@ def _load_checkpoint_policy(
     hybrid_bag_threshold: int = 7,
     tta_transpose: bool = False,
     compile_model: bool = False,
-    chunk_size: int = 262144,
+    chunk_size: int | None = None,
 ):
     from zeroberry.models.policy import NeuralQPolicy
 
@@ -145,7 +145,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--crn-endgame-4ply", type=int, default=-1, help="Enable 4-ply CRN for bag <= threshold when --crn-top-k>0.")
     p.add_argument("--no-bf16", action="store_true")
     p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=False, help="Enable torch.compile(dynamic=True) for faster GPU eval.")
-    p.add_argument("--chunk-size", type=int, default=262144)
+    p.add_argument("--chunk-size", type=int, default=None, help="Q-head CSR chunk size (default: 16384 on MPS, 262144 on CUDA/CPU).")
     p.add_argument("--tie-seed", type=int, default=0)
     p.add_argument("--lexicon", default="NWL23")
     p.add_argument("--run-id", default=None)

@@ -6,7 +6,7 @@ MAGPIE_DIR="${ROOT_DIR}/third_party/MAGPIE"
 MAGPIE_REPO="https://github.com/jvc56/MAGPIE.git"
 MAGPIE_COMMIT="${MAGPIE_COMMIT:-b94dae9}"
 LEXICON="${LEXICON:-NWL23}"
-THREADS="${THREADS:-$(nproc)}"
+THREADS="${THREADS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
 
 mkdir -p "${ROOT_DIR}/third_party"
 

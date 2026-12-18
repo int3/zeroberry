@@ -36,6 +36,7 @@ import torch.nn.functional as F
 from zeroberry._lib import ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES
 from zeroberry.env import CSRMovesView, GameContext, ObsView, VecGameEnv
 from zeroberry.models.policy import NeuralQPolicy, encode_bonus_types
+from zeroberry.models.qnet import resolve_amp_dtype
 from zeroberry.rack_infer import PublicOppMove, RackPosterior
 
 MAX_RACK_K = 7
@@ -686,6 +687,7 @@ class NeuralRackBeliefPolicy:
         *,
         device: str | torch.device = "cuda",
         use_bf16: bool = True,
+        amp_dtype: torch.dtype | None = None,
         num_samples: int = 256,
         defensive_eps: float = 0.25,
         logit_scale: float = 1.0,
@@ -699,7 +701,10 @@ class NeuralRackBeliefPolicy:
     ) -> None:
         self.device = torch.device(device)
         self.model = model.to(self.device).eval()
-        self.use_bf16 = bool(use_bf16 and self.device.type == "cuda")
+        # Belief runs batch=1; on MPS, FP32 is both faster and avoids FP16 logit drift (~7e-3 vs 7e-6).
+        eff_amp = torch.float32 if (amp_dtype is None and self.device.type == "mps") else amp_dtype
+        self.use_amp, self.amp_dtype = resolve_amp_dtype(self.device, use_bf16=use_bf16, amp_dtype=eff_amp)
+        self.use_bf16 = self.use_amp and self.amp_dtype == torch.bfloat16
         self.num_samples = int(num_samples)
         self.defensive_eps = float(defensive_eps)
         self.logit_scale = float(logit_scale)
@@ -763,6 +768,7 @@ class NeuralRackBeliefPolicy:
                 ctx=ctx,
                 device=device,
                 use_bf16=bool(kwargs.get("use_bf16", str(device).startswith("cuda"))),
+                amp_dtype=kwargs.get("amp_dtype", None),
                 rank_mode="wp",
                 compile_model=compile_observer,
             )
@@ -849,7 +855,9 @@ class NeuralRackBeliefPolicy:
             t_sc = torch.from_numpy(sc[None, :]).to(self.device)
             t_h = torch.from_numpy(hist_array[None, :, :]).to(self.device)
             t_cf = torch.from_numpy(cf[None, :, :]).to(self.device)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=self.use_bf16):
+            with torch.amp.autocast(
+                device_type=self.device.type, dtype=self.amp_dtype, enabled=self.use_amp
+            ):
                 out = self.model(t_bt, t_bb, t_lpm, t_u, t_mr, t_sc, t_h, t_cf)
             pi_logits_t = out["pi_logits"][0].float()
             f_keep_t = out["f_keep"][0].float()

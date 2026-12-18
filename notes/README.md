@@ -80,7 +80,8 @@ All evaluations use paired seeds (`scripts/eval_paired.py`) against Classic Hast
   10. [rung6-report.md](rung6-report.md) — Rung 6 final report: Gen-7/8 AS-leaf flywheel, scaling study, exact `bag==2` + PEG v2, and parity with uncapped `bestbot-infer`.
   11. [rung7-audits-and-design.md](rung7-audits-and-design.md) — Rung 7 Fable + Astra 6.3 audit log (benchmark hardening, bitter-lesson audit, full-codebase bug audit, efficiency audit, and TEST pre-registration).
   12. [rung7-report.md](rung7-report.md) — Rung 7 (`v1.0`) final report: `Zeroberry-Belief v2`, Gen 9–12 `10L` scaling, self-play calibrated $\hat\tau(b)$, bitter-lesson all-legal PEG, and decisive `4,096`-pair held-out `TEST` victory over uncapped `bestbot-infer`.
-  13. [future-improvements-audit.md](future-improvements-audit.md) — Post-`v1.0` joint Fable + Astra 6.3 strategic roadmap for Rung 8+ strength, belief, efficiency, and interpretability.
+  13. [apple-silicon-bench.md](apple-silicon-bench.md) — Apple M4 Mac Mini (16 GB) single-stream consumer latency benchmarks vs. `macondo-tf` and `bestbot-infer`, stage-by-stage profiling, PyTorch MPS tuning, and MLX evaluation.
+  14. [future-improvements-audit.md](future-improvements-audit.md) — Post-`v1.0` joint Fable + Astra 6.3 strategic roadmap for Rung 8+ strength, belief, efficiency, and interpretability.
 
 ---
 

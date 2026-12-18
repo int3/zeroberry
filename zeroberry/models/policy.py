@@ -16,6 +16,7 @@ from zeroberry.models.qnet import (
     compute_rank_score_from_wp,
     encode_bonus_types,
     get_transpose_sq_perm,
+    resolve_amp_dtype,
 )
 
 
@@ -31,6 +32,7 @@ class NeuralQPolicy:
         model: ZeroBerryQNet,
         device: str | torch.device = "cuda",
         use_bf16: bool = True,
+        amp_dtype: torch.dtype | None = None,
         temperature: float = 0.0,
         wp_margin: float = 0.0,
         top_k: int = 0,
@@ -43,14 +45,24 @@ class NeuralQPolicy:
         random_opening_plies: int = 0,
         tie_tol: float = 1e-6,
         seed: int = 0,
-        chunk_size: int = 262144,
+        chunk_size: int | None = None,
         compile_model: bool = False,
     ) -> None:
         if rank_mode not in ("wp", "spread", "hybrid"):
             raise ValueError(f"Unknown rank_mode {rank_mode!r}; expected 'wp', 'spread', or 'hybrid'")
         self.device = torch.device(device)
         self.model = model.to(self.device).eval()
-        self.use_bf16 = bool(use_bf16 and self.device.type == "cuda")
+        self.use_amp, self.amp_dtype = resolve_amp_dtype(self.device, use_bf16=use_bf16, amp_dtype=amp_dtype)
+        # On MPS FP16, pre-casting the trunk to float16 (with FP32 final heads) avoids per-step
+        # autocast weight-casting overhead (~1.2x faster) and tightens parity vs CPU FP32 (<5e-4).
+        if self.device.type == "mps" and self.use_amp and self.amp_dtype == torch.float16:
+            self.model.half()
+            for head_name in ("q_fc2", "q_ln2", "wdl_head", "spread_head", "opp_reply_score_head", "spatial_aux_head"):
+                sub = getattr(self.model, head_name, None)
+                if sub is not None:
+                    sub.float()
+            self.use_amp = False
+        self.use_bf16 = self.use_amp and self.amp_dtype == torch.bfloat16
         self.temperature = float(temperature)
         self.wp_margin = float(wp_margin)
         self.top_k = int(top_k)
@@ -67,7 +79,11 @@ class NeuralQPolicy:
         self.exchange_boost = float(exchange_boost)
         self.random_opening_plies = int(random_opening_plies)
         self.tie_tol = float(tie_tol)
-        self.chunk_size = int(chunk_size)
+        # Bound peak Metal working set on unified-memory MPS devices (blank turns can exceed 350k CSR moves).
+        if chunk_size is None:
+            self.chunk_size = 16384 if self.device.type == "mps" else 262144
+        else:
+            self.chunk_size = int(chunk_size)
         self.rng = np.random.default_rng(seed)
         self._torch_gen = torch.Generator(device=self.device)
         self._torch_gen.manual_seed(int(seed) + 12345)
@@ -216,8 +232,8 @@ class NeuralQPolicy:
         ) -> tuple[torch.Tensor, torch.Tensor]:
             with torch.amp.autocast(
                 device_type=self.device.type,
-                dtype=torch.bfloat16,
-                enabled=self.use_bf16,
+                dtype=self.amp_dtype,
+                enabled=self.use_amp,
             ):
                 enc_fn = self._encode_fn if b_tiles.shape[0] >= 2 else self.model.encode_board_with_perim
                 cls_h, sq_q, tile_ctx, sq_perim, board_empty = enc_fn(

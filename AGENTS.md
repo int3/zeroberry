@@ -28,6 +28,7 @@ zeroberry/
 - `notes/`: durable deep dives only when warranted (e.g. `notes/rung7-report.md`).
 - `artifacts/` (gitignored): `checkpoints/`, `weights/`, `selfplay_data/`, `tmp/`. Put ephemeral agent scratch in `artifacts/tmp/`, never in git.
 - `SCRATCHPAD.md` (gitignored): lightweight message relay file where external agents (e.g., Jez's local MacBook agent) can leave messages or thoughts for you. Read it when Jez tells you to, and clear its contents once you're done acting on it.
+- **Git workflow:** Prefer rebasing (`git pull --rebase` / `git rebase`) over merge commits to keep history linear.
 
 ## Training & scaling workflow
 

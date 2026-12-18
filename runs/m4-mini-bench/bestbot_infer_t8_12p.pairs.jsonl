@@ -1,0 +1,12 @@
+{"pair_idx": 0, "seed": 100000, "pair_win": 0.5, "pair_spread": 18.5, "game_wins": [1.0, 0.0], "game_spreads": [127.0, -90.0]}
+{"pair_idx": 1, "seed": 100001, "pair_win": 1.0, "pair_spread": 43.5, "game_wins": [1.0, 1.0], "game_spreads": [11.0, 76.0]}
+{"pair_idx": 2, "seed": 100002, "pair_win": 0.5, "pair_spread": -47.5, "game_wins": [0.0, 1.0], "game_spreads": [-163.0, 68.0]}
+{"pair_idx": 3, "seed": 100003, "pair_win": 0.0, "pair_spread": -79.5, "game_wins": [0.0, 0.0], "game_spreads": [-134.0, -25.0]}
+{"pair_idx": 4, "seed": 100004, "pair_win": 0.5, "pair_spread": 30.5, "game_wins": [0.0, 1.0], "game_spreads": [-29.0, 90.0]}
+{"pair_idx": 5, "seed": 100005, "pair_win": 0.25, "pair_spread": -33.5, "game_wins": [0.5, 0.0], "game_spreads": [0.0, -67.0]}
+{"pair_idx": 6, "seed": 100006, "pair_win": 0.5, "pair_spread": -22.5, "game_wins": [0.0, 1.0], "game_spreads": [-86.0, 41.0]}
+{"pair_idx": 7, "seed": 100007, "pair_win": 0.0, "pair_spread": -42.0, "game_wins": [0.0, 0.0], "game_spreads": [-81.0, -3.0]}
+{"pair_idx": 8, "seed": 100008, "pair_win": 1.0, "pair_spread": 7.5, "game_wins": [1.0, 1.0], "game_spreads": [9.0, 6.0]}
+{"pair_idx": 9, "seed": 100009, "pair_win": 0.5, "pair_spread": -12.0, "game_wins": [0.0, 1.0], "game_spreads": [-75.0, 51.0]}
+{"pair_idx": 10, "seed": 100010, "pair_win": 0.5, "pair_spread": 104.0, "game_wins": [0.0, 1.0], "game_spreads": [-42.0, 250.0]}
+{"pair_idx": 11, "seed": 100011, "pair_win": 0.5, "pair_spread": -36.0, "game_wins": [0.0, 1.0], "game_spreads": [-110.0, 38.0]}

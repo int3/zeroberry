@@ -22,6 +22,29 @@ DEFAULT_TILE_SCORES = np.array(
     dtype=np.int32,
 )
 
+def resolve_amp_dtype(
+    device: torch.device,
+    use_bf16: bool = True,
+    amp_dtype: torch.dtype | None = None,
+) -> tuple[bool, torch.dtype]:
+    """Resolve `(enabled, dtype)` for `torch.amp.autocast` across CUDA, MPS, and CPU.
+
+    Defaults to `bfloat16` on CUDA and `float16` on Apple Silicon MPS when `use_bf16=True`,
+    and disables autocast on CPU or when `amp_dtype == torch.float32`.
+    """
+    if amp_dtype is not None:
+        if amp_dtype == torch.float32 or device.type not in ("cuda", "mps"):
+            return False, torch.float32
+        return True, amp_dtype
+    if not use_bf16:
+        return False, torch.float32
+    if device.type == "cuda":
+        return True, torch.bfloat16
+    if device.type == "mps":
+        return True, torch.float16
+    return False, torch.float32
+
+
 # Bonus type encoding: 0=normal, 1=DL, 2=TL, 3=DW, 4=TW
 def encode_bonus_types(letter_mult: np.ndarray, word_mult: np.ndarray) -> np.ndarray:
     lm = np.asarray(letter_mult, dtype=np.uint8).reshape(BOARD_SQUARES)

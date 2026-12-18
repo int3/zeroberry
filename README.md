@@ -4,10 +4,11 @@
 
 Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, zero hand-crafted strategy features, and permutation-invariant move scoring verified by unit tests.
 
-On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** decisively beats both **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`MacondoZig v1.0.2 bestbot-infer`** with no binding wall-clock cap (`5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,486` inference truncations, `600s`/move ceiling), while running **2.4× faster mean / 5.1× faster median** per move (8×H100 GPU vs. 1 CPU thread per Macondo game).
+On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** decisively beats both **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`MacondoZig v1.0.2 bestbot-infer`** with no binding wall-clock cap (`5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,486` inference truncations, `600s`/move ceiling).
 
 - **Pre-trained weights (`v1.0` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
 - **Full Rung 7 report & methodology:** [notes/rung7-report.md](notes/rung7-report.md)
+- **Apple Silicon (M4 Mac Mini) benchmark & profiling report:** [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)
 - **Chronological progression (Rung 0 → Rung 7) & notes index:** [notes/README.md](notes/README.md)
 - **Future improvements roadmap (Rung 8+ audit):** [notes/future-improvements-audit.md](notes/future-improvements-audit.md)
 
@@ -17,14 +18,41 @@ On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** decis
 
 All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`. The headline `bestbot-infer` match was pre-registered at a fixed `4,096` pairs (`8,192` games) on an untouched seed slice (`pair_offset = 20000`) with zero peeking or pooling.
 
-| Zeroberry `v1.0` Mode | Opponent | Pairs (Games) | Win Rate | Spread | Latency (mean / p50) |
-|---|---|---:|---:|---:|---:|
-| **Full Search + Belief (`v1.0`)** | **`MacondoZig v1.0.2 bestbot-infer`** (`infer=200`, `0/68,486` truncs, `600s`/mv ceiling) | `4,096` (`8,192`) | **`51.61% ± 0.83%`** (`+3.78σ`, `p=0.00015`) | **`+1.65 ± 1.42`** (`+2.28σ`) | `16.9s / 8.2s` *(vs `40.9s / 41.6s`)* |
-| **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`macondo-tf` (`9.6M`, zero EG)** | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) | `54.6 ms / 43.1 ms` *(vs `77.8 / 58.0 ms`)* |
-| **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **Classic `HastyBot`** (`KLV2`, no PAT/pegadjust) | `10,000` (`20,000`) | **`58.27% ± 0.55%`** | **`+13.48 ± 0.96`** | `36.9 games/s` *(1× H100)* |
-| **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **`Greedy`** (max immediate score) | `10,000` (`20,000`) | **`73.37% ± 0.54%`** | **`+52.72 ± 1.02`** | `48.5 games/s` *(1× H100)* |
+| Zeroberry `v1.0` Mode | Opponent | Pairs (Games) | Win Rate | Spread |
+|---|---|---:|---:|---:|
+| **Full Search + Belief (`v1.0`)** | **`MacondoZig v1.0.2 bestbot-infer`** (`infer=200`, `0/68,486` truncs, `600s`/mv ceiling) | `4,096` (`8,192`) | **`51.61% ± 0.83%`** (`+3.78σ`, `p=0.00015`) | **`+1.65 ± 1.42`** (`+2.28σ`) |
+| **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`macondo-tf` (`9.6M`, zero EG)** | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) |
+| **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **Classic `HastyBot`** (`KLV2`, no PAT/pegadjust) | `10,000` (`20,000`) | **`58.27% ± 0.55%`** | **`+13.48 ± 0.96`** |
+| **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **`Greedy`** (max immediate score) | `10,000` (`20,000`) | **`73.37% ± 0.54%`** | **`+52.72 ± 1.02`** |
 
-> **Hardware note:** Zeroberry runs neural inference on GPU (benchmarked across 8× NVIDIA H100s at 192 concurrent workers vs. 1 CPU thread per Macondo game), so wall-clock timings reflect that hardware asymmetry rather than equal-FLOP parity.
+*(Strength evaluations were executed on 8× NVIDIA H100s for throughput; full cluster provenance and H100 timings are archived in [notes/rung7-report.md](notes/rung7-report.md). Same-machine consumer latency is measured below.)*
+
+---
+
+## Consumer Hardware Performance (Apple M4 Mac Mini, 16 GB)
+
+Uncontended single-stream (`1` game at a time) wall-clock latency measured on a base **`$599` Apple M4 Mac Mini** (10-core CPU, 10-core GPU, 16 GB unified memory; PyTorch 2.16 MPS, ONNX Runtime 1.32, `MacondoZig v1.0.2` ARM64; raw JSONs in `runs/m4-mini-bench/`, full profiling breakdown in [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)). Zeroberry times include movegen, observation building, inference/search, and `torch.mps.synchronize()`; Macondo times include movegen and evaluation (plus local loopback HTTP to ONNX Runtime for `macondo-tf`).
+
+| Engine & Mode | Backend / Threads | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS* |
+|---|---|---:|---:|---:|---:|---:|
+| **Zeroberry `v1.0` Single-Pass Primary** (`Q + AS-a + TTA`, `58.27%` vs HastyBot) | PyTorch MPS (FP16) | `48g` | **`76.1 ms`** | **`74.6 ms`** | `82.4 ms` | `0.64 GB` |
+| Zeroberry `v1.0` Single-Pass Primary (`Q + AS-a + TTA`) | PyTorch MPS (FP32) | `48g` | `98.8 ms` | `97.4 ms` | `109.2 ms` | `0.64 GB` |
+| Zeroberry `v1.0` Single-Pass Primary (`Q + AS-a + TTA`) | PyTorch CPU (FP32, 4t / 1t) | `20mv` / `48g` | `267.5 / 458.1 ms` | `271.8 / 457.5 ms` | `274.1 / 473.1 ms` | `2.08 GB` |
+| **Zeroberry `v1.0` Single-Pass Ensemble** (`Q + AS ens3 + TTA`, `51.69%` vs `macondo-tf`) | PyTorch MPS (FP16) | `48g` | **`220.6 ms`** | **`218.2 ms`** | `229.8 ms` | `0.71 GB` |
+| **`macondo-tf`** (`9.6M`, zero EG; 16/16 pairs identical vs CPU) | ONNX CoreML (`MLProgram`) | `48g` | `236.4 ms` | `265.0 ms` | `272.7 ms` | `0.17 GB`† |
+| `macondo-tf` (`9.6M`, zero EG) | ONNX CPU (multi-thread) | `32g` | `473.3 ms` | `539.0 ms` | `544.6 ms` | `0.17 GB`† |
+| **Zeroberry Fast Consumer Search** *(strength not validated)* | PyTorch MPS (FP16), `4` C threads | `8g` (`94mv`) | **`7.50 s`** | **`7.19 s`** | `16.34 s` | `3.20 GB` |
+| **Zeroberry `v1.0` Full Search + Belief** (`51.61%` vs `bestbot-infer`) | PyTorch MPS (FP16), `4` C threads | `4g` (`45mv`) | **`65.5 s`** | **`87.3 s`** | `104.3 s` | `3.35 GB` |
+| **`MacondoZig v1.0.2 bestbot-infer`** (`trunc=0`) | CPU, `1` thread | `8g` (`97mv`) | `10.67 s` | `9.68 s` | `20.25 s` | `0.58 GB` |
+| **`MacondoZig v1.0.2 bestbot-infer`** (`trunc=0`) | CPU, `4` threads | `24g` (`285mv`) | **`2.72 s`** | **`2.77 s`** | `4.91 s` | `0.93 GB` |
+| **`MacondoZig v1.0.2 bestbot-infer`** (`trunc=0`) | CPU, `8` threads | `24g` (`285mv`) | **`1.95 s`** | **`1.97 s`** | `3.51 s` | `1.35 GB` |
+
+*\*Host CPU `ru_maxrss` only; MPS additionally uses `~2.3 GB` in private Metal buffers during search (`torch.mps.driver_allocated_memory()`). †`macondo-zig` RSS only; the local ONNX Runtime server adds ~0.2–0.3 GB. Tail `p95` values on 4–8 game search runs carry higher variance.*
+
+**Takeaways on consumer hardware:**
+- **Single-pass neural vs. neural:** On the same M4 Mac Mini, Zeroberry `v1.0` Single-Pass Ensemble (`51.69%` WR over `macondo-tf`) is **7% faster mean / 18% faster median** than `macondo-tf` even when `macondo-tf` uses Apple CoreML (`220.6 / 218.2 ms` vs `236.4 / 265.0 ms`), and `2.15×` faster mean / `2.47×` faster median than `macondo-tf` on CPU.
+- **Full search vs. `bestbot-infer`:** Full `v1.0` search is **96.4% GPU compute-bound** (`72.7%` `ZeroBerry-AS` + `23.8%` `ZeroBerry-Q`, an estimated ~200 TFLOPs across ~46k 10-layer Transformer evals per searched turn). On a base 10-core M4 GPU it takes `~65 s/move` vs. `2.7 s/move` for 4-thread `bestbot-infer` (and uncontended 1-thread `bestbot-infer` runs in `10.7 s/move` on M4 vs `40.9 s/move` under 192-worker contention on the H100 cluster). For interactive consumer play on base Apple Silicon, a single-AS **Fast Consumer Search** preset (`R1=64→R2=128`, exact flags in [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md), strength not validated) runs in **`~7.5 s/move`**. We intend to optimize full-search latency further in upcoming work (e.g., by distilling the `ZeroBerry-AS` 3-model ensemble + TTA back into a single fast model, alongside tighter pruning and smaller leaf networks).
+- **PyTorch MPS vs. MLX:** Profiling and microbenchmarking confirmed PyTorch 2.16 MPS with native FP16 weights + FP32 output heads (`as_batch_size=128`, `chunk_size=16384`) is `1.23×` faster than compiled MLX 0.32.5 FP16 on `ZeroBerry-AS`, so no separate MLX backend is needed.
 
 ---
 
@@ -51,7 +79,7 @@ cd zeroberry
 uv venv .venv
 uv pip install --python .venv/bin/python -e ".[dev,train,eval,web]"
 
-# Clone & build pinned MAGPIE (b94dae9 + csrc/patches/), NWL23 lexicon data, and build/libmagpie_rl.so
+# Clone & build pinned MAGPIE (b94dae9 + csrc/patches/), NWL23 lexicon data, and build/libmagpie_rl.{so,dylib}
 ./scripts/setup_magpie.sh
 make all
 
@@ -101,7 +129,7 @@ First install the official `Macondo v1.0.2` release (`macondo` + `macondo-zig` +
   --gpus 0 --workers 16
 ```
 
-*(Adjust `--gpus` and `--workers` to match your machine; `--split test --pair-offset 20000 --pairs 4096` reproduces the pre-registered held-out `TEST` run. Override any individual knob via CLI flags, e.g. `--no-compile`, `--no-belief`, `--search-r1 64`.)*
+*(Adjust `--gpus` and `--workers` to match your machine; `--split test --pair-offset 20000 --pairs 4096` reproduces the pre-registered held-out `TEST` run. On Apple Silicon Macs, pass `--device mps --workers 1 --search-threads 4` — e.g., `--weights-dir artifacts/weights/v1.0/nwl23 --preset single-pass --macondo-bot macondo-tf --device mps --triton-provider coreml --workers 1 --pairs 24` — and use `--amp-dtype fp32` if exact FP32 parity is desired. Override any individual knob via CLI flags, e.g. `--no-compile`, `--no-belief`, `--search-r1 64`.)*
 
 ---
 

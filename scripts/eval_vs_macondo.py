@@ -17,6 +17,7 @@ import json
 import math
 import multiprocessing as mp
 import os
+import resource
 import subprocess
 import sys
 import time
@@ -137,6 +138,32 @@ def _build_macondo_spec(args: argparse.Namespace, triton_url: str) -> MacondoBot
     raise ValueError(f"Unknown --macondo-bot: {bot!r}")
 
 
+def _sync_device(device: str) -> None:
+    if device.startswith("cuda"):
+        import torch
+
+        torch.cuda.synchronize(device)
+    elif device.startswith("mps"):
+        import torch
+
+        torch.mps.synchronize()
+
+
+def _parse_amp_dtype(name: str | None):
+    if not name or name == "auto":
+        return None
+    import torch
+
+    mapping = {
+        "fp16": torch.float16,
+        "bf16": torch.bfloat16,
+        "fp32": torch.float32,
+    }
+    if name not in mapping:
+        raise ValueError(f"Unsupported amp_dtype: {name!r}")
+    return mapping[name]
+
+
 def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.Queue | None = None) -> dict[str, Any]:
     """Run assigned paired seeds (or pull dynamically from task_q) on one GPU + one persistent `macondo-zig` client."""
     gpu_id = int(cfg["gpu_id"])
@@ -146,7 +173,16 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
 
     agent_str = str(cfg["agent"])
     as_ckpt = cfg["as_checkpoint"]
-    device = f"cuda:{gpu_id}" if (gpu_id >= 0 and agent_str not in ("hasty", "greedy")) else "cpu"
+    explicit_device = cfg.get("device")
+    if agent_str in ("hasty", "greedy"):
+        device = "cpu"
+    elif explicit_device:
+        device = str(explicit_device)
+    else:
+        device = f"cuda:{gpu_id}" if gpu_id >= 0 else "cpu"
+    amp_dtype = _parse_amp_dtype(cfg.get("amp_dtype"))
+    use_amp_flag = amp_dtype is None or str(cfg.get("amp_dtype")) != "fp32"
+    pool_threads = max(2, int(cfg.get("search_threads", 2))) if device.startswith("mps") else 2
 
     # Import torch lazily inside worker so parent doesn't initialize CUDA before fork/spawn
     policy_fn = None
@@ -189,12 +225,13 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 extra_as_ckpts=cfg.get("as_extra_checkpoints") or None,
                 top_k=int(cfg["as_top_k"]),
                 device=device,
-                use_bf16=True,
+                use_bf16=use_amp_flag,
+                amp_dtype=amp_dtype,
                 rank_mode=str(cfg["rank_mode"]),
                 hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
                 tta_transpose=bool(cfg.get("tta_transpose", False)),
                 compile_models=bool(cfg["compile"]),
-                num_threads=2,
+                num_threads=pool_threads,
             )
             policy_fn = as_pol_ctx
         else:
@@ -203,7 +240,8 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
             policy_fn = NeuralQPolicy.from_checkpoint(
                 agent_str,
                 device=device,
-                use_bf16=True,
+                use_bf16=use_amp_flag,
+                amp_dtype=amp_dtype,
                 rank_mode=str(cfg["rank_mode"]),
                 hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
                 compile_model=bool(cfg["compile"]),
@@ -229,12 +267,13 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                     extra_as_ckpts=cfg.get("leaf_as_extra_checkpoints") or None,
                     top_k=int(cfg["as_top_k"]),
                     device=device,
-                    use_bf16=True,
+                    use_bf16=use_amp_flag,
+                    amp_dtype=amp_dtype,
                     rank_mode=str(cfg["rank_mode"]),
                     hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
                     tta_transpose=bool(cfg.get("tta_transpose", False)),
                     compile_models=bool(cfg["compile"]),
-                    num_threads=2,
+                    num_threads=pool_threads,
                 )
 
             s_cfg = SearchConfig(
@@ -313,7 +352,9 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                     observer_q_ckpt=cfg.get("belief_observer_q"),
                     compile_observer=bool(cfg["compile"]),
                     rerank_scale=float(cfg.get("belief_rerank_scale", 1.0)),
-                    use_bf16=device.startswith("cuda"),
+                    # Belief runs batch=1; keep FP32 on MPS even when --amp-dtype fp16 is set (faster + <1e-5 parity).
+                    use_bf16=device.startswith("cuda") if (amp_dtype is None or device.startswith("mps")) else use_amp_flag,
+                    amp_dtype=None if device.startswith("mps") else amp_dtype,
                     num_samples=int(cfg.get("belief_samples", 1024)),
                     defensive_eps=float(cfg.get("belief_eps", 0.25)),
                     logit_scale=float(cfg.get("belief_scale", 1.0)),
@@ -392,9 +433,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                         _ = search_ctx.choose_move(vec, w_obs, w_csr, det_seed=1)
                     else:
                         _ = policy_fn(w_obs, w_csr, live1)
-                    if device.startswith("cuda"):
-                        import torch
-                        torch.cuda.synchronize(device)
+                    _sync_device(device)
 
                 def _next_pair():
                     if task_q is not None:
@@ -514,9 +553,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                                     )
                                     has_prev_opp = False
                                     last_public_opp_move = None
-                                    if device.startswith("cuda"):
-                                        import torch
-                                        torch.cuda.synchronize(device)
+                                    _sync_device(device)
                                 else:
                                     solved_idx = -1
                                     if (
@@ -541,9 +578,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                                         move_local = solved_idx
                                     else:
                                         acts = policy_fn(obs, csr, live1)
-                                        if device.startswith("cuda"):
-                                            import torch
-                                            torch.cuda.synchronize(device)
+                                        _sync_device(device)
                                         move_local = int(acts[0])
 
                                 pol_ms = (time.perf_counter() - t0) * 1000.0
@@ -683,6 +718,18 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
             if as_pol_ctx is not None:
                 as_pol_ctx.close()
 
+    rss_raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    peak_rss_mb = float(rss_raw) / (1024.0 * 1024.0) if sys.platform == "darwin" else float(rss_raw) / 1024.0
+    child_rss_raw = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    child_peak_rss_mb = (
+        float(child_rss_raw) / (1024.0 * 1024.0) if sys.platform == "darwin" else float(child_rss_raw) / 1024.0
+    )
+    mps_driver_mb = 0.0
+    if device.startswith("mps"):
+        import torch
+
+        mps_driver_mb = float(torch.mps.driver_allocated_memory()) / (1024.0 * 1024.0)
+
     worker_res = {
         "kind": "worker_done",
         "pair_wins": pair_wins,
@@ -704,6 +751,9 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
         "bag0_leads": bag0_leads,
         "bag0_wins": bag0_wins,
         "mac_diag": mac_diag,
+        "worker_peak_rss_mb": peak_rss_mb,
+        "worker_mps_driver_mb": mps_driver_mb,
+        "child_peak_rss_mb": child_peak_rss_mb,
     }
     if res_q is not None:
         res_q.put(worker_res)
@@ -720,7 +770,7 @@ def _worker_entry(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> Non
 
 
 def _start_triton_server(
-    gpus: list[int], port: int, model_repo: str, model_name: str
+    gpus: list[int], port: int, model_repo: str, model_name: str, provider: str = "auto"
 ) -> tuple[subprocess.Popen[str], Any]:
     cmd = [
         sys.executable,
@@ -731,6 +781,8 @@ def _start_triton_server(
         str(port),
         "--gpus",
         ",".join(str(g) for g in gpus),
+        "--provider",
+        provider,
         "--models",
         model_name,
     ]
@@ -878,9 +930,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--pair-offset", type=int, default=0, help="Starting pair index offset for disjoint VAL/TEST slices.")
     p.add_argument("--workers", type=int, default=16, help="Parallel worker processes.")
     p.add_argument("--gpus", default="0,1,2,3,4,5,6,7", help="Comma-separated GPU IDs (or '-1' for CPU).")
+    p.add_argument("--device", default=None, help="Explicit PyTorch device override (e.g. 'mps', 'cpu', 'cuda:0'). Overrides --gpus.")
+    p.add_argument("--amp-dtype", choices=["auto", "fp16", "bf16", "fp32"], default="auto", help="Autocast precision override (default: auto -> bf16 on CUDA, fp16 on MPS, fp32 on CPU).")
     p.add_argument("--compile", action=argparse.BooleanOptionalAction, default=False, help="Enable torch.compile on Zeroberry policy.")
     p.add_argument("--triton-url", default="", help="Existing Triton URL; if empty and ML bot selected, auto-spawns one.")
     p.add_argument("--triton-port", type=int, default=8095)
+    p.add_argument("--triton-provider", choices=["auto", "cuda", "coreml", "cpu"], default="auto", help="ONNX Runtime execution provider for local macondo-tf server.")
     p.add_argument("--macondo-dir", default="artifacts/external/macondo")
     p.add_argument("--model-repo", default="artifacts/external/macondo-models")
     # Macondo compute/time knobs
@@ -943,10 +998,18 @@ def main(argv: list[str] | None = None) -> int:
     triton_url = args.triton_url
     need_triton = args.macondo_bot in ("macondo-tf", "macondo-tf-selfplay")
     if need_triton and not triton_url:
-        triton_gpus = [g for g in gpu_ids if g >= 0] or [-1]
-        print(f"Starting local KServe v2 ONNX server on GPUs {triton_gpus}, port {args.triton_port}...", flush=True)
+        if args.device == "cpu":
+            triton_gpus = [-1]
+        elif args.device == "mps":
+            triton_gpus = [0]
+        else:
+            triton_gpus = [g for g in gpu_ids if g >= 0] or [-1]
+        print(
+            f"Starting local KServe v2 ONNX server on GPUs {triton_gpus} (provider={args.triton_provider}), port {args.triton_port}...",
+            flush=True,
+        )
         triton_proc, triton_log_f = _start_triton_server(
-            triton_gpus, args.triton_port, args.model_repo, args.macondo_bot
+            triton_gpus, args.triton_port, args.model_repo, args.macondo_bot, provider=args.triton_provider
         )
         triton_url = f"http://127.0.0.1:{args.triton_port}"
 
@@ -962,6 +1025,8 @@ def main(argv: list[str] | None = None) -> int:
         for w in range(n_workers):
             worker_cfgs.append({
                 "gpu_id": gpu_ids[w % len(gpu_ids)],
+                "device": args.device,
+                "amp_dtype": args.amp_dtype,
                 "agent": args.agent,
                 "as_checkpoint": args.as_checkpoint,
                 "as_extra_checkpoints": list(args.as_extra_checkpoints or []),
@@ -1265,6 +1330,9 @@ def main(argv: list[str] | None = None) -> int:
                 "p50": float(np.percentile(mac_lat, 50)),
                 "p95": float(np.percentile(mac_lat, 95)),
             },
+            "worker_peak_rss_mb": float(max((r.get("worker_peak_rss_mb", 0.0) for r in results), default=0.0)),
+            "worker_mps_driver_mb": float(max((r.get("worker_mps_driver_mb", 0.0) for r in results), default=0.0)),
+            "macondo_peak_rss_mb": float(max((r.get("child_peak_rss_mb", 0.0) for r in results), default=0.0)),
         }
 
         print(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 from enum import IntEnum
 from pathlib import Path
 
@@ -140,7 +141,16 @@ def default_lib_path() -> Path:
     env_path = os.environ.get("MAGPIE_RL_LIB")
     if env_path:
         return Path(env_path)
-    return repo_root() / "build" / "libmagpie_rl.so"
+    build_dir = repo_root() / "build"
+    if sys.platform == "darwin":
+        dylib = build_dir / "libmagpie_rl.dylib"
+        if dylib.exists():
+            return dylib
+        so = build_dir / "libmagpie_rl.so"
+        if so.exists():
+            return so
+        return dylib
+    return build_dir / "libmagpie_rl.so"
 
 
 def u8_ptr(arr: np.ndarray | None):

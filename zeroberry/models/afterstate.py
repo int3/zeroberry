@@ -31,6 +31,7 @@ from zeroberry.models.qnet import (
     default_bonus_types,
     encode_bonus_types,
     get_transpose_sq_perm,
+    resolve_amp_dtype,
 )
 
 
@@ -455,12 +456,13 @@ class AfterStateRerankerPolicy:
         num_threads: int = 20,
         device: str | torch.device = "cuda",
         use_bf16: bool = True,
+        amp_dtype: torch.dtype | None = None,
         rank_mode: str = "hybrid",
         hybrid_bag_threshold: int = 21,
         tta_transpose: bool = False,
         tie_tol: float = 1e-6,
         seed: int = 0,
-        as_batch_size: int = 1024,
+        as_batch_size: int | None = None,
         compile_as: bool = False,
         extra_as_models: list[ZeroBerryASNet] | None = None,
     ) -> None:
@@ -474,12 +476,27 @@ class AfterStateRerankerPolicy:
         self.as_model = as_model.to(self.device).eval()
         self.extra_as_models = [m.to(self.device).eval() for m in (extra_as_models or [])]
         self.top_k = int(top_k)
-        self.use_bf16 = bool(use_bf16 and self.device.type == "cuda")
+        self.use_amp, self.amp_dtype = resolve_amp_dtype(self.device, use_bf16=use_bf16, amp_dtype=amp_dtype)
+        # On MPS FP16, pre-casting the trunk to float16 (keeping FP32 output heads) avoids per-step
+        # autocast overhead (~1.15x faster, <3e-4 parity vs CPU FP32).
+        if self.device.type == "mps" and self.use_amp and self.amp_dtype == torch.float16:
+            for m in (self.as_model, *self.extra_as_models):
+                m.half()
+                for head_name in ("wdl_head", "spread_head", "opp_reply_score_head"):
+                    sub = getattr(m, head_name, None)
+                    if sub is not None:
+                        sub.float()
+            self.use_amp = False
+        self.use_bf16 = self.use_amp and self.amp_dtype == torch.bfloat16
         self.rank_mode = str(rank_mode)
         self.hybrid_bag_threshold = int(hybrid_bag_threshold)
         self.tta_transpose = bool(tta_transpose)
         self.tie_tol = float(tie_tol)
-        self.as_batch_size = int(as_batch_size)
+        if as_batch_size is None:
+            # 128 avoids the >128 cache-spill latency cliff on Apple Silicon unified-memory GPUs (+26% at bs>=192).
+            self.as_batch_size = 128 if self.device.type == "mps" else 1024
+        else:
+            self.as_batch_size = int(as_batch_size)
         self._rng = np.random.default_rng(seed)
         self._sq_perm = get_transpose_sq_perm(self.device)
         self._pool = AfterstatePool(ctx, num_threads=num_threads, initial_capacity=max(4096, top_k * 256))
@@ -545,7 +562,7 @@ class AfterStateRerankerPolicy:
             fwd = all_fwds[idx_m]
             needs_or = bool(all_models[idx_m].config.use_opp_rack)
             with torch.amp.autocast(
-                device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
+                device_type=self.device.type, dtype=self.amp_dtype, enabled=self.use_amp
             ):
                 if needs_or and opp_rack_t is not None:
                     w_log, sp_norm, _ = fwd(
@@ -564,7 +581,7 @@ class AfterStateRerankerPolicy:
             if use_tta:
                 perm = self._sq_perm
                 with torch.amp.autocast(
-                    device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_bf16
+                    device_type=self.device.type, dtype=self.amp_dtype, enabled=self.use_amp
                 ):
                     if needs_or and opp_rack_t is not None:
                         w_log_t, sp_norm_t, _ = fwd(
@@ -627,6 +644,7 @@ class AfterStateRerankerPolicy:
         num_threads: int = 20,
         device: str | torch.device = "cuda",
         use_bf16: bool = True,
+        amp_dtype: torch.dtype | None = None,
         rank_mode: str = "hybrid",
         hybrid_bag_threshold: int = 21,
         tta_transpose: bool = False,
@@ -639,6 +657,7 @@ class AfterStateRerankerPolicy:
             ctx=ctx,
             device=device,
             use_bf16=use_bf16,
+            amp_dtype=amp_dtype,
             rank_mode=rank_mode,
             hybrid_bag_threshold=hybrid_bag_threshold,
             seed=seed + 13,
@@ -668,6 +687,7 @@ class AfterStateRerankerPolicy:
             num_threads=num_threads,
             device=device,
             use_bf16=use_bf16,
+            amp_dtype=amp_dtype,
             rank_mode=rank_mode,
             hybrid_bag_threshold=hybrid_bag_threshold,
             tta_transpose=tta_transpose,

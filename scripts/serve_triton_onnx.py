@@ -51,7 +51,14 @@ _KSERVE_TO_NP_DTYPE = {
 class ModelPool:
     """Round-robin pool of ONNX Runtime GPU sessions for one model."""
 
-    def __init__(self, name: str, version: str, onnx_path: Path, gpu_ids: list[int]) -> None:
+    def __init__(
+        self,
+        name: str,
+        version: str,
+        onnx_path: Path,
+        gpu_ids: list[int],
+        provider: str = "auto",
+    ) -> None:
         self.name = name
         self.version = version
         self.onnx_path = onnx_path
@@ -61,13 +68,26 @@ class ModelPool:
         sess_opts = ort.SessionOptions()
         sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
+        avail = set(ort.get_available_providers())
         from concurrent.futures import ThreadPoolExecutor
 
         def _make_sess(gid: int) -> ort.InferenceSession:
             providers: list[Any]
-            if gid >= 0:
+            if provider == "cpu":
+                providers = ["CPUExecutionProvider"]
+            elif provider == "coreml":
                 providers = [
-                    ("CUDAExecutionProvider", {"device_id": int(gid)}),
+                    ("CoreMLExecutionProvider", {"ModelFormat": "MLProgram", "MLComputeUnits": "ALL"}),
+                    "CPUExecutionProvider",
+                ]
+            elif provider == "cuda" or (provider == "auto" and gid >= 0 and "CUDAExecutionProvider" in avail):
+                providers = [
+                    ("CUDAExecutionProvider", {"device_id": int(max(0, gid))}),
+                    "CPUExecutionProvider",
+                ]
+            elif provider == "auto" and gid >= 0 and "CoreMLExecutionProvider" in avail:
+                providers = [
+                    ("CoreMLExecutionProvider", {"ModelFormat": "MLProgram", "MLComputeUnits": "ALL"}),
                     "CPUExecutionProvider",
                 ]
             else:
@@ -129,7 +149,12 @@ class ModelPool:
         return list(zip(out_names, results))
 
 
-def load_model_repo(repo_dir: Path, gpu_ids: list[int], only_models: list[str] | None = None) -> dict[str, ModelPool]:
+def load_model_repo(
+    repo_dir: Path,
+    gpu_ids: list[int],
+    only_models: list[str] | None = None,
+    provider: str = "auto",
+) -> dict[str, ModelPool]:
     models: dict[str, ModelPool] = {}
     if not repo_dir.is_dir():
         raise FileNotFoundError(f"Model repository not found: {repo_dir}")
@@ -148,7 +173,13 @@ def load_model_repo(repo_dir: Path, gpu_ids: list[int], only_models: list[str] |
             continue
         vdir = ver_dirs[-1]
         t0 = time.perf_counter()
-        pool = ModelPool(name=name, version=vdir.name, onnx_path=vdir / "model.onnx", gpu_ids=gpu_ids)
+        pool = ModelPool(
+            name=name,
+            version=vdir.name,
+            onnx_path=vdir / "model.onnx",
+            gpu_ids=gpu_ids,
+            provider=provider,
+        )
         dt = time.perf_counter() - t0
         print(
             f"[triton-onnx] Loaded {name} (v{vdir.name}) on gpus={gpu_ids} "
@@ -307,12 +338,18 @@ def main() -> int:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8090)
     ap.add_argument("--gpus", default="0", help="Comma-separated GPU IDs (e.g. '0,1,2,3'; '-1' for CPU).")
+    ap.add_argument(
+        "--provider",
+        choices=["auto", "cuda", "coreml", "cpu"],
+        default="auto",
+        help="ONNX Runtime execution provider (default: auto).",
+    )
     ap.add_argument("--models", default="", help="Optional comma-separated subset of model names to load.")
     args = ap.parse_args()
 
     gpu_ids = [int(x.strip()) for x in args.gpus.split(",") if x.strip()]
     only = [x.strip() for x in args.models.split(",") if x.strip()] or None
-    models = load_model_repo(Path(args.model_repo), gpu_ids=gpu_ids, only_models=only)
+    models = load_model_repo(Path(args.model_repo), gpu_ids=gpu_ids, only_models=only, provider=args.provider)
 
     server = ThreadingHTTPServer((args.host, args.port), make_handler(models))
     server.daemon_threads = True
