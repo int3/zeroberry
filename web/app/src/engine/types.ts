@@ -143,6 +143,13 @@ export interface WebManifest {
     tile_attention: boolean;
     playable_cs: boolean;
     rack_belief: boolean;
+    batched_q?: boolean;
+  };
+  search_config?: {
+    calibrated_tau: number[];
+    hybrid_bag_threshold: number;
+    late_bag_thresh: number;
+    prior_tau_wp: number;
   };
 }
 
@@ -200,8 +207,36 @@ export interface CandidateMoveEval {
   isExactSolve?: boolean;
   pv?: string;
   solveDepth?: number;
+  /** Optional CRN / exact bag 1-2 search fields (populated when Search ran on this turn) */
+  searchRank?: number;
+  searchWorlds?: number;
+  /** Paired SE vs search anchor (in points if midgame spread mode, else WP in [0,1]) */
+  searchSe?: number;
+  searchUnit?: "spread" | "wp" | "exact";
   /** Optional post-move AS tile-to-board attention [27 * 225] */
   asTileToBoardAttn?: number[];
+}
+
+export type SearchTier = "off" | "fast" | "deep";
+
+export interface SearchProgress {
+  stage: string;
+  done: number;
+  total: number;
+  elapsedMs: number;
+}
+
+export interface SearchSummary {
+  tier: "fast" | "deep";
+  mode: "exact_bag0" | "exact_bag1" | "exact_bag2" | "late_peg" | "midgame_crn" | "early_exit";
+  candidatesSearched: number;
+  worldsEvaluated: number;
+  finalistWorlds: number;
+  usedBelief: boolean;
+  usedSpreadMode: boolean;
+  flippedFromAs: boolean;
+  asTop1MoveStr: string;
+  latencyMs: number;
 }
 
 export interface ExactSolveInfo {
@@ -282,6 +317,8 @@ export interface PositionEval {
   numLegalMoves: number;
   /** Optional learned rack belief posterior [27] (Zeroberry-Belief v2); null if unavailable */
   rackBeliefProbs: number[] | null;
+  /** Populated when CRN / exact bag 0-2 online search ran on this position */
+  searchSummary?: SearchSummary | null;
 }
 
 export type MoveAnnotation = "!!" | "!" | "" | "?!" | "?" | "??" | "phony" | "unrated";

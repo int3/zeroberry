@@ -65,6 +65,7 @@ enum {
   ZB_DEFAULT_MOVE_CAP = 2048,
   ZB_MAX_MOVE_CAP = 1 << 18,
   ZB_MAX_PLAY_HISTORY = 256,
+  ZB_SEARCH_MAX_SLOTS = 64,
 };
 
 typedef enum ZBMoveType {
@@ -129,6 +130,7 @@ typedef struct ZBCfMoveStore {
   int count;
   int cap;
   int32_t *env_idx;
+  int32_t *local_idx;
   int32_t *move_type;
   int32_t *row;
   int32_t *col;
@@ -177,6 +179,14 @@ typedef struct ZBState {
   /* Loaded GCG history for Game Analyzer */
   GameHistory *gcg_history;
   char *gcg_meta_json;
+
+  /* Lazily allocated CRN / exact bag 1-2 search pool */
+  Game *search_games[ZB_SEARCH_MAX_SLOTS];
+  MoveList *search_mls[ZB_SEARCH_MAX_SLOTS];
+  int search_turns[ZB_SEARCH_MAX_SLOTS];
+  bool search_pool_ready;
+  int search_active_slots;
+  ZBCfMoveStore search_store;
 
   char last_error[1024];
 } ZBState;
@@ -376,6 +386,7 @@ const char *zb_get_last_error(void) { return g_zb.last_error; }
 
 static void cf_store_free(ZBCfMoveStore *s) {
   free(s->env_idx);
+  free(s->local_idx);
   free(s->move_type);
   free(s->row);
   free(s->col);
@@ -403,6 +414,7 @@ static bool cf_store_ensure(ZBCfMoveStore *s, int need) {
     next *= 2;
   }
   int32_t *p_env = (int32_t *)realloc(s->env_idx, (size_t)next * sizeof(int32_t));
+  int32_t *p_loc = (int32_t *)realloc(s->local_idx, (size_t)next * sizeof(int32_t));
   int32_t *p_mt = (int32_t *)realloc(s->move_type, (size_t)next * sizeof(int32_t));
   int32_t *p_r = (int32_t *)realloc(s->row, (size_t)next * sizeof(int32_t));
   int32_t *p_c = (int32_t *)realloc(s->col, (size_t)next * sizeof(int32_t));
@@ -415,6 +427,7 @@ static bool cf_store_ensure(ZBCfMoveStore *s, int need) {
   int32_t *p_lv = (int32_t *)realloc(s->leave_counts, (size_t)next * ZB_ALPHABET_SIZE * sizeof(int32_t));
   int32_t *p_bg = (int32_t *)realloc(s->is_bingo, (size_t)next * sizeof(int32_t));
   if (p_env) s->env_idx = p_env;
+  if (p_loc) s->local_idx = p_loc;
   if (p_mt) s->move_type = p_mt;
   if (p_r) s->row = p_r;
   if (p_c) s->col = p_c;
@@ -426,7 +439,7 @@ static bool cf_store_ensure(ZBCfMoveStore *s, int need) {
   if (p_sc) s->score = p_sc;
   if (p_lv) s->leave_counts = p_lv;
   if (p_bg) s->is_bingo = p_bg;
-  if (!p_env || !p_mt || !p_r || !p_c || !p_d || !p_tl || !p_tp || !p_t || !p_b || !p_sc || !p_lv || !p_bg) {
+  if (!p_env || !p_loc || !p_mt || !p_r || !p_c || !p_d || !p_tl || !p_tp || !p_t || !p_b || !p_sc || !p_lv || !p_bg) {
     return false;
   }
   s->cap = next;
@@ -434,6 +447,19 @@ static bool cf_store_ensure(ZBCfMoveStore *s, int need) {
 }
 
 void zb_destroy(void) {
+  cf_store_free(&g_zb.search_store);
+  for (int s = 0; s < ZB_SEARCH_MAX_SLOTS; s++) {
+    if (g_zb.search_mls[s]) {
+      move_list_destroy(g_zb.search_mls[s]);
+      g_zb.search_mls[s] = NULL;
+    }
+    if (g_zb.search_games[s]) {
+      game_destroy(g_zb.search_games[s]);
+      g_zb.search_games[s] = NULL;
+    }
+  }
+  g_zb.search_pool_ready = false;
+  g_zb.search_active_slots = 0;
   cf_store_free(&g_zb.cf_store);
   if (g_zb.cf_ml) {
     move_list_destroy(g_zb.cf_ml);
@@ -2078,4 +2104,794 @@ int zb_belief_cf_copy_moves(
   if (leave_counts) memcpy(leave_counts, g_zb.cf_store.leave_counts, sz * ZB_ALPHABET_SIZE * sizeof(int32_t));
   if (is_bingo) memcpy(is_bingo, g_zb.cf_store.is_bingo, sz * sizeof(int32_t));
   return n;
+}
+
+/* ---------------- Batched CRN & Exact Bag 1/2 Search Pool ---------------- */
+
+static bool ensure_search_pool(void) {
+  if (g_zb.search_pool_ready) {
+    return true;
+  }
+  GameArgs args = {
+      .players_data = g_zb.players_data,
+      .board_layout = g_zb.board_layout,
+      .ld = g_zb.ld,
+      .game_variant = GAME_VARIANT_CLASSIC,
+      .bingo_bonus = DEFAULT_BINGO_BONUS,
+      .seed = 1,
+  };
+  for (int s = 0; s < ZB_SEARCH_MAX_SLOTS; s++) {
+    g_zb.search_games[s] = game_create(&args);
+    g_zb.search_mls[s] = move_list_create(1024);
+    if (!g_zb.search_games[s] || !g_zb.search_mls[s]) {
+      for (int j = 0; j <= s; j++) {
+        if (g_zb.search_mls[j]) {
+          move_list_destroy(g_zb.search_mls[j]);
+          g_zb.search_mls[j] = NULL;
+        }
+        if (g_zb.search_games[j]) {
+          game_destroy(g_zb.search_games[j]);
+          g_zb.search_games[j] = NULL;
+        }
+      }
+      set_error("OOM creating search pool");
+      return false;
+    }
+    game_set_backup_mode(g_zb.search_games[s], BACKUP_MODE_OFF);
+    g_zb.search_turns[s] = 0;
+  }
+  g_zb.search_pool_ready = true;
+  return true;
+}
+
+static void gen_moves_into_ml(Game *g, MoveList *ml) {
+  for (;;) {
+    move_list_reset(ml);
+    MoveGenArgs args = {0};
+    args.game = g;
+    args.move_list = ml;
+    args.move_record_type = MOVE_RECORD_ALL;
+    args.move_sort_type = MOVE_SORT_SCORE;
+    args.target_equity = EQUITY_MAX_VALUE;
+    args.disable_pat = true;
+    generate_moves(&args);
+
+    const int count = move_list_get_count(ml);
+    const int cap = move_list_get_capacity(ml);
+    if (count + 1 <= cap || cap >= ZB_MAX_MOVE_CAP) {
+      break;
+    }
+    int next_cap = cap * 2;
+    if (next_cap > ZB_MAX_MOVE_CAP) {
+      next_cap = ZB_MAX_MOVE_CAP;
+    }
+    move_list_resize(ml, next_cap);
+  }
+}
+
+static bool append_slot_moves_to_store(int slot) {
+  const Game *g = g_zb.search_games[slot];
+  const MoveList *ml = g_zb.search_mls[slot];
+  const int n_moves = move_list_get_count(ml);
+  if (n_moves <= 0) {
+    return true;
+  }
+  if (!cf_store_ensure(&g_zb.search_store, g_zb.search_store.count + n_moves)) {
+    set_error("OOM in search move store");
+    return false;
+  }
+  const int cur_idx = game_get_player_on_turn_index(g);
+  const Rack *cur_rack = player_get_rack(game_get_player(g, cur_idx));
+  Rack leave_rack;
+
+  for (int i = 0; i < n_moves; i++) {
+    const Move *m = move_list_get_move(ml, i);
+    const uint8_t mtype = map_move_type(move_get_type(m));
+    const int tlen = move_get_tiles_length(m);
+    const int tplayed = move_get_tiles_played(m);
+
+    const int dst_i = g_zb.search_store.count++;
+    g_zb.search_store.env_idx[dst_i] = slot;
+    g_zb.search_store.local_idx[dst_i] = i;
+    g_zb.search_store.move_type[dst_i] = (int32_t)mtype;
+    g_zb.search_store.row[dst_i] =
+        (mtype == ZB_MOVE_TILE_PLACEMENT) ? (int32_t)move_get_row_start(m) : 0;
+    g_zb.search_store.col[dst_i] =
+        (mtype == ZB_MOVE_TILE_PLACEMENT) ? (int32_t)move_get_col_start(m) : 0;
+    g_zb.search_store.dir[dst_i] =
+        (mtype == ZB_MOVE_TILE_PLACEMENT) ? (int32_t)move_get_dir(m) : 0;
+    g_zb.search_store.tiles_length[dst_i] = (int32_t)tlen;
+    g_zb.search_store.tiles_played[dst_i] = (int32_t)tplayed;
+    g_zb.search_store.score[dst_i] = equity_points_int(move_get_score(m));
+    g_zb.search_store.is_bingo[dst_i] =
+        (mtype == ZB_MOVE_TILE_PLACEMENT && tplayed == ZB_RACK_SIZE) ? 1 : 0;
+
+    int32_t *t_dst =
+        g_zb.search_store.tiles + (size_t)dst_i * ZB_MOVE_MAX_TILES;
+    int32_t *b_dst =
+        g_zb.search_store.tile_is_blank + (size_t)dst_i * ZB_MOVE_MAX_TILES;
+    memset(t_dst, 0, ZB_MOVE_MAX_TILES * sizeof(int32_t));
+    memset(b_dst, 0, ZB_MOVE_MAX_TILES * sizeof(int32_t));
+    const int copy_len = (tlen < ZB_MOVE_MAX_TILES) ? tlen : ZB_MOVE_MAX_TILES;
+    if (mtype == ZB_MOVE_TILE_PLACEMENT) {
+      for (int k = 0; k < copy_len; k++) {
+        const MachineLetter raw = move_get_tile(m, k);
+        if (raw != PLAYED_THROUGH_MARKER) {
+          t_dst[k] = (int32_t)get_unblanked_machine_letter(raw);
+          b_dst[k] = get_is_blanked(raw) ? 1 : 0;
+        }
+      }
+    } else if (mtype == ZB_MOVE_EXCHANGE) {
+      for (int k = 0; k < copy_len; k++) {
+        const MachineLetter raw = move_get_tile(m, k);
+        t_dst[k] = (int32_t)raw;
+        b_dst[k] = (raw == BLANK_MACHINE_LETTER) ? 1 : 0;
+      }
+    }
+
+    compute_leave_for_move(m, cur_rack, &leave_rack);
+    int32_t *l_dst =
+        g_zb.search_store.leave_counts + (size_t)dst_i * ZB_ALPHABET_SIZE;
+    for (int ml_i = 0; ml_i < ZB_ALPHABET_SIZE; ml_i++) {
+      l_dst[ml_i] = (int32_t)rack_get_letter(&leave_rack, ml_i);
+    }
+  }
+  return true;
+}
+
+static void record_slot_status(int s, int32_t *out_game_over, int32_t *out_s0,
+                               int32_t *out_s1) {
+  const Game *g = g_zb.search_games[s];
+  if (out_game_over) {
+    out_game_over[s] = game_over(g) ? 1 : 0;
+  }
+  if (out_s0) {
+    out_s0[s] = equity_points_int(player_get_score(game_get_player(g, 0)));
+  }
+  if (out_s1) {
+    out_s1[s] = equity_points_int(player_get_score(game_get_player(g, 1)));
+  }
+}
+
+/*
+ * Fork `n` (1..ZB_SEARCH_MAX_SLOTS) strictly-public CRN worlds from g_zb.game +
+ * g_zb.ml. Optionally conditions opponent's hidden rack on inferred
+ * `opp_leaves` [n * 27] (and optional `opp_exch` [n * 27]) from Belief v2.
+ * Plays candidate move `cand_move_idx[s]` and generates moves for live slots.
+ * Returns total CSR moves in g_zb.search_store, or -1 on error.
+ */
+int zb_search_fork_crn(int n, const int32_t *cand_move_idx,
+                       const uint32_t *seed_lo, const uint32_t *seed_hi,
+                       const uint8_t *opp_leaves, const uint8_t *opp_exch,
+                       int32_t *out_game_over, int32_t *out_s0,
+                       int32_t *out_s1) {
+  if (!g_zb.initialized || !g_zb.last_gen_valid || n <= 0 ||
+      n > ZB_SEARCH_MAX_SLOTS || !cand_move_idx || !seed_lo || !seed_hi) {
+    set_error("invalid args to zb_search_fork_crn");
+    return -1;
+  }
+  if (!ensure_search_pool()) {
+    return -1;
+  }
+  const int ml_count = move_list_get_count(g_zb.ml);
+  g_zb.search_store.count = 0;
+  g_zb.search_active_slots = n;
+
+  Rack tmp_leave;
+  for (int s = 0; s < n; s++) {
+    const int cm = cand_move_idx[s];
+    if (cm < 0 || cm >= ml_count) {
+      set_error("cand_move_idx out of range in zb_search_fork_crn");
+      return -1;
+    }
+    Game *dst = g_zb.search_games[s];
+    game_copy(dst, g_zb.game);
+    g_zb.search_turns[s] = g_zb.turn_number;
+    move_list_reset(g_zb.search_mls[s]);
+
+    const int cur_idx = game_get_player_on_turn_index(dst);
+    const int opp_idx = 1 - cur_idx;
+    const int opp_draw_idx = game_get_player_draw_index(dst, opp_idx);
+    Bag *bag = game_get_bag(dst);
+    Rack *opp_rack = player_get_rack(game_get_player(dst, opp_idx));
+    const uint64_t seed =
+        ((uint64_t)seed_hi[s] << 32) | (uint64_t)seed_lo[s];
+
+    /* Strictly public CRN: erase hidden opponent rack first */
+    return_rack_to_bag(dst, opp_idx);
+
+    if (opp_leaves) {
+      const uint8_t *lv = opp_leaves + (size_t)s * ZB_ALPHABET_SIZE;
+      int total_lv = 0;
+      for (int ml = 0; ml < ZB_ALPHABET_SIZE; ml++) {
+        const uint8_t cnt = lv[ml];
+        total_lv += (int)cnt;
+        if (total_lv > ZB_RACK_SIZE) {
+          set_error("opp_leaves exceeds rack size in zb_search_fork_crn");
+          return -1;
+        }
+        for (uint8_t k = 0; k < cnt; k++) {
+          if (!bag_draw_letter(bag, (MachineLetter)ml, opp_draw_idx)) {
+            set_error("opp_leaves tile not in unseen bag in zb_search_fork_crn");
+            return -1;
+          }
+          rack_add_letter(opp_rack, (MachineLetter)ml);
+        }
+      }
+
+      bool has_exch = false;
+      Rack pulled_ex;
+      if (opp_exch) {
+        const uint8_t *ex = opp_exch + (size_t)s * ZB_ALPHABET_SIZE;
+        rack_set_dist_size_and_reset(&pulled_ex, ZB_ALPHABET_SIZE);
+        for (int ml = 0; ml < ZB_ALPHABET_SIZE; ml++) {
+          const uint8_t cnt = ex[ml];
+          for (uint8_t k = 0; k < cnt; k++) {
+            if (!bag_draw_letter(bag, (MachineLetter)ml, opp_draw_idx)) {
+              set_error("opp_exch tile not in unseen bag in zb_search_fork_crn");
+              return -1;
+            }
+            rack_add_letter(&pulled_ex, (MachineLetter)ml);
+            has_exch = true;
+          }
+        }
+      }
+
+      bag_seed(bag, seed);
+      draw_to_full_rack(dst, opp_idx);
+
+      if (has_exch) {
+        for (int ml = 0; ml < ZB_ALPHABET_SIZE; ml++) {
+          const uint16_t back_cnt = rack_get_letter(&pulled_ex, ml);
+          for (uint16_t k = 0; k < back_cnt; k++) {
+            bag_add_letter(bag, (MachineLetter)ml, opp_draw_idx);
+          }
+        }
+        bag_seed(bag, seed ^ 0x9e3779b97f4a7c15ULL);
+      }
+    } else {
+      bag_seed(bag, seed);
+      draw_to_full_rack(dst, opp_idx);
+    }
+
+    const Move *m = move_list_get_move(g_zb.ml, cm);
+    rack_set_dist_size_and_reset(&tmp_leave, ZB_ALPHABET_SIZE);
+    play_move(m, dst, &tmp_leave);
+    g_zb.search_turns[s]++;
+    record_slot_status(s, out_game_over, out_s0, out_s1);
+
+    if (!game_over(dst)) {
+      gen_moves_into_ml(dst, g_zb.search_mls[s]);
+      if (!append_slot_moves_to_store(s)) {
+        return -1;
+      }
+    }
+  }
+  return g_zb.search_store.count;
+}
+
+/* Exact pure-rules bag==1 fork matching csrc/magpie_rl.c::vec_fork_bag1_item */
+int zb_search_fork_bag1(int n, const int32_t *cand_move_idx,
+                        const uint8_t *bag_tiles, int32_t *out_game_over,
+                        int32_t *out_s0, int32_t *out_s1) {
+  if (!g_zb.initialized || !g_zb.last_gen_valid || n <= 0 ||
+      n > ZB_SEARCH_MAX_SLOTS || !cand_move_idx || !bag_tiles) {
+    set_error("invalid args to zb_search_fork_bag1");
+    return -1;
+  }
+  if (!ensure_search_pool()) {
+    return -1;
+  }
+  const int ml_count = move_list_get_count(g_zb.ml);
+  g_zb.search_store.count = 0;
+  g_zb.search_active_slots = n;
+
+  Rack tmp_leave;
+  for (int s = 0; s < n; s++) {
+    const int cm = cand_move_idx[s];
+    if (cm < 0 || cm >= ml_count) {
+      set_error("cand_move_idx out of range in zb_search_fork_bag1");
+      return -1;
+    }
+    Game *dst = g_zb.search_games[s];
+    game_copy(dst, g_zb.game);
+    g_zb.search_turns[s] = g_zb.turn_number;
+    move_list_reset(g_zb.search_mls[s]);
+
+    const int cur_idx = game_get_player_on_turn_index(dst);
+    const int opp_idx = 1 - cur_idx;
+    const int cur_draw_idx = game_get_player_draw_index(dst, cur_idx);
+    Bag *bag = game_get_bag(dst);
+
+    return_rack_to_bag(dst, opp_idx);
+    const MachineLetter bt = (MachineLetter)bag_tiles[s];
+    if (bt >= ZB_ALPHABET_SIZE || !bag_draw_letter(bag, bt, cur_draw_idx)) {
+      set_error("bag_tile not in unseen pool in zb_search_fork_bag1");
+      return -1;
+    }
+    draw_to_full_rack(dst, opp_idx);
+    bag_add_letter(bag, bt, cur_draw_idx);
+
+    const Move *m = move_list_get_move(g_zb.ml, cm);
+    rack_set_dist_size_and_reset(&tmp_leave, ZB_ALPHABET_SIZE);
+    play_move(m, dst, &tmp_leave);
+    g_zb.search_turns[s]++;
+    record_slot_status(s, out_game_over, out_s0, out_s1);
+
+    if (!game_over(dst)) {
+      gen_moves_into_ml(dst, g_zb.search_mls[s]);
+      if (!append_slot_moves_to_store(s)) {
+        return -1;
+      }
+    }
+  }
+  return g_zb.search_store.count;
+}
+
+/* Exact pure-rules bag==2 fork matching csrc/magpie_rl.c::vec_fork_bag2_item */
+int zb_search_fork_bag2(int n, const int32_t *cand_move_idx,
+                        const uint8_t *bag_t0, const uint8_t *bag_t1,
+                        int32_t *out_game_over, int32_t *out_s0,
+                        int32_t *out_s1) {
+  if (!g_zb.initialized || !g_zb.last_gen_valid || n <= 0 ||
+      n > ZB_SEARCH_MAX_SLOTS || !cand_move_idx || !bag_t0 || !bag_t1) {
+    set_error("invalid args to zb_search_fork_bag2");
+    return -1;
+  }
+  if (!ensure_search_pool()) {
+    return -1;
+  }
+  const int ml_count = move_list_get_count(g_zb.ml);
+  g_zb.search_store.count = 0;
+  g_zb.search_active_slots = n;
+
+  Rack tmp_leave;
+  for (int s = 0; s < n; s++) {
+    const int cm = cand_move_idx[s];
+    if (cm < 0 || cm >= ml_count) {
+      set_error("cand_move_idx out of range in zb_search_fork_bag2");
+      return -1;
+    }
+    Game *dst = g_zb.search_games[s];
+    game_copy(dst, g_zb.game);
+    g_zb.search_turns[s] = g_zb.turn_number;
+    move_list_reset(g_zb.search_mls[s]);
+
+    const int cur_idx = game_get_player_on_turn_index(dst);
+    const int opp_idx = 1 - cur_idx;
+    const int cur_draw_idx = game_get_player_draw_index(dst, cur_idx);
+    Bag *bag = game_get_bag(dst);
+
+    return_rack_to_bag(dst, opp_idx);
+    const uint8_t t0 = bag_t0[s];
+    const uint8_t t1 = bag_t1[s];
+    if (t0 >= ZB_ALPHABET_SIZE || t1 >= ZB_ALPHABET_SIZE ||
+        !bag_draw_letter(bag, (MachineLetter)t0, cur_draw_idx) ||
+        !bag_draw_letter(bag, (MachineLetter)t1, cur_draw_idx)) {
+      set_error("bag pair not in unseen pool in zb_search_fork_bag2");
+      return -1;
+    }
+    draw_to_full_rack(dst, opp_idx);
+    if (bag_get_letters(bag) != 0) {
+      set_error("unexpected bag remainder in zb_search_fork_bag2");
+      return -1;
+    }
+    MachineLetter ordered[2];
+    if (cur_draw_idx == 0) {
+      ordered[0] = (MachineLetter)t1;
+      ordered[1] = (MachineLetter)t0;
+    } else {
+      ordered[0] = (MachineLetter)t0;
+      ordered[1] = (MachineLetter)t1;
+    }
+    bag_set_to_tiles(bag, ordered, 2);
+
+    const Move *m = move_list_get_move(g_zb.ml, cm);
+    rack_set_dist_size_and_reset(&tmp_leave, ZB_ALPHABET_SIZE);
+    play_move(m, dst, &tmp_leave);
+    g_zb.search_turns[s]++;
+    record_slot_status(s, out_game_over, out_s0, out_s1);
+
+    if (!game_over(dst)) {
+      gen_moves_into_ml(dst, g_zb.search_mls[s]);
+      if (!append_slot_moves_to_store(s)) {
+        return -1;
+      }
+    }
+  }
+  return g_zb.search_store.count;
+}
+
+int zb_search_step_batch(int n, const int32_t *active_mask,
+                         const int32_t *move_indices, int32_t *out_game_over,
+                         int32_t *out_s0, int32_t *out_s1) {
+  if (!g_zb.initialized || !g_zb.search_pool_ready || n <= 0 ||
+      n > g_zb.search_active_slots || !active_mask || !move_indices) {
+    set_error("invalid args to zb_search_step_batch");
+    return -1;
+  }
+  g_zb.search_store.count = 0;
+  Rack tmp_leave;
+  for (int s = 0; s < n; s++) {
+    Game *dst = g_zb.search_games[s];
+    if (!active_mask[s] || game_over(dst)) {
+      record_slot_status(s, out_game_over, out_s0, out_s1);
+      continue;
+    }
+    const int mi = move_indices[s];
+    const MoveList *ml = g_zb.search_mls[s];
+    if (mi < 0 || mi >= move_list_get_count(ml)) {
+      set_error("move index out of range in zb_search_step_batch");
+      return -1;
+    }
+    const Move *m = move_list_get_move(ml, mi);
+    rack_set_dist_size_and_reset(&tmp_leave, ZB_ALPHABET_SIZE);
+    play_move(m, dst, &tmp_leave);
+    g_zb.search_turns[s]++;
+    record_slot_status(s, out_game_over, out_s0, out_s1);
+
+    if (!game_over(dst)) {
+      gen_moves_into_ml(dst, g_zb.search_mls[s]);
+      if (!append_slot_moves_to_store(s)) {
+        return -1;
+      }
+    } else {
+      move_list_reset(g_zb.search_mls[s]);
+    }
+  }
+  return g_zb.search_store.count;
+}
+
+int zb_search_read_obs(int k, const int32_t *slot_indices, int32_t *out_bt,
+                       int32_t *out_bb, int32_t *out_cs, int32_t *out_csc,
+                       int32_t *out_anc, int32_t *out_rack,
+                       int32_t *out_unseen, int32_t *out_scalars6,
+                       int32_t *out_player_on_turn, int32_t *out_bag_size) {
+  if (!g_zb.initialized || !g_zb.search_pool_ready || k <= 0 ||
+      !slot_indices) {
+    set_error("invalid args to zb_search_read_obs");
+    return -1;
+  }
+  const uint64_t cs_mask = g_zb.cross_set_mask;
+  for (int item = 0; item < k; item++) {
+    const int s = slot_indices[item];
+    if (s < 0 || s >= g_zb.search_active_slots) {
+      set_error("slot index out of range in zb_search_read_obs");
+      return -1;
+    }
+    const Game *g = g_zb.search_games[s];
+    const Board *board = game_get_board(g);
+    const int cur_idx = game_get_player_on_turn_index(g);
+    const int opp_idx = 1 - cur_idx;
+    const Player *cur_p = game_get_player(g, cur_idx);
+    const Player *opp_p = game_get_player(g, opp_idx);
+    const Rack *cur_rack = player_get_rack(cur_p);
+    const Rack *opp_rack = player_get_rack(opp_p);
+    const Bag *bag = game_get_bag(g);
+
+    const size_t sq_base = (size_t)item * ZB_BOARD_SQUARES;
+    const size_t dir_base = sq_base * 2u;
+    for (int r = 0; r < ZB_BOARD_DIM; r++) {
+      for (int c = 0; c < ZB_BOARD_DIM; c++) {
+        const size_t sq = sq_base + (size_t)(r * ZB_BOARD_DIM + c);
+        const MachineLetter raw = board_get_letter(board, r, c);
+        const bool occ = (raw != ALPHABET_EMPTY_SQUARE_MARKER);
+        if (out_bt) {
+          out_bt[sq] = occ ? (int32_t)get_unblanked_machine_letter(raw) : 0;
+        }
+        if (out_bb) {
+          out_bb[sq] = (occ && get_is_blanked(raw)) ? 1 : 0;
+        }
+        for (int d = 0; d < 2; d++) {
+          const size_t di = dir_base + (size_t)(r * ZB_BOARD_DIM + c) * 2u + (size_t)d;
+          if (out_cs) {
+            out_cs[di] =
+                occ ? 0
+                    : (int32_t)(board_get_cross_set(board, r, c, d, 0) &
+                                cs_mask);
+          }
+          if (out_csc) {
+            out_csc[di] =
+                occ ? 0
+                    : equity_points_int(
+                          board_get_cross_score(board, r, c, d, 0));
+          }
+          if (out_anc) {
+            out_anc[di] = board_get_anchor(board, r, c, d) ? 1 : 0;
+          }
+        }
+      }
+    }
+
+    if (out_rack) {
+      int32_t *rdst = out_rack + (size_t)item * ZB_ALPHABET_SIZE;
+      for (int ml = 0; ml < ZB_ALPHABET_SIZE; ml++) {
+        rdst[ml] = (int32_t)rack_get_letter(cur_rack, ml);
+      }
+    }
+    if (out_unseen) {
+      int tmp[MAX_ALPHABET_SIZE];
+      memset(tmp, 0, sizeof(tmp));
+      bag_increment_unseen_count(bag, tmp);
+      rack_increment_unseen_count(opp_rack, tmp);
+      int32_t *udst = out_unseen + (size_t)item * ZB_ALPHABET_SIZE;
+      for (int ml = 0; ml < ZB_ALPHABET_SIZE; ml++) {
+        udst[ml] = (int32_t)tmp[ml];
+      }
+    }
+    const int bag_sz = (int)bag_get_letters(bag);
+    if (out_scalars6) {
+      int32_t *sdst = out_scalars6 + (size_t)item * 6u;
+      sdst[0] = equity_points_int(player_get_score(cur_p));
+      sdst[1] = equity_points_int(player_get_score(opp_p));
+      sdst[2] = (int32_t)bag_sz;
+      sdst[3] = (int32_t)rack_get_total_letters(opp_rack);
+      sdst[4] = (int32_t)game_get_consecutive_scoreless_turns(g);
+      sdst[5] = (int32_t)g_zb.search_turns[s];
+    }
+    if (out_player_on_turn) {
+      out_player_on_turn[item] = (int32_t)cur_idx;
+    }
+    if (out_bag_size) {
+      out_bag_size[item] = (int32_t)bag_sz;
+    }
+  }
+  return 0;
+}
+
+int zb_search_copy_moves(int32_t *env_idx, int32_t *local_idx,
+                         int32_t *move_type, int32_t *row, int32_t *col,
+                         int32_t *dir, int32_t *tiles_length,
+                         int32_t *tiles_played, int32_t *tiles,
+                         int32_t *tile_is_blank, int32_t *score,
+                         int32_t *leave_counts, int32_t *is_bingo) {
+  if (!g_zb.initialized) {
+    return -1;
+  }
+  const int n = g_zb.search_store.count;
+  if (n <= 0) {
+    return 0;
+  }
+  const size_t sz = (size_t)n;
+  if (env_idx) memcpy(env_idx, g_zb.search_store.env_idx, sz * sizeof(int32_t));
+  if (local_idx) memcpy(local_idx, g_zb.search_store.local_idx, sz * sizeof(int32_t));
+  if (move_type) memcpy(move_type, g_zb.search_store.move_type, sz * sizeof(int32_t));
+  if (row) memcpy(row, g_zb.search_store.row, sz * sizeof(int32_t));
+  if (col) memcpy(col, g_zb.search_store.col, sz * sizeof(int32_t));
+  if (dir) memcpy(dir, g_zb.search_store.dir, sz * sizeof(int32_t));
+  if (tiles_length) memcpy(tiles_length, g_zb.search_store.tiles_length, sz * sizeof(int32_t));
+  if (tiles_played) memcpy(tiles_played, g_zb.search_store.tiles_played, sz * sizeof(int32_t));
+  if (tiles) memcpy(tiles, g_zb.search_store.tiles, sz * ZB_MOVE_MAX_TILES * sizeof(int32_t));
+  if (tile_is_blank) memcpy(tile_is_blank, g_zb.search_store.tile_is_blank, sz * ZB_MOVE_MAX_TILES * sizeof(int32_t));
+  if (score) memcpy(score, g_zb.search_store.score, sz * sizeof(int32_t));
+  if (leave_counts) memcpy(leave_counts, g_zb.search_store.leave_counts, sz * ZB_ALPHABET_SIZE * sizeof(int32_t));
+  if (is_bingo) memcpy(is_bingo, g_zb.search_store.is_bingo, sz * sizeof(int32_t));
+  return n;
+}
+
+int zb_search_extract_afterstates(
+    int k, const int32_t *slot_indices, const int32_t *move_indices,
+    int32_t *out_board_tiles, int32_t *out_board_is_blank,
+    int32_t *out_cross_sets, int32_t *out_cross_scores, int32_t *out_anchors,
+    int32_t *out_newly_placed, int32_t *out_leave_counts,
+    int32_t *out_unseen_counts, int32_t *out_pre_scalars,
+    int32_t *out_move_type, int32_t *out_move_score, int32_t *out_tiles_played,
+    int32_t *out_is_bingo) {
+  if (!g_zb.initialized || !g_zb.search_pool_ready || k <= 0 ||
+      !slot_indices || !move_indices) {
+    set_error("invalid args to zb_search_extract_afterstates");
+    return -1;
+  }
+  const uint64_t cs_mask = g_zb.cross_set_mask;
+  Game *scratch = g_zb.scratch_game;
+  Rack leave_rack;
+
+  for (int item = 0; item < k; item++) {
+    const int s = slot_indices[item];
+    if (s < 0 || s >= g_zb.search_active_slots) {
+      set_error("slot index out of range in zb_search_extract_afterstates");
+      return -1;
+    }
+    const Game *src_game = g_zb.search_games[s];
+    const MoveList *src_ml = g_zb.search_mls[s];
+    const int m_idx = move_indices[item];
+    if (m_idx < 0 || m_idx >= move_list_get_count(src_ml)) {
+      set_error("move index out of range in zb_search_extract_afterstates");
+      return -1;
+    }
+
+    const Board *src_board = game_get_board(src_game);
+    const int cur_idx = game_get_player_on_turn_index(src_game);
+    const int opp_idx = 1 - cur_idx;
+    const Player *cur_p = game_get_player(src_game, cur_idx);
+    const Player *opp_p = game_get_player(src_game, opp_idx);
+    const Rack *cur_rack = player_get_rack(cur_p);
+    const Rack *opp_rack = player_get_rack(opp_p);
+    const Bag *bag = game_get_bag(src_game);
+
+    const Move *m = move_list_get_move(src_ml, m_idx);
+    const uint8_t mtype = map_move_type(move_get_type(m));
+    const int tlen = move_get_tiles_length(m);
+    const int tplayed = move_get_tiles_played(m);
+
+    game_reset(scratch);
+    Board *sb = game_get_board(scratch);
+    int tiles_on_board = 0;
+    for (int r = 0; r < ZB_BOARD_DIM; r++) {
+      for (int c = 0; c < ZB_BOARD_DIM; c++) {
+        const MachineLetter raw = board_get_letter(src_board, r, c);
+        if (raw != ALPHABET_EMPTY_SQUARE_MARKER) {
+          board_set_letter(sb, r, c, raw);
+          tiles_on_board++;
+        }
+      }
+    }
+
+    int32_t *dst_np = out_newly_placed + (size_t)item * ZB_BOARD_SQUARES;
+    memset(dst_np, 0, ZB_BOARD_SQUARES * sizeof(int32_t));
+    if (mtype == ZB_MOVE_TILE_PLACEMENT) {
+      const int r0 = move_get_row_start(m);
+      const int c0 = move_get_col_start(m);
+      const int d = move_get_dir(m);
+      for (int j = 0; j < tlen; j++) {
+        const MachineLetter ml = move_get_tile(m, j);
+        if (ml == PLAYED_THROUGH_MARKER) {
+          continue;
+        }
+        const int r = r0 + (d ? j : 0);
+        const int c = c0 + (d ? 0 : j);
+        board_set_letter(sb, r, c, ml);
+        tiles_on_board++;
+        dst_np[r * ZB_BOARD_DIM + c] = 1;
+      }
+    }
+    if (tiles_on_board > 0) {
+      board_increment_tiles_played(sb, tiles_on_board);
+    }
+    game_gen_all_cross_sets(scratch);
+    board_update_all_anchors(sb);
+
+    const size_t sq_base = (size_t)item * ZB_BOARD_SQUARES;
+    const size_t dir_base = sq_base * 2u;
+    int32_t *dst_bt = out_board_tiles + sq_base;
+    int32_t *dst_bb = out_board_is_blank + sq_base;
+    int32_t *dst_cs = out_cross_sets + dir_base;
+    int32_t *dst_csc = out_cross_scores + dir_base;
+    int32_t *dst_anc = out_anchors + dir_base;
+
+    for (int r = 0; r < ZB_BOARD_DIM; r++) {
+      for (int c = 0; c < ZB_BOARD_DIM; c++) {
+        const int sq = r * ZB_BOARD_DIM + c;
+        const MachineLetter raw = board_get_letter(sb, r, c);
+        const bool occ = (raw != ALPHABET_EMPTY_SQUARE_MARKER);
+        dst_bt[sq] = occ ? (int32_t)get_unblanked_machine_letter(raw) : 0;
+        dst_bb[sq] = (occ && get_is_blanked(raw)) ? 1 : 0;
+        for (int d = 0; d < 2; d++) {
+          const int di = sq * 2 + d;
+          dst_cs[di] =
+              occ ? 0
+                  : (int32_t)(board_get_cross_set(sb, r, c, d, 0) & cs_mask);
+          dst_csc[di] =
+              occ ? 0
+                  : equity_points_int(board_get_cross_score(sb, r, c, d, 0));
+          dst_anc[di] = board_get_anchor(sb, r, c, d) ? 1 : 0;
+        }
+      }
+    }
+
+    int pre_unseen[MAX_ALPHABET_SIZE];
+    memset(pre_unseen, 0, sizeof(pre_unseen));
+    bag_increment_unseen_count(bag, pre_unseen);
+    rack_increment_unseen_count(opp_rack, pre_unseen);
+
+    compute_leave_for_move(m, cur_rack, &leave_rack);
+    int32_t *dst_lv = out_leave_counts + (size_t)item * ZB_ALPHABET_SIZE;
+    int32_t *dst_un = out_unseen_counts + (size_t)item * ZB_ALPHABET_SIZE;
+    for (int ml = 0; ml < ZB_ALPHABET_SIZE; ml++) {
+      const int lv_c = (int)rack_get_letter(&leave_rack, ml);
+      dst_lv[ml] = (int32_t)lv_c;
+      int un_c = pre_unseen[ml];
+      if (mtype == ZB_MOVE_EXCHANGE) {
+        const int returned = (int)rack_get_letter(cur_rack, ml) - lv_c;
+        un_c += returned;
+      }
+      dst_un[ml] = (int32_t)(un_c > 0 ? un_c : 0);
+    }
+
+    int32_t *dst_sc = out_pre_scalars + (size_t)item * 6u;
+    dst_sc[0] = equity_points_int(player_get_score(cur_p));
+    dst_sc[1] = equity_points_int(player_get_score(opp_p));
+    dst_sc[2] = (int32_t)bag_get_letters(bag);
+    dst_sc[3] = (int32_t)rack_get_total_letters(opp_rack);
+    dst_sc[4] = (int32_t)game_get_consecutive_scoreless_turns(src_game);
+    dst_sc[5] = (int32_t)g_zb.search_turns[s];
+
+    out_move_type[item] = (int32_t)mtype;
+    out_move_score[item] = equity_points_int(move_get_score(m));
+    out_tiles_played[item] = (int32_t)tplayed;
+    out_is_bingo[item] =
+        (mtype == ZB_MOVE_TILE_PLACEMENT && tplayed == ZB_RACK_SIZE) ? 1 : 0;
+  }
+  return 0;
+}
+
+int zb_search_solve_endgame_slot(int slot_idx, int plies, double soft_time_sec,
+                                 double hard_time_sec, int first_win,
+                                 int32_t *out_best_move_idx,
+                                 int32_t *out_spread_delta, int32_t *out_depth,
+                                 int32_t *out_is_exact) {
+  if (!g_zb.initialized || !g_zb.search_pool_ready || slot_idx < 0 ||
+      slot_idx >= g_zb.search_active_slots || !out_best_move_idx ||
+      !out_spread_delta || !out_depth || !out_is_exact) {
+    set_error("invalid args to zb_search_solve_endgame_slot");
+    return -1;
+  }
+  *out_best_move_idx = -1;
+  *out_spread_delta = 0;
+  *out_depth = -1;
+  *out_is_exact = 0;
+
+  Game *g = g_zb.search_games[slot_idx];
+  MoveList *ml = g_zb.search_mls[slot_idx];
+  if (game_over(g) || bag_get_letters(game_get_bag(g)) != 0 ||
+      move_list_get_count(ml) <= 0) {
+    return 0;
+  }
+
+  transposition_table_reset(g_zb.eg_tt);
+  endgame_results_reset(g_zb.eg_res);
+  thread_control_set_status(g_zb.eg_tc, THREAD_CONTROL_STATUS_STARTED);
+
+  int eff_plies = plies;
+  if (eff_plies <= 0) {
+    const int n0 = rack_get_total_letters(player_get_rack(game_get_player(g, 0)));
+    const int n1 = rack_get_total_letters(player_get_rack(game_get_player(g, 1)));
+    eff_plies = n0 + n1 + 5;
+    if (eff_plies > 24) {
+      eff_plies = 24;
+    }
+  }
+
+  EndgameArgs ea;
+  endgame_args_fill(
+      g_zb.eg_tc, g, /*tt_fraction_of_mem=*/0.0, eff_plies,
+      DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE, /*num_threads=*/1,
+      /*use_heuristics=*/true, /*num_top_moves=*/1, NULL, NULL, NULL, NULL,
+      NULL, NULL, DUAL_LEXICON_MODE_IGNORANT, /*forced_pass_bypass=*/true,
+      /*incremental_movegen=*/true, /*disable_best_reply_shortcuts=*/false,
+      /*enable_pv_display=*/false,
+      soft_time_sec > 0.0 ? soft_time_sec : 0.0,
+      hard_time_sec > 0.0 ? hard_time_sec : 0.0,
+      /*seed=*/0x5EED1234ULL, /*skip_word_pruning=*/false, g_zb.eg_tt,
+      /*max_workers=*/0, /*first_win=*/first_win != 0,
+      /*first_win_fallback_moves=*/0, /*use_initial_window=*/false, 0, 0, 0,
+      NULL, &ea);
+  ea.static_leaf_playouts = false;
+
+  endgame_solve_inline(&g_zb.eg_ctx, &ea, g_zb.eg_res);
+
+  const int depth = endgame_results_get_depth(g_zb.eg_res, ENDGAME_RESULT_BEST);
+  if (depth < 1) {
+    return 0;
+  }
+  const PVLine *pv =
+      endgame_results_get_pvline(g_zb.eg_res, ENDGAME_RESULT_BEST);
+  if (!pv || pv->num_moves <= 0) {
+    return 0;
+  }
+  Move best_mv;
+  memset(&best_mv, 0, sizeof(best_mv));
+  small_move_to_move(&best_mv, &pv->moves[0], game_get_board(g));
+  const int matched = match_move_in_list(game_get_board(g), ml, &best_mv);
+  if (matched < 0) {
+    return 0;
+  }
+  const bool finished =
+      (endgame_results_get_status(g_zb.eg_res) == ENDGAME_RESULT_STATUS_FINISHED);
+  *out_best_move_idx = matched;
+  *out_spread_delta =
+      endgame_results_get_value(g_zb.eg_res, ENDGAME_RESULT_BEST);
+  *out_depth = depth;
+  *out_is_exact = finished ? 1 : 0;
+  return 1;
 }

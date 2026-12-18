@@ -10,7 +10,9 @@ import {
   Moon,
   Play,
   RefreshCw,
+  Search,
   Sparkles,
+  Square,
   Sun,
   X,
 } from "lucide-react";
@@ -45,6 +47,8 @@ import {
   type PlayMoveRecord,
   type PositionEval,
   type RackBeliefResult,
+  type SearchProgress,
+  type SearchTier,
   type WebManifest,
 } from "./engine/types";
 
@@ -115,6 +119,12 @@ export default function App() {
   >({});
   const [beliefLoading, setBeliefLoading] = useState(false);
   const [beliefCache, setBeliefCache] = useState<Record<string, RackBeliefResult | null>>({});
+  const [searchedEvalCache, setSearchedEvalCache] = useState<Record<string, PositionEval>>({});
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchProgress, setSearchProgress] = useState<SearchProgress | null>(null);
+  const [playSearchTier, setPlaySearchTier] = useState<SearchTier>("off");
+  const playSearchTierRef = useRef<SearchTier>("off");
+  playSearchTierRef.current = playSearchTier;
   const [playGameSeq, setPlayGameSeq] = useState(0);
 
   // ---------------- PLAY MODE STATE ----------------
@@ -178,7 +188,13 @@ export default function App() {
         setPlayEval(res.eval);
 
         if (seat === 1 && !res.obs.gameOver) {
-          const aiRes = await client.playAiMove();
+          const tier = playSearchTierRef.current;
+          setSearchProgress(null);
+          const aiRes = await client.playAiMove({
+            searchTier: tier,
+            onProgress: (p) => setSearchProgress(p),
+          });
+          setSearchProgress(null);
           setPlayObs(aiRes.obsAfter);
           setPlayLastSquares(squaresFromDiff(aiRes.obsBefore.boardTiles, aiRes.obsAfter.boardTiles));
           setPlayHistory([
@@ -205,6 +221,7 @@ export default function App() {
       } catch (err) {
         setPlayError(err instanceof Error ? err.message : String(err));
       } finally {
+        setSearchProgress(null);
         setPlayBusy(false);
       }
     },
@@ -258,6 +275,10 @@ export default function App() {
       setAnalysisError(null);
       setAnalysisReport(null);
       setStreamingTurns([]);
+      setSearchedEvalCache({});
+      void client.cancelSearch();
+      setSearchBusy(false);
+      setSearchProgress(null);
       setAnalysisProgress({ done: 0, total: 1 });
       setSelectedPly(targetPly === 0 ? 0 : 1);
       setHoveredCandidate(null);
@@ -597,8 +618,14 @@ export default function App() {
           return;
         }
 
-        // Now Zeroberry responds using Strong mode
-        const aiRes = await client.playAiMove();
+        // Now Zeroberry responds (Single-Pass, Fast Search, or Deep Search)
+        const tier = playSearchTierRef.current;
+        setSearchProgress(null);
+        const aiRes = await client.playAiMove({
+          searchTier: tier,
+          onProgress: (p) => setSearchProgress(p),
+        });
+        setSearchProgress(null);
         setPlayObs(aiRes.obsAfter);
         setPlayLastSquares(squaresFromDiff(aiRes.obsBefore.boardTiles, aiRes.obsAfter.boardTiles));
         const aiRec: PlayMoveRecord = {
@@ -624,6 +651,7 @@ export default function App() {
       } catch (err) {
         setPlayError(err instanceof Error ? err.message : String(err));
       } finally {
+        setSearchProgress(null);
         setPlayBusy(false);
       }
     },
@@ -783,17 +811,93 @@ export default function App() {
     return `pl:${playGameSeq}:${playObs.turnNumber}:${playObs.score0}:${playObs.score1}:${playEval.candidates[0]?.moveIdx ?? -1}`;
   }, [mode, activeTurn, analyzing, selectedCuratedId, customGcgEncoded, showBrainInPlay, playGameSeq, playObs, playEval, playBusy]);
 
+  const effectiveAnalyzerEval: PositionEval | null = useMemo(() => {
+    if (mode === "analyze" && activeAttrKey && searchedEvalCache[activeAttrKey]) {
+      return searchedEvalCache[activeAttrKey];
+    }
+    return activeTurn?.evalBefore ?? null;
+  }, [mode, activeAttrKey, searchedEvalCache, activeTurn]);
+
+  const effectivePlayEval: PositionEval | null = useMemo(() => {
+    if (mode === "play" && activeAttrKey && searchedEvalCache[activeAttrKey]) {
+      return searchedEvalCache[activeAttrKey];
+    }
+    return playEval;
+  }, [mode, activeAttrKey, searchedEvalCache, playEval]);
+
+  // Cancel in-flight turn search when user navigates away to another ply or mode
+  useEffect(() => {
+    if (!searchBusy) return;
+    const client = clientRef.current;
+    if (client) void client.cancelSearch();
+    setSearchBusy(false);
+    setSearchProgress(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeAttrKey]);
+
+  const handleRunSearch = useCallback(
+    async (tier: "fast" | "deep") => {
+      const client = clientRef.current;
+      if (!client || !activeAttrKey || searchBusy) return;
+      const keyAtStart = activeAttrKey;
+      const eventIdx = mode === "analyze" ? activeTurn?.eventIndex ?? null : null;
+      const playedIdx = mode === "analyze" ? activeTurn?.evalBefore.playedMove?.moveIdx ?? null : null;
+
+      setSearchBusy(true);
+      setSearchProgress({ stage: "Starting search…", done: 0, total: 1, elapsedMs: 0 });
+      try {
+        const res = await client.searchPosition({
+          tier,
+          eventIndex: eventIdx,
+          forceIncludeMoveIdx: playedIdx,
+          onProgress: (p) => setSearchProgress(p),
+        });
+        setSearchedEvalCache((prev) => ({ ...prev, [keyAtStart]: res.eval }));
+        if (res.belief) {
+          setBeliefCache((prev) => ({ ...prev, [keyAtStart]: res.belief }));
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg !== "Search cancelled") {
+          if (mode === "analyze") setAnalysisError(msg);
+          else setPlayError(msg);
+        }
+      } finally {
+        setSearchBusy(false);
+        setSearchProgress(null);
+      }
+    },
+    [activeAttrKey, searchBusy, mode, activeTurn]
+  );
+
+  const handleCancelSearch = useCallback(() => {
+    const client = clientRef.current;
+    if (client) void client.cancelSearch();
+  }, []);
+
+  const handleResetSearch = useCallback(() => {
+    if (!activeAttrKey) return;
+    setSearchedEvalCache((prev) => {
+      if (!Object.prototype.hasOwnProperty.call(prev, activeAttrKey)) return prev;
+      const next = { ...prev };
+      delete next[activeAttrKey];
+      return next;
+    });
+  }, [activeAttrKey]);
+
   useEffect(() => {
     if (!ready || !activeAttrKey) return;
-    if (attributionCache[activeAttrKey]) return;
-    const client = clientRef.current;
-    if (!client) return;
-
     const candidates =
       mode === "analyze"
-        ? activeTurn?.evalBefore.candidates ?? []
-        : playEval?.candidates ?? [];
+        ? effectiveAnalyzerEval?.candidates ?? []
+        : effectivePlayEval?.candidates ?? [];
     if (candidates.length === 0) return;
+    const existing = attributionCache[activeAttrKey];
+    if (existing && candidates.every((c) => Object.prototype.hasOwnProperty.call(existing, c.moveIdx))) {
+      return;
+    }
+    const client = clientRef.current;
+    if (!client) return;
 
     let cancelled = false;
     setAttributionLoading(true);
@@ -803,7 +907,7 @@ export default function App() {
       .computeAttribution(candidates, eventIdx)
       .then(({ attributions }) => {
         if (cancelled) return;
-        const map: Record<number, CandidateAttribution> = {};
+        const map: Record<number, CandidateAttribution> = { ...(existing ?? {}) };
         for (const a of attributions) map[a.moveIdx] = a;
         setAttributionCache((prev) => ({ ...prev, [activeAttrKey]: map }));
       })
@@ -817,7 +921,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [ready, activeAttrKey, attributionCache, mode, activeTurn, playEval]);
+  }, [ready, activeAttrKey, attributionCache, mode, activeTurn, effectiveAnalyzerEval, effectivePlayEval]);
 
   const activeAttributions = activeAttrKey ? attributionCache[activeAttrKey] ?? null : null;
 
@@ -896,12 +1000,12 @@ export default function App() {
       const diff = playObs.score0 - playObs.score1;
       return { p0Wp: diff > 0 ? 1 : diff < 0 ? 0 : 0.5, p0Sp: diff, isExact: true };
     }
-    const best = playEval?.bestMove;
+    const best = effectivePlayEval?.bestMove;
     if (!best) return { p0Wp: 0.5, p0Sp: playObs.score0 - playObs.score1, isExact: false };
     const p0Wp = playObs.playerOnTurn === 0 ? best.wp : 1 - best.wp;
     const p0Sp = playObs.playerOnTurn === 0 ? best.spread : -best.spread;
-    return { p0Wp, p0Sp, isExact: Boolean(playEval?.exactSolve) };
-  }, [playObs, playEval]);
+    return { p0Wp, p0Sp, isExact: Boolean(effectivePlayEval?.exactSolve) };
+  }, [playObs, effectivePlayEval]);
 
   const analyzerEvalBar = useMemo(() => {
     if (!activeTurn) {
@@ -910,22 +1014,38 @@ export default function App() {
       }
       return { p0Wp: 0.5, p0Sp: 0, isExact: false };
     }
+    const ev = effectiveAnalyzerEval ?? activeTurn.evalBefore;
     if (viewAfterMove) {
+      const played = ev.playedMove;
+      const p0Wp = played
+        ? activeTurn.playerIndex === 0
+          ? played.wp
+          : 1 - played.wp
+        : activeTurn.p0WpAfter;
+      const p0Sp = played
+        ? activeTurn.playerIndex === 0
+          ? played.spread
+          : -played.spread
+        : activeTurn.p0SpreadAfter;
       return {
-        p0Wp: activeTurn.p0WpAfter,
-        p0Sp: activeTurn.p0SpreadAfter,
-        isExact: Boolean(activeTurn.evalBefore.exactSolve),
+        p0Wp,
+        p0Sp,
+        isExact: Boolean(ev.exactSolve),
       };
     }
-    const best = activeTurn.evalBefore.bestMove;
-    const p0Wp = activeTurn.p0WpBefore;
+    const best = ev.bestMove;
+    const p0Wp = best
+      ? activeTurn.playerIndex === 0
+        ? best.wp
+        : 1 - best.wp
+      : activeTurn.p0WpBefore;
     const p0Sp = best
       ? activeTurn.playerIndex === 0
         ? best.spread
         : -best.spread
       : activeTurn.p0SpreadAfter;
-    return { p0Wp, p0Sp, isExact: Boolean(activeTurn.evalBefore.exactSolve) };
-  }, [activeTurn, selectedPly, activeTurns, viewAfterMove]);
+    return { p0Wp, p0Sp, isExact: Boolean(ev.exactSolve) };
+  }, [activeTurn, effectiveAnalyzerEval, selectedPly, activeTurns, viewAfterMove]);
 
   // ---------------- LOADING / ERROR SCREEN ----------------
   if (!ready) {
@@ -1122,11 +1242,19 @@ export default function App() {
             <div className="space-y-1.5 text-[11px] text-[#676767] dark:text-slate-400 leading-relaxed">
               <p>
                 <strong className="text-[#282828] dark:text-slate-200">
-                  Browser Single-Pass (not full strength):
+                  Browser Single-Pass &amp; On-Demand Search:
                 </strong>{" "}
-                To keep in-browser play and full-game analysis snappy (~100–150 ms/turn on WebGPU),
-                this demo runs a single neural pass of <code className="text-[#282828] dark:text-slate-200">Q → AS-a</code>{" "}
-                with no 3-model AS ensemble, no transpose TTA, and no online rollout search.
+                Full-game analysis and default play run a fast single neural pass of{" "}
+                <code className="text-[#282828] dark:text-slate-200">Q → AS-a</code> (~100–150
+                ms/turn on WebGPU). Clicking{" "}
+                <strong className="text-[#282828] dark:text-slate-200">Search</strong> /{" "}
+                <strong className="text-[#282828] dark:text-slate-200">Deep</strong> (or enabling
+                Search in Play mode) runs 2-stage CRN rollouts with{" "}
+                <code className="text-[#282828] dark:text-slate-200">Belief v2</code> opponent rack
+                sampling, calibrated Empirical Bayes shrinkage, late-game PEG rollouts, and exact{" "}
+                <code className="text-[#282828] dark:text-slate-200">bag ≤ 2</code> enumeration
+                (using primary <code className="text-[#282828] dark:text-slate-200">AS-a</code>{" "}
+                without the 3-model ensemble / TTA so it stays interactive in a browser).
               </p>
               <p>
                 <strong className="text-[#282828] dark:text-slate-200">v1.0 benchmarks:</strong>{" "}
@@ -1233,6 +1361,41 @@ export default function App() {
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
+                  <div
+                    className="inline-flex items-center rounded-lg border border-[#d6d5d0] dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-800 text-[11px]"
+                    title="Zeroberry opponent strength in Play mode"
+                  >
+                    <span className="px-2 py-1.5 text-[#676767] dark:text-slate-400 font-medium inline-flex items-center gap-1 border-r border-[#e5e4e0] dark:border-slate-700">
+                      <Search className="w-3 h-3" />
+                      AI
+                    </span>
+                    {(
+                      [
+                        { id: "off", label: "1-Pass", tip: "Instant single-pass Q → AS-a + exact bag=0" },
+                        { id: "fast", label: "Search", tip: "Browser CRN + Belief v2 + exact bag ≤ 2 (~2-6s/move)" },
+                        { id: "deep", label: "Deep", tip: "Deeper CRN + AS-rollout PEG + exact bag ≤ 2 (~8-20s/move)" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={playBusy}
+                        onClick={() => setPlaySearchTier(opt.id)}
+                        title={opt.tip}
+                        className={`px-2 py-1.5 font-semibold cursor-pointer transition-colors disabled:opacity-50 ${
+                          playSearchTier === opt.id
+                            ? opt.id === "deep"
+                              ? "bg-[#d2820c] text-white dark:bg-amber-500 dark:text-slate-950"
+                              : opt.id === "fast"
+                                ? "bg-[#0e9972] text-white dark:bg-emerald-500 dark:text-slate-950"
+                                : "bg-[#0155bf] text-white dark:bg-indigo-600"
+                            : "text-[#504945] dark:text-slate-300 hover:bg-[#f3f3f2] dark:hover:bg-slate-700"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setShowBrainInPlay((v) => !v)}
@@ -1266,6 +1429,43 @@ export default function App() {
                   </button>
                 </div>
               </div>
+
+              {/* Play AI Live Search Progress */}
+              {playBusy && searchProgress && (
+                <div className="max-w-[656px] mx-auto rounded-xl bg-[#0155bf]/6 dark:bg-indigo-500/12 border border-[#0155bf]/25 dark:border-indigo-400/30 px-3.5 py-2 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono text-[#0155bf] dark:text-indigo-200">
+                    <span>Zeroberry searching · {searchProgress.stage}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span>
+                        {searchProgress.total > 1
+                          ? `${searchProgress.done}/${searchProgress.total} · `
+                          : ""}
+                        {(searchProgress.elapsedMs / 1000).toFixed(1)}s
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCancelSearch}
+                        className="px-1.5 py-0.5 rounded bg-[#ef402c]/12 text-[#bf2a1a] border border-[#ef402c]/35 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-400/40 text-[10px] font-sans font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Square className="w-2.5 h-2.5 fill-current" />
+                        Stop
+                      </button>
+                    </div>
+                  </div>
+                  <div className="w-full h-1.5 bg-[#dededb] dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#0155bf] to-[#0e9972] dark:from-indigo-400 dark:to-emerald-400 transition-all duration-150"
+                      style={{
+                        width: `${
+                          searchProgress.total > 0
+                            ? Math.max(4, Math.min(100, (searchProgress.done / searchProgress.total) * 100))
+                            : 10
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Game Over or Error Banner */}
               {playError && (
@@ -1366,7 +1566,7 @@ export default function App() {
             <div className="space-y-3">
               {showBrainInPlay ? (
                 <BrainPanel
-                  evalData={playEval}
+                  evalData={effectivePlayEval}
                   obs={playObs}
                   manifest={manifest}
                   loading={playBusy}
@@ -1382,6 +1582,11 @@ export default function App() {
                   beliefLoading={beliefLoading}
                   beliefData={activeBelief}
                   realOppRackCounts={playRealOppRack}
+                  searchBusy={searchBusy}
+                  searchProgress={searchProgress}
+                  onRunSearch={(tier) => void handleRunSearch(tier)}
+                  onCancelSearch={handleCancelSearch}
+                  onResetSearch={handleResetSearch}
                 />
               ) : (
                 <div className="bg-[#f8f8f7] dark:bg-slate-900/75 border border-[#dededb] dark:border-slate-800 rounded-xl p-5 text-center space-y-2.5">
@@ -1390,9 +1595,11 @@ export default function App() {
                     Zeroberry&apos;s Brain is Hidden
                   </h3>
                   <p className="text-xs text-[#676767] dark:text-slate-400">
-                    Playing blind against single-pass Zeroberry (Zeroberry-Q → Zeroberry-AS-a +
-                    exact bag=0 endgame solver). Toggle Brain On anytime to inspect heatmaps, danger
-                    meters, and candidates.
+                    Playing blind against{" "}
+                    {playSearchTier === "off"
+                      ? "single-pass Zeroberry (Q → AS-a + exact bag=0)"
+                      : `Zeroberry ${playSearchTier === "deep" ? "Deep" : "Fast"} Search (CRN + Belief v2 + exact bag ≤ 2)`}
+                    . Toggle Brain On anytime to inspect heatmaps, danger meters, and candidates.
                   </p>
                   <button
                     type="button"
@@ -1522,17 +1729,23 @@ export default function App() {
                       })()}
                     </div>
 
-                    {activeTurn.evalBefore.bestMove && (
+                    {(effectiveAnalyzerEval?.bestMove ?? activeTurn.evalBefore.bestMove) && (
                       <div className="text-[11px] font-mono text-[#504945] dark:text-slate-300">
-                        Best:{" "}
+                        {effectiveAnalyzerEval?.searchSummary ? "Search Best:" : "Best:"}{" "}
                         <span className="text-[#0b7a5a] dark:text-emerald-300 font-bold">
-                          {activeTurn.evalBefore.bestMove.moveStr}
+                          {(effectiveAnalyzerEval?.bestMove ?? activeTurn.evalBefore.bestMove)!.moveStr}
                         </span>
-                        {activeTurn.wpLoss > 0.005 && (
-                          <span className="text-[#bf2a1a] dark:text-rose-300 ml-1.5">
-                            (-{(activeTurn.wpLoss * 100).toFixed(1)}% WP)
-                          </span>
-                        )}
+                        {(() => {
+                          const ev = effectiveAnalyzerEval ?? activeTurn.evalBefore;
+                          const bestWp = ev.bestMove?.wp ?? 0.5;
+                          const playedWp = ev.playedMove?.wp ?? bestWp;
+                          const loss = Math.max(0, bestWp - playedWp);
+                          return loss > 0.005 ? (
+                            <span className="text-[#bf2a1a] dark:text-rose-300 ml-1.5">
+                              (-{(loss * 100).toFixed(1)}% WP)
+                            </span>
+                          ) : null;
+                        })()}
                       </div>
                     )}
                   </div>
@@ -1562,12 +1775,12 @@ export default function App() {
                     previewMove={
                       hoveredCandidate ??
                       (!viewAfterMove && showGhostMove
-                        ? activeTurn?.evalBefore.bestMove ?? null
+                        ? effectiveAnalyzerEval?.bestMove ?? null
                         : null)
                     }
                     playedMoveHighlight={
                       !viewAfterMove && showGhostMove
-                        ? activeTurn?.evalBefore.playedMove ?? null
+                        ? effectiveAnalyzerEval?.playedMove ?? null
                         : null
                     }
                     interactive={false}
@@ -1619,7 +1832,7 @@ export default function App() {
               />
 
               <BrainPanel
-                evalData={activeTurn?.evalBefore ?? null}
+                evalData={effectiveAnalyzerEval}
                 obs={activeTurn?.obsBefore ?? analyzerBoardObs}
                 manifest={manifest}
                 loading={analyzing && !activeTurn}
@@ -1631,13 +1844,18 @@ export default function App() {
                 onToggleGhostMove={!viewAfterMove ? () => setShowGhostMove((v) => !v) : undefined}
                 hoveredMove={hoveredCandidate}
                 onHoverMove={setHoveredCandidate}
-                playedMoveIdx={activeTurn?.evalBefore.playedMove?.moveIdx ?? null}
+                playedMoveIdx={effectiveAnalyzerEval?.playedMove?.moveIdx ?? null}
                 moverLabel={activeTurn ? `${activeTurn.playerName} (Ply ${activeTurn.ply})` : undefined}
                 attributionLoading={attributionLoading}
                 attributions={activeAttributions}
                 beliefLoading={beliefLoading}
                 beliefData={activeBelief}
                 realOppRackCounts={analyzerRealOppRack}
+                searchBusy={searchBusy}
+                searchProgress={searchProgress}
+                onRunSearch={(tier) => void handleRunSearch(tier)}
+                onCancelSearch={handleCancelSearch}
+                onResetSearch={handleResetSearch}
               />
             </div>
           </div>

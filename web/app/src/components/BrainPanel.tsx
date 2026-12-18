@@ -8,7 +8,10 @@ import {
   EyeOff,
   Flame,
   HelpCircle,
+  RotateCcw,
+  Search,
   Sparkles,
+  Square,
   Zap,
 } from "lucide-react";
 import {
@@ -21,6 +24,7 @@ import {
   type PositionEval,
   type PredictedRackTile,
   type RackBeliefResult,
+  type SearchProgress,
   type WebManifest,
 } from "../engine/types";
 import { buildUniformPredictedRack } from "../engine/beliefDp";
@@ -49,6 +53,12 @@ interface BrainPanelProps {
   beliefData?: RackBeliefResult | null;
   /** Optional real opponent rack counts [27] (shown in Analyzer mode or endgame/game-over) */
   realOppRackCounts?: number[] | null;
+  /** On-demand CRN + Belief + PEG + exact bag 0/1/2 search controls */
+  searchBusy?: boolean;
+  searchProgress?: SearchProgress | null;
+  onRunSearch?: (tier: "fast" | "deep") => void;
+  onCancelSearch?: () => void;
+  onResetSearch?: () => void;
 }
 
 /** Exact hypergeometric probability that opponent holds >= 1 copy of letter L */
@@ -103,6 +113,11 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
   beliefLoading = false,
   beliefData = null,
   realOppRackCounts = null,
+  searchBusy = false,
+  searchProgress = null,
+  onRunSearch,
+  onCancelSearch,
+  onResetSearch,
 }) => {
   const [showOverlayHelp, setShowOverlayHelp] = useState(false);
   const hasRackBelief = Boolean(manifest?.capabilities.rack_belief && beliefData);
@@ -434,17 +449,127 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
 
       {/* Top Candidate Moves Table */}
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[#676767] dark:text-slate-400">
-          <span>Top Candidates (hover to preview)</span>
+        <div className="flex items-center justify-between gap-2 flex-wrap text-[10px] font-semibold uppercase tracking-wider text-[#676767] dark:text-slate-400">
           <div className="flex items-center gap-2">
-            {attributionLoading && (
-              <span className="normal-case tracking-normal text-[#0e9972] dark:text-teal-300/80 animate-pulse">
-                splitting leave/board…
+            <span>Top Candidates</span>
+            {evalData && (
+              <span className="font-mono font-normal normal-case tracking-normal text-[#807c78] dark:text-slate-500">
+                ({evalData.numLegalMoves} legal)
               </span>
             )}
-            {evalData && <span>{evalData.numLegalMoves} legal</span>}
+          </div>
+          <div className="flex items-center gap-1.5 normal-case tracking-normal">
+            {attributionLoading && !searchBusy && (
+              <span className="text-[#0e9972] dark:text-teal-300/80 animate-pulse text-[10px]">
+                splitting…
+              </span>
+            )}
+            {onRunSearch && evalData && !obs?.gameOver && evalData.numLegalMoves > 1 && (
+              searchBusy ? (
+                <button
+                  type="button"
+                  onClick={onCancelSearch}
+                  className="px-2 py-0.5 rounded-md bg-[#ef402c]/12 hover:bg-[#ef402c]/20 text-[#bf2a1a] border border-[#ef402c]/35 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 dark:text-rose-200 dark:border-rose-400/40 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  title="Stop in-progress search"
+                >
+                  <Square className="w-2.5 h-2.5 fill-current" />
+                  Stop
+                </button>
+              ) : (
+                <div className="inline-flex items-center rounded-md border border-[#d6d5d0] dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-900">
+                  <button
+                    type="button"
+                    onClick={() => onRunSearch("fast")}
+                    className="px-2 py-0.5 text-[10px] font-semibold text-[#0155bf] hover:bg-[#0155bf]/8 dark:text-indigo-200 dark:hover:bg-indigo-500/20 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    title="Run browser CRN + Belief v2 + PEG / exact bag 0-2 search (~2-6s on WebGPU)"
+                  >
+                    <Search className="w-3 h-3" />
+                    {evalData.searchSummary?.tier === "fast" ? "Re-search" : "Search"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRunSearch("deep")}
+                    className="px-2 py-0.5 text-[10px] font-semibold border-l border-[#d6d5d0] dark:border-slate-700 text-[#945904] hover:bg-[#f7a224]/12 dark:text-amber-300 dark:hover:bg-amber-500/20 inline-flex items-center gap-0.5 cursor-pointer transition-colors"
+                    title="Run Deep CRN + Belief v2 + AS-rollout PEG / exact bag 0-2 search (~8-20s on WebGPU)"
+                  >
+                    Deep
+                  </button>
+                  {evalData.searchSummary && onResetSearch && (
+                    <button
+                      type="button"
+                      onClick={onResetSearch}
+                      className="px-1.5 py-0.5 text-[10px] border-l border-[#d6d5d0] dark:border-slate-700 text-[#676767] hover:bg-[#f3f3f2] dark:text-slate-400 dark:hover:bg-slate-800 inline-flex items-center cursor-pointer"
+                      title="Revert to Single-Pass (Q → AS-a) evaluation"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+                </div>
+              )
+            )}
           </div>
         </div>
+
+        {/* Live Search Progress Bar */}
+        {searchBusy && searchProgress && (
+          <div className="rounded-lg bg-[#0155bf]/6 dark:bg-indigo-500/12 border border-[#0155bf]/25 dark:border-indigo-400/30 px-2.5 py-1.5 space-y-1">
+            <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#0155bf] dark:text-indigo-200">
+              <span className="truncate">{searchProgress.stage}</span>
+              <span className="shrink-0">
+                {searchProgress.total > 1
+                  ? `${searchProgress.done}/${searchProgress.total} · `
+                  : ""}
+                {(searchProgress.elapsedMs / 1000).toFixed(1)}s
+              </span>
+            </div>
+            <div className="w-full h-1 bg-[#dededb] dark:bg-slate-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-[#0155bf] to-[#0e9972] dark:from-indigo-400 dark:to-emerald-400 transition-all duration-150"
+                style={{
+                  width: `${
+                    searchProgress.total > 0
+                      ? Math.max(4, Math.min(100, (searchProgress.done / searchProgress.total) * 100))
+                      : 10
+                  }%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Completed Search Summary Banner */}
+        {!searchBusy && evalData?.searchSummary && (
+          <div className="rounded-lg bg-[#0e9972]/8 dark:bg-emerald-500/10 border border-[#0e9972]/25 dark:border-emerald-400/30 px-2.5 py-1.5 flex items-center justify-between gap-2 flex-wrap text-[10px]">
+            <div className="flex items-center gap-1.5 flex-wrap font-mono text-[#0b7a5a] dark:text-emerald-200">
+              <span className="font-sans font-bold uppercase tracking-wider text-[9px] px-1.5 py-0.5 rounded bg-[#0e9972]/15 dark:bg-emerald-500/25">
+                {evalData.searchSummary.mode === "exact_bag0"
+                  ? "Exact Bag=0"
+                  : evalData.searchSummary.mode === "exact_bag1"
+                    ? "Exact Bag=1"
+                    : evalData.searchSummary.mode === "exact_bag2"
+                      ? "Exact Bag=2"
+                      : evalData.searchSummary.mode === "late_peg"
+                        ? `Late PEG (${evalData.searchSummary.tier})`
+                        : evalData.searchSummary.mode === "early_exit"
+                          ? "Early Exit"
+                          : `CRN Search (${evalData.searchSummary.tier})`}
+              </span>
+              {evalData.searchSummary.finalistWorlds > 0 && (
+                <span>
+                  {evalData.searchSummary.finalistWorlds}w
+                  {evalData.searchSummary.usedSpreadMode ? " spread" : " WP"}
+                </span>
+              )}
+              {evalData.searchSummary.usedBelief && <span>· Belief v2</span>}
+              <span>· {(evalData.searchSummary.latencyMs / 1000).toFixed(2)}s</span>
+            </div>
+            {evalData.searchSummary.flippedFromAs && evalData.bestMove && (
+              <span className="font-mono font-bold text-[#945904] dark:text-amber-300">
+                Flipped: {evalData.searchSummary.asTop1MoveStr} → {evalData.bestMove.moveStr}
+              </span>
+            )}
+          </div>
+        )}
 
         {loading && (
           <div className="py-6 text-center text-xs text-[#676767] dark:text-slate-400 animate-pulse">
@@ -493,7 +618,10 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                     const isPlayed = playedMoveIdx != null && c.moveIdx === playedMoveIdx;
                     const isHovered = hoveredMove?.moveIdx === c.moveIdx;
                     const danger = dangerBadge(c.oppReplyScore);
-                    const shifted = c.asRank === 1 && c.qRank > 1;
+                    const isSearched = Boolean(evalData.searchSummary);
+                    const displayRank = isSearched && c.searchRank ? c.searchRank : c.asRank;
+                    const flippedFromAs = isSearched && c.searchRank === 1 && c.asRank > 1;
+                    const shifted = !isSearched && c.asRank === 1 && c.qRank > 1;
                     const attr = attributions?.[c.moveIdx];
                     return (
                       <tr
@@ -512,12 +640,20 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                         <td className="py-1.5 pl-2 pr-1 font-mono font-semibold text-[#282828] dark:text-slate-100 whitespace-nowrap">
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-[#676767] dark:text-slate-500 w-3">
-                              {c.asRank}.
+                              {displayRank}.
                             </span>
                             <span>{c.moveStr}</span>
                             {c.isExactSolve && (
                               <span className="text-[9px] px-1 py-0.2 rounded bg-[#f7a224]/15 text-[#945904] border border-[#d2820c]/35 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40 font-sans font-bold">
                                 EXACT
+                              </span>
+                            )}
+                            {flippedFromAs && !c.isExactSolve && (
+                              <span
+                                className="text-[9px] px-1 py-0.2 rounded bg-[#0e9972]/15 text-[#0b7a5a] border border-[#0e9972]/35 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-400/40 font-sans font-bold"
+                                title={`Single-pass Zeroberry-AS ranked this #${c.asRank}; CRN search promoted it to #1`}
+                              >
+                                AS#{c.asRank}→1
                               </span>
                             )}
                             {shifted && !c.isExactSolve && (
@@ -546,6 +682,11 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                                 ? "text-[#bf2a1a] dark:text-rose-300"
                                 : "text-[#676767] dark:text-slate-400"
                           }`}
+                          title={
+                            c.searchUnit === "spread" && c.searchWorlds
+                              ? `CRN spread (${c.searchWorlds}w${c.searchSe ? `, ±${c.searchSe.toFixed(1)} pts SE vs anchor` : ", anchor"})`
+                              : "Future Equity = Predicted Spread - (Lead + Score)"
+                          }
                         >
                           {c.deltaSpread >= 0 ? "+" : ""}
                           {c.deltaSpread.toFixed(1)}

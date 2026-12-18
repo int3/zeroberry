@@ -22,7 +22,7 @@
       "num_parameters": 1784809,
       "n_layers": 4,
       "d_model": 192,
-      "size_bytes": 3895918,
+      "size_bytes": 3914828,
       "precision": "fp16_weights_fp32_compute"
     },
     "as": {
@@ -61,7 +61,19 @@
     "opp_reply_score": true,
     "tile_attention": true,
     "playable_cs": true,
-    "rack_belief": true
+    "rack_belief": true,
+    "batched_q": true
+  },
+  "search_config": {
+    "calibrated_tau": [
+      0.0098,
+      0.0176,
+      0.0341,
+      0.0861
+    ],
+    "hybrid_bag_threshold": 21,
+    "late_bag_thresh": 14,
+    "prior_tau_wp": 0.045
   },
   "belief_config": {
     "hist_len": 12,

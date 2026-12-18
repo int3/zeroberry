@@ -29,7 +29,10 @@ EXPORTED_FUNCS := \
 	_zb_find_human_placement,_zb_find_human_exchange,_zb_find_pass_move,$\
 	_zb_extract_afterstates,_zb_solve_endgame,$\
 	_zb_gcg_load,_zb_gcg_get_meta_json,_zb_gcg_seek,_zb_gcg_match_event_move,$\
-	_zb_belief_cf_run,_zb_belief_cf_copy_moves
+	_zb_belief_cf_run,_zb_belief_cf_copy_moves,$\
+	_zb_search_fork_crn,_zb_search_fork_bag1,_zb_search_fork_bag2,$\
+	_zb_search_step_batch,_zb_search_read_obs,_zb_search_copy_moves,$\
+	_zb_search_extract_afterstates,_zb_search_solve_endgame_slot
 
 EXPORTED_RUNTIME := ["UTF8ToString","stringToNewUTF8","HEAPU8","HEAP32","HEAPF32"]
 

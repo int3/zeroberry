@@ -1,7 +1,20 @@
 /// <reference lib="webworker" />
 import * as ort from "onnxruntime-web/webgpu";
 import { classifyMove, computePlayerStats, computeRankScore } from "../analyzer/classify";
-import { computeBeliefMarginalsAndLeaves } from "./beliefDp";
+import {
+  computeBeliefMarginalsAndLeaves,
+  sampleBeliefParticles,
+  type BeliefParticleSet,
+} from "./beliefDp";
+import {
+  computeBag1Dist,
+  computeBag2Dist,
+  generateWorldSeeds,
+  getCalibratedTau,
+  getSearchPreset,
+  shrinkagePosteriorDeltas,
+  type SearchPresetConfig,
+} from "./searchHelpers";
 import {
   ALPHABET_SIZE,
   BOARD_SQUARES,
@@ -16,6 +29,8 @@ import {
   type HumanTilePlacement,
   type PositionEval,
   type RackBeliefResult,
+  type SearchSummary,
+  type SearchTier,
   type WebManifest,
 } from "./types";
 
@@ -145,6 +160,100 @@ interface ZeroberryWasmModule {
     leaveCounts: number,
     isBingo: number
   ): number;
+  _zb_search_fork_crn(
+    n: number,
+    candMoveIdx: number,
+    seedLo: number,
+    seedHi: number,
+    oppLeaves: number,
+    oppExch: number,
+    outGameOver: number,
+    outS0: number,
+    outS1: number
+  ): number;
+  _zb_search_fork_bag1(
+    n: number,
+    candMoveIdx: number,
+    bagTiles: number,
+    outGameOver: number,
+    outS0: number,
+    outS1: number
+  ): number;
+  _zb_search_fork_bag2(
+    n: number,
+    candMoveIdx: number,
+    bagT0: number,
+    bagT1: number,
+    outGameOver: number,
+    outS0: number,
+    outS1: number
+  ): number;
+  _zb_search_step_batch(
+    n: number,
+    activeMask: number,
+    moveIndices: number,
+    outGameOver: number,
+    outS0: number,
+    outS1: number
+  ): number;
+  _zb_search_read_obs(
+    k: number,
+    slotIndices: number,
+    outBt: number,
+    outBb: number,
+    outCs: number,
+    outCsc: number,
+    outAnc: number,
+    outRack: number,
+    outUnseen: number,
+    outScalars6: number,
+    outPlayerOnTurn: number,
+    outBagSize: number
+  ): number;
+  _zb_search_copy_moves(
+    envIdx: number,
+    localIdx: number,
+    moveType: number,
+    row: number,
+    col: number,
+    dir: number,
+    tilesLength: number,
+    tilesPlayed: number,
+    tiles: number,
+    tileIsBlank: number,
+    score: number,
+    leaveCounts: number,
+    isBingo: number
+  ): number;
+  _zb_search_extract_afterstates(
+    k: number,
+    slotIndices: number,
+    moveIndices: number,
+    outBt: number,
+    outBb: number,
+    outCs: number,
+    outCsc: number,
+    outAnc: number,
+    outNp: number,
+    outLv: number,
+    outUn: number,
+    outSc: number,
+    outMt: number,
+    outMs: number,
+    outTp: number,
+    outBg: number
+  ): number;
+  _zb_search_solve_endgame_slot(
+    slotIdx: number,
+    plies: number,
+    softSec: number,
+    hardSec: number,
+    firstWin: number,
+    outBestIdx: number,
+    outSpreadDelta: number,
+    outDepth: number,
+    outIsExact: number
+  ): number;
 }
 
 interface RawObs {
@@ -206,11 +315,22 @@ let beliefObserverQSession: ort.InferenceSession | null = null;
 let beliefLoadPromise: Promise<boolean> | null = null;
 let activeBackend: "webgpu" | "wasm" = "wasm";
 let currentAnalysisToken = 0;
+let currentSearchToken = 0;
 let playPublicHistory: PublicMoveRecord[] = [];
 let gcgPublicHistory: PublicMoveRecord[] = [];
 
 function postProgress(phase: string, detail: string, progress?: number) {
   self.postMessage({ type: "init-progress", phase, detail, progress });
+}
+
+function postSearchProgress(stage: string, done: number, total: number, startMs: number) {
+  self.postMessage({
+    type: "search-progress",
+    stage,
+    done,
+    total,
+    elapsedMs: performance.now() - startMs,
+  });
 }
 
 function lastWasmError(): string {
@@ -239,6 +359,19 @@ function allocF32(len: number): { ptr: number; copy: () => Float32Array; free: (
   return {
     ptr,
     copy: () => Float32Array.from(new Float32Array(M!.HEAPF32.buffer, ptr, len)),
+    free: () => M!._free(ptr),
+  };
+}
+
+function allocU8(len: number): { ptr: number; set: (arr: ArrayLike<number>) => void; free: () => void } {
+  if (!M) throw new Error("WASM not initialized");
+  const ptr = M._malloc(Math.max(1, len));
+  if (!ptr) throw new Error(`WASM malloc failed (${len} u8s)`);
+  return {
+    ptr,
+    set: (arr: ArrayLike<number>) => {
+      new Uint8Array(M!.HEAPU8.buffer, ptr, len).set(arr);
+    },
     free: () => M!._free(ptr),
   };
 }
@@ -447,7 +580,10 @@ async function ensureBeliefSessions(): Promise<boolean> {
   return beliefLoadPromise;
 }
 
-async function computeBeliefForState(eventIndex: number | null): Promise<RackBeliefResult | null> {
+async function computeBeliefWithParticles(
+  eventIndex: number | null,
+  numParticles = 0
+): Promise<{ belief: RackBeliefResult; particles: BeliefParticleSet | null } | null> {
   if (!M || !manifest) return null;
   const loaded = await ensureBeliefSessions();
   if (!loaded || !beliefSession) return null;
@@ -845,6 +981,7 @@ async function computeBeliefForState(eventIndex: number | null): Promise<RackBel
   const fKeep = bOut.f_keep.data as Float32Array;
   const fExch = bOut.f_exch.data as Float32Array;
 
+  const seedVal = (obsAfter.turnNumber * 7919 + obsAfter.score0 * 31 + obsAfter.score1 * 17 + 1337) >>> 0;
   const dpRes = computeBeliefMarginalsAndLeaves({
     piLogits,
     fKeep,
@@ -856,15 +993,39 @@ async function computeBeliefForState(eventIndex: number | null): Promise<RackBel
     defensiveEps: bcfg.defensive_eps,
     logitScale: bcfg.logit_scale,
     useUnifComponent: bcfg.use_unif_component,
-    seed: (obsAfter.turnNumber * 7919 + obsAfter.score0 * 31 + obsAfter.score1 * 17 + 1337) >>> 0,
+    seed: seedVal,
   });
 
+  const particles =
+    numParticles > 0
+      ? sampleBeliefParticles({
+          piLogits,
+          fKeep,
+          fExch: kExch > 0 ? fExch : null,
+          unseenCounts: rawAfter.unseenCounts,
+          kKeep,
+          kExch,
+          numSamples: numParticles,
+          defensiveEps: bcfg.defensive_eps,
+          logitScale: bcfg.logit_scale,
+          seed: (seedVal ^ 0x517cc1b7) >>> 0,
+        })
+      : null;
+
   return {
-    ...dpRes,
-    lastOppMoveStr: lastOpp.moveStr,
-    usedCounterfactualQ,
-    latencyMs: performance.now() - t0,
+    belief: {
+      ...dpRes,
+      lastOppMoveStr: lastOpp.moveStr,
+      usedCounterfactualQ,
+      latencyMs: performance.now() - t0,
+    },
+    particles,
   };
+}
+
+async function computeBeliefForState(eventIndex: number | null): Promise<RackBeliefResult | null> {
+  const res = await computeBeliefWithParticles(eventIndex, 0);
+  return res?.belief ?? null;
 }
 
 function readRawObs(): RawObs {
@@ -1016,57 +1177,71 @@ function formatMoveIdx(moveIdx: number): string {
 
 function runExactEndgameSolve(
   curLead: number,
-  actualMoveIdx: number | null = null
+  actualMoveIdx: number | null = null,
+  opts?: { softSec?: number; hardSec?: number; closeFwMargin?: number }
 ): ExactSolveInfo | null {
   if (!M) return null;
-  const bestIdx = allocI32(1);
-  const spDelta = allocI32(1);
-  const depth = allocI32(1);
-  const isExactBuf = allocI32(1);
-  const actValidBuf = allocI32(1);
-  const actDeltaBuf = allocI32(1);
-  const pvPtr = M._malloc(512);
-  try {
-    const rc = M._zb_solve_endgame(
-      0,
-      0.25,
-      0.45,
-      0,
-      actualMoveIdx != null ? actualMoveIdx : -1,
-      bestIdx.ptr,
-      spDelta.ptr,
-      depth.ptr,
-      isExactBuf.ptr,
-      actValidBuf.ptr,
-      actDeltaBuf.ptr,
-      pvPtr,
-      512
-    );
-    if (rc !== 1) return null;
-    const idx = bestIdx.copy()[0];
-    const delta = spDelta.copy()[0];
-    const d = depth.copy()[0];
-    const isExact = isExactBuf.copy()[0] === 1;
-    const actValid = actValidBuf.copy()[0] === 1;
-    const actDelta = actDeltaBuf.copy()[0];
-    if (idx < 0 || !isExact) return null;
-    const pv = M.UTF8ToString(pvPtr);
-    const moveStr = formatMoveIdx(idx);
-    return {
-      moveIdx: idx,
-      moveStr,
-      spreadDelta: delta,
-      finalSpread: curLead + delta,
-      depth: d,
-      isExact,
-      actualValid: actValid,
-      actualFinalSpread: actValid ? curLead + actDelta : undefined,
-      pv,
-    };
-  } finally {
-    bestIdx.free(); spDelta.free(); depth.free(); isExactBuf.free();
-    actValidBuf.free(); actDeltaBuf.free(); M._free(pvPtr);
+  const softSec = opts?.softSec ?? 0.25;
+  const hardSec = opts?.hardSec ?? 0.45;
+  const closeFwMargin = opts?.closeFwMargin ?? 0;
+
+  const solveOnce = (firstWin: number): ExactSolveInfo | null => {
+    const bestIdx = allocI32(1);
+    const spDelta = allocI32(1);
+    const depth = allocI32(1);
+    const isExactBuf = allocI32(1);
+    const actValidBuf = allocI32(1);
+    const actDeltaBuf = allocI32(1);
+    const pvPtr = M!._malloc(512);
+    try {
+      const rc = M!._zb_solve_endgame(
+        0,
+        softSec,
+        hardSec,
+        firstWin,
+        actualMoveIdx != null ? actualMoveIdx : -1,
+        bestIdx.ptr,
+        spDelta.ptr,
+        depth.ptr,
+        isExactBuf.ptr,
+        actValidBuf.ptr,
+        actDeltaBuf.ptr,
+        pvPtr,
+        512
+      );
+      if (rc !== 1) return null;
+      const idx = bestIdx.copy()[0];
+      const delta = spDelta.copy()[0];
+      const d = depth.copy()[0];
+      const isExact = isExactBuf.copy()[0] === 1;
+      const actValid = actValidBuf.copy()[0] === 1;
+      const actDelta = actDeltaBuf.copy()[0];
+      if (idx < 0 || !isExact) return null;
+      const pv = M!.UTF8ToString(pvPtr);
+      const moveStr = formatMoveIdx(idx);
+      return {
+        moveIdx: idx,
+        moveStr,
+        spreadDelta: delta,
+        finalSpread: curLead + delta,
+        depth: d,
+        isExact,
+        actualValid: actValid,
+        actualFinalSpread: actValid ? curLead + actDelta : undefined,
+        pv,
+      };
+    } finally {
+      bestIdx.free(); spDelta.free(); depth.free(); isExactBuf.free();
+      actValidBuf.free(); actDeltaBuf.free(); M!._free(pvPtr);
+    }
+  };
+
+  const fullRes = solveOnce(0);
+  if (fullRes) return fullRes;
+  if (closeFwMargin > 0 && Math.abs(curLead) <= closeFwMargin) {
+    return solveOnce(1);
   }
+  return null;
 }
 
 async function createOrtSessions(
@@ -1211,8 +1386,13 @@ async function initEngine(): Promise<{ manifest: WebManifest; backend: "webgpu" 
  */
 async function evaluateCurrentPosition(opts?: {
   forceIncludeMoveIdx?: number | null;
+  forceIncludeIndices?: number[];
+  topKOverride?: number;
   maxCandidatesReturn?: number;
   skipExactSolve?: boolean;
+  egSoftSec?: number;
+  egHardSec?: number;
+  egCloseFwMargin?: number;
 }): Promise<PositionEval> {
   if (!M || !manifest || !qSession || !asSession) {
     throw new Error("Engine not initialized");
@@ -1264,7 +1444,11 @@ async function evaluateCurrentPosition(opts?: {
   // 1. Exact bag == 0 endgame solve (only trusted when solver finishes to exact completion)
   let exactSolve: ExactSolveInfo | null = null;
   if (!opts?.skipExactSolve && rawObs.obs.bagSize === 0) {
-    exactSolve = runExactEndgameSolve(curLead, opts?.forceIncludeMoveIdx ?? null);
+    exactSolve = runExactEndgameSolve(curLead, opts?.forceIncludeMoveIdx ?? null, {
+      softSec: opts?.egSoftSec,
+      hardSec: opts?.egHardSec,
+      closeFwMargin: opts?.egCloseFwMargin,
+    });
   }
 
   // 2. Zeroberry-Q forward pass over all T legal moves
@@ -1279,6 +1463,7 @@ async function evaluateCurrentPosition(opts?: {
     my_rack: new ort.Tensor("int32", rawObs.myRack, [1, ALPHABET_SIZE]),
     unseen_counts: new ort.Tensor("int32", rawObs.unseenCounts, [1, ALPHABET_SIZE]),
     scalars: new ort.Tensor("int32", Int32Array.from(sc6), [1, 6]),
+    move_env_idx: new ort.Tensor("int32", new Int32Array(T), [T]),
     move_type: new ort.Tensor("int32", moves.moveType, [T]),
     row: new ort.Tensor("int32", moves.row, [T]),
     col: new ort.Tensor("int32", moves.col, [T]),
@@ -1321,12 +1506,17 @@ async function evaluateCurrentPosition(opts?: {
   for (let r = 0; r < T; r++) qRankOf[allOrder[r]] = r + 1;
   const qTop1Idx = allOrder[0];
 
-  // Top-K selection + force-include playedMove, exactSolve move, and max-score Greedy move
-  const topK = Math.min(T, manifest.as_top_k || 16);
+  // Top-K selection + force-include playedMove, exactSolve move, extra search cands, and max-score Greedy move
+  const topK = Math.min(T, opts?.topKOverride ?? (manifest.as_top_k || 16));
   const selectedSet = new Set<number>();
   for (let i = 0; i < topK; i++) selectedSet.add(allOrder[i]);
   if (opts?.forceIncludeMoveIdx != null && opts.forceIncludeMoveIdx >= 0 && opts.forceIncludeMoveIdx < T) {
     selectedSet.add(opts.forceIncludeMoveIdx);
+  }
+  if (opts?.forceIncludeIndices) {
+    for (const fi of opts.forceIncludeIndices) {
+      if (fi >= 0 && fi < T) selectedSet.add(fi);
+    }
   }
   if (exactSolve && exactSolve.moveIdx >= 0 && exactSolve.moveIdx < T) {
     selectedSet.add(exactSolve.moveIdx);
@@ -1499,6 +1689,1516 @@ async function evaluateCurrentPosition(opts?: {
     numLegalMoves: T,
     rackBeliefProbs: null,
   };
+}
+
+/* ---------------- Online CRN + Belief v2 + PEG + Exact Bag 0/1/2 Search ---------------- */
+
+const SEARCH_CHUNK_SLOTS = 32;
+const MAX_Q_CHUNK_ENVS = 32;
+const MAX_Q_CHUNK_MOVES = 8192;
+const MAX_AS_CHUNK = 64;
+
+interface PoolQResult {
+  bestLocalIdx: Int32Array;
+  bestWp: Float32Array;
+  topKLocalIdx: Int32Array[]; // length = liveSlots.length, each up to topK local move indices
+  playerOnTurn: Int32Array;
+  bagSize: Int32Array;
+}
+
+async function runBatchedQOnPool(
+  liveSlots: number[],
+  totalMovesInStore: number,
+  topK = 1
+): Promise<PoolQResult> {
+  if (!M || !qSession || !manifest) throw new Error("Engine not initialized");
+  const B = liveSlots.length;
+  const bestLocalIdx = new Int32Array(B);
+  const bestWp = new Float32Array(B);
+  bestWp.fill(0.5);
+  const topKLocalIdx: Int32Array[] = Array.from({ length: B }, () => new Int32Array(0));
+
+  const pSlots = allocI32(B);
+  const pBt = allocI32(B * BOARD_SQUARES);
+  const pBb = allocI32(B * BOARD_SQUARES);
+  const pCs = allocI32(B * BOARD_SQUARES * 2);
+  const pCsc = allocI32(B * BOARD_SQUARES * 2);
+  const pAnc = allocI32(B * BOARD_SQUARES * 2);
+  const pRack = allocI32(B * ALPHABET_SIZE);
+  const pUn = allocI32(B * ALPHABET_SIZE);
+  const pSc6 = allocI32(B * 6);
+  const pPot = allocI32(B);
+  const pBag = allocI32(B);
+
+  let btAll: Int32Array;
+  let bbAll: Int32Array;
+  let csAll: Int32Array;
+  let cscAll: Int32Array;
+  let ancAll: Int32Array;
+  let rackAll: Int32Array;
+  let unAll: Int32Array;
+  let sc6All: Int32Array;
+  let playerOnTurn: Int32Array;
+  let bagSize: Int32Array;
+  try {
+    pSlots.set(liveSlots);
+    const rc = M._zb_search_read_obs(
+      B, pSlots.ptr, pBt.ptr, pBb.ptr, pCs.ptr, pCsc.ptr, pAnc.ptr,
+      pRack.ptr, pUn.ptr, pSc6.ptr, pPot.ptr, pBag.ptr
+    );
+    if (rc !== 0) throw new Error(`zb_search_read_obs failed: ${lastWasmError()}`);
+    btAll = pBt.copy();
+    bbAll = pBb.copy();
+    csAll = pCs.copy();
+    cscAll = pCsc.copy();
+    ancAll = pAnc.copy();
+    rackAll = pRack.copy();
+    unAll = pUn.copy();
+    sc6All = pSc6.copy();
+    playerOnTurn = pPot.copy();
+    bagSize = pBag.copy();
+  } finally {
+    pSlots.free(); pBt.free(); pBb.free(); pCs.free(); pCsc.free(); pAnc.free();
+    pRack.free(); pUn.free(); pSc6.free(); pPot.free(); pBag.free();
+  }
+
+  if (totalMovesInStore <= 0) {
+    return { bestLocalIdx, bestWp, topKLocalIdx, playerOnTurn, bagSize };
+  }
+
+  const mEnv = allocI32(totalMovesInStore);
+  const mLoc = allocI32(totalMovesInStore);
+  const mMt = allocI32(totalMovesInStore);
+  const mRow = allocI32(totalMovesInStore);
+  const mCol = allocI32(totalMovesInStore);
+  const mDir = allocI32(totalMovesInStore);
+  const mTl = allocI32(totalMovesInStore);
+  const mTp = allocI32(totalMovesInStore);
+  const mTiles = allocI32(totalMovesInStore * 15);
+  const mTib = allocI32(totalMovesInStore * 15);
+  const mSc = allocI32(totalMovesInStore);
+  const mLv = allocI32(totalMovesInStore * ALPHABET_SIZE);
+  const mBg = allocI32(totalMovesInStore);
+
+  let rawEnv: Int32Array;
+  let rawLoc: Int32Array;
+  let rawMt: Int32Array;
+  let rawRow: Int32Array;
+  let rawCol: Int32Array;
+  let rawDir: Int32Array;
+  let rawTl: Int32Array;
+  let rawTp: Int32Array;
+  let rawTiles: Int32Array;
+  let rawTib: Int32Array;
+  let rawSc: Int32Array;
+  let rawLv: Int32Array;
+  let rawBg: Int32Array;
+  try {
+    const copied = M._zb_search_copy_moves(
+      mEnv.ptr, mLoc.ptr, mMt.ptr, mRow.ptr, mCol.ptr, mDir.ptr,
+      mTl.ptr, mTp.ptr, mTiles.ptr, mTib.ptr, mSc.ptr, mLv.ptr, mBg.ptr
+    );
+    if (copied !== totalMovesInStore) {
+      throw new Error(`zb_search_copy_moves mismatch: ${copied} vs ${totalMovesInStore}`);
+    }
+    rawEnv = mEnv.copy();
+    rawLoc = mLoc.copy();
+    rawMt = mMt.copy();
+    rawRow = mRow.copy();
+    rawCol = mCol.copy();
+    rawDir = mDir.copy();
+    rawTl = mTl.copy();
+    rawTp = mTp.copy();
+    rawTiles = mTiles.copy();
+    rawTib = mTib.copy();
+    rawSc = mSc.copy();
+    rawLv = mLv.copy();
+    rawBg = mBg.copy();
+  } finally {
+    mEnv.free(); mLoc.free(); mMt.free(); mRow.free(); mCol.free(); mDir.free();
+    mTl.free(); mTp.free(); mTiles.free(); mTib.free(); mSc.free(); mLv.free(); mBg.free();
+  }
+
+  // Group CSR moves by liveSlots batch index (slot order is monotonically increasing in store)
+  const slotToLb = new Int32Array(64);
+  slotToLb.fill(-1);
+  for (let lb = 0; lb < B; lb++) slotToLb[liveSlots[lb]] = lb;
+
+  const countsByLb = new Int32Array(B);
+  for (let i = 0; i < totalMovesInStore; i++) {
+    const lb = slotToLb[rawEnv[i]];
+    if (lb >= 0) countsByLb[lb]++;
+  }
+  const offsets = new Int32Array(B + 1);
+  for (let lb = 0; lb < B; lb++) offsets[lb + 1] = offsets[lb] + countsByLb[lb];
+  const filteredTotal = offsets[B];
+  if (filteredTotal === 0) {
+    return { bestLocalIdx, bestWp, topKLocalIdx, playerOnTurn, bagSize };
+  }
+
+  // Pack filtered moves contiguously in lb order
+  const cursor = Int32Array.from(offsets.subarray(0, B));
+  const fLoc = new Int32Array(filteredTotal);
+  const fMt = new Int32Array(filteredTotal);
+  const fRow = new Int32Array(filteredTotal);
+  const fCol = new Int32Array(filteredTotal);
+  const fDir = new Int32Array(filteredTotal);
+  const fTl = new Int32Array(filteredTotal);
+  const fTp = new Int32Array(filteredTotal);
+  const fTiles = new Int32Array(filteredTotal * 15);
+  const fTib = new Int32Array(filteredTotal * 15);
+  const fSc = new Int32Array(filteredTotal);
+  const fLv = new Int32Array(filteredTotal * ALPHABET_SIZE);
+  const fBg = new Int32Array(filteredTotal);
+
+  for (let i = 0; i < totalMovesInStore; i++) {
+    const lb = slotToLb[rawEnv[i]];
+    if (lb < 0) continue;
+    const dst = cursor[lb]++;
+    fLoc[dst] = rawLoc[i];
+    fMt[dst] = rawMt[i];
+    fRow[dst] = rawRow[i];
+    fCol[dst] = rawCol[i];
+    fDir[dst] = rawDir[i];
+    fTl[dst] = rawTl[i];
+    fTp[dst] = rawTp[i];
+    fSc[dst] = rawSc[i];
+    fBg[dst] = rawBg[i];
+    fTiles.set(rawTiles.subarray(i * 15, i * 15 + 15), dst * 15);
+    fTib.set(rawTib.subarray(i * 15, i * 15 + 15), dst * 15);
+    fLv.set(rawLv.subarray(i * ALPHABET_SIZE, (i + 1) * ALPHABET_SIZE), dst * ALPHABET_SIZE);
+  }
+
+  const satThresh = manifest.blowout_saturation_threshold ?? 0.94;
+  let bStart = 0;
+  while (bStart < B) {
+    let bEnd = bStart + 1;
+    while (
+      bEnd < B &&
+      bEnd - bStart < MAX_Q_CHUNK_ENVS &&
+      offsets[bEnd + 1] - offsets[bStart] <= MAX_Q_CHUNK_MOVES
+    ) {
+      bEnd++;
+    }
+    const chunkB = bEnd - bStart;
+    const mvLo = offsets[bStart];
+    const mvHi = offsets[bEnd];
+    const chunkT = mvHi - mvLo;
+
+    if (chunkT > 0) {
+      const localEnvIdx = new Int32Array(chunkT);
+      for (let cb = 0; cb < chunkB; cb++) {
+        const eLo = offsets[bStart + cb] - mvLo;
+        const eHi = offsets[bStart + cb + 1] - mvLo;
+        localEnvIdx.fill(cb, eLo, eHi);
+      }
+      const qFeeds: Record<string, ort.Tensor> = {
+        board_tiles: new ort.Tensor("int32", btAll.slice(bStart * BOARD_SQUARES, bEnd * BOARD_SQUARES), [chunkB, BOARD_SQUARES]),
+        board_is_blank: new ort.Tensor("int32", bbAll.slice(bStart * BOARD_SQUARES, bEnd * BOARD_SQUARES), [chunkB, BOARD_SQUARES]),
+        cross_sets: new ort.Tensor("int32", csAll.slice(bStart * BOARD_SQUARES * 2, bEnd * BOARD_SQUARES * 2), [chunkB, BOARD_SQUARES, 2]),
+        cross_scores: new ort.Tensor("int32", cscAll.slice(bStart * BOARD_SQUARES * 2, bEnd * BOARD_SQUARES * 2), [chunkB, BOARD_SQUARES, 2]),
+        anchors: new ort.Tensor("int32", ancAll.slice(bStart * BOARD_SQUARES * 2, bEnd * BOARD_SQUARES * 2), [chunkB, BOARD_SQUARES, 2]),
+        my_rack: new ort.Tensor("int32", rackAll.slice(bStart * ALPHABET_SIZE, bEnd * ALPHABET_SIZE), [chunkB, ALPHABET_SIZE]),
+        unseen_counts: new ort.Tensor("int32", unAll.slice(bStart * ALPHABET_SIZE, bEnd * ALPHABET_SIZE), [chunkB, ALPHABET_SIZE]),
+        scalars: new ort.Tensor("int32", sc6All.slice(bStart * 6, bEnd * 6), [chunkB, 6]),
+        move_env_idx: new ort.Tensor("int32", localEnvIdx, [chunkT]),
+        move_type: new ort.Tensor("int32", fMt.slice(mvLo, mvHi), [chunkT]),
+        row: new ort.Tensor("int32", fRow.slice(mvLo, mvHi), [chunkT]),
+        col: new ort.Tensor("int32", fCol.slice(mvLo, mvHi), [chunkT]),
+        dir: new ort.Tensor("int32", fDir.slice(mvLo, mvHi), [chunkT]),
+        tiles_length: new ort.Tensor("int32", fTl.slice(mvLo, mvHi), [chunkT]),
+        tiles_played: new ort.Tensor("int32", fTp.slice(mvLo, mvHi), [chunkT]),
+        tiles: new ort.Tensor("int32", fTiles.slice(mvLo * 15, mvHi * 15), [chunkT, 15]),
+        tile_is_blank: new ort.Tensor("int32", fTib.slice(mvLo * 15, mvHi * 15), [chunkT, 15]),
+        score: new ort.Tensor("int32", fSc.slice(mvLo, mvHi), [chunkT]),
+        leave_counts: new ort.Tensor("int32", fLv.slice(mvLo * ALPHABET_SIZE, mvHi * ALPHABET_SIZE), [chunkT, ALPHABET_SIZE]),
+        is_bingo: new ort.Tensor("int32", fBg.slice(mvLo, mvHi), [chunkT]),
+      };
+
+      const qOut = await qSession.run(qFeeds);
+      const qWdl = qOut.wdl_probs.data as Float32Array;
+      const qSp = qOut.spread_pred.data as Float32Array;
+
+      for (let cb = 0; cb < chunkB; cb++) {
+        const lb = bStart + cb;
+        const eLo = offsets[lb] - mvLo;
+        const eHi = offsets[lb + 1] - mvLo;
+        if (eHi <= eLo) continue;
+
+        if (topK <= 1) {
+          let bestR = -Infinity;
+          let bestJ = eLo;
+          let bestW = 0.5;
+          for (let j = eLo; j < eHi; j++) {
+            const wp = qWdl[j * 3 + 2] + 0.5 * qWdl[j * 3 + 1];
+            const rs = computeRankScore(wp, qSp[j], satThresh);
+            if (rs > bestR) {
+              bestR = rs;
+              bestJ = j;
+              bestW = wp;
+            }
+          }
+          bestLocalIdx[lb] = fLoc[mvLo + bestJ];
+          bestWp[lb] = bestW;
+        } else {
+          const nEnv = eHi - eLo;
+          const idxs = new Int32Array(nEnv);
+          const scores = new Float32Array(nEnv);
+          const wps = new Float32Array(nEnv);
+          for (let i = 0; i < nEnv; i++) {
+            const j = eLo + i;
+            const wp = qWdl[j * 3 + 2] + 0.5 * qWdl[j * 3 + 1];
+            idxs[i] = i;
+            wps[i] = wp;
+            scores[i] = computeRankScore(wp, qSp[j], satThresh);
+          }
+          // Partial selection of topK moves
+          const kKeep = Math.min(topK, nEnv);
+          const picked = new Int32Array(kKeep);
+          for (let k = 0; k < kKeep; k++) {
+            let maxPos = k;
+            let maxVal = scores[idxs[k]];
+            for (let m = k + 1; m < nEnv; m++) {
+              if (scores[idxs[m]] > maxVal) {
+                maxVal = scores[idxs[m]];
+                maxPos = m;
+              }
+            }
+            const tmp = idxs[k];
+            idxs[k] = idxs[maxPos];
+            idxs[maxPos] = tmp;
+            picked[k] = fLoc[mvLo + eLo + idxs[k]];
+          }
+          bestLocalIdx[lb] = picked[0];
+          bestWp[lb] = wps[idxs[0]];
+          topKLocalIdx[lb] = picked;
+        }
+      }
+    }
+    bStart = bEnd;
+  }
+
+  return { bestLocalIdx, bestWp, topKLocalIdx, playerOnTurn, bagSize };
+}
+
+async function runBatchedASOnPool(
+  slotIndices: number[],
+  moveIndices: number[]
+): Promise<{ wp: Float32Array; spread: Float32Array }> {
+  if (!M || !asSession) throw new Error("Engine not initialized");
+  const totalK = slotIndices.length;
+  const wpOut = new Float32Array(totalK);
+  const spOut = new Float32Array(totalK);
+  if (totalK === 0) return { wp: wpOut, spread: spOut };
+
+  for (let start = 0; start < totalK; start += MAX_AS_CHUNK) {
+    const end = Math.min(start + MAX_AS_CHUNK, totalK);
+    const K = end - start;
+    const pSlots = allocI32(K);
+    const pMoves = allocI32(K);
+    const asBt = allocI32(K * BOARD_SQUARES);
+    const asBb = allocI32(K * BOARD_SQUARES);
+    const asCs = allocI32(K * BOARD_SQUARES * 2);
+    const asCsc = allocI32(K * BOARD_SQUARES * 2);
+    const asAnc = allocI32(K * BOARD_SQUARES * 2);
+    const asNp = allocI32(K * BOARD_SQUARES);
+    const asLv = allocI32(K * ALPHABET_SIZE);
+    const asUn = allocI32(K * ALPHABET_SIZE);
+    const asSc = allocI32(K * 6);
+    const asMt = allocI32(K);
+    const asMs = allocI32(K);
+    const asTp = allocI32(K);
+    const asBg = allocI32(K);
+
+    let asFeeds: Record<string, ort.Tensor>;
+    try {
+      pSlots.set(slotIndices.slice(start, end));
+      pMoves.set(moveIndices.slice(start, end));
+      const rc = M._zb_search_extract_afterstates(
+        K, pSlots.ptr, pMoves.ptr,
+        asBt.ptr, asBb.ptr, asCs.ptr, asCsc.ptr, asAnc.ptr,
+        asNp.ptr, asLv.ptr, asUn.ptr, asSc.ptr, asMt.ptr, asMs.ptr, asTp.ptr, asBg.ptr
+      );
+      if (rc !== 0) throw new Error(`zb_search_extract_afterstates failed: ${lastWasmError()}`);
+      asFeeds = {
+        board_tiles: new ort.Tensor("int32", asBt.copy(), [K, BOARD_SQUARES]),
+        board_is_blank: new ort.Tensor("int32", asBb.copy(), [K, BOARD_SQUARES]),
+        cross_sets: new ort.Tensor("int32", asCs.copy(), [K, BOARD_SQUARES, 2]),
+        cross_scores: new ort.Tensor("int32", asCsc.copy(), [K, BOARD_SQUARES, 2]),
+        anchors: new ort.Tensor("int32", asAnc.copy(), [K, BOARD_SQUARES, 2]),
+        newly_placed: new ort.Tensor("int32", asNp.copy(), [K, BOARD_SQUARES]),
+        leave_counts: new ort.Tensor("int32", asLv.copy(), [K, ALPHABET_SIZE]),
+        unseen_counts: new ort.Tensor("int32", asUn.copy(), [K, ALPHABET_SIZE]),
+        pre_scalars: new ort.Tensor("int32", asSc.copy(), [K, 6]),
+        move_type: new ort.Tensor("int32", asMt.copy(), [K]),
+        move_score: new ort.Tensor("int32", asMs.copy(), [K]),
+        tiles_played: new ort.Tensor("int32", asTp.copy(), [K]),
+        is_bingo: new ort.Tensor("int32", asBg.copy(), [K]),
+      };
+    } finally {
+      pSlots.free(); pMoves.free(); asBt.free(); asBb.free(); asCs.free(); asCsc.free();
+      asAnc.free(); asNp.free(); asLv.free(); asUn.free(); asSc.free(); asMt.free();
+      asMs.free(); asTp.free(); asBg.free();
+    }
+
+    const out = await asSession.run(asFeeds);
+    const wdl = out.wdl_probs.data as Float32Array;
+    const sp = out.spread_pred.data as Float32Array;
+    for (let j = 0; j < K; j++) {
+      wpOut[start + j] = wdl[j * 3 + 2] + 0.5 * wdl[j * 3 + 1];
+      spOut[start + j] = sp[j];
+    }
+  }
+  return { wp: wpOut, spread: spOut };
+}
+
+function solvePoolSlotEndgame(
+  slotIdx: number,
+  softSec: number,
+  hardSec: number,
+  firstWin = 1
+): { bestIdx: number; spreadDelta: number; depth: number; isExact: boolean } | null {
+  if (!M) return null;
+  const pBi = allocI32(1);
+  const pSp = allocI32(1);
+  const pDp = allocI32(1);
+  const pEx = allocI32(1);
+  try {
+    const rc = M._zb_search_solve_endgame_slot(
+      slotIdx, 0, softSec, hardSec, firstWin,
+      pBi.ptr, pSp.ptr, pDp.ptr, pEx.ptr
+    );
+    if (rc !== 1) return null;
+    const bestIdx = pBi.copy()[0];
+    if (bestIdx < 0) return null;
+    return {
+      bestIdx,
+      spreadDelta: pSp.copy()[0],
+      depth: pDp.copy()[0],
+      isExact: pEx.copy()[0] === 1,
+    };
+  } finally {
+    pBi.free(); pSp.free(); pDp.free(); pEx.free();
+  }
+}
+
+async function rolloutLateChunkToTerminal(params: {
+  nUsed: number;
+  rootMover: number;
+  initialGameOver: Int32Array;
+  initialS0: Int32Array;
+  initialS1: Int32Array;
+  initialTotalMoves: number;
+  maxPlies: number;
+  egSoftSec: number;
+  egHardSec: number;
+  rolloutAsK: number;
+  searchToken: number;
+}): Promise<Float64Array> {
+  const {
+    nUsed,
+    rootMover,
+    initialGameOver,
+    initialS0,
+    initialS1,
+    initialTotalMoves,
+    maxPlies,
+    egSoftSec,
+    egHardSec,
+    rolloutAsK,
+    searchToken,
+  } = params;
+  if (!M || !manifest) throw new Error("Engine not initialized");
+
+  const wpChunk = new Float64Array(nUsed);
+  const liveMask = new Uint8Array(nUsed);
+  const triedEg = new Uint8Array(nUsed);
+
+  const recordTerm = (s: number, s0: number, s1: number) => {
+    const sp = rootMover === 0 ? s0 - s1 : s1 - s0;
+    wpChunk[s] = sp > 0 ? 1.0 : sp < 0 ? 0.0 : 0.5;
+  };
+
+  for (let s = 0; s < nUsed; s++) {
+    if (initialGameOver[s] === 1) {
+      recordTerm(s, initialS0[s], initialS1[s]);
+    } else {
+      liveMask[s] = 1;
+    }
+  }
+
+  let curTotalMoves = initialTotalMoves;
+  const satThresh = manifest.blowout_saturation_threshold ?? 0.94;
+
+  for (let ply = 0; ply < maxPlies; ply++) {
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    const liveSlots: number[] = [];
+    for (let s = 0; s < nUsed; s++) {
+      if (liveMask[s] === 1) liveSlots.push(s);
+    }
+    if (liveSlots.length === 0) break;
+
+    // Read lightweight bag/player/scores for live slots to trigger 1-shot bag==0 exact solves
+    const pSlots = allocI32(liveSlots.length);
+    const pSc6 = allocI32(liveSlots.length * 6);
+    const pPot = allocI32(liveSlots.length);
+    const pBag = allocI32(liveSlots.length);
+    let sc6Cur: Int32Array;
+    let potCur: Int32Array;
+    let bagCur: Int32Array;
+    try {
+      pSlots.set(liveSlots);
+      const rc = M._zb_search_read_obs(
+        liveSlots.length, pSlots.ptr, 0, 0, 0, 0, 0, 0, 0, pSc6.ptr, pPot.ptr, pBag.ptr
+      );
+      if (rc !== 0) throw new Error(`zb_search_read_obs failed: ${lastWasmError()}`);
+      sc6Cur = pSc6.copy();
+      potCur = pPot.copy();
+      bagCur = pBag.copy();
+    } finally {
+      pSlots.free(); pSc6.free(); pPot.free(); pBag.free();
+    }
+
+    const acts = new Int32Array(nUsed);
+    acts.fill(-1);
+    const needPolSlots: number[] = [];
+
+    for (let i = 0; i < liveSlots.length; i++) {
+      const s = liveSlots[i];
+      if (bagCur[i] === 0 && triedEg[s] === 0) {
+        triedEg[s] = 1;
+        const eg = solvePoolSlotEndgame(s, egSoftSec, egHardSec, 1);
+        if (eg && eg.isExact) {
+          const finMoverSp = sc6Cur[i * 6 + 0] - sc6Cur[i * 6 + 1] + eg.spreadDelta;
+          const rootSp = potCur[i] === rootMover ? finMoverSp : -finMoverSp;
+          wpChunk[s] = rootSp > 0 ? 1.0 : rootSp < 0 ? 0.0 : 0.5;
+          liveMask[s] = 0;
+          continue;
+        } else if (eg && eg.depth >= 2) {
+          acts[s] = eg.bestIdx;
+          continue;
+        }
+      }
+      needPolSlots.push(s);
+    }
+
+    if (needPolSlots.length > 0) {
+      const qRes = await runBatchedQOnPool(needPolSlots, curTotalMoves, rolloutAsK > 0 ? rolloutAsK : 1);
+      if (rolloutAsK > 0) {
+        const asSlots: number[] = [];
+        const asMoves: number[] = [];
+        const asStarts = new Int32Array(needPolSlots.length);
+        const asCounts = new Int32Array(needPolSlots.length);
+        for (let i = 0; i < needPolSlots.length; i++) {
+          const topMoves = qRes.topKLocalIdx[i];
+          asStarts[i] = asSlots.length;
+          asCounts[i] = topMoves.length;
+          for (let k = 0; k < topMoves.length; k++) {
+            asSlots.push(needPolSlots[i]);
+            asMoves.push(topMoves[k]);
+          }
+        }
+        const asRes = await runBatchedASOnPool(asSlots, asMoves);
+        for (let i = 0; i < needPolSlots.length; i++) {
+          const cnt = asCounts[i];
+          if (cnt <= 0) {
+            acts[needPolSlots[i]] = 0;
+            continue;
+          }
+          const st = asStarts[i];
+          let bestK = 0;
+          let bestRs = -Infinity;
+          for (let k = 0; k < cnt; k++) {
+            const rs = computeRankScore(asRes.wp[st + k], asRes.spread[st + k], satThresh);
+            if (rs > bestRs) {
+              bestRs = rs;
+              bestK = k;
+            }
+          }
+          acts[needPolSlots[i]] = asMoves[st + bestK];
+        }
+      } else {
+        for (let i = 0; i < needPolSlots.length; i++) {
+          acts[needPolSlots[i]] = qRes.bestLocalIdx[i];
+        }
+      }
+    }
+
+    const stepMask = new Int32Array(nUsed);
+    let anyStep = false;
+    for (let s = 0; s < nUsed; s++) {
+      if (liveMask[s] === 1) {
+        stepMask[s] = 1;
+        anyStep = true;
+      }
+    }
+    if (!anyStep) break;
+
+    const pMask = allocI32(nUsed);
+    const pMoves = allocI32(nUsed);
+    const pGo = allocI32(nUsed);
+    const pS0 = allocI32(nUsed);
+    const pS1 = allocI32(nUsed);
+    let goArr: Int32Array;
+    let s0Arr: Int32Array;
+    let s1Arr: Int32Array;
+    try {
+      pMask.set(stepMask);
+      pMoves.set(acts);
+      curTotalMoves = M._zb_search_step_batch(nUsed, pMask.ptr, pMoves.ptr, pGo.ptr, pS0.ptr, pS1.ptr);
+      if (curTotalMoves < 0) throw new Error(`zb_search_step_batch failed: ${lastWasmError()}`);
+      goArr = pGo.copy();
+      s0Arr = pS0.copy();
+      s1Arr = pS1.copy();
+    } finally {
+      pMask.free(); pMoves.free(); pGo.free(); pS0.free(); pS1.free();
+    }
+
+    for (let s = 0; s < nUsed; s++) {
+      if (liveMask[s] === 1 && goArr[s] === 1) {
+        recordTerm(s, s0Arr[s], s1Arr[s]);
+        liveMask[s] = 0;
+      }
+    }
+  }
+
+  // Remaining live slots get Q evaluation from rootMover perspective
+  const remSlots: number[] = [];
+  for (let s = 0; s < nUsed; s++) {
+    if (liveMask[s] === 1) remSlots.push(s);
+  }
+  if (remSlots.length > 0) {
+    const qRem = await runBatchedQOnPool(remSlots, curTotalMoves, 1);
+    for (let i = 0; i < remSlots.length; i++) {
+      const s = remSlots[i];
+      const sameSide = qRem.playerOnTurn[i] === rootMover;
+      wpChunk[s] = sameSide ? qRem.bestWp[i] : 1.0 - qRem.bestWp[i];
+    }
+  }
+
+  return wpChunk;
+}
+
+async function evalWorldsForCands(params: {
+  candMoveIndices: number[];
+  worldSeeds: { lo: Uint32Array; hi: Uint32Array };
+  rootMover: number;
+  bagSize: number;
+  useSpread: boolean;
+  isLate: boolean;
+  cfg: SearchPresetConfig;
+  allowLateAs: boolean;
+  oppLeaves?: Uint8Array | null; // [R * 27]
+  oppExch?: Uint8Array | null;   // [R * 27]
+  stageLabel: string;
+  progressOffset: number;
+  progressTotal: number;
+  tStart: number;
+  searchToken: number;
+}): Promise<{ worldVal: Float64Array; worldWp: Float64Array; worldSpread: Float64Array }> {
+  const {
+    candMoveIndices,
+    worldSeeds,
+    rootMover,
+    useSpread,
+    isLate,
+    cfg,
+    allowLateAs,
+    oppLeaves = null,
+    oppExch = null,
+    stageLabel,
+    progressOffset,
+    progressTotal,
+    tStart,
+    searchToken,
+  } = params;
+  if (!M) throw new Error("Engine not initialized");
+
+  const M_c = candMoveIndices.length;
+  const R = worldSeeds.lo.length;
+  const total = M_c * R;
+  const worldVal = new Float64Array(total);
+  const worldWp = new Float64Array(total);
+  const worldSpread = new Float64Array(total);
+
+  for (let start = 0; start < total; start += SEARCH_CHUNK_SLOTS) {
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    const end = Math.min(start + SEARCH_CHUNK_SLOTS, total);
+    const nUsed = end - start;
+
+    const mIds = new Int32Array(nUsed);
+    const wIds = new Int32Array(nUsed);
+    const candsChunk = new Int32Array(nUsed);
+    const sloChunk = new Uint32Array(nUsed);
+    const shiChunk = new Uint32Array(nUsed);
+    const lvChunk = oppLeaves ? new Uint8Array(nUsed * ALPHABET_SIZE) : null;
+    const exChunk = oppExch ? new Uint8Array(nUsed * ALPHABET_SIZE) : null;
+
+    for (let k = 0; k < nUsed; k++) {
+      const flat = start + k;
+      const w = Math.floor(flat / M_c);
+      const m = flat % M_c;
+      mIds[k] = m;
+      wIds[k] = w;
+      candsChunk[k] = candMoveIndices[m];
+      sloChunk[k] = worldSeeds.lo[w];
+      shiChunk[k] = worldSeeds.hi[w];
+      if (lvChunk && oppLeaves) {
+        lvChunk.set(oppLeaves.subarray(w * ALPHABET_SIZE, (w + 1) * ALPHABET_SIZE), k * ALPHABET_SIZE);
+      }
+      if (exChunk && oppExch) {
+        exChunk.set(oppExch.subarray(w * ALPHABET_SIZE, (w + 1) * ALPHABET_SIZE), k * ALPHABET_SIZE);
+      }
+    }
+
+    const pCand = allocI32(nUsed);
+    const pSlo = allocI32(nUsed);
+    const pShi = allocI32(nUsed);
+    const pGo = allocI32(nUsed);
+    const pS0 = allocI32(nUsed);
+    const pS1 = allocI32(nUsed);
+    const pLv = lvChunk ? allocU8(lvChunk.length) : null;
+    const pEx = exChunk ? allocU8(exChunk.length) : null;
+
+    let totMoves1: number;
+    let go1: Int32Array;
+    let s0_1: Int32Array;
+    let s1_1: Int32Array;
+    try {
+      pCand.set(candsChunk);
+      pSlo.set(sloChunk);
+      pShi.set(shiChunk);
+      if (pLv && lvChunk) pLv.set(lvChunk);
+      if (pEx && exChunk) pEx.set(exChunk);
+
+      totMoves1 = M._zb_search_fork_crn(
+        nUsed, pCand.ptr, pSlo.ptr, pShi.ptr,
+        pLv ? pLv.ptr : 0, pEx ? pEx.ptr : 0,
+        pGo.ptr, pS0.ptr, pS1.ptr
+      );
+      if (totMoves1 < 0) throw new Error(`zb_search_fork_crn failed: ${lastWasmError()}`);
+      go1 = pGo.copy();
+      s0_1 = pS0.copy();
+      s1_1 = pS1.copy();
+    } finally {
+      pCand.free(); pSlo.free(); pShi.free(); pGo.free(); pS0.free(); pS1.free();
+      pLv?.free(); pEx?.free();
+    }
+
+    if (isLate) {
+      const wpChunk = await rolloutLateChunkToTerminal({
+        nUsed,
+        rootMover,
+        initialGameOver: go1,
+        initialS0: s0_1,
+        initialS1: s1_1,
+        initialTotalMoves: totMoves1,
+        maxPlies: cfg.lateMaxPlies,
+        egSoftSec: cfg.lateEgSoftSec,
+        egHardSec: cfg.lateEgHardSec,
+        rolloutAsK: allowLateAs ? cfg.lateRolloutAsK : 0,
+        searchToken,
+      });
+      for (let k = 0; k < nUsed; k++) {
+        const idx = mIds[k] * R + wIds[k];
+        worldWp[idx] = wpChunk[k];
+        worldVal[idx] = wpChunk[k];
+      }
+    } else {
+      // Midgame as_ply2_k1 pure double-estimator:
+      // ply-1 opp plays Q best reply -> step -> ply-2 mover picks Q move -> AS evaluates single ply-2 afterstate!
+      const live1: number[] = [];
+      for (let s = 0; s < nUsed; s++) {
+        if (go1[s] === 1) {
+          const sp = rootMover === 0 ? s0_1[s] - s1_1[s] : s1_1[s] - s0_1[s];
+          const wp = sp > 0 ? 1.0 : sp < 0 ? 0.0 : 0.5;
+          const idx = mIds[s] * R + wIds[s];
+          worldWp[idx] = wp;
+          worldSpread[idx] = sp;
+          worldVal[idx] = useSpread ? sp / 100.0 : wp;
+        } else {
+          live1.push(s);
+        }
+      }
+
+      if (live1.length > 0) {
+        const qOpp = await runBatchedQOnPool(live1, totMoves1, 1);
+        const stepMask = new Int32Array(nUsed);
+        const stepMoves = new Int32Array(nUsed);
+        for (let i = 0; i < live1.length; i++) {
+          stepMask[live1[i]] = 1;
+          stepMoves[live1[i]] = qOpp.bestLocalIdx[i];
+        }
+
+        const pMask = allocI32(nUsed);
+        const pMoves = allocI32(nUsed);
+        const pGo2 = allocI32(nUsed);
+        const pS0_2 = allocI32(nUsed);
+        const pS1_2 = allocI32(nUsed);
+        let totMoves2: number;
+        let go2: Int32Array;
+        let s0_2: Int32Array;
+        let s1_2: Int32Array;
+        try {
+          pMask.set(stepMask);
+          pMoves.set(stepMoves);
+          totMoves2 = M._zb_search_step_batch(nUsed, pMask.ptr, pMoves.ptr, pGo2.ptr, pS0_2.ptr, pS1_2.ptr);
+          if (totMoves2 < 0) throw new Error(`zb_search_step_batch failed: ${lastWasmError()}`);
+          go2 = pGo2.copy();
+          s0_2 = pS0_2.copy();
+          s1_2 = pS1_2.copy();
+        } finally {
+          pMask.free(); pMoves.free(); pGo2.free(); pS0_2.free(); pS1_2.free();
+        }
+
+        const live2: number[] = [];
+        for (const s of live1) {
+          if (go2[s] === 1) {
+            const sp = rootMover === 0 ? s0_2[s] - s1_2[s] : s1_2[s] - s0_2[s];
+            const wp = sp > 0 ? 1.0 : sp < 0 ? 0.0 : 0.5;
+            const idx = mIds[s] * R + wIds[s];
+            worldWp[idx] = wp;
+            worldSpread[idx] = sp;
+            worldVal[idx] = useSpread ? sp / 100.0 : wp;
+          } else {
+            live2.push(s);
+          }
+        }
+
+        if (live2.length > 0) {
+          const qPly2 = await runBatchedQOnPool(live2, totMoves2, 1);
+          const ply2Moves = Array.from(qPly2.bestLocalIdx);
+          const asLeaf = await runBatchedASOnPool(live2, ply2Moves);
+          for (let i = 0; i < live2.length; i++) {
+            const s = live2[i];
+            const idx = mIds[s] * R + wIds[s];
+            const sameSide = qPly2.playerOnTurn[i] === rootMover;
+            const wp = sameSide ? asLeaf.wp[i] : 1.0 - asLeaf.wp[i];
+            const sp = sameSide ? asLeaf.spread[i] : -asLeaf.spread[i];
+            worldWp[idx] = wp;
+            worldSpread[idx] = sp;
+            worldVal[idx] = useSpread ? sp / 100.0 : wp;
+          }
+        }
+      }
+    }
+
+    postSearchProgress(stageLabel, progressOffset + end, progressTotal, tStart);
+  }
+
+  return { worldVal, worldWp, worldSpread };
+}
+
+async function solveBag1Exact(params: {
+  cands: CandidateMoveEval[];
+  unseenCounts: Int32Array;
+  rootMover: number;
+  particles: BeliefParticleSet | null;
+  cfg: SearchPresetConfig;
+  tStart: number;
+  searchToken: number;
+}): Promise<{ exactWp: Float64Array; numWorldsPerCand: number }> {
+  const { cands, unseenCounts, rootMover, particles, cfg, tStart, searchToken } = params;
+  if (!M) throw new Error("Engine not initialized");
+  const { tiles, probs } = computeBag1Dist(unseenCounts, particles);
+  const M_c = cands.length;
+  const U = tiles.length;
+  const exactWp = new Float64Array(M_c);
+  if (U === 0 || M_c === 0) return { exactWp, numWorldsPerCand: 0 };
+
+  const total = M_c * U;
+  for (let start = 0; start < total; start += SEARCH_CHUNK_SLOTS) {
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    const end = Math.min(start + SEARCH_CHUNK_SLOTS, total);
+    const nUsed = end - start;
+
+    const mIds = new Int32Array(nUsed);
+    const uIds = new Int32Array(nUsed);
+    const candArr = new Int32Array(nUsed);
+    const tileArr = new Uint8Array(nUsed);
+    for (let k = 0; k < nUsed; k++) {
+      const flat = start + k;
+      const u = Math.floor(flat / M_c);
+      const m = flat % M_c;
+      mIds[k] = m;
+      uIds[k] = u;
+      candArr[k] = cands[m].moveIdx;
+      tileArr[k] = tiles[u];
+    }
+
+    const pCand = allocI32(nUsed);
+    const pBT = allocU8(nUsed);
+    const pGo = allocI32(nUsed);
+    const pS0 = allocI32(nUsed);
+    const pS1 = allocI32(nUsed);
+    let totMoves: number;
+    let go: Int32Array;
+    let s0: Int32Array;
+    let s1: Int32Array;
+    try {
+      pCand.set(candArr);
+      pBT.set(tileArr);
+      totMoves = M._zb_search_fork_bag1(nUsed, pCand.ptr, pBT.ptr, pGo.ptr, pS0.ptr, pS1.ptr);
+      if (totMoves < 0) throw new Error(`zb_search_fork_bag1 failed: ${lastWasmError()}`);
+      go = pGo.copy();
+      s0 = pS0.copy();
+      s1 = pS1.copy();
+    } finally {
+      pCand.free(); pBT.free(); pGo.free(); pS0.free(); pS1.free();
+    }
+
+    const wpChunk = await rolloutLateChunkToTerminal({
+      nUsed,
+      rootMover,
+      initialGameOver: go,
+      initialS0: s0,
+      initialS1: s1,
+      initialTotalMoves: totMoves,
+      maxPlies: cfg.lateMaxPlies,
+      egSoftSec: cfg.bag1EgSoftSec,
+      egHardSec: cfg.bag1EgHardSec,
+      rolloutAsK: cfg.lateRolloutAsK,
+      searchToken,
+    });
+    for (let k = 0; k < nUsed; k++) {
+      exactWp[mIds[k]] += probs[uIds[k]] * wpChunk[k];
+    }
+    postSearchProgress(`Exact bag=1 (${M_c}×${U} worlds)`, end, total, tStart);
+  }
+  return { exactWp, numWorldsPerCand: U };
+}
+
+async function solveBag2Exact(params: {
+  cands: CandidateMoveEval[];
+  unseenCounts: Int32Array;
+  rootMover: number;
+  particles: BeliefParticleSet | null;
+  cfg: SearchPresetConfig;
+  tStart: number;
+  searchToken: number;
+}): Promise<{ exactWp: Float64Array; numPairsAvg: number }> {
+  const { cands, unseenCounts, rootMover, particles, cfg, tStart, searchToken } = params;
+  if (!M) throw new Error("Engine not initialized");
+  const dist = computeBag2Dist(unseenCounts, particles);
+  const M_c = cands.length;
+  const exactWp = new Float64Array(M_c);
+  if (M_c === 0 || dist.unordP.length === 0) return { exactWp, numPairsAvg: 0 };
+
+  const taskM: number[] = [];
+  const taskCand: number[] = [];
+  const taskT0: number[] = [];
+  const taskT1: number[] = [];
+  const taskW: number[] = [];
+  for (let m = 0; m < M_c; m++) {
+    const c = cands[m];
+    const isEmptyBag = c.moveType === 0 && c.tilesPlayed >= 2;
+    const t0Arr = isEmptyBag ? dist.unordT0 : dist.ordT0;
+    const t1Arr = isEmptyBag ? dist.unordT1 : dist.ordT1;
+    const pArr = isEmptyBag ? dist.unordP : dist.ordP;
+    for (let j = 0; j < pArr.length; j++) {
+      taskM.push(m);
+      taskCand.push(c.moveIdx);
+      taskT0.push(t0Arr[j]);
+      taskT1.push(t1Arr[j]);
+      taskW.push(pArr[j]);
+    }
+  }
+
+  const total = taskM.length;
+  for (let start = 0; start < total; start += SEARCH_CHUNK_SLOTS) {
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    const end = Math.min(start + SEARCH_CHUNK_SLOTS, total);
+    const nUsed = end - start;
+
+    const pCand = allocI32(nUsed);
+    const pT0 = allocU8(nUsed);
+    const pT1 = allocU8(nUsed);
+    const pGo = allocI32(nUsed);
+    const pS0 = allocI32(nUsed);
+    const pS1 = allocI32(nUsed);
+    let totMoves: number;
+    let go: Int32Array;
+    let s0: Int32Array;
+    let s1: Int32Array;
+    try {
+      pCand.set(taskCand.slice(start, end));
+      pT0.set(taskT0.slice(start, end));
+      pT1.set(taskT1.slice(start, end));
+      totMoves = M._zb_search_fork_bag2(nUsed, pCand.ptr, pT0.ptr, pT1.ptr, pGo.ptr, pS0.ptr, pS1.ptr);
+      if (totMoves < 0) throw new Error(`zb_search_fork_bag2 failed: ${lastWasmError()}`);
+      go = pGo.copy();
+      s0 = pS0.copy();
+      s1 = pS1.copy();
+    } finally {
+      pCand.free(); pT0.free(); pT1.free(); pGo.free(); pS0.free(); pS1.free();
+    }
+
+    const wpChunk = await rolloutLateChunkToTerminal({
+      nUsed,
+      rootMover,
+      initialGameOver: go,
+      initialS0: s0,
+      initialS1: s1,
+      initialTotalMoves: totMoves,
+      maxPlies: cfg.lateMaxPlies,
+      egSoftSec: cfg.bag2EgSoftSec,
+      egHardSec: cfg.bag2EgHardSec,
+      rolloutAsK: cfg.lateRolloutAsK,
+      searchToken,
+    });
+    for (let k = 0; k < nUsed; k++) {
+      exactWp[taskM[start + k]] += taskW[start + k] * wpChunk[k];
+    }
+    postSearchProgress(`Exact bag=2 (${M_c} cands · ${total} pairs)`, end, total, tStart);
+  }
+
+  return { exactWp, numPairsAvg: Math.round(total / Math.max(1, M_c)) };
+}
+
+async function runOnlineSearch(opts: {
+  tier: "fast" | "deep";
+  eventIndex: number | null;
+  forceIncludeMoveIdx: number | null;
+  skipEarlyGapExit: boolean;
+  searchToken: number;
+}): Promise<{ obs: GameObservation; eval: PositionEval; belief: RackBeliefResult | null }> {
+  if (!M || !manifest) throw new Error("Engine not initialized");
+  const tStart = performance.now();
+  const cfg = getSearchPreset(opts.tier);
+  const { searchToken } = opts;
+
+  if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+
+  // 1. Run Belief v2 + multiset backward-DP particle sampling BEFORE seeking root
+  postSearchProgress("Running Zeroberry-Belief v2…", 0, 1, tStart);
+  let beliefRes: { belief: RackBeliefResult; particles: BeliefParticleSet | null } | null = null;
+  try {
+    beliefRes = await computeBeliefWithParticles(opts.eventIndex, cfg.beliefSamples);
+  } catch (err) {
+    console.warn("Belief v2 failed during search; continuing with uniform worlds:", err);
+    beliefRes = null;
+  }
+  if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+
+  // Restore root position cleanly (computeBeliefWithParticles may have sought to prev GCG event)
+  if (opts.eventIndex != null) {
+    if (M._zb_gcg_seek(opts.eventIndex) !== 0) {
+      throw new Error(`Failed seeking to event ${opts.eventIndex}: ${lastWasmError()}`);
+    }
+  }
+  const rootRaw = readRawObs();
+  const rootObs = rootRaw.obs;
+  const bagSz = rootObs.bagSize;
+  const curLead = rootObs.myScore - rootObs.oppScore;
+  const rootMover = rootObs.playerOnTurn;
+
+  // Identify PEG parity force-include moves when 1 <= bag <= lateBagThresh
+  const pegExtras: number[] = [];
+  if (!rootObs.gameOver && bagSz >= 1 && bagSz <= cfg.lateBagThresh) {
+    const preMoves = genAndReadMoves();
+    const extraSet = new Set<number>();
+    let bestEmpty = -1, bestEmptySc = -1e9;
+    let bestStick1 = -1, bestStick1Sc = -1e9;
+    let bestStick2 = -1, bestStick2Sc = -1e9;
+    let bestOneTile = -1, bestOneTileSc = -1e9;
+    for (let i = 0; i < preMoves.n; i++) {
+      const mt = preMoves.moveType[i];
+      const tp = preMoves.tilesPlayed[i];
+      const sc = preMoves.score[i];
+      if (mt === 2) extraSet.add(i);
+      if (mt === 0) {
+        if (tp >= bagSz && sc > bestEmptySc) { bestEmptySc = sc; bestEmpty = i; }
+        if (bagSz >= 2 && tp === bagSz - 1 && sc > bestStick1Sc) { bestStick1Sc = sc; bestStick1 = i; }
+        if (bagSz >= 3 && tp === bagSz - 2 && sc > bestStick2Sc) { bestStick2Sc = sc; bestStick2 = i; }
+        if (bagSz >= 2 && tp === 1 && sc > bestOneTileSc) { bestOneTileSc = sc; bestOneTile = i; }
+      }
+    }
+    for (const idx of [bestEmpty, bestStick1, bestStick2, bestOneTile]) {
+      if (idx >= 0) extraSet.add(idx);
+    }
+    pegExtras.push(...extraSet);
+  }
+
+  // 2. Root Stage 1: Q -> AS-a with widened proposal K + exact bag==0 solve
+  postSearchProgress("Scoring root candidates (Q → AS-a)…", 0, 1, tStart);
+  const rootEval = await evaluateCurrentPosition({
+    forceIncludeMoveIdx: opts.forceIncludeMoveIdx,
+    forceIncludeIndices: pegExtras,
+    topKOverride: cfg.propK,
+    maxCandidatesReturn: 64,
+    egSoftSec: cfg.egSoftSec,
+    egHardSec: cfg.egHardSec,
+    egCloseFwMargin: cfg.egCloseFwMargin,
+  });
+  if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+
+  const belief = beliefRes?.belief ?? null;
+  const effParticles =
+    beliefRes?.particles && bagSz >= 1 && bagSz <= cfg.beliefMaxBag ? beliefRes.particles : null;
+  const usedBelief = effParticles != null;
+
+  const allCands = rootEval.candidates;
+  const asTop1 = allCands[0] ?? null;
+  const asTop1Str = asTop1?.moveStr ?? "";
+  const satThresh = manifest.blowout_saturation_threshold ?? 0.94;
+
+  const finalizeEval = (
+    sortedCands: CandidateMoveEval[],
+    summary: SearchSummary
+  ): { obs: GameObservation; eval: PositionEval; belief: RackBeliefResult | null } => {
+    const trimmed = sortedCands.slice(0, 8);
+    if (opts.forceIncludeMoveIdx != null) {
+      const played = sortedCands.find((c) => c.moveIdx === opts.forceIncludeMoveIdx);
+      if (played && !trimmed.some((c) => c.moveIdx === played.moveIdx)) {
+        trimmed.push(played);
+      }
+    }
+    // Keep original AS #1 visible if search flipped #1 so user can see the flip clearly!
+    if (summary.flippedFromAs && asTop1 && !trimmed.some((c) => c.moveIdx === asTop1.moveIdx)) {
+      trimmed.push(asTop1);
+    }
+    const bestMove = trimmed[0] ?? null;
+    const playedMove =
+      opts.forceIncludeMoveIdx != null
+        ? trimmed.find((c) => c.moveIdx === opts.forceIncludeMoveIdx) ?? rootEval.playedMove
+        : null;
+    return {
+      obs: rootObs,
+      eval: {
+        ...rootEval,
+        candidates: trimmed,
+        bestMove,
+        playedMove,
+        latencyMs: performance.now() - tStart,
+        rackBeliefProbs: belief?.holdProbs ?? null,
+        searchSummary: summary,
+      },
+      belief,
+    };
+  };
+
+  // Trivial / exact bag==0 endgame exit
+  if (allCands.length <= 1 || (bagSz === 0 && rootEval.exactSolve?.isExact)) {
+    const mode = bagSz === 0 && rootEval.exactSolve?.isExact ? "exact_bag0" : "early_exit";
+    if (allCands[0]) {
+      allCands[0].searchRank = 1;
+      allCands[0].searchUnit = mode === "exact_bag0" ? "exact" : "wp";
+    }
+    return finalizeEval(allCands, {
+      tier: opts.tier,
+      mode,
+      candidatesSearched: allCands.length,
+      worldsEvaluated: 0,
+      finalistWorlds: 0,
+      usedBelief: false,
+      usedSpreadMode: false,
+      flippedFromAs: false,
+      asTop1MoveStr: asTop1Str,
+      latencyMs: performance.now() - tStart,
+    });
+  }
+
+  const hybridThresh = manifest.search_config?.hybrid_bag_threshold ?? 21;
+  const useSpread = bagSz > hybridThresh;
+  const isLate = !useSpread && bagSz >= 0 && bagSz <= cfg.lateBagThresh;
+
+  // Order Stage-1 candidates by spread (bag > 21) or WP+blowout rankScore (bag <= 21)
+  const stage1Cands = [...allCands];
+  if (useSpread) {
+    stage1Cands.sort((a, b) => b.modelSpread - a.modelSpread);
+  } else {
+    stage1Cands.sort((a, b) => b.rankScore - a.rankScore);
+  }
+  const cValAll = stage1Cands.map((c) => (useSpread ? c.modelSpread / 100.0 : c.modelWp));
+
+  // 3a. Exact pure-rules bag==1 hypergeometric / Belief-marginalized enumeration
+  if (
+    bagSz === 1 &&
+    stage1Cands[0].modelWp < cfg.decidedWpThresh &&
+    stage1Cands[0].modelWp > 1 - cfg.decidedWpThresh
+  ) {
+    const keep = stage1Cands.slice(0, Math.min(cfg.exactBag1M, stage1Cands.length));
+    for (const fi of [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])]) {
+      const found = stage1Cands.find((c) => c.moveIdx === fi);
+      if (found && !keep.some((x) => x.moveIdx === found.moveIdx)) keep.push(found);
+    }
+    const { exactWp, numWorldsPerCand } = await solveBag1Exact({
+      cands: keep,
+      unseenCounts: rootRaw.unseenCounts,
+      rootMover,
+      particles: effParticles,
+      cfg,
+      tStart,
+      searchToken,
+    });
+    const ranked = keep.map((c, i) => ({
+      ...c,
+      wp: exactWp[i],
+      searchWorlds: numWorldsPerCand,
+      searchSe: 0,
+      searchUnit: "exact" as const,
+    }));
+    ranked.sort((a, b) => {
+      if (Math.abs(b.wp - a.wp) > 1e-9) return b.wp - a.wp;
+      if (Math.abs(b.modelWp - a.modelWp) > 1e-9) return b.modelWp - a.modelWp;
+      return b.modelSpread - a.modelSpread;
+    });
+    ranked.forEach((c, idx) => { c.searchRank = idx + 1; });
+    return finalizeEval(ranked, {
+      tier: opts.tier,
+      mode: "exact_bag1",
+      candidatesSearched: keep.length,
+      worldsEvaluated: keep.length * numWorldsPerCand,
+      finalistWorlds: numWorldsPerCand,
+      usedBelief,
+      usedSpreadMode: false,
+      flippedFromAs: Boolean(asTop1 && ranked[0] && ranked[0].moveIdx !== asTop1.moveIdx),
+      asTop1MoveStr: asTop1Str,
+      latencyMs: performance.now() - tStart,
+    });
+  }
+
+  // 3b. Exact pure-rules bag==2 hypergeometric / Belief-marginalized enumeration
+  if (
+    bagSz === 2 &&
+    stage1Cands[0].modelWp < cfg.decidedWpThresh &&
+    stage1Cands[0].modelWp > 1 - cfg.decidedWpThresh
+  ) {
+    const keep = stage1Cands.slice(0, Math.min(cfg.exactBag2M, stage1Cands.length));
+    for (const fi of [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])]) {
+      const found = stage1Cands.find((c) => c.moveIdx === fi);
+      if (found && !keep.some((x) => x.moveIdx === found.moveIdx)) keep.push(found);
+    }
+    const { exactWp, numPairsAvg } = await solveBag2Exact({
+      cands: keep,
+      unseenCounts: rootRaw.unseenCounts,
+      rootMover,
+      particles: effParticles,
+      cfg,
+      tStart,
+      searchToken,
+    });
+    const ranked = keep.map((c, i) => ({
+      ...c,
+      wp: exactWp[i],
+      searchWorlds: numPairsAvg,
+      searchSe: 0,
+      searchUnit: "exact" as const,
+    }));
+    ranked.sort((a, b) => {
+      if (Math.abs(b.wp - a.wp) > 1e-9) return b.wp - a.wp;
+      if (Math.abs(b.modelWp - a.modelWp) > 1e-9) return b.modelWp - a.modelWp;
+      return b.modelSpread - a.modelSpread;
+    });
+    ranked.forEach((c, idx) => { c.searchRank = idx + 1; });
+    return finalizeEval(ranked, {
+      tier: opts.tier,
+      mode: "exact_bag2",
+      candidatesSearched: keep.length,
+      worldsEvaluated: keep.length * numPairsAvg,
+      finalistWorlds: numPairsAvg,
+      usedBelief,
+      usedSpreadMode: false,
+      flippedFromAs: Boolean(asTop1 && ranked[0] && ranked[0].moveIdx !== asTop1.moveIdx),
+      asTop1MoveStr: asTop1Str,
+      latencyMs: performance.now() - tStart,
+    });
+  }
+
+  // 4. Smart early exit (decided game, or clear Stage-1 winner in Play mode)
+  const isDecided =
+    stage1Cands[0].modelWp >= cfg.decidedWpThresh ||
+    stage1Cands[0].modelWp <= 1 - cfg.decidedWpThresh;
+  const clearGap = !isLate && !opts.skipEarlyGapExit && cValAll[0] - cValAll[1] >= cfg.earlyExitGap;
+  if (isDecided || clearGap) {
+    stage1Cands.forEach((c, idx) => {
+      c.searchRank = idx + 1;
+      c.searchUnit = useSpread ? "spread" : "wp";
+    });
+    return finalizeEval(stage1Cands, {
+      tier: opts.tier,
+      mode: "early_exit",
+      candidatesSearched: stage1Cands.length,
+      worldsEvaluated: 0,
+      finalistWorlds: 0,
+      usedBelief,
+      usedSpreadMode: useSpread,
+      flippedFromAs: false,
+      asTop1MoveStr: asTop1Str,
+      latencyMs: performance.now() - tStart,
+    });
+  }
+
+  // 5. Prune Stage-1 contenders (always keeping >= 2 + PEG extras + playedMove in Analyzer)
+  const effSearchM = isLate ? cfg.lateSearchM : cfg.searchM;
+  const effPruneGap = isLate ? 0.35 : cfg.pruneGap;
+  const keepIndices: number[] = [];
+  for (let i = 0; i < stage1Cands.length; i++) {
+    if (cValAll[0] - cValAll[i] <= effPruneGap) {
+      keepIndices.push(i);
+    }
+  }
+  while (keepIndices.length < Math.min(2, stage1Cands.length)) {
+    keepIndices.push(keepIndices.length);
+  }
+  // If user explicitly clicked Search and pruning left <= 2 contenders, keep at least 4 so table is informative
+  if (opts.skipEarlyGapExit && keepIndices.length < Math.min(4, stage1Cands.length)) {
+    for (let i = keepIndices.length; i < Math.min(4, stage1Cands.length); i++) {
+      keepIndices.push(i);
+    }
+  }
+  if (keepIndices.length > effSearchM) {
+    keepIndices.length = effSearchM;
+  }
+  const keepSet = new Set(keepIndices);
+  for (const fi of [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])]) {
+    const pos = stage1Cands.findIndex((c) => c.moveIdx === fi);
+    if (pos >= 0 && !keepSet.has(pos)) {
+      keepIndices.push(pos);
+      keepSet.add(pos);
+    }
+  }
+
+  const candsM = keepIndices.map((i) => stage1Cands[i]);
+  const priorValM = keepIndices.map((i) => cValAll[i]);
+  const M_c = candsM.length;
+
+  const tau = getCalibratedTau(
+    bagSz,
+    manifest.search_config?.calibrated_tau,
+    manifest.search_config?.prior_tau_wp ?? 0.045
+  );
+  const R1 = bagSz === 0 ? 1 : (isLate ? cfg.lateWorldsR1 : cfg.worldsR1);
+  const M2 = Math.min(isLate ? cfg.lateHalveM2 : cfg.halveM2, M_c);
+  const R2 = isLate ? cfg.lateWorldsR2 : cfg.worldsR2;
+  const runStage2 = bagSz > 0 && M2 >= 2 && R2 > 0;
+  const totalWorldEvals = M_c * R1 + (runStage2 ? M2 * R2 : 0);
+
+  const baseSeed =
+    ((rootObs.turnNumber + 1) * 2654435761 ^
+      (rootObs.score0 * 7919) ^
+      (rootObs.score1 * 104729) ^
+      (bagSz * 31337)) >>>
+    0;
+  const seedsR1 = generateWorldSeeds(baseSeed, R1);
+
+  // Without-replacement particle slices across Stage 1 and Stage 2
+  let particleCursor = 0;
+  const takeParticles = (nW: number): { lv: Uint8Array | null; ex: Uint8Array | null } => {
+    if (!effParticles || effParticles.numSamples <= 0) return { lv: null, ex: null };
+    const N = effParticles.numSamples;
+    const lv = new Uint8Array(nW * ALPHABET_SIZE);
+    const ex = effParticles.oppExchanged ? new Uint8Array(nW * ALPHABET_SIZE) : null;
+    for (let w = 0; w < nW; w++) {
+      const idx = (particleCursor + w) % N;
+      lv.set(effParticles.oppLeaves.subarray(idx * ALPHABET_SIZE, (idx + 1) * ALPHABET_SIZE), w * ALPHABET_SIZE);
+      if (ex && effParticles.oppExchanged) {
+        ex.set(effParticles.oppExchanged.subarray(idx * ALPHABET_SIZE, (idx + 1) * ALPHABET_SIZE), w * ALPHABET_SIZE);
+      }
+    }
+    particleCursor = (particleCursor + nW) % N;
+    return { lv, ex };
+  };
+
+  // Stage 1: wide CRN screen
+  const pR1 = takeParticles(R1);
+  const s1AllowLateAs = !isLate || M_c <= 8;
+  const res1 = await evalWorldsForCands({
+    candMoveIndices: candsM.map((c) => c.moveIdx),
+    worldSeeds: seedsR1,
+    rootMover,
+    bagSize: bagSz,
+    useSpread,
+    isLate,
+    cfg,
+    allowLateAs: s1AllowLateAs,
+    oppLeaves: pR1.lv,
+    oppExch: pR1.ex,
+    stageLabel: `Stage 1/${runStage2 ? 2 : 1} · ${M_c}×${R1} worlds`,
+    progressOffset: 0,
+    progressTotal: totalWorldEvals,
+    tStart,
+    searchToken,
+  });
+
+  const shrink1 = shrinkagePosteriorDeltas(
+    priorValM,
+    res1.worldVal,
+    M_c,
+    R1,
+    tau,
+    cfg.seFloor,
+    bagSz === 0
+  );
+
+  // Build per-candidate search estimates (will be refined by Stage 2 for finalists!)
+  const finalPostVal = new Float64Array(M_c);
+  const finalPairedSe = new Float64Array(M_c);
+  const finalWorlds = new Int32Array(M_c);
+  const finalWpEst = new Float64Array(M_c);
+  const finalSpEst = new Float64Array(M_c);
+
+  const anchorPriorVal = priorValM[0];
+  const shrinkWp1 = useSpread
+    ? shrinkagePosteriorDeltas(
+        candsM.map((c) => c.modelWp),
+        res1.worldWp,
+        M_c,
+        R1,
+        tau,
+        cfg.seFloor
+      )
+    : shrink1;
+
+  for (let i = 0; i < M_c; i++) {
+    finalPostVal[i] = anchorPriorVal + shrink1.postDeltas[i];
+    finalPairedSe[i] = shrink1.pairedSe[i];
+    finalWorlds[i] = R1;
+    if (useSpread) {
+      finalSpEst[i] = finalPostVal[i] * 100.0;
+      finalWpEst[i] = Math.max(0.001, Math.min(0.999, candsM[0].modelWp + shrinkWp1.postDeltas[i]));
+    } else {
+      finalWpEst[i] = Math.max(0.0, Math.min(1.0, finalPostVal[i]));
+      finalSpEst[i] = candsM[i].modelSpread;
+    }
+  }
+
+  let finalistWorlds = R1;
+  let actualWorldsEvaluated = M_c * R1;
+
+  // Stage 2: sequential halving on top M2 finalists
+  if (runStage2) {
+    const order1 = Array.from({ length: M_c }, (_, i) => i);
+    order1.sort((a, b) => shrink1.postDeltas[b] - shrink1.postDeltas[a]);
+    const subIdx = order1.slice(0, M2);
+    // Always retain incumbent AS #1 (index 0) and playedMove if present
+    if (!subIdx.includes(0)) subIdx[subIdx.length - 1] = 0;
+    if (opts.forceIncludeMoveIdx != null) {
+      const pIdx = candsM.findIndex((c) => c.moveIdx === opts.forceIncludeMoveIdx);
+      if (pIdx >= 0 && !subIdx.includes(pIdx) && subIdx.length < M_c) {
+        subIdx.push(pIdx);
+      }
+    }
+
+    const M2Eff = subIdx.length;
+    const seedsR2 = generateWorldSeeds((baseSeed ^ 0x4f505049) >>> 0, R2);
+    const pR2 = takeParticles(R2);
+    const res2 = await evalWorldsForCands({
+      candMoveIndices: subIdx.map((i) => candsM[i].moveIdx),
+      worldSeeds: seedsR2,
+      rootMover,
+      bagSize: bagSz,
+      useSpread,
+      isLate,
+      cfg,
+      allowLateAs: true,
+      oppLeaves: pR2.lv,
+      oppExch: pR2.ex,
+      stageLabel: `Stage 2/2 · ${M2Eff}×${R2} worlds`,
+      progressOffset: M_c * R1,
+      progressTotal: M_c * R1 + M2Eff * R2,
+      tStart,
+      searchToken,
+    });
+    actualWorldsEvaluated += M2Eff * R2;
+
+    // Pool Stage 1 + Stage 2 worlds (unless late game switched from Q->AS between Stage 1 & Stage 2)
+    const poolStages = !isLate || (cfg.lateRolloutAsK === 0 || s1AllowLateAs);
+    const RComb = poolStages ? R1 + R2 : R2;
+    finalistWorlds = RComb;
+
+    const valComb = new Float64Array(M2Eff * RComb);
+    const wpComb = new Float64Array(M2Eff * RComb);
+    for (let j = 0; j < M2Eff; j++) {
+      const origI = subIdx[j];
+      if (poolStages) {
+        valComb.set(res1.worldVal.subarray(origI * R1, (origI + 1) * R1), j * RComb);
+        valComb.set(res2.worldVal.subarray(j * R2, (j + 1) * R2), j * RComb + R1);
+        wpComb.set(res1.worldWp.subarray(origI * R1, (origI + 1) * R1), j * RComb);
+        wpComb.set(res2.worldWp.subarray(j * R2, (j + 1) * R2), j * RComb + R1);
+      } else {
+        valComb.set(res2.worldVal.subarray(j * R2, (j + 1) * R2), j * RComb);
+        wpComb.set(res2.worldWp.subarray(j * R2, (j + 1) * R2), j * RComb);
+      }
+    }
+
+    const priorSub = subIdx.map((i) => priorValM[i]);
+    const shrink2 = shrinkagePosteriorDeltas(priorSub, valComb, M2Eff, RComb, tau, cfg.seFloor);
+    const shrinkWp2 = useSpread
+      ? shrinkagePosteriorDeltas(
+          subIdx.map((i) => candsM[i].modelWp),
+          wpComb,
+          M2Eff,
+          RComb,
+          tau,
+          cfg.seFloor
+        )
+      : shrink2;
+
+    const pos0 = Math.max(0, subIdx.indexOf(0));
+    const anchorPost0 = shrink2.postDeltas[pos0];
+    const anchorWpPost0 = shrinkWp2.postDeltas[pos0];
+    for (let j = 0; j < M2Eff; j++) {
+      const origI = subIdx[j];
+      finalPostVal[origI] = anchorPriorVal + (shrink2.postDeltas[j] - anchorPost0);
+      finalPairedSe[origI] = shrink2.pairedSe[j];
+      finalWorlds[origI] = RComb;
+      if (useSpread) {
+        finalSpEst[origI] = finalPostVal[origI] * 100.0;
+        finalWpEst[origI] = Math.max(
+          0.001,
+          Math.min(0.999, candsM[0].modelWp + (shrinkWp2.postDeltas[j] - anchorWpPost0))
+        );
+      } else {
+        finalWpEst[origI] = Math.max(0.0, Math.min(1.0, finalPostVal[origI]));
+      }
+    }
+  }
+
+  // Merge search results back into candidate list & sort by finalist priority + posterior value
+  const searchedList = candsM.map((c, i) => {
+    const sp = useSpread ? finalSpEst[i] : c.modelSpread;
+    const wp = finalWpEst[i];
+    const deltaSpread = sp - (curLead + c.score);
+    return {
+      ...c,
+      wp,
+      spread: sp,
+      deltaSpread,
+      rankScore: useSpread ? sp : computeRankScore(wp, sp, satThresh),
+      searchWorlds: finalWorlds[i],
+      searchSe: useSpread ? finalPairedSe[i] * 100.0 : finalPairedSe[i],
+      searchUnit: (useSpread ? "spread" : "wp") as "spread" | "wp",
+      _postVal: finalPostVal[i],
+      _isFinalist: finalWorlds[i] >= finalistWorlds ? 1 : 0,
+    };
+  });
+
+  searchedList.sort((a, b) => {
+    if (b._isFinalist !== a._isFinalist) return b._isFinalist - a._isFinalist;
+    if (Math.abs(b._postVal - a._postVal) > 1e-12) return b._postVal - a._postVal;
+    return b.rankScore - a.rankScore;
+  });
+
+  const cleanRanked: CandidateMoveEval[] = searchedList.map((item, idx) => {
+    const { _postVal: _pv, _isFinalist: _if, ...cand } = item;
+    void _pv;
+    void _if;
+    return { ...cand, searchRank: idx + 1 };
+  });
+
+  return finalizeEval(cleanRanked, {
+    tier: opts.tier,
+    mode: isLate ? "late_peg" : "midgame_crn",
+    candidatesSearched: M_c,
+    worldsEvaluated: actualWorldsEvaluated,
+    finalistWorlds,
+    usedBelief,
+    usedSpreadMode: useSpread,
+    flippedFromAs: Boolean(asTop1 && cleanRanked[0] && cleanRanked[0].moveIdx !== asTop1.moveIdx),
+    asTop1MoveStr: asTop1Str,
+    latencyMs: performance.now() - tStart,
+  });
 }
 
 async function analyzeGcgGame(gcgText: string, analysisToken: number): Promise<GameAnalysisReport> {
@@ -1765,7 +3465,33 @@ async function handleRpc(
           self.postMessage({ id, ok: true, data: { obs: obsBefore, moveStr: null, score: 0 } });
           break;
         }
-        const evalBefore = await evaluateCurrentPosition();
+        const searchTier = (payload?.searchTier as SearchTier | undefined) ?? "off";
+        let evalBefore: PositionEval;
+        let belief: RackBeliefResult | null = null;
+        if (searchTier === "fast" || searchTier === "deep") {
+          const token = ++currentSearchToken;
+          try {
+            const res = await runOnlineSearch({
+              tier: searchTier,
+              eventIndex: null,
+              forceIncludeMoveIdx: null,
+              skipEarlyGapExit: false,
+              searchToken: token,
+            });
+            evalBefore = res.eval;
+            belief = res.belief;
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (msg === "Search cancelled") {
+              // Fall back immediately to single-pass move so Play mode never gets stuck on AI's turn
+              evalBefore = await evaluateCurrentPosition();
+            } else {
+              throw err;
+            }
+          }
+        } else {
+          evalBefore = await evaluateCurrentPosition();
+        }
         const best = evalBefore.bestMove;
         if (!best) throw new Error("No legal AI move available");
         const rc = M._zb_play_move_idx(best.moveIdx);
@@ -1784,8 +3510,31 @@ async function handleRpc(
             playedEval: best,
             moveStr: best.moveStr,
             score: best.score,
+            belief,
           },
         });
+        break;
+      }
+
+      case "searchPosition": {
+        const tier = ((payload?.tier as "fast" | "deep" | undefined) ?? "fast");
+        const eventIndex = (payload?.eventIndex as number | null | undefined) ?? null;
+        const forceIncludeMoveIdx = (payload?.forceIncludeMoveIdx as number | null | undefined) ?? null;
+        const token = ++currentSearchToken;
+        const res = await runOnlineSearch({
+          tier,
+          eventIndex,
+          forceIncludeMoveIdx,
+          skipEarlyGapExit: true,
+          searchToken: token,
+        });
+        self.postMessage({ id, ok: true, data: res });
+        break;
+      }
+
+      case "cancelSearch": {
+        currentSearchToken++;
+        self.postMessage({ id, ok: true, data: null });
         break;
       }
 
@@ -2110,6 +3859,11 @@ self.onmessage = (event: MessageEvent) => {
 
   if (cmd === "cancelAnalysis") {
     currentAnalysisToken++;
+    self.postMessage({ id, ok: true, data: null });
+    return;
+  }
+  if (cmd === "cancelSearch") {
+    currentSearchToken++;
     self.postMessage({ id, ok: true, data: null });
     return;
   }

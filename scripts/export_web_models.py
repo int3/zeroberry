@@ -92,7 +92,7 @@ def _transformer_block_forward(
 
 
 class ZeroberryQWebWrapper(nn.Module):
-    """ONNX-exportable wrapper around ZeroBerryQNet for single-board B=1, T dynamic moves."""
+    """ONNX-exportable wrapper around ZeroBerryQNet for dynamic B boards & T CSR moves."""
 
     def __init__(self, model: ZeroBerryQNet) -> None:
         super().__init__()
@@ -110,14 +110,15 @@ class ZeroberryQWebWrapper(nn.Module):
 
     def forward(
         self,
-        board_tiles: torch.Tensor,      # [1, 225] int32
-        board_is_blank: torch.Tensor,   # [1, 225] int32
-        cross_sets: torch.Tensor,       # [1, 225, 2] int32
-        cross_scores: torch.Tensor,     # [1, 225, 2] int32
-        anchors: torch.Tensor,          # [1, 225, 2] int32
-        my_rack: torch.Tensor,          # [1, 27] int32
-        unseen_counts: torch.Tensor,    # [1, 27] int32
-        scalars: torch.Tensor,          # [1, 6] int32
+        board_tiles: torch.Tensor,      # [B, 225] int32
+        board_is_blank: torch.Tensor,   # [B, 225] int32
+        cross_sets: torch.Tensor,       # [B, 225, 2] int32
+        cross_scores: torch.Tensor,     # [B, 225, 2] int32
+        anchors: torch.Tensor,          # [B, 225, 2] int32
+        my_rack: torch.Tensor,          # [B, 27] int32
+        unseen_counts: torch.Tensor,    # [B, 27] int32
+        scalars: torch.Tensor,          # [B, 6] int32
+        move_env_idx: torch.Tensor,     # [T] int32 in 0..B-1
         move_type: torch.Tensor,        # [T] int32
         row: torch.Tensor,              # [T] int32
         col: torch.Tensor,              # [T] int32
@@ -131,19 +132,20 @@ class ZeroberryQWebWrapper(nn.Module):
         is_bingo: torch.Tensor,         # [T] int32
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         m = self.model
-        bt = board_tiles.reshape(1, BOARD_SQUARES)
-        bb = board_is_blank.reshape(1, BOARD_SQUARES).to(torch.float32)
-        cs = cross_sets.reshape(1, BOARD_SQUARES, 2)
-        csc = cross_scores.reshape(1, BOARD_SQUARES, 2).to(torch.float32) / 30.0
-        anc = anchors.reshape(1, BOARD_SQUARES, 2).to(torch.float32)
-        rack_f = my_rack.reshape(1, ALPHABET_SIZE).to(torch.float32)
-        unseen_f = unseen_counts.reshape(1, ALPHABET_SIZE).to(torch.float32)
+        b = board_tiles.shape[0]
+        bt = board_tiles.reshape(b, BOARD_SQUARES)
+        bb = board_is_blank.reshape(b, BOARD_SQUARES).to(torch.float32)
+        cs = cross_sets.reshape(b, BOARD_SQUARES, 2)
+        csc = cross_scores.reshape(b, BOARD_SQUARES, 2).to(torch.float32) / 30.0
+        anc = anchors.reshape(b, BOARD_SQUARES, 2).to(torch.float32)
+        rack_f = my_rack.reshape(b, ALPHABET_SIZE).to(torch.float32)
+        unseen_f = unseen_counts.reshape(b, ALPHABET_SIZE).to(torch.float32)
         sc = scalars[:, :6].to(torch.float32)
 
-        # 1) CLS / global scalar token [1, 1, d]
+        # 1) CLS / global scalar token [B, 1, d]
         my_score = sc[:, 0]
         opp_score = sc[:, 1]
-        cur_lead = my_score - opp_score  # [1]
+        cur_lead = my_score - opp_score  # [B]
         bag_size = sc[:, 2]
         opp_rack_size = sc[:, 3]
         consec_zero = sc[:, 4]
@@ -164,13 +166,13 @@ class ZeroberryQWebWrapper(nn.Module):
                 turn_num / 30.0,
             ],
             dim=-1,
-        )  # [1, 10]
-        cls_tok = m.cls_base + m.scalar_proj(global_feats).unsqueeze(1)
+        )  # [B, 10]
+        cls_tok = m.cls_base.expand(b, -1, -1) + m.scalar_proj(global_feats).unsqueeze(1)
 
-        # 2) Board tokens [1, 225, d]
-        cs_bits = _unpack_cross_sets_int32(cs, self.pow2)  # [1, 225, 2, 27]
-        cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0  # [1, 225, 2]
-        cs_bits_flat = cs_bits.reshape(1, BOARD_SQUARES, 54)
+        # 2) Board tokens [B, 225, d]
+        cs_bits = _unpack_cross_sets_int32(cs, self.pow2)  # [B, 225, 2, 27]
+        cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0  # [B, 225, 2]
+        cs_bits_flat = cs_bits.reshape(b, BOARD_SQUARES, 54)
         occupied = (bt > 0).to(torch.float32)
         sq_feats = torch.cat(
             [
@@ -182,19 +184,19 @@ class ZeroberryQWebWrapper(nn.Module):
                 cs_pop,
             ],
             dim=-1,
-        )  # [1, 225, 62]
+        )  # [B, 225, 62]
         board_tok = (
             m.board_tile_emb(bt)
             + m.bonus_emb(m.bonus_types).unsqueeze(0)
             + m.row_emb(m.sq_rows).unsqueeze(0)
             + m.col_emb(m.sq_cols).unsqueeze(0)
-            + m.sq_pos_emb
+            + m.sq_pos_emb.expand(b, -1, -1)
             + m.sq_feat_proj(sq_feats)
         )
 
-        # 3) Tile-type tokens [1, 27, d]
-        init_c = m.tile_init_counts.unsqueeze(0)
-        t_score = m.tile_scores_norm.unsqueeze(0)
+        # 3) Tile-type tokens [B, 27, d]
+        init_c = m.tile_init_counts.unsqueeze(0).expand(b, -1)
+        t_score = m.tile_scores_norm.unsqueeze(0).expand(b, -1)
         tile_stats = torch.stack(
             [
                 rack_f / 7.0,
@@ -206,10 +208,10 @@ class ZeroberryQWebWrapper(nn.Module):
                 init_c / 12.0,
             ],
             dim=-1,
-        )  # [1, 27, 7]
-        tile_tok = m.tile_token_emb + m.tile_stat_proj(tile_stats)
+        )  # [B, 27, 7]
+        tile_tok = m.tile_token_emb.expand(b, -1, -1) + m.tile_stat_proj(tile_stats)
 
-        x = torch.cat([cls_tok, board_tok, tile_tok], dim=1)  # [1, 253, d]
+        x = torch.cat([cls_tok, board_tok, tile_tok], dim=1)  # [B, 253, d]
         n_layers = len(m.blocks)
         tile_to_board_attn = None
         for idx, blk in enumerate(m.blocks):
@@ -217,21 +219,21 @@ class ZeroberryQWebWrapper(nn.Module):
                 blk, x, return_tile_to_board_attn=(idx == n_layers - 1)
             )
             if t2b is not None:
-                tile_to_board_attn = t2b.squeeze(0)  # [27, 225]
+                tile_to_board_attn = t2b  # [B, 27, 225]
         x = m.trunk_ln(x)
 
-        sq_tok = x[:, 1 : 1 + BOARD_SQUARES, :]  # [1, 225, d]
-        cls_h = m.q_cls_fc1(x[:, 0, :])  # [1, d_q_hidden]
-        sq_q = m.sq_q_proj(sq_tok).squeeze(0)  # [225, d_sq_proj]
-        tile_ctx = m.tile_ctx_proj(x[:, 1 + BOARD_SQUARES :, :]).squeeze(0)  # [27, d_leave_ctx]
+        sq_tok = x[:, 1 : 1 + BOARD_SQUARES, :]  # [B, 225, d]
+        cls_h = m.q_cls_fc1(x[:, 0, :])  # [B, d_q_hidden]
+        sq_q = m.sq_q_proj(sq_tok)  # [B, 225, d_sq_proj]
+        tile_ctx = m.tile_ctx_proj(x[:, 1 + BOARD_SQUARES :, :])  # [B, 27, d_leave_ctx]
 
-        # Spatial aux probs [1, 225, 4]
+        # Spatial aux probs [B, 225, 4]
         if m.spatial_aux_head is not None:
             spatial_probs = torch.sigmoid(m.spatial_aux_head(sq_tok))
         else:
-            spatial_probs = torch.zeros((1, BOARD_SQUARES, 4), dtype=torch.float32, device=x.device)
+            spatial_probs = torch.zeros((b, BOARD_SQUARES, 4), dtype=torch.float32, device=x.device)
 
-        # --- Per-move Q(s, a) head for B=1, T moves ---
+        # --- Per-move Q(s, a) head for B envs, T CSR moves ---
         is_place = move_type == 0
         is_exch = move_type == 1
         is_pass = move_type == 2
@@ -240,11 +242,13 @@ class ZeroberryQWebWrapper(nn.Module):
         rr = (row.unsqueeze(1) + k * dir_.unsqueeze(1)).clamp(0, BOARD_DIM - 1)
         cc = (col.unsqueeze(1) + k * (1 - dir_).unsqueeze(1)).clamp(0, BOARD_DIM - 1)
         sq_idx = rr * BOARD_DIM + cc  # [T, 15] int32
+        flat_sq_idx = move_env_idx.unsqueeze(1) * BOARD_SQUARES + sq_idx  # [T, 15]
 
         valid = is_place.unsqueeze(1) & (tiles > 0)  # [T, 15]
         valid_f = valid.to(torch.float32).unsqueeze(-1)  # [T, 15, 1]
 
-        gathered = F.embedding(sq_idx, sq_q)  # [T, 15, d_sq_proj]
+        sq_q_flat = sq_q.reshape(b * BOARD_SQUARES, m.config.d_sq_proj)
+        gathered = F.embedding(flat_sq_idx, sq_q_flat)  # [T, 15, d_sq_proj]
         tile_h = m.placed_tile_emb(tiles)
         blank_h = m.placed_blank_emb(tile_is_blank)
         sq_comb = gathered + tile_h + blank_h
@@ -268,8 +272,8 @@ class ZeroberryQWebWrapper(nn.Module):
         perim_feats: list[torch.Tensor] = []
         if m.config.use_move_perimeter:
             assert m.sq_perim_proj is not None and m.perim_tile_emb is not None
-            sq_perim = m.sq_perim_proj(sq_tok).squeeze(0)  # [225, d_sq_proj]
-            board_empty = (bt.squeeze(0) == 0).to(torch.float32)  # [225]
+            sq_perim_flat = m.sq_perim_proj(sq_tok).reshape(b * BOARD_SQUARES, m.config.d_sq_proj)
+            board_empty_flat = (bt == 0).to(torch.float32).reshape(b * BOARD_SQUARES, 1)
             rr_raw = row.unsqueeze(1) + k * dir_.unsqueeze(1)
             cc_raw = col.unsqueeze(1) + k * (1 - dir_).unsqueeze(1)
             perp_r = (1 - dir_).unsqueeze(1)
@@ -287,12 +291,13 @@ class ZeroberryQWebWrapper(nn.Module):
             idx_fc = r_fc.clamp(0, BOARD_DIM - 1) * BOARD_DIM + c_fc.clamp(0, BOARD_DIM - 1)
             idx_bc = r_bc.clamp(0, BOARD_DIM - 1) * BOARD_DIM + c_bc.clamp(0, BOARD_DIM - 1)
             p_idx = torch.cat([idx_a, idx_b, idx_fc.unsqueeze(1), idx_bc.unsqueeze(1)], dim=1)
+            flat_p_idx = move_env_idx.unsqueeze(1) * BOARD_SQUARES + p_idx
             p_in = torch.cat([in_a, in_b, in_fc.unsqueeze(1), in_bc.unsqueeze(1)], dim=1)
-            p_empty = F.embedding(p_idx, board_empty.unsqueeze(-1)).squeeze(-1) > 0.5
+            p_empty = F.embedding(flat_p_idx, board_empty_flat).squeeze(-1) > 0.5
             p_valid = p_in & p_empty
             zeros_cap = torch.zeros((move_type.shape[0], 2), dtype=torch.int32, device=x.device)
             p_tiles = torch.cat([tiles, tiles, zeros_cap], dim=1)
-            p_comb = F.embedding(p_idx, sq_perim) + m.perim_tile_emb(p_tiles)
+            p_comb = F.embedding(flat_p_idx, sq_perim_flat) + m.perim_tile_emb(p_tiles)
             p_valid_f = p_valid.to(torch.float32).unsqueeze(-1)
             p_mean = (p_comb * p_valid_f).sum(dim=1) / p_valid_f.sum(dim=1).clamp(min=1.0)
             p_has_any = (p_valid_f.sum(dim=1) > 0.5).to(torch.float32)
@@ -301,7 +306,9 @@ class ZeroberryQWebWrapper(nn.Module):
 
         leave_f = leave_counts.to(torch.float32) / 7.0
         leave_static = m.leave_static_proj(leave_f)
-        leave_ctx = torch.matmul(leave_f, tile_ctx)  # [T, d_leave_ctx]
+        tc_flat = tile_ctx.reshape(b, ALPHABET_SIZE * m.config.d_leave_ctx)
+        tc_per_move = F.embedding(move_env_idx, tc_flat).reshape(-1, ALPHABET_SIZE, m.config.d_leave_ctx)
+        leave_ctx = torch.bmm(leave_f.unsqueeze(1), tc_per_move).squeeze(1)
 
         blanks_used = (
             (tile_is_blank > 0)
@@ -328,13 +335,15 @@ class ZeroberryQWebWrapper(nn.Module):
             [sq_mean, sq_max, *perim_feats, leave_static, leave_ctx, move_scalars],
             dim=-1,
         )
-        h = F.gelu(m.q_ln1(cls_h + m.q_move_fc1(move_feat)))
+        cls_per_move = F.embedding(move_env_idx, cls_h)
+        h = F.gelu(m.q_ln1(cls_per_move + m.q_move_fc1(move_feat)))
         h = F.gelu(m.q_ln2(m.q_fc2(h)))
 
         wdl_logits = m.wdl_head(h)
         wdl_probs = F.softmax(wdl_logits, dim=-1)  # [T, 3]
         spread_raw_norm = m.spread_head(h).squeeze(-1)  # [T]
-        lead_after_pts = cur_lead + score_f  # [T]
+        cur_lead_per_move = F.embedding(move_env_idx, cur_lead.unsqueeze(-1)).squeeze(-1)
+        lead_after_pts = cur_lead_per_move + score_f  # [T]
         if m.config.residual_spread:
             spread_pred = spread_raw_norm * 100.0 + lead_after_pts
             delta_spread = spread_raw_norm * 100.0
@@ -973,32 +982,43 @@ def compress_weights_fp16(model_proto: onnx.ModelProto, min_elems: int = 1024) -
     return model_proto
 
 
-def _make_sample_q_inputs(T: int = 12, seed: int = 123) -> dict[str, np.ndarray]:
+def _make_sample_q_inputs(T: int = 12, B: int = 1, seed: int = 123) -> dict[str, np.ndarray]:
     rng = np.random.default_rng(seed)
-    board_tiles = np.zeros((1, BOARD_SQUARES), dtype=np.int32)
-    board_is_blank = np.zeros((1, BOARD_SQUARES), dtype=np.int32)
-    # Place a few realistic words across center
-    for i, ch in enumerate([17, 21, 1, 18, 20, 26]):  # QUARTZ
-        board_tiles[0, 7 * 15 + 5 + i] = ch
-    board_is_blank[0, 7 * 15 + 10] = 1  # blank Z
-    cross_sets = rng.integers(0, (1 << 27), size=(1, BOARD_SQUARES, 2), dtype=np.int32)
-    cross_sets[0, board_tiles[0] > 0, :] = 0
-    cross_scores = rng.integers(0, 25, size=(1, BOARD_SQUARES, 2), dtype=np.int32)
-    cross_scores[0, board_tiles[0] > 0, :] = 0
-    anchors = rng.integers(0, 2, size=(1, BOARD_SQUARES, 2), dtype=np.int32)
-    my_rack = np.zeros((1, ALPHABET_SIZE), dtype=np.int32)
-    my_rack[0, 0] = 1  # blank
-    my_rack[0, 1] = 1  # A
-    my_rack[0, 5] = 2  # E E
-    my_rack[0, 18] = 1  # R
-    my_rack[0, 19] = 1  # S
-    my_rack[0, 20] = 1  # T
-    unseen = np.array(
-        [[1, 7, 2, 2, 4, 10, 2, 3, 2, 9, 1, 1, 4, 2, 6, 8, 2, 0, 4, 5, 4, 3, 2, 2, 1, 2, 0]],
-        dtype=np.int32,
+    board_tiles = np.zeros((B, BOARD_SQUARES), dtype=np.int32)
+    board_is_blank = np.zeros((B, BOARD_SQUARES), dtype=np.int32)
+    # Place realistic words across center (varied per env when B > 1)
+    for b_i in range(B):
+        for i, ch in enumerate([17, 21, 1, 18, 20, 26]):  # QUARTZ
+            board_tiles[b_i, 7 * 15 + 5 + i] = ch
+        board_is_blank[b_i, 7 * 15 + 10] = 1  # blank Z
+        if b_i > 0:
+            board_tiles[b_i, (8 + (b_i % 3)) * 15 + 7] = int(rng.integers(1, 27))
+    cross_sets = rng.integers(0, (1 << 27), size=(B, BOARD_SQUARES, 2), dtype=np.int32)
+    cross_sets[board_tiles > 0] = 0
+    cross_scores = rng.integers(0, 25, size=(B, BOARD_SQUARES, 2), dtype=np.int32)
+    cross_scores[board_tiles > 0] = 0
+    anchors = rng.integers(0, 2, size=(B, BOARD_SQUARES, 2), dtype=np.int32)
+    my_rack = np.zeros((B, ALPHABET_SIZE), dtype=np.int32)
+    for b_i in range(B):
+        my_rack[b_i, 0] = 1  # blank
+        my_rack[b_i, 1] = 1  # A
+        my_rack[b_i, 5] = 2  # E E
+        my_rack[b_i, 18] = 1  # R
+        my_rack[b_i, 19] = 1  # S
+        my_rack[b_i, 20] = 1  # T
+    unseen = np.tile(
+        np.array(
+            [[1, 7, 2, 2, 4, 10, 2, 3, 2, 9, 1, 1, 4, 2, 6, 8, 2, 0, 4, 5, 4, 3, 2, 2, 1, 2, 0]],
+            dtype=np.int32,
+        ),
+        (B, 1),
     )
-    scalars = np.array([[142, 128, 62, 7, 0, 11]], dtype=np.int32)
+    scalars = np.tile(np.array([[142, 128, 62, 7, 0, 11]], dtype=np.int32), (B, 1))
+    for b_i in range(B):
+        scalars[b_i, 0] += b_i * 7
+        scalars[b_i, 1] -= b_i * 3
 
+    move_env_idx = (np.arange(T, dtype=np.int32) % B).astype(np.int32)
     move_type = np.zeros((T,), dtype=np.int32)
     row = rng.integers(0, 11, size=(T,), dtype=np.int32)
     col = rng.integers(0, 11, size=(T,), dtype=np.int32)
@@ -1012,11 +1032,12 @@ def _make_sample_q_inputs(T: int = 12, seed: int = 123) -> dict[str, np.ndarray]
     is_bingo = np.zeros((T,), dtype=np.int32)
 
     for i in range(T):
+        eb = int(move_env_idx[i])
         if T >= 3 and i == T - 1:
             # Pass move
             move_type[i] = 2
             row[i] = col[i] = dir_[i] = tiles_length[i] = tiles_played[i] = score[i] = 0
-            leave_counts[i] = my_rack[0]
+            leave_counts[i] = my_rack[eb]
         elif T >= 3 and i == T - 2:
             # Exchange including blank
             move_type[i] = 1
@@ -1025,7 +1046,7 @@ def _make_sample_q_inputs(T: int = 12, seed: int = 123) -> dict[str, np.ndarray]
             tiles_played[i] = 3
             tiles[i, :3] = [0, 1, 5]
             tile_is_blank[i, 0] = 1
-            leave_counts[i] = my_rack[0]
+            leave_counts[i] = my_rack[eb]
             leave_counts[i, 0] -= 1
             leave_counts[i, 1] -= 1
             leave_counts[i, 5] -= 1
@@ -1050,6 +1071,7 @@ def _make_sample_q_inputs(T: int = 12, seed: int = 123) -> dict[str, np.ndarray]
         "my_rack": my_rack,
         "unseen_counts": unseen,
         "scalars": scalars,
+        "move_env_idx": move_env_idx,
         "move_type": move_type,
         "row": row,
         "col": col,
@@ -1138,7 +1160,7 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
     model.eval()
 
     wrapper = ZeroberryQWebWrapper(model).eval()
-    sample = _make_sample_q_inputs(T=12, seed=101)
+    sample = _make_sample_q_inputs(T=12, B=2, seed=101)
     input_names = list(sample.keys())
     output_names = [
         "wdl_probs",
@@ -1151,6 +1173,15 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
     sample_tensors = tuple(torch.from_numpy(sample[k]) for k in input_names)
 
     dynamic_axes = {
+        "board_tiles": {0: "batch"},
+        "board_is_blank": {0: "batch"},
+        "cross_sets": {0: "batch"},
+        "cross_scores": {0: "batch"},
+        "anchors": {0: "batch"},
+        "my_rack": {0: "batch"},
+        "unseen_counts": {0: "batch"},
+        "scalars": {0: "batch"},
+        "move_env_idx": {0: "num_moves"},
         "move_type": {0: "num_moves"},
         "row": {0: "num_moves"},
         "col": {0: "num_moves"},
@@ -1166,6 +1197,8 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
         "spread_pred": {0: "num_moves"},
         "delta_spread": {0: "num_moves"},
         "opp_reply_score": {0: "num_moves"},
+        "spatial_probs": {0: "batch"},
+        "tile_to_board_attn": {0: "batch"},
     }
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1187,12 +1220,12 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
         proto = compress_weights_fp16(proto)
         onnx.save(proto, str(out_path))
 
-    # Verify parity against native ZeroBerryQNet (NOT just the wrapper!) across multiple T sizes
+    # Verify parity against native ZeroBerryQNet across both B=1 and multi-board B>1 CSR batches
     sess = ort.InferenceSession(str(out_path), providers=["CPUExecutionProvider"])
     max_diffs: dict[str, float] = {k: 0.0 for k in output_names}
 
-    for T, seed in [(1, 1), (12, 101), (37, 202), (185, 303)]:
-        inp = _make_sample_q_inputs(T=T, seed=seed)
+    for B, T, seed in [(1, 1, 1), (1, 12, 101), (1, 37, 202), (4, 64, 303), (8, 185, 404)]:
+        inp = _make_sample_q_inputs(T=T, B=B, seed=seed)
         t_inp = {k: torch.from_numpy(v) for k, v in inp.items()}
         with torch.inference_mode():
             # Native ZeroBerryQNet reference
@@ -1212,11 +1245,11 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
             tile_ctx = model.tile_ctx_proj(x_trunk[:, 1 + BOARD_SQUARES :, :])
             sq_perim = model.sq_perim_proj(sq_tok) if model.sq_perim_proj is not None else None
             board_empty = (
-                (t_inp["board_tiles"].reshape(1, BOARD_SQUARES) == 0)
+                (t_inp["board_tiles"].reshape(B, BOARD_SQUARES) == 0)
                 if model.sq_perim_proj is not None
                 else None
             )
-            env_idx = torch.zeros((T,), dtype=torch.long)
+            env_idx = t_inp["move_env_idx"].long()
             cur_lead = t_inp["scalars"][:, 0].float() - t_inp["scalars"][:, 1].float()
             wdl_l, sp_norm, h32 = model._score_moves_chunk_with_h32(
                 cls_out=cls_h,
@@ -1240,7 +1273,7 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
             )
             ref_wdl = F.softmax(wdl_l, dim=-1).numpy()
             ref_sp = (sp_norm * 100.0).numpy()
-            ref_dsp = ref_sp - (cur_lead.item() + inp["score"].astype(np.float32))
+            ref_dsp = ref_sp - (cur_lead[env_idx].numpy() + inp["score"].astype(np.float32))
             ref_opp = (
                 (model.opp_reply_score_head(h32).squeeze(-1) * 50.0).numpy()
                 if model.opp_reply_score_head is not None
@@ -1249,7 +1282,7 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
             ref_spat = (
                 torch.sigmoid(model.spatial_aux_logits(x_trunk)).numpy()
                 if model.spatial_aux_head is not None
-                else np.zeros((1, BOARD_SQUARES, 4), dtype=np.float32)
+                else np.zeros((B, BOARD_SQUARES, 4), dtype=np.float32)
             )
             w_out = wrapper(*(t_inp[k] for k in input_names))
             ref_attn = w_out[5].numpy()
@@ -1865,6 +1898,21 @@ def main() -> None:
             "tile_attention": True,
             "playable_cs": bool(as_info["model_config"].get("use_playable_cs", False)),
             "rack_belief": has_belief,
+            "batched_q": True,
+        },
+        "search_config": {
+            "calibrated_tau": [
+                float(x)
+                for x in search_cfg.get(
+                    "search_calibrated_tau",
+                    weights_meta.get("tau_calibration", {}).get(
+                        "values", [0.0098, 0.0176, 0.0341, 0.0861]
+                    ),
+                )
+            ],
+            "hybrid_bag_threshold": int(search_cfg.get("hybrid_bag_threshold", 21)),
+            "late_bag_thresh": int(search_cfg.get("search_late_bag", 14)),
+            "prior_tau_wp": float(search_cfg.get("search_tau_wp", 0.045)),
         },
     }
     if belief_info is not None:

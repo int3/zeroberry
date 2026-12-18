@@ -418,6 +418,197 @@ if (fs.existsSync(GAMES_DIR)) {
       pOR.free(); pOU.free(); pOS.free(); pOff.free(); pMatch.free();
       console.log(`[PASS] Belief v2 27-tile counterfactual movegen verified (${numActive} active letters, ${totalCfMoves} CSR moves, ${numActive}/${numActive} matched)`);
     }
+
+    // 7. Test CRN search pool: fork_crn (uniform + Belief opp_leaves), step_batch, extract_afterstates, exact bag==1/2 + slot endgame solve
+    {
+      // 7a. Midgame uniform CRN + Belief opp_leaves + 2-ply step + afterstate extraction
+      assert.equal(M._zb_new_game(777, 0, 0), 0);
+      for (let p = 0; p < 6; p++) {
+        const mv = genAndCopyMoves();
+        assert.ok(mv.n > 0);
+        let bestIdx = 0;
+        for (let i = 1; i < mv.n; i++) {
+          if (mv.score[i] > mv.score[bestIdx]) bestIdx = i;
+        }
+        assert.equal(M._zb_play_move_idx(bestIdx), 0);
+      }
+      const rootObs = getObs();
+      const rootMv = genAndCopyMoves();
+      assert.ok(rootObs.scalars[2] > 20, `expected midgame bag > 20, got ${rootObs.scalars[2]}`);
+      assert.ok(rootMv.n >= 4);
+
+      const nSlots = 8; // 2 cands x 4 shared worlds
+      const pCand = allocI32(nSlots);
+      const pSlo = allocI32(nSlots);
+      const pShi = allocI32(nSlots);
+      const pGo = allocI32(nSlots);
+      const pS0 = allocI32(nSlots);
+      const pS1 = allocI32(nSlots);
+      for (let w = 0; w < 4; w++) {
+        for (let m = 0; m < 2; m++) {
+          const s = w * 2 + m;
+          pCand.view()[s] = m;
+          pSlo.view()[s] = 1000 + w;
+          pShi.view()[s] = 42;
+        }
+      }
+      const totMoves1 = M._zb_search_fork_crn(
+        nSlots, pCand.ptr, pSlo.ptr, pShi.ptr, 0, 0, pGo.ptr, pS0.ptr, pS1.ptr
+      );
+      assert.ok(totMoves1 > 0, `expected CSR moves after CRN fork, got ${totMoves1}`);
+
+      // Verify aligned CRN: cand 0 and cand 1 in same world w draw the SAME opponent rack!
+      const pSlotIds = allocI32(nSlots);
+      for (let s = 0; s < nSlots; s++) pSlotIds.view()[s] = s;
+      const pRack = allocI32(nSlots * 27);
+      const pPot = allocI32(nSlots);
+      const pBag = allocI32(nSlots);
+      assert.equal(
+        M._zb_search_read_obs(nSlots, pSlotIds.ptr, 0, 0, 0, 0, 0, pRack.ptr, 0, 0, pPot.ptr, pBag.ptr),
+        0
+      );
+      const racks1 = new Int32Array(pRack.view());
+      for (let w = 0; w < 4; w++) {
+        const rA = racks1.subarray((w * 2) * 27, (w * 2 + 1) * 27);
+        const rB = racks1.subarray((w * 2 + 1) * 27, (w * 2 + 2) * 27);
+        assert.deepEqual(Array.from(rA), Array.from(rB), `CRN world ${w} opp racks must match across candidates`);
+      }
+
+      // Copy moves, step all slots by local move 0, then extract afterstates for ply-2
+      const pEnv = allocI32(totMoves1);
+      const pLoc = allocI32(totMoves1);
+      assert.equal(M._zb_search_copy_moves(pEnv.ptr, pLoc.ptr, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), totMoves1);
+      assert.equal(pEnv.view()[0], 0);
+      assert.equal(pLoc.view()[0], 0);
+
+      const pAct = allocI32(nSlots);
+      const pMvIdx = allocI32(nSlots);
+      for (let s = 0; s < nSlots; s++) {
+        pAct.view()[s] = pGo.view()[s] === 0 ? 1 : 0;
+        pMvIdx.view()[s] = 0;
+      }
+      const totMoves2 = M._zb_search_step_batch(nSlots, pAct.ptr, pMvIdx.ptr, pGo.ptr, pS0.ptr, pS1.ptr);
+      assert.ok(totMoves2 > 0, `expected CSR moves after step_batch, got ${totMoves2}`);
+
+      // Extract afterstates for live slots
+      const liveSlots = [];
+      for (let s = 0; s < nSlots; s++) {
+        if (pGo.view()[s] === 0) liveSlots.push(s);
+      }
+      assert.ok(liveSlots.length > 0);
+      const kAs = liveSlots.length;
+      const pAsSlots = allocI32(kAs);
+      const pAsMoves = allocI32(kAs);
+      for (let i = 0; i < kAs; i++) {
+        pAsSlots.view()[i] = liveSlots[i];
+        pAsMoves.view()[i] = 0;
+      }
+      const asBt = allocI32(kAs * 225), asBb = allocI32(kAs * 225);
+      const asCs = allocI32(kAs * 450), asCsc = allocI32(kAs * 450), asAnc = allocI32(kAs * 450);
+      const asNp = allocI32(kAs * 225), asLv = allocI32(kAs * 27), asUn = allocI32(kAs * 27);
+      const asSc = allocI32(kAs * 6), asMt = allocI32(kAs), asMs = allocI32(kAs), asTp = allocI32(kAs), asBg = allocI32(kAs);
+      assert.equal(
+        M._zb_search_extract_afterstates(
+          kAs, pAsSlots.ptr, pAsMoves.ptr,
+          asBt.ptr, asBb.ptr, asCs.ptr, asCsc.ptr, asAnc.ptr,
+          asNp.ptr, asLv.ptr, asUn.ptr, asSc.ptr, asMt.ptr, asMs.ptr, asTp.ptr, asBg.ptr
+        ),
+        0
+      );
+
+      // 7b. Verify opp_leaves conditioning: force 2 specific unseen tiles into opp_rack
+      const pOppLvPtr = M._malloc(nSlots * 27);
+      M.HEAPU8.fill(0, pOppLvPtr, pOppLvPtr + nSlots * 27);
+      const forcedTiles = [];
+      for (let t = 1; t < 27 && forcedTiles.length < 2; t++) {
+        if (rootObs.unseen_counts[t] >= 1) forcedTiles.push(t);
+      }
+      for (let s = 0; s < nSlots; s++) {
+        for (const t of forcedTiles) M.HEAPU8[pOppLvPtr + s * 27 + t] = 1;
+      }
+      const totLvMoves = M._zb_search_fork_crn(
+        nSlots, pCand.ptr, pSlo.ptr, pShi.ptr, pOppLvPtr, 0, pGo.ptr, pS0.ptr, pS1.ptr
+      );
+      assert.ok(totLvMoves > 0);
+      assert.equal(
+        M._zb_search_read_obs(nSlots, pSlotIds.ptr, 0, 0, 0, 0, 0, pRack.ptr, 0, 0, pPot.ptr, pBag.ptr),
+        0
+      );
+      for (let s = 0; s < nSlots; s++) {
+        for (const t of forcedTiles) {
+          assert.ok(pRack.view()[s * 27 + t] >= 1, `slot ${s} opp rack must include forced kept tile ${t}`);
+        }
+      }
+      M._free(pOppLvPtr);
+
+      // 7c. Test exact bag==1 and bag==2 forks + slot endgame solve on a real game played down to bag<=2
+      let foundBag2 = false;
+      let foundBag1 = false;
+      for (let seed = 10; seed < 40 && (!foundBag1 || !foundBag2); seed++) {
+        assert.equal(M._zb_new_game(seed, 0, 0), 0);
+        for (let ply = 0; ply < 40; ply++) {
+          const obs = getObs();
+          if (obs.scalars[8] === 1) break;
+          const mv = genAndCopyMoves();
+          if (mv.n <= 0) break;
+          const bag = obs.scalars[2];
+          if (bag === 2 && !foundBag2) {
+            const uLetters = [];
+            for (let t = 0; t < 27; t++) {
+              for (let c = 0; c < obs.unseen_counts[t]; c++) uLetters.push(t);
+            }
+            assert.equal(uLetters.length, 9);
+            const pT0 = M._malloc(2);
+            const pT1 = M._malloc(2);
+            M.HEAPU8[pT0] = uLetters[0]; M.HEAPU8[pT1] = uLetters[1];
+            M.HEAPU8[pT0 + 1] = uLetters[2]; M.HEAPU8[pT1 + 1] = uLetters[3];
+            pCand.view()[0] = 0; pCand.view()[1] = 0;
+            const m2 = M._zb_search_fork_bag2(2, pCand.ptr, pT0, pT1, pGo.ptr, pS0.ptr, pS1.ptr);
+            assert.ok(m2 >= 0);
+            M._free(pT0); M._free(pT1);
+            foundBag2 = true;
+          }
+          if (bag === 1 && !foundBag1) {
+            let bagT = -1;
+            for (let t = 0; t < 27; t++) {
+              if (obs.unseen_counts[t] > 0) { bagT = t; break; }
+            }
+            // Pick a placement move so bag becomes 0
+            let placeIdx = 0;
+            for (let i = 0; i < mv.n; i++) {
+              if (mv.move_type[i] === 0 && mv.tiles_played[i] >= 1) { placeIdx = i; break; }
+            }
+            const pBT = M._malloc(1);
+            M.HEAPU8[pBT] = bagT;
+            pCand.view()[0] = placeIdx;
+            const m1 = M._zb_search_fork_bag1(1, pCand.ptr, pBT, pGo.ptr, pS0.ptr, pS1.ptr);
+            assert.ok(m1 >= 0);
+            M._free(pBT);
+            if (pGo.view()[0] === 0) {
+              const pBi = allocI32(1), pSp = allocI32(1), pDp = allocI32(1), pEx = allocI32(1);
+              const egRc = M._zb_search_solve_endgame_slot(0, 0, 0.03, 0.08, 1, pBi.ptr, pSp.ptr, pDp.ptr, pEx.ptr);
+              assert.ok(egRc >= 0, "zb_search_solve_endgame_slot should succeed");
+              pBi.free(); pSp.free(); pDp.free(); pEx.free();
+            }
+            foundBag1 = true;
+          }
+          let bestIdx = 0;
+          for (let i = 1; i < mv.n; i++) {
+            if (mv.score[i] > mv.score[bestIdx]) bestIdx = i;
+          }
+          assert.equal(M._zb_play_move_idx(bestIdx), 0);
+        }
+      }
+      assert.ok(foundBag1 && foundBag2, `expected to test both bag==1 (${foundBag1}) and bag==2 (${foundBag2})`);
+
+      pCand.free(); pSlo.free(); pShi.free(); pGo.free(); pS0.free(); pS1.free();
+      pSlotIds.free(); pRack.free(); pPot.free(); pBag.free();
+      pEnv.free(); pLoc.free(); pAct.free(); pMvIdx.free();
+      pAsSlots.free(); pAsMoves.free();
+      asBt.free(); asBb.free(); asCs.free(); asCsc.free(); asAnc.free();
+      asNp.free(); asLv.free(); asUn.free(); asSc.free(); asMt.free(); asMs.free(); asTp.free(); asBg.free();
+      console.log("[PASS] WASM CRN search pool, Belief opp_leaves fork, exact bag 1/2 & slot endgame solve verified");
+    }
   } else {
     console.log("[INFO] No .gcg files in web/app/src/data/games/ yet (will re-run after curating games)");
   }

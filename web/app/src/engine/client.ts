@@ -8,6 +8,8 @@ import type {
   HumanTilePlacement,
   PositionEval,
   RackBeliefResult,
+  SearchProgress,
+  SearchTier,
   WebManifest,
 } from "./types";
 
@@ -35,6 +37,7 @@ export class ZeroberryEngineClient {
   private onInitProgress?: (p: InitProgress) => void;
   private onAnalysisStart?: (meta: GcgMeta, totalPlies: number) => void;
   private onAnalysisProgress?: (p: AnalysisProgress) => void;
+  private onSearchProgress?: (p: SearchProgress) => void;
 
   constructor() {
     this.worker = new Worker(new URL("./worker.ts", import.meta.url), {
@@ -59,6 +62,15 @@ export class ZeroberryEngineClient {
           done: msg.done,
           total: msg.total,
           turn: msg.turn,
+        });
+        return;
+      }
+      if (msg.type === "search-progress") {
+        this.onSearchProgress?.({
+          stage: msg.stage,
+          done: msg.done,
+          total: msg.total,
+          elapsedMs: msg.elapsedMs,
         });
         return;
       }
@@ -113,15 +125,42 @@ export class ZeroberryEngineClient {
     return this.call("evalPosition", { maxCandidatesReturn });
   }
 
-  playAiMove(): Promise<{
+  playAiMove(opts?: {
+    searchTier?: SearchTier;
+    onProgress?: (p: SearchProgress) => void;
+  }): Promise<{
     obsBefore: GameObservation;
     obsAfter: GameObservation;
     evalBefore: PositionEval;
     playedEval: CandidateMoveEval;
     moveStr: string;
     score: number;
+    belief?: RackBeliefResult | null;
   }> {
-    return this.call("playAiMove");
+    this.onSearchProgress = opts?.onProgress;
+    return this.call("playAiMove", { searchTier: opts?.searchTier ?? "off" });
+  }
+
+  searchPosition(opts: {
+    tier: "fast" | "deep";
+    eventIndex?: number | null;
+    forceIncludeMoveIdx?: number | null;
+    onProgress?: (p: SearchProgress) => void;
+  }): Promise<{
+    obs: GameObservation;
+    eval: PositionEval;
+    belief: RackBeliefResult | null;
+  }> {
+    this.onSearchProgress = opts.onProgress;
+    return this.call("searchPosition", {
+      tier: opts.tier,
+      eventIndex: opts.eventIndex ?? null,
+      forceIncludeMoveIdx: opts.forceIncludeMoveIdx ?? null,
+    });
+  }
+
+  cancelSearch(): Promise<null> {
+    return this.call("cancelSearch");
   }
 
   playHumanPlacement(

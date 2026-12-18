@@ -653,3 +653,168 @@ export function computeBeliefMarginalsAndLeaves(params: {
     oppRackSize,
   };
 }
+
+export interface BeliefParticleSet {
+  numSamples: number;
+  /** Flat [numSamples * 27] sampled opponent kept leave counts */
+  oppLeaves: Uint8Array;
+  /** Optional flat [numSamples * 27] sampled opponent exchanged tile counts (when kExch > 0) */
+  oppExchanged: Uint8Array | null;
+}
+
+/**
+ * Draw `numSamples` uniform-weight (opp_leaves, opp_exchanged?) multiset particles
+ * from Zeroberry-Belief v2 using exact backward DP + defensive uniform hedge.
+ * Shuffled in unison so Stage 1 / Stage 2 walk disjoint without-replacement slices.
+ */
+export function sampleBeliefParticles(params: {
+  piLogits: ArrayLike<number>;
+  fKeep: ArrayLike<number>;
+  fExch?: ArrayLike<number> | null;
+  unseenCounts: ArrayLike<number>;
+  kKeep: number;
+  kExch: number;
+  numSamples: number;
+  defensiveEps?: number;
+  logitScale?: number;
+  seed?: number;
+}): BeliefParticleSet | null {
+  const {
+    piLogits,
+    fKeep,
+    fExch = null,
+    unseenCounts,
+    kKeep: rawKKeep,
+    kExch: rawKExch,
+    numSamples,
+    defensiveEps = 0.15,
+    logitScale = 1.0,
+    seed = 20261218,
+  } = params;
+
+  const N = Math.max(0, Math.floor(numSamples));
+  if (N === 0) return null;
+
+  const uClamped = new Int32Array(ALPHABET_SIZE);
+  let uTot = 0;
+  for (let t = 0; t < ALPHABET_SIZE; t++) {
+    const c = Math.max(0, Math.min(MAX_TILE_MULT, Math.round(unseenCounts[t] ?? 0)));
+    uClamped[t] = c;
+    uTot += c;
+  }
+  const kKeep = Math.max(0, Math.min(MAX_RACK_K, Math.min(rawKKeep, uTot)));
+  const kExch = Math.max(0, Math.min(MAX_RACK_K, Math.min(rawKExch, Math.max(0, uTot - kKeep))));
+  if (kKeep === 0 && kExch === 0) return null;
+
+  const nComp = piLogits.length;
+  let maxPi = -Infinity;
+  for (let m = 0; m < nComp; m++) {
+    if (piLogits[m] > maxPi) maxPi = piLogits[m];
+  }
+  const piProbs = new Float64Array(nComp);
+  let piSum = 0;
+  for (let m = 0; m < nComp; m++) {
+    const e = Math.exp(piLogits[m] - maxPi);
+    piProbs[m] = e;
+    piSum += e;
+  }
+  for (let m = 0; m < nComp; m++) {
+    piProbs[m] = piSum > 0 ? piProbs[m] / piSum : 1 / Math.max(1, nComp);
+  }
+  const piCdf = new Float64Array(nComp);
+  for (let m = 0; m < nComp; m++) {
+    piCdf[m] = (m > 0 ? piCdf[m - 1] : 0) + piProbs[m];
+  }
+  const eps = Math.max(0, Math.min(1, defensiveEps));
+  const nUnif = Math.round(eps * N);
+  const rng = mulberry32(seed >>> 0);
+
+  const pool = new Uint8Array(uTot);
+  let po = 0;
+  for (let t = 0; t < ALPHABET_SIZE; t++) {
+    for (let k = 0; k < uClamped[t]; k++) pool[po++] = t;
+  }
+
+  let wKeep: Float64Array | null = null;
+  let prefKeep: Float64Array | null = null;
+  if (kKeep > 0) {
+    wKeep = buildWPot(fKeep, nComp, uClamped, kKeep, logitScale);
+    prefKeep = forwardDp(wKeep, nComp, uClamped, kKeep);
+  }
+
+  const oppLeaves = new Uint8Array(N * ALPHABET_SIZE);
+  const oppExchanged = kExch > 0 && fExch ? new Uint8Array(N * ALPHABET_SIZE) : null;
+  const tmpLeaf = new Uint8Array(ALPHABET_SIZE);
+  const tmpExch = new Uint8Array(ALPHABET_SIZE);
+  const remU = new Int32Array(ALPHABET_SIZE);
+
+  for (let s = 0; s < N; s++) {
+    const isUnif = s < nUnif;
+    if (kKeep > 0) {
+      if (isUnif || !prefKeep || !wKeep) {
+        sampleOneUniform(pool, kKeep, rng, tmpLeaf);
+      } else {
+        const r = rng();
+        let mPick = nComp - 1;
+        for (let m = 0; m < nComp; m++) {
+          if (r <= piCdf[m]) {
+            mPick = m;
+            break;
+          }
+        }
+        sampleOneFromDp(mPick, prefKeep, wKeep, uClamped, kKeep, rng, tmpLeaf);
+      }
+      oppLeaves.set(tmpLeaf, s * ALPHABET_SIZE);
+    }
+
+    if (oppExchanged && fExch && kExch > 0) {
+      let remTot = 0;
+      for (let t = 0; t < ALPHABET_SIZE; t++) {
+        const rem = Math.max(0, uClamped[t] - (kKeep > 0 ? tmpLeaf[t] : 0));
+        remU[t] = rem;
+        remTot += rem;
+      }
+      if (isUnif || remTot < kExch) {
+        const remArr = new Uint8Array(remTot);
+        let ro = 0;
+        for (let t = 0; t < ALPHABET_SIZE; t++) {
+          for (let k = 0; k < remU[t]; k++) remArr[ro++] = t;
+        }
+        sampleOneUniform(remArr, Math.min(kExch, remTot), rng, tmpExch);
+      } else {
+        const wEx = buildWPot(fExch, nComp, remU, kExch, logitScale);
+        const prefEx = forwardDp(wEx, nComp, remU, kExch);
+        const r = rng();
+        let mPick = nComp - 1;
+        for (let m = 0; m < nComp; m++) {
+          if (r <= piCdf[m]) {
+            mPick = m;
+            break;
+          }
+        }
+        sampleOneFromDp(mPick, prefEx, wEx, remU, kExch, rng, tmpExch);
+      }
+      oppExchanged.set(tmpExch, s * ALPHABET_SIZE);
+    }
+  }
+
+  // Fisher-Yates shuffle particles in unison so Stage 1 & Stage 2 slices are i.i.d. without replacement
+  for (let i = N - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    if (j === i) continue;
+    const oi = i * ALPHABET_SIZE;
+    const oj = j * ALPHABET_SIZE;
+    for (let t = 0; t < ALPHABET_SIZE; t++) {
+      const tmp = oppLeaves[oi + t];
+      oppLeaves[oi + t] = oppLeaves[oj + t];
+      oppLeaves[oj + t] = tmp;
+      if (oppExchanged) {
+        const te = oppExchanged[oi + t];
+        oppExchanged[oi + t] = oppExchanged[oj + t];
+        oppExchanged[oj + t] = te;
+      }
+    }
+  }
+
+  return { numSamples: N, oppLeaves, oppExchanged };
+}
