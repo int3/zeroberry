@@ -33,30 +33,17 @@ All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`
 
 ---
 
-## Consumer Hardware Performance (Apple M4 Mac Mini, 16 GB)
+## Consumer Hardware Latency (Apple M4 Mac Mini, 16 GB)
 
-Uncontended single-stream (`1` game at a time) wall-clock latency measured on a base **`$599` Apple M4 Mac Mini** (10-core CPU, 10-core GPU, 16 GB unified memory; PyTorch 2.16 MPS, ONNX Runtime 1.32, `MacondoZig v1.0.2` ARM64; raw JSONs in `runs/m4-mini-bench/`, full profiling breakdown in [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)). Zeroberry times include movegen, observation building, inference/search, and `torch.mps.synchronize()`; Macondo times include movegen and evaluation (plus local loopback HTTP to ONNX Runtime for `macondo-tf`).
+Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16 GB unified memory), comparing Zeroberry `v1.0` (PyTorch MPS) against `macondo-tf` and `MacondoZig v1.0.2 bestbot-infer` on the same machine:
 
-| Engine & Mode | Backend / Threads | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS* |
-|---|---|---:|---:|---:|---:|---:|
-| **Zeroberry `v1.0` Single-Pass Primary** (`Q + AS-a + TTA`, `58.27%` vs HastyBot) | PyTorch MPS (FP16) | `48g` | **`76.1 ms`** | **`74.6 ms`** | `82.4 ms` | `0.64 GB` |
-| Zeroberry `v1.0` Single-Pass Primary (`Q + AS-a + TTA`) | PyTorch MPS (FP32) | `48g` | `98.8 ms` | `97.4 ms` | `109.2 ms` | `0.64 GB` |
-| Zeroberry `v1.0` Single-Pass Primary (`Q + AS-a + TTA`) | PyTorch CPU (FP32, 4t / 1t) | `20mv` / `48g` | `267.5 / 458.1 ms` | `271.8 / 457.5 ms` | `274.1 / 473.1 ms` | `2.08 GB` |
-| **Zeroberry `v1.0` Single-Pass Ensemble** (`Q + AS ens3 + TTA`, `51.69%` vs `macondo-tf`) | PyTorch MPS (FP16) | `48g` | **`220.6 ms`** | **`218.2 ms`** | `229.8 ms` | `0.71 GB` |
-| **`macondo-tf`** (`9.6M`, zero EG; 16/16 pairs identical vs CPU) | ONNX CoreML (`MLProgram`) | `48g` | `236.4 ms` | `265.0 ms` | `272.7 ms` | `0.17 GB`† |
-| `macondo-tf` (`9.6M`, zero EG) | ONNX CPU (multi-thread) | `32g` | `473.3 ms` | `539.0 ms` | `544.6 ms` | `0.17 GB`† |
-| **Zeroberry Fast Consumer Search** *(strength not validated)* | PyTorch MPS (FP16), `4` C threads | `8g` (`94mv`) | **`7.50 s`** | **`7.19 s`** | `16.34 s` | `3.20 GB` |
-| **Zeroberry `v1.0` Full Search + Belief** (`51.61%` vs `bestbot-infer`) | PyTorch MPS (FP16), `4` C threads | `4g` (`45mv`) | **`65.5 s`** | **`87.3 s`** | `104.3 s` | `3.35 GB` |
-| **`MacondoZig v1.0.2 bestbot-infer`** (`trunc=0`) | CPU, `1` thread | `8g` (`97mv`) | `10.67 s` | `9.68 s` | `20.25 s` | `0.58 GB` |
-| **`MacondoZig v1.0.2 bestbot-infer`** (`trunc=0`) | CPU, `4` threads | `24g` (`285mv`) | **`2.72 s`** | **`2.77 s`** | `4.91 s` | `0.93 GB` |
-| **`MacondoZig v1.0.2 bestbot-infer`** (`trunc=0`) | CPU, `8` threads | `24g` (`285mv`) | **`1.95 s`** | **`1.97 s`** | `3.51 s` | `1.35 GB` |
+| Zeroberry `v1.0` Mode | Latency (mean / p50) | Same-Machine Comparison (mean / p50) |
+|---|---:|---|
+| **Single-Pass Primary** (`Q + AS-a + TTA`, zero search) | **`76 ms / 75 ms`** | `268 ms / 272 ms` on 4-thread CPU *(no GPU)* |
+| **Single-Pass Ensemble** (`Q + AS ens3 + TTA`, beats `macondo-tf`) | **`221 ms / 218 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
+| **Full Search + Belief (`v1.0`)** *(beats `bestbot-infer`)* | **`65.5 s / 87.3 s`** | vs. `bestbot-infer`: `10.7 s / 9.7 s` *(1t)* · `2.7 s / 2.8 s` *(4t)* · `2.0 s / 2.0 s` *(8t)* |
 
-*\*Host CPU `ru_maxrss` only; MPS additionally uses `~2.3 GB` in private Metal buffers during search (`torch.mps.driver_allocated_memory()`). †`macondo-zig` RSS only; the local ONNX Runtime server adds ~0.2–0.3 GB. Tail `p95` values on 4–8 game search runs carry higher variance.*
-
-**Takeaways on consumer hardware:**
-- **Single-pass neural vs. neural:** On the same M4 Mac Mini, Zeroberry `v1.0` Single-Pass Ensemble (`51.69%` WR over `macondo-tf`) is **7% faster mean / 18% faster median** than `macondo-tf` even when `macondo-tf` uses Apple CoreML (`220.6 / 218.2 ms` vs `236.4 / 265.0 ms`), and `2.15×` faster mean / `2.47×` faster median than `macondo-tf` on CPU.
-- **Full search vs. `bestbot-infer`:** Full `v1.0` search is **96.4% GPU compute-bound** (`72.7%` `ZeroBerry-AS` + `23.8%` `ZeroBerry-Q`, an estimated ~200 TFLOPs across ~46k 10-layer Transformer evals per searched turn). On a base 10-core M4 GPU it takes `~65 s/move` vs. `2.7 s/move` for 4-thread `bestbot-infer` (and uncontended 1-thread `bestbot-infer` runs in `10.7 s/move` on M4 vs `40.9 s/move` under 192-worker contention on the H100 cluster). For interactive consumer play on base Apple Silicon, a single-AS **Fast Consumer Search** preset (`R1=64→R2=128`, exact flags in [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md), strength not validated) runs in **`~7.5 s/move`**. We intend to optimize full-search latency further in upcoming work (e.g., by distilling the `ZeroBerry-AS` 3-model ensemble + TTA back into a single fast model, alongside tighter pruning and smaller leaf networks).
-- **PyTorch MPS vs. MLX:** Profiling and microbenchmarking confirmed PyTorch 2.16 MPS with native FP16 weights + FP32 output heads (`as_batch_size=128`, `chunk_size=16384`) is `1.23×` faster than compiled MLX 0.32.5 FP16 on `ZeroBerry-AS`, so no separate MLX backend is needed.
+In single-pass neural play, Zeroberry runs at ~0.2 s/move — slightly faster than `macondo-tf` even when `macondo-tf` uses Apple CoreML. Full `v1.0` search is currently much slower than `bestbot-infer` on consumer hardware because it is GPU compute-bound (~96% of move time evaluating a 10-layer Transformer ensemble across thousands of lookahead leaves). We intend to optimize search latency substantially in future work — e.g., by distilling the 3-model ensemble and transpose TTA back into a single fast model, alongside smaller leaf evaluators and tighter pruning. See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full profiling breakdown, fast single-model search preview (`~7.5 s/move`), FP32/CPU/MLX comparisons, memory footprint, and exact commands.
 
 ---
 
@@ -133,7 +120,7 @@ First install the official `Macondo v1.0.2` release (`macondo` + `macondo-zig` +
   --gpus 0 --workers 16
 ```
 
-*(Adjust `--gpus` and `--workers` to match your machine; `--split test --pair-offset 20000 --pairs 4096` reproduces the pre-registered held-out `TEST` run. On Apple Silicon Macs, pass `--device mps --workers 1 --search-threads 4` — e.g., `--weights-dir artifacts/weights/v1.0/nwl23 --preset single-pass --macondo-bot macondo-tf --device mps --triton-provider coreml --workers 1 --pairs 24` — and use `--amp-dtype fp32` if exact FP32 parity is desired. Override any individual knob via CLI flags, e.g. `--no-compile`, `--no-belief`, `--search-r1 64`.)*
+*(Adjust `--gpus` and `--workers` to match your machine; `--split test --pair-offset 20000 --pairs 4096` reproduces the pre-registered held-out `TEST` run. On Apple Silicon Macs, pass `--device mps --workers 1 --search-threads 4` — see [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for Mac options. Override any individual knob via CLI flags, e.g. `--no-compile`, `--no-belief`, `--search-r1 64`.)*
 
 ---
 

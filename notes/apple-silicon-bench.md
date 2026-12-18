@@ -132,3 +132,29 @@ Because GPU forward is **96.4%** of full move time, we implemented exact `ZeroBe
 | `ZeroBerry-Q.encode` (`B=256`) | `143.36 ms` | `125.93 ms` | **`122.12 ms`** | `1.03×` *(tie)* |
 
 **Decision:** Skip MLX (`--backend mlx`). PyTorch 2.16 MPS with native FP16 weights and `as_batch_size=128` already outperforms compiled MLX FP16 by **1.23×** on the dominant `ZeroBerry-AS` workload and **2.1×** on `ZeroBerry-Q (B=1)`, keeping the codebase clean with zero duplicate inference code or extra dependency.
+
+---
+
+## 6. Apple Silicon Usage & Future Optimization Headroom
+
+### Running on Apple Silicon (`--device mps`)
+- **Single-pass vs. `macondo-tf` (CoreML):**
+  ```bash
+  .venv/bin/python scripts/eval_vs_macondo.py \
+    --weights-dir artifacts/weights/v1.0/nwl23 --preset single-pass \
+    --macondo-bot macondo-tf --device mps --triton-provider coreml \
+    --workers 1 --search-threads 4 --pairs 24
+  ```
+- **Full `v1.0` search vs. `bestbot-infer`:**
+  ```bash
+  .venv/bin/python scripts/eval_vs_macondo.py \
+    --weights-dir artifacts/weights/v1.0/nwl23 \
+    --macondo-bot bestbot-infer --macondo-threads 4 \
+    --device mps --workers 1 --search-threads 4 --pairs 2
+  ```
+- Pass `--amp-dtype fp32` to force full FP32 inference (`< 7e-6` parity vs CPU FP32) instead of the default native FP16 trunk + FP32 heads.
+
+### Why Full Search Is Compute-Bound & Next Optimization Levers
+Full `v1.0` search is **GPU compute-bound** (not memory-bandwidth- or dispatch-bound): `ZeroBerry-AS` at `bs=128` transfers ~2.0–2.3 GB (~19 ms at M4's 120 GB/s unified memory bandwidth) vs. 185 ms actual runtime (~2.8 TFLOPS sustained), with flat per-item latency from `bs=24` (`1.451 ms/item`) to `bs=128` (`1.445 ms/item`). Meaningful consumer-GPU speedups therefore require **reducing FLOPs per move**:
+1. **Distilling the 3-model `ZeroBerry-AS` ensemble + transpose TTA (`6×` multiplier)** back into a single fast student model (especially for inner lookahead leaves).
+2. **Smaller/shallower leaf evaluators** and/or tighter adaptive stopping / Stage-3 candidate pruning.

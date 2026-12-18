@@ -29,6 +29,7 @@ zeroberry/
 - `artifacts/` (gitignored): `checkpoints/`, `weights/`, `selfplay_data/`, `tmp/`. Put ephemeral agent scratch in `artifacts/tmp/`, never in git.
 - `SCRATCHPAD.md` (gitignored): lightweight message relay file where external agents (e.g., Jez's local MacBook agent) can leave messages or thoughts for you. Read it when Jez tells you to, and clear its contents once you're done acting on it.
 - **Git workflow:** Prefer rebasing (`git pull --rebase` / `git rebase`) over merge commits to keep history linear.
+- **Writing `README.md`:** Write `README.md` for human readers without prior context — optimize for "what will an outside reader take away?", not internal process, caveats, or implementation minutiae. Keep tables and prose tight and high-signal (matching the Headline Results section), avoid duplicating detailed breakdowns from `notes/`, and make sure `notes/` is self-contained with all deep methodology, ablations, memory/flag details, and future-work notes rather than leaving information only in `README.md`.
 
 ## Training & scaling workflow
 
