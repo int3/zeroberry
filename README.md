@@ -16,6 +16,8 @@ On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** decis
 - **Chronological progression (Rung 0 → Rung 7) & notes index:** [notes/README.md](notes/README.md)
 - **Future improvements roadmap (Rung 8+ audit):** [notes/future-improvements-audit.md](notes/future-improvements-audit.md)
 
+Note that the browser demo isn't running the full-strength bot yet; I'm working on speeding it up first.
+
 **Why "Zeroberry"?** It's a homage to the bots on [isc.ro](https://isc.ro/) -- several of them are named after berries (Waxberry, Inkberry, Dogberry etc).
 
 ---
