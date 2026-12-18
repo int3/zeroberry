@@ -5,7 +5,7 @@
 
 **A strictly zero-prior self-play crossword board-game AI.**
 
-Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, zero hand-crafted strategy features, and permutation-invariant move scoring verified by unit tests.
+Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, and zero hand-crafted strategy features.
 
 On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`bestbot-infer`** (uncapped `5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,486` truncations, `600s`/move ceiling).
 
