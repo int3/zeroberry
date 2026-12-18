@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Zeroberry — Zero-Prior Crossword AI & Game Analyzer</title>
+    <link rel="icon" type="image/svg+xml" href="./zeroberry-logo.svg" />
+    <script>
+      (function () {
+        try {
+          var h = location.hash || "";
+          var m = h.match(/(?:^|[#&])theme=(light|dark)(?:&|$)/);
+          var t = m ? m[1] : localStorage.getItem("zeroberry-theme");
+          if (t === "light") document.documentElement.classList.remove("dark");
+        } catch (_) {}
+      })();
+    </script>
+  </head>
+  <body class="antialiased selection:bg-[#0155bf]/20 dark:selection:bg-indigo-500/30">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

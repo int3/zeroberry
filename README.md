@@ -1,4 +1,7 @@
-# Zeroberry
+<h1>
+  <img src="web/public/zeroberry-logo.svg" alt="Zeroberry" width="42" align="absmiddle" />
+  Zeroberry
+</h1>
 
 **A strictly zero-prior self-play crossword board-game AI.**
 
@@ -6,6 +9,7 @@ Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scr
 
 On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** decisively beats both **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`MacondoZig v1.0.2 bestbot-infer`** with no binding wall-clock cap (`5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,486` inference truncations, `600s`/move ceiling).
 
+- **Interactive browser demo & game analyzer (100% client-side):** [int3.github.io/zeroberry](https://int3.github.io/zeroberry/)
 - **Pre-trained weights (`v1.0` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
 - **Full Rung 7 report & methodology:** [notes/rung7-report.md](notes/rung7-report.md)
 - **Apple Silicon (M4 Mac Mini) benchmark & profiling report:** [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)

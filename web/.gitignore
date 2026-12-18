@@ -1,0 +1,14 @@
+# Node / Vite
+app/node_modules/
+app/dist/
+app/.vite/
+app/*.tsbuildinfo
+
+# Compiled WASM & large model/lexicon assets (reproducible via Makefile & scripts/export_web_models.py)
+public/assets/*.onnx
+public/assets/*.onnx.data
+public/assets/*.kwg
+public/assets/*.wasm
+public/assets/*.mjs
+wasm/build/
+*.wasm

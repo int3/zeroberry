@@ -1,0 +1,113 @@
+name: Deploy Web Demo to GitHub Pages
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "web/**"
+      - "scripts/export_web_models.py"
+      - "scripts/download_weights.py"
+      - ".github/workflows/deploy-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "web/app/package-lock.json"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "6.0.12"
+
+      - name: Cache MAGPIE source & NWL23 lexicon
+        id: cache-magpie
+        uses: actions/cache@v4
+        with:
+          path: third_party/MAGPIE
+          key: magpie-b94dae9-nwl23-v1
+
+      - name: Fetch pinned MAGPIE & NWL23.kwg
+        if: steps.cache-magpie.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p third_party
+          git clone https://github.com/jvc56/MAGPIE.git third_party/MAGPIE
+          cd third_party/MAGPIE
+          git checkout --force b94dae9
+          ./download_data.sh
+
+      - name: Build single-threaded MAGPIE WASM engine
+        run: |
+          mkdir -p web/public/assets
+          cp third_party/MAGPIE/data/lexica/NWL23.kwg web/public/assets/NWL23.kwg
+          make -C web -j"$(nproc)"
+          node web/wasm/test_wasm.mjs
+
+      - name: Install Python ONNX export dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install numpy onnx onnxruntime huggingface_hub
+
+      - name: Cache Zeroberry v1.0 HF weights
+        id: cache-weights
+        uses: actions/cache@v4
+        with:
+          path: artifacts/weights/v1.0/nwl23
+          key: zeroberry-weights-v1.0-nwl23
+
+      - name: Download v1.0 weights & export Web ONNX models
+        run: |
+          if [ ! -f artifacts/weights/v1.0/nwl23/manifest.json ]; then
+            python scripts/download_weights.py --revision v1.0
+          fi
+          python scripts/export_web_models.py --weights-dir artifacts/weights/v1.0/nwl23
+
+      - name: Build web frontend
+        working-directory: web/app
+        run: |
+          npm ci
+          npm run build
+          touch dist/.nojekyll
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/app/dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
