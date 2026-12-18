@@ -7,7 +7,7 @@
 
 Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, zero hand-crafted strategy features, and permutation-invariant move scoring verified by unit tests.
 
-On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** decisively beats both **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`MacondoZig v1.0.2 bestbot-infer`** with no binding wall-clock cap (`5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,486` inference truncations, `600s`/move ceiling).
+On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** decisively beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`bestbot-infer`** (uncapped `5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,486` truncations, `600s`/move ceiling).
 
 - **Interactive browser demo & game analyzer (100% client-side):** [int3.github.io/zeroberry](https://int3.github.io/zeroberry/)
 - **Pre-trained weights (`v1.0` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
@@ -24,8 +24,8 @@ All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`
 
 | Zeroberry `v1.0` Mode | Opponent | Pairs (Games) | Win Rate | Spread |
 |---|---|---:|---:|---:|
-| **Full Search + Belief (`v1.0`)** | **`MacondoZig v1.0.2 bestbot-infer`** (`infer=200`, `0/68,486` truncs, `600s`/mv ceiling) | `4,096` (`8,192`) | **`51.61% ± 0.83%`** (`+3.78σ`, `p=0.00015`) | **`+1.65 ± 1.42`** (`+2.28σ`) |
-| **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`macondo-tf` (`9.6M`, zero EG)** | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) |
+| **Full Search + Belief (`v1.0`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, `0/68,486` truncs, `600s`/mv ceiling) | `4,096` (`8,192`) | **`51.61% ± 0.83%`** (`+3.78σ`, `p=0.00015`) | **`+1.65 ± 1.42`** (`+2.28σ`) |
+| **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`Macondo v1.0.2` `macondo-tf`** (`9.6M`, zero EG) | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) |
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **Classic `HastyBot`** (`KLV2`, no PAT/pegadjust) | `10,000` (`20,000`) | **`58.27% ± 0.55%`** | **`+13.48 ± 0.96`** |
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **`Greedy`** (max immediate score) | `10,000` (`20,000`) | **`73.37% ± 0.54%`** | **`+52.72 ± 1.02`** |
 
@@ -35,7 +35,7 @@ All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`
 
 ## Consumer Hardware Latency (Apple M4 Mac Mini, 16 GB)
 
-Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16 GB unified memory), comparing Zeroberry `v1.0` (PyTorch MPS) against `macondo-tf` and `MacondoZig v1.0.2 bestbot-infer` on the same machine:
+Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16 GB unified memory), comparing Zeroberry `v1.0` (PyTorch MPS) against `macondo-tf` and `bestbot-infer` from `Macondo v1.0.2` on the same machine:
 
 | Zeroberry `v1.0` Mode | Latency (mean / p50) | Same-Machine Comparison (mean / p50) |
 |---|---:|---|
