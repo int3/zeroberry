@@ -1,0 +1,75 @@
+{
+  "preregistered_utc": "2026-12-19T18:11:25.752359+00:00",
+  "run_id": "r8-test-z4a-vs-bestbot-infer",
+  "candidate_name": "R8-Champ-Z4a (Z4a_cv10L_R2_384_ro4L_k4_lk8 + Belief v2)",
+  "frozen_git_sha": "78c0c5d77fc838d58dec3d01cf1477f6a77fd3b8",
+  "checkpoints": {
+    "v1_manifest": {
+      "path": "artifacts/weights/v1.0/nwl23/manifest.json",
+      "sha256": "57598dd8012723281f6486cac9bf8a349c83685a28836cb25f2b061866f7d4db"
+    },
+    "cached_vleaf_10L": {
+      "path": "artifacts/checkpoints/r8-cached-vleaf-10L/ckpt_best.pt",
+      "sha256": "87fb467c5425ffc0a0a59f5cd301dc7c8a133e5312e1c92bc13fd358ad2392a0"
+    },
+    "rollout_as_4L160": {
+      "path": "artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt",
+      "sha256": "9bd05620e0091228a28dfaa27cc155015fbb080c5fbf8af2c9d9665a1af5593d"
+    }
+  },
+  "opponent": "MacondoZig v1.0.2 bestbot-infer (go auto, 5-14 ply, top-100, cap=1000, bestcap=10000, infer=200, uncapped trunc=0)",
+  "split": "test",
+  "base_seed": 42,
+  "pair_offset": 35000,
+  "pairs": 4096,
+  "games": 8192,
+  "stopping_rule": "Fixed N=4096 pairs (8192 games); zero peeking / zero early stopping.",
+  "primary_endpoint": "Paired Win Rate vs 50.0% (success criterion: two-sided 95% CI lower bound > 50.0% and Macondo infer_movetime_trunc == 0).",
+  "secondary_endpoints": [
+    "paired mean_spread",
+    "close_games_le10_wr",
+    "bag0_mean_lead"
+  ],
+  "exploratory_note": "Unpaired comparison against v1.0 (51.61% +- 0.83% on TEST offset 20000) is exploratory; a direct Z4a-vs-v1.0 paired H2H (>=2048p) is required for formal equivalence/superiority vs v1.0.",
+  "search_config_overrides": {
+    "preset": "search (v1.0 manifest defaults, search_hybrid_bag=0 pure WP, sort_moves=False, sort_by_equity=False, include_diagnostics=False)",
+    "stage1_leaf_mode": "cached_vleaf",
+    "leaf_mode": "as_ply2_k1",
+    "stage3_leaf_mode": "as_sym_de_ply2",
+    "search_m": 18,
+    "search_r1": 256,
+    "search_halve_m2": 6,
+    "search_r2": 384,
+    "search_halve_m3": 3,
+    "search_r3": 384,
+    "search_leaf_fast_single": true,
+    "search_adaptive_halve_z": 2.0,
+    "search_opp_as_k": 4,
+    "search_rollout_as_min_bag": 3,
+    "search_late_rollout_as_k": 8,
+    "belief": "v1.0 Belief v2 (scale=1.0, eps=0.15, samples=1024)"
+  },
+  "m4_latency_profile_32g": {
+    "conservative_4L160_038ms_mean_s": 22.24,
+    "conservative_4L160_038ms_mean_ci95_s": [
+      19.26,
+      25.55
+    ],
+    "conservative_4L160_038ms_p50_s": 19.84,
+    "conservative_4L160_038ms_p50_ci95_s": [
+      17.56,
+      22.78
+    ],
+    "conservative_4L160_038ms_p90_s": 42.39,
+    "flop_scaled_mean_s": 21.4,
+    "flop_scaled_p50_s": 19.54,
+    "caveat": "Modelled from 32-game op counts calibrated to notes/apple-silicon-bench.md; native M4 Mini end-to-end verification recommended upon delivery."
+  },
+  "val_summary_1024p": {
+    "run_id": "r8-val-z4a-v2-vs-bestbot-infer",
+    "win_rate": 0.54,
+    "win_rate_ci95": 0.0155,
+    "spread": 4.02,
+    "spread_ci95": 2.79
+  }
+}
