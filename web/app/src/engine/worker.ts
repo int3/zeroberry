@@ -1484,34 +1484,107 @@ async function evaluateCurrentPosition(opts?: {
   const spatialProbs = Array.from(qOut.spatial_probs.data as Float32Array);
   const tileToBoardAttn = Array.from(qOut.tile_to_board_attn.data as Float32Array);
 
+  // Deduplicate empty-board vertical mirror openings (added by WASM only to match human / GCG
+  // vertical openings) so Top-K AS evaluation, Q ranks, search, and UI list show distinct plays.
+  // If a .gcg game opened vertically (forceIncludeMoveIdx has dir === 1), keep that played
+  // vertical orientation and drop its horizontal twin instead.
+  let isEmptyBoard = true;
+  for (let sq = 0; sq < BOARD_SQUARES; sq++) {
+    if (rawObs.boardTiles[sq] !== 0) {
+      isEmptyBoard = false;
+      break;
+    }
+  }
+  const forceIdx =
+    opts?.forceIncludeMoveIdx != null && opts.forceIncludeMoveIdx >= 0 && opts.forceIncludeMoveIdx < T
+      ? opts.forceIncludeMoveIdx
+      : -1;
+
+  let evalIndices: number[];
+  if (isEmptyBoard) {
+    const openingKey = (i: number): string => {
+      const startOff = moves.dir[i] === 0 ? moves.col[i] : moves.row[i];
+      const tlen = moves.tilesLength[i];
+      const base = i * 15;
+      let s = `${startOff}:${tlen}:`;
+      for (let k = 0; k < tlen; k++) {
+        s += `${moves.tiles[base + k]}.${moves.tileIsBlank[base + k]},`;
+      }
+      return s;
+    };
+    const forcedVertKey =
+      forceIdx >= 0 && moves.moveType[forceIdx] === 0 && moves.dir[forceIdx] === 1
+        ? openingKey(forceIdx)
+        : null;
+    const seenKeys = new Set<string>();
+    evalIndices = [];
+    // Pass 1: non-placements + horizontal openings (swapping in played vertical opening if matched)
+    for (let i = 0; i < T; i++) {
+      if (moves.moveType[i] !== 0) {
+        evalIndices.push(i);
+        continue;
+      }
+      if (moves.dir[i] === 0) {
+        const key = openingKey(i);
+        if (forcedVertKey !== null && key === forcedVertKey) {
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            evalIndices.push(forceIdx);
+          }
+        } else if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          evalIndices.push(i);
+        }
+      }
+    }
+    // Pass 2: keep any vertical placement that had no horizontal twin (e.g. forced vertical fallback)
+    for (let i = 0; i < T; i++) {
+      if (moves.moveType[i] === 0 && moves.dir[i] === 1) {
+        const key = openingKey(i);
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          evalIndices.push(i);
+        }
+      }
+    }
+  } else {
+    evalIndices = Array.from({ length: T }, (_, i) => i);
+  }
+
   const satThresh = manifest.blowout_saturation_threshold ?? 0.94;
   const qWp = new Float32Array(T);
   const qRankScore = new Float32Array(T);
-  let greedyIdx = 0;
-  let greedyMaxScore = -1e9;
   for (let i = 0; i < T; i++) {
     const wp = qWdl[i * 3 + 2] + 0.5 * qWdl[i * 3 + 1];
     qWp[i] = wp;
     qRankScore[i] = computeRankScore(wp, qSpread[i], satThresh);
-    if (moves.score[i] > greedyMaxScore || (moves.score[i] === greedyMaxScore && qRankScore[i] > qRankScore[greedyIdx])) {
+  }
+
+  let greedyIdx = evalIndices[0] ?? 0;
+  let greedyMaxScore = -1e9;
+  for (const i of evalIndices) {
+    if (
+      moves.score[i] > greedyMaxScore ||
+      (moves.score[i] === greedyMaxScore && qRankScore[i] > qRankScore[greedyIdx])
+    ) {
       greedyMaxScore = moves.score[i];
       greedyIdx = i;
     }
   }
 
-  // Sort indices by Q rank descending
-  const allOrder = Array.from({ length: T }, (_, i) => i);
+  // Sort deduplicated indices by Q rank descending
+  const allOrder = [...evalIndices];
   allOrder.sort((a, b) => qRankScore[b] - qRankScore[a]);
   const qRankOf = new Int32Array(T);
-  for (let r = 0; r < T; r++) qRankOf[allOrder[r]] = r + 1;
+  for (let r = 0; r < allOrder.length; r++) qRankOf[allOrder[r]] = r + 1;
   const qTop1Idx = allOrder[0];
 
   // Top-K selection + force-include playedMove, exactSolve move, extra search cands, and max-score Greedy move
-  const topK = Math.min(T, opts?.topKOverride ?? (manifest.as_top_k || 16));
+  const topK = Math.min(allOrder.length, opts?.topKOverride ?? (manifest.as_top_k || 16));
   const selectedSet = new Set<number>();
   for (let i = 0; i < topK; i++) selectedSet.add(allOrder[i]);
-  if (opts?.forceIncludeMoveIdx != null && opts.forceIncludeMoveIdx >= 0 && opts.forceIncludeMoveIdx < T) {
-    selectedSet.add(opts.forceIncludeMoveIdx);
+  if (forceIdx >= 0) {
+    selectedSet.add(forceIdx);
   }
   if (opts?.forceIncludeIndices) {
     for (const fi of opts.forceIncludeIndices) {
@@ -1686,7 +1759,7 @@ async function evaluateCurrentPosition(opts?: {
     latencyMs: performance.now() - t0,
     qLatencyMs,
     asLatencyMs,
-    numLegalMoves: T,
+    numLegalMoves: evalIndices.length,
     rackBeliefProbs: null,
   };
 }
