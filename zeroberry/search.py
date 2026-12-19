@@ -48,9 +48,14 @@ class SearchConfig:
     worlds_r2: int = 0
     halve_m3: int = 0
     worlds_r3: int = 0
-    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_ply4", "as_ply6", "as_ply1"
+    leaf_mode: str = "q_ply2"  # "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1", "as_ply1_k1"
     stage1_leaf_mode: str = ""  # if set (e.g. "as_ply2_k1"), use for Stage 2a screening and leaf_mode for Stage 2b
     stage3_leaf_mode: str = ""  # if set (e.g. "as_full_ply6"), use for Stage 2c final shootout
+    leaf_fast_single: bool = False  # if True (and leaf_as_policy is None), evaluate inner leaves with 1 model, no TTA
+    use_leaf_for_rollout_policy: bool = False  # if True and leaf_as_policy is set, also use it for inner rollout policy picks
+    late_use_root_q: bool = False  # keep root Q for late-game (bag <= late_bag_thresh) PEG rollouts even when use_leaf_for_rollout_policy=True
+    leaf_min_bag: int = 0  # only use leaf_as_policy (and its fast Q) when root bag_size >= leaf_min_bag (e.g. 8 keeps bag<=7 100% full-precision)
+    rollout_as_min_bag: int = 0  # only use rollout_as_policy for inner rollout AS move selection when root bag_size >= rollout_as_min_bag (e.g. 15 = Stage-3 midgame only; 3 = midgame + bag 3..14)
     opp_as_k: int = 4  # top-K moves scored by AS in "as_ply2" / "as_full_ply*" modes
     late_bag_thresh: int = 7
     hybrid_bag_thresh: int = 0  # if >0 (e.g. 21), maximize CRN spread (/100) for bag > thresh and WP for bag <= thresh!
@@ -68,7 +73,10 @@ class SearchConfig:
     late_prior_tau_wp: float = -1.0  # if >=0, override prior_tau_wp on bag<=late_bag_thresh (0.0 = unshrunk terminal WP!)
     late_rollout_as_k: int = 0  # if >0, use AS top-K instead of Q-greedy for pre-bag0 plies in bag 1..late_bag_thresh
     prior_tau_wp: float = 0.045
-    calibrated_tau: tuple[float, float, float, float] | None = None  # Self-play split-half measured (ge35, 15_34, 8_14, 3_7) tau(b)!
+    calibrated_tau: tuple[float, float, float, float] | None = None  # Legacy 4-bucket self-play calibrated tau(b)
+    tau_curve: tuple[float, float, float] | None = None  # Continuous self-play calibrated power law (c, b0, alpha): tau(b) = c * (max(b, 1) + b0)^(-alpha)
+    early_exit_tau_mult: float = 0.0  # If >0, derive WP early-exit gap directly as early_exit_tau_mult * tau(b) (bitter-lesson replacement for 0.08)
+    prune_tau_mult: float = 0.0  # If >0, derive WP pruning gap directly as prune_tau_mult * tau(b) (bitter-lesson replacement for 0.07 / 0.40)
     se_floor_wp: float = 0.005
     q_early_exit_wp_gap: float = 0.0  # if >0 and bag>late_bag_thresh, exit on confident Q before AS/search!
     early_exit_wp_gap: float = 0.08
@@ -84,6 +92,7 @@ class SearchConfig:
     eg_margin: int = 100
     eg_min_depth: int = 2
     late_eg_solve: bool = False
+    late_eg_max_bag: int = 14  # only invoke late_eg_solve when root bag_size <= late_eg_max_bag
     late_eg_soft_sec: float = 0.008
     late_eg_hard_sec: float = 0.025
     use_exact_bag1: bool = False  # exact pure-rules hypergeometric enumeration over all <=8 bag tiles when bag==1!
@@ -110,6 +119,8 @@ class OnlineASSearchPolicy:
         as_policy: AfterStateRerankerPolicy,
         cfg: SearchConfig,
         leaf_as_policy: AfterStateRerankerPolicy | None = None,
+        cached_vleaf: Any | None = None,
+        rollout_as_policy: AfterStateRerankerPolicy | None = None,
     ) -> None:
         valid_modes = (
             "q_ply2",
@@ -125,6 +136,8 @@ class OnlineASSearchPolicy:
             "as_ply4",
             "as_ply6",
             "as_ply1",
+            "as_ply1_k1",
+            "cached_vleaf",
         )
         if cfg.leaf_mode not in valid_modes:
             raise ValueError(f"Unsupported leaf_mode: {cfg.leaf_mode!r}")
@@ -132,10 +145,25 @@ class OnlineASSearchPolicy:
             raise ValueError(f"Unsupported stage1_leaf_mode: {cfg.stage1_leaf_mode!r}")
         if cfg.stage3_leaf_mode and cfg.stage3_leaf_mode not in valid_modes:
             raise ValueError(f"Unsupported stage3_leaf_mode: {cfg.stage3_leaf_mode!r}")
+        if (
+            "cached_vleaf" in (cfg.leaf_mode, cfg.stage1_leaf_mode, cfg.stage3_leaf_mode)
+            and cached_vleaf is None
+        ):
+            raise ValueError("cached_vleaf leaf mode requires a non-None cached_vleaf evaluator")
+        if cfg.calibrated_tau is not None and len(cfg.calibrated_tau) != 4:
+            raise ValueError(f"calibrated_tau must have length 4, got {len(cfg.calibrated_tau)}")
+        if cfg.tau_curve is not None and len(cfg.tau_curve) != 3:
+            raise ValueError(f"tau_curve must have length 3 (c, b0, alpha), got {len(cfg.tau_curve)}")
         self.ctx = ctx
         self.as_policy = as_policy
         self.leaf_as_policy = leaf_as_policy
-        self.q_policy = as_policy.proposal_policy
+        self.rollout_as_policy = rollout_as_policy
+        self.cached_vleaf = cached_vleaf
+        self.q_policy = (
+            leaf_as_policy.proposal_policy
+            if (cfg.use_leaf_for_rollout_policy and leaf_as_policy is not None)
+            else as_policy.proposal_policy
+        )
         self.cfg = cfg
         self._rng = np.random.default_rng(cfg.seed)
 
@@ -269,6 +297,46 @@ class OnlineASSearchPolicy:
         ex_buf = np.zeros((S, ALPHABET_SIZE), dtype=np.uint8) if world_opp_exch is not None else None
 
         is_late = (not use_spread) and (bag_size <= self.cfg.late_bag_thresh)
+        use_leaf_here = (self.leaf_as_policy is not None) and (bag_size >= int(self.cfg.leaf_min_bag))
+        use_rollout_as_here = (
+            self.rollout_as_policy is not None
+            and bag_size >= int(self.cfg.rollout_as_min_bag)
+        )
+        leaf_pol_here = self.leaf_as_policy if use_leaf_here else None
+        rollout_as_here = (
+            self.rollout_as_policy
+            if use_rollout_as_here
+            else (
+                self.leaf_as_policy
+                if (self.cfg.use_leaf_for_rollout_policy and use_leaf_here)
+                else self.as_policy
+            )
+        )
+        q_pol_here = (
+            self.leaf_as_policy.proposal_policy
+            if (self.cfg.use_leaf_for_rollout_policy and use_leaf_here)
+            else self.as_policy.proposal_policy
+        )
+        if eff_leaf_mode == "cached_vleaf":
+            if (
+                (not is_late)
+                and bag_size >= int(self.cfg.leaf_min_bag)
+                and self.cached_vleaf is not None
+                and parent_obs is not None
+                and parent_csr is not None
+                and int(parent_obs.consecutive_scoreless[0]) < 5
+            ):
+                return self.cached_vleaf.eval_worlds_for_cands(
+                    parent_obs,
+                    parent_csr,
+                    cand_locals,
+                    world_seeds,
+                    use_spread=use_spread,
+                    world_opp_leaves=world_opp_leaves,
+                    world_opp_exch=world_opp_exch,
+                )
+            # Explicit fallback to 2-ply AS (never silent fallthrough to q_ply2!) when scoreless>=5 or bag<leaf_min_bag
+            eff_leaf_mode = "as_ply2_k1"
         want_draw_cv = (
             self.cfg.use_draw_cv
             and self._tile_weights is not None
@@ -390,7 +458,7 @@ class OnlineASSearchPolicy:
                             break
                         acts_cur = np.full((S,), -1, dtype=np.int32)
                         need_q = live_cur.copy()
-                        if self.cfg.late_eg_solve:
+                        if self.cfg.late_eg_solve and bag_size <= int(self.cfg.late_eg_max_bag):
                             eg_m = live_cur & (obs_cur.bag_size == 0) & (~tried_eg)
                             if np.any(eg_m):
                                 tried_eg |= eg_m
@@ -430,17 +498,40 @@ class OnlineASSearchPolicy:
                         if not np.any(live_cur):
                             break
                         if np.any(need_q):
+                            use_leaf_here = (
+                                self.cfg.use_leaf_for_rollout_policy
+                                and self.leaf_as_policy is not None
+                                and bag_size >= int(self.cfg.leaf_min_bag)
+                            )
+                            late_q = (
+                                self.as_policy.proposal_policy
+                                if (self.cfg.late_use_root_q or not use_leaf_here)
+                                else self.q_policy
+                            )
                             if allow_late_as and self.cfg.late_rollout_as_k > 0:
-                                as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
+                                rollout_pol = (
+                                    self.rollout_as_policy
+                                    if use_rollout_as_here
+                                    else (self.leaf_as_policy if use_leaf_here else self.as_policy)
+                                )
+                                as_envs, as_loc, _, _, as_nc = rollout_pol.score_top_k(
                                     obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k),
                                     fast_single=True,
+                                    proposal_policy=(
+                                        late_q
+                                        if (
+                                            (rollout_pol is self.rollout_as_policy)
+                                            or (rollout_pol is self.leaf_as_policy and self.cfg.late_use_root_q)
+                                        )
+                                        else None
+                                    ),
                                 )
                                 for row_i, env_i in enumerate(as_envs):
                                     acts_cur[int(env_i)] = (
                                         int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
                                     )
                             else:
-                                q_acts = self.q_policy(obs_cur, csr_cur, need_q)
+                                q_acts = late_q(obs_cur, csr_cur, need_q)
                                 acts_cur[need_q] = q_acts[need_q]
                         obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
                             move_indices=acts_cur,
@@ -455,7 +546,17 @@ class OnlineASSearchPolicy:
 
                     # Any still-live world after late_max_plies gets Q value from mover perspective
                     if np.any(live_cur):
-                        _, wdl_rem, _ = self.q_policy.best_move_values(obs_cur, csr_cur, live_cur)
+                        use_leaf_here = (
+                            self.cfg.use_leaf_for_rollout_policy
+                            and self.leaf_as_policy is not None
+                            and bag_size >= int(self.cfg.leaf_min_bag)
+                        )
+                        late_q = (
+                            self.as_policy.proposal_policy
+                            if (self.cfg.late_use_root_q or not use_leaf_here)
+                            else self.q_policy
+                        )
+                        _, wdl_rem, _ = late_q.best_move_values(obs_cur, csr_cur, live_cur)
                         rem_idx = np.flatnonzero(live_cur)
                         wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
                         same_side = obs_cur.player_on_turn[rem_idx] == root_mover
@@ -473,7 +574,7 @@ class OnlineASSearchPolicy:
                         for _step in range(n_as_steps):
                             if not np.any(live_c):
                                 break
-                            st_envs, st_loc, _, _, st_nc = self.as_policy.score_top_k(
+                            st_envs, st_loc, _, _, st_nc = rollout_as_here.score_top_k(
                                 obs_c, csr_c, live_c, top_k=max(1, self.cfg.opp_as_k),
                                 fast_single=True,
                             )
@@ -492,15 +593,16 @@ class OnlineASSearchPolicy:
                             live_c = live_c & (obs_c.game_over == 0)
                         if np.any(live_c):
                             if eff_leaf_mode == "as_de_ply4":
-                                q_acts4 = self.q_policy(obs_c, csr_c, live_c)
-                                if self.leaf_as_policy is not None:
+                                q_acts4 = q_pol_here(obs_c, csr_c, live_c)
+                                if leaf_pol_here is not None:
                                     or_leaf = self._sim_vec.get_opp_racks()
-                                    l4_envs, l4_wdl, l4_sp = self.leaf_as_policy.score_selected_moves(
+                                    l4_envs, l4_wdl, l4_sp = leaf_pol_here.score_selected_moves(
                                         obs_c, csr_c, live_c, q_acts4, opp_racks=or_leaf
                                     )
                                 else:
                                     l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
-                                        obs_c, csr_c, live_c, q_acts4
+                                        obs_c, csr_c, live_c, q_acts4,
+                                        fast_single=bool(self.cfg.leaf_fast_single),
                                     )
                                 same_side = obs_c.player_on_turn[l4_envs] == root_mover
                                 if use_spread:
@@ -526,7 +628,7 @@ class OnlineASSearchPolicy:
                                             wp_chunk[env_i] = v if same_side else (1.0 - v)
                     else:
                         if eff_leaf_mode in ("as_opp_de_ply2", "as_sym_de_ply2"):
-                            opp_envs, opp_loc, _, _, opp_nc = self.as_policy.score_top_k(
+                            opp_envs, opp_loc, _, _, opp_nc = rollout_as_here.score_top_k(
                                 obs1, csr1, live1, top_k=max(1, self.cfg.opp_as_k),
                                 fast_single=True,
                             )
@@ -534,7 +636,7 @@ class OnlineASSearchPolicy:
                             for row_i, env_i in enumerate(opp_envs):
                                 opp_acts[int(env_i)] = int(opp_loc[row_i, 0]) if int(opp_nc[row_i]) > 0 else 0
                         else:
-                            opp_acts = self.q_policy(obs1, csr1, live1)
+                            opp_acts = q_pol_here(obs1, csr1, live1)
                         obs2, csr2 = self._sim_vec.step_obs_gen_csr(
                             move_indices=opp_acts,
                             auto_reply_policy=Policy.NONE,
@@ -549,23 +651,62 @@ class OnlineASSearchPolicy:
                         if np.any(live2):
                             if eff_leaf_mode == "as_sym_de_ply2":
                                 # Symmetric AS-vs-AS cross-model double-estimator:
-                                # ply-1 opp picked by primary AS (model 0), ply-2 mover picked by secondary AS (model 1 if ensemble else 0),
-                                # then leaf evaluated by disjoint models (excluding m2_idx, Astra A07) or V_leaf(s', my_rack, opp_rack)!
-                                m2_idx = 1 if len(self.as_policy.extra_as_models) >= 1 else 0
-                                mv2_envs, mv2_loc, _, _, mv2_nc = self.as_policy.score_top_k(
+                                # ply-1 opp picked by model 0, ply-2 mover picked by model 1 (if ensemble),
+                                # then leaf evaluated by strictly disjoint model 2 when >=3 models exist
+                                # (zero min-bias AND zero max-bias!), else excluding m2_idx.
+                                m2_idx = 1 if len(rollout_as_here.extra_as_models) >= 1 else 0
+                                mv2_envs, mv2_loc, _, _, mv2_nc = rollout_as_here.score_top_k(
                                     obs2, csr2, live2, top_k=max(1, self.cfg.opp_as_k),
                                     fast_single=True, model_idx=m2_idx,
                                 )
                                 acts2 = np.full((S,), -1, dtype=np.int32)
                                 for row_i, env_i in enumerate(mv2_envs):
                                     acts2[int(env_i)] = int(mv2_loc[row_i, 0]) if int(mv2_nc[row_i]) > 0 else 0
-                                if self.leaf_as_policy is not None:
+                                if leaf_pol_here is not None:
                                     or_leaf = self._sim_vec.get_opp_racks()
-                                    l2_envs, l2_wdl, l2_sp = self.leaf_as_policy.score_selected_moves(
-                                        obs2, csr2, live2, acts2, opp_racks=or_leaf
+                                    if rollout_as_here is leaf_pol_here and len(leaf_pol_here.extra_as_models) >= 2:
+                                        # 3-role strictly disjoint DE: model 0=opp, model 1=mover, model 2=leaf!
+                                        l2_envs, l2_wdl, l2_sp = leaf_pol_here.score_selected_moves(
+                                            obs2, csr2, live2, acts2, opp_racks=or_leaf,
+                                            model_idx=2, fast_single=bool(self.cfg.leaf_fast_single),
+                                        )
+                                    else:
+                                        lf_excl = (
+                                            m2_idx
+                                            if (rollout_as_here is leaf_pol_here and len(leaf_pol_here.extra_as_models) >= 1)
+                                            else None
+                                        )
+                                        l2_envs, l2_wdl, l2_sp = leaf_pol_here.score_selected_moves(
+                                            obs2, csr2, live2, acts2, opp_racks=or_leaf, exclude_model_idx=lf_excl
+                                        )
+                                elif self.cfg.leaf_fast_single:
+                                    # Single model, no TTA: if rollout_as_here uses a strictly disjoint model object,
+                                    # primary model 0 (strongest Gen-12 10L) is already disjoint;
+                                    # otherwise use model 2 (disjoint from models 0 & 1).
+                                    ro_models = [rollout_as_here.as_model, *rollout_as_here.extra_as_models]
+                                    is_disjoint_ro = (rollout_as_here is not self.as_policy) and all(
+                                        m is not self.as_policy.as_model for m in ro_models
+                                    )
+                                    lf_idx = (
+                                        0
+                                        if is_disjoint_ro
+                                        else (2 if len(self.as_policy.extra_as_models) >= 2 else 0)
+                                    )
+                                    l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
+                                        obs2, csr2, live2, acts2, fast_single=True, model_idx=lf_idx
                                     )
                                 else:
-                                    excl = m2_idx if len(self.as_policy.extra_as_models) >= 1 else None
+                                    ro_models = [rollout_as_here.as_model, *rollout_as_here.extra_as_models]
+                                    is_disjoint_ro = (rollout_as_here is not self.as_policy) and all(
+                                        m is not self.as_policy.as_model
+                                        and all(m is not em for em in self.as_policy.extra_as_models)
+                                        for m in ro_models
+                                    )
+                                    excl = (
+                                        None
+                                        if is_disjoint_ro
+                                        else (m2_idx if len(self.as_policy.extra_as_models) >= 1 else None)
+                                    )
                                     l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
                                         obs2, csr2, live2, acts2, exclude_model_idx=excl
                                     )
@@ -579,15 +720,17 @@ class OnlineASSearchPolicy:
                                 eff_leaf_mode == "as_ply2" and self.cfg.opp_as_k == 1
                             ):
                                 # Pure double-estimator leaf: Q picks 1 ply-2 move, AS (or V_leaf) scores its single after-state
-                                q_acts2 = self.q_policy(obs2, csr2, live2)
-                                if self.leaf_as_policy is not None:
+                                q_acts2 = q_pol_here(obs2, csr2, live2)
+                                if leaf_pol_here is not None:
                                     or_leaf = self._sim_vec.get_opp_racks()
-                                    l2_envs, l2_wdl, l2_sp = self.leaf_as_policy.score_selected_moves(
-                                        obs2, csr2, live2, q_acts2, opp_racks=or_leaf
+                                    l2_envs, l2_wdl, l2_sp = leaf_pol_here.score_selected_moves(
+                                        obs2, csr2, live2, q_acts2, opp_racks=or_leaf,
+                                        fast_single=bool(self.cfg.leaf_fast_single),
                                     )
                                 else:
                                     l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
-                                        obs2, csr2, live2, q_acts2
+                                        obs2, csr2, live2, q_acts2,
+                                        fast_single=bool(self.cfg.leaf_fast_single),
                                     )
                                 if use_spread:
                                     wp_chunk[l2_envs] = l2_sp.astype(np.float64) / 100.0
@@ -614,7 +757,7 @@ class OnlineASSearchPolicy:
                     for _step in range(n_q_steps):
                         if not np.any(live_c):
                             break
-                        acts_c = self.q_policy(obs_c, csr_c, live_c)
+                        acts_c = q_pol_here(obs_c, csr_c, live_c)
                         obs_c, csr_c = self._sim_vec.step_obs_gen_csr(
                             move_indices=acts_c,
                             auto_reply_policy=Policy.NONE,
@@ -628,15 +771,16 @@ class OnlineASSearchPolicy:
                         _terminal_wp_for_mask(term_now, wp_chunk)
                         live_c = live_c & (obs_c.game_over == 0)
                     if np.any(live_c):
-                        q_acts4 = self.q_policy(obs_c, csr_c, live_c)
-                        if self.leaf_as_policy is not None:
+                        q_acts4 = q_pol_here(obs_c, csr_c, live_c)
+                        if leaf_pol_here is not None:
                             or_leaf = self._sim_vec.get_opp_racks()
-                            l4_envs, l4_wdl, l4_sp = self.leaf_as_policy.score_selected_moves(
+                            l4_envs, l4_wdl, l4_sp = leaf_pol_here.score_selected_moves(
                                 obs_c, csr_c, live_c, q_acts4, opp_racks=or_leaf
                             )
                         else:
                             l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
-                                obs_c, csr_c, live_c, q_acts4
+                                obs_c, csr_c, live_c, q_acts4,
+                                fast_single=bool(self.cfg.leaf_fast_single),
                             )
                         same_side = obs_c.player_on_turn[l4_envs] == root_mover
                         if use_spread:
@@ -645,11 +789,32 @@ class OnlineASSearchPolicy:
                         else:
                             wp_mover = l4_wdl[:, 2].astype(np.float64) + 0.5 * l4_wdl[:, 1].astype(np.float64)
                             wp_chunk[l4_envs] = np.where(same_side, wp_mover, 1.0 - wp_mover)
+                elif eff_leaf_mode == "as_ply1_k1":
+                    # Fast 1-ply double-estimator: Q picks 1 opp reply, AS (or leaf_as_policy) scores opp after-state
+                    opp_acts1 = q_pol_here(obs1, csr1, live1)
+                    if leaf_pol_here is not None:
+                        or_leaf = self._sim_vec.get_opp_racks()
+                        l1_envs, l1_wdl, l1_sp = leaf_pol_here.score_selected_moves(
+                            obs1, csr1, live1, opp_acts1, opp_racks=or_leaf
+                        )
+                    else:
+                        l1_envs, l1_wdl, l1_sp = self.as_policy.score_selected_moves(
+                            obs1, csr1, live1, opp_acts1,
+                            fast_single=bool(self.cfg.leaf_fast_single),
+                        )
+                    if use_spread:
+                        wp_chunk[l1_envs] = -l1_sp.astype(np.float64) / 100.0
+                    else:
+                        wp_opp = l1_wdl[:, 2].astype(np.float64) + 0.5 * l1_wdl[:, 1].astype(np.float64)
+                        wp_chunk[l1_envs] = 1.0 - wp_opp
                 elif eff_leaf_mode == "as_ply1":
                     # Astra S2: ZeroBerry-AS evaluates opponent's top-opp_as_k replies;
                     # opponent picks max value -> root leaf value = 1 - max(opp_wp) or -max(opp_sp)/100 (Astra A03)!
-                    live1_envs, _, opp_wp, opp_sp, opp_nc = self.as_policy.score_top_k(
-                        obs1, csr1, live1, top_k=self.cfg.opp_as_k
+                    # Leaf evaluation uses leaf_pol_here (if configured) else self.as_policy (never rollout_as_policy!).
+                    eval_pol1 = leaf_pol_here if (self.cfg.use_leaf_for_rollout_policy and leaf_pol_here is not None) else self.as_policy
+                    live1_envs, _, opp_wp, opp_sp, opp_nc = eval_pol1.score_top_k(
+                        obs1, csr1, live1, top_k=self.cfg.opp_as_k,
+                        fast_single=bool(self.cfg.leaf_fast_single),
                     )
                     wp_chunk[live1_envs] = 0.0 if use_spread else 0.5
                     for row_i, env_i in enumerate(live1_envs):
@@ -667,7 +832,7 @@ class OnlineASSearchPolicy:
                     for _step in range(n_roll_steps):
                         if not np.any(live_c):
                             break
-                        acts_c = self.q_policy(obs_c, csr_c, live_c)
+                        acts_c = q_pol_here(obs_c, csr_c, live_c)
                         obs_c, csr_c = self._sim_vec.step_obs_gen_csr(
                             move_indices=acts_c,
                             auto_reply_policy=Policy.NONE,
@@ -681,7 +846,7 @@ class OnlineASSearchPolicy:
                         _terminal_wp_for_mask(term_now, wp_chunk)
                         live_c = live_c & (obs_c.game_over == 0)
                     if np.any(live_c):
-                        _, wdl_l, sp_l = self.q_policy.best_move_values(obs_c, csr_c, live_c)
+                        _, wdl_l, sp_l = q_pol_here.best_move_values(obs_c, csr_c, live_c)
                         l_idx = np.flatnonzero(live_c)
                         same_side = obs_c.player_on_turn[l_idx] == root_mover
                         if use_spread:
@@ -823,17 +988,44 @@ class OnlineASSearchPolicy:
                 if not np.any(live_cur):
                     break
                 if np.any(need_q):
+                    use_leaf_b1 = (
+                        self.cfg.use_leaf_for_rollout_policy
+                        and self.leaf_as_policy is not None
+                        and 1 >= int(self.cfg.leaf_min_bag)
+                    )
+                    late_q = (
+                        self.as_policy.proposal_policy
+                        if (self.cfg.late_use_root_q or not use_leaf_b1)
+                        else self.q_policy
+                    )
                     if self.cfg.late_rollout_as_k > 0:
-                        as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
+                        use_rollout_b1 = (
+                            self.rollout_as_policy is not None
+                            and 1 >= int(self.cfg.rollout_as_min_bag)
+                        )
+                        rollout_pol = (
+                            self.rollout_as_policy
+                            if use_rollout_b1
+                            else (self.leaf_as_policy if use_leaf_b1 else self.as_policy)
+                        )
+                        as_envs, as_loc, _, _, as_nc = rollout_pol.score_top_k(
                             obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k),
                             fast_single=True,
+                            proposal_policy=(
+                                late_q
+                                if (
+                                    (rollout_pol is self.rollout_as_policy)
+                                    or (rollout_pol is self.leaf_as_policy and self.cfg.late_use_root_q)
+                                )
+                                else None
+                            ),
                         )
                         for row_i, env_i in enumerate(as_envs):
                             acts_cur[int(env_i)] = (
                                 int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
                             )
                     else:
-                        q_acts = self.q_policy(obs_cur, csr_cur, need_q)
+                        q_acts = late_q(obs_cur, csr_cur, need_q)
                         acts_cur[need_q] = q_acts[need_q]
                 obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
                     move_indices=acts_cur,
@@ -847,7 +1039,17 @@ class OnlineASSearchPolicy:
                 live_cur = live_cur & (obs_cur.game_over == 0)
 
             if np.any(live_cur):
-                _, wdl_rem, _ = self.q_policy.best_move_values(obs_cur, csr_cur, live_cur)
+                use_leaf_b1 = (
+                    self.cfg.use_leaf_for_rollout_policy
+                    and self.leaf_as_policy is not None
+                    and 1 >= int(self.cfg.leaf_min_bag)
+                )
+                late_q = (
+                    self.as_policy.proposal_policy
+                    if (self.cfg.late_use_root_q or not use_leaf_b1)
+                    else self.q_policy
+                )
+                _, wdl_rem, _ = late_q.best_move_values(obs_cur, csr_cur, live_cur)
                 rem_idx = np.flatnonzero(live_cur)
                 wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
                 same_side = obs_cur.player_on_turn[rem_idx] == root_mover
@@ -1072,17 +1274,44 @@ class OnlineASSearchPolicy:
                 if not np.any(live_cur):
                     break
                 if np.any(need_pol):
+                    use_leaf_b2 = (
+                        self.cfg.use_leaf_for_rollout_policy
+                        and self.leaf_as_policy is not None
+                        and 2 >= int(self.cfg.leaf_min_bag)
+                    )
+                    late_q = (
+                        self.as_policy.proposal_policy
+                        if (self.cfg.late_use_root_q or not use_leaf_b2)
+                        else self.q_policy
+                    )
                     if self.cfg.late_rollout_as_k > 0:
-                        as_envs, as_loc, _, _, as_nc = self.as_policy.score_top_k(
+                        use_rollout_b2 = (
+                            self.rollout_as_policy is not None
+                            and 2 >= int(self.cfg.rollout_as_min_bag)
+                        )
+                        rollout_pol = (
+                            self.rollout_as_policy
+                            if use_rollout_b2
+                            else (self.leaf_as_policy if use_leaf_b2 else self.as_policy)
+                        )
+                        as_envs, as_loc, _, _, as_nc = rollout_pol.score_top_k(
                             obs_cur, csr_cur, need_pol, top_k=int(self.cfg.late_rollout_as_k),
                             fast_single=True,
+                            proposal_policy=(
+                                late_q
+                                if (
+                                    (rollout_pol is self.rollout_as_policy)
+                                    or (rollout_pol is self.leaf_as_policy and self.cfg.late_use_root_q)
+                                )
+                                else None
+                            ),
                         )
                         for row_i, env_i in enumerate(as_envs):
                             acts_cur[int(env_i)] = (
                                 int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
                             )
                     else:
-                        q_acts = self.q_policy(obs_cur, csr_cur, need_pol)
+                        q_acts = late_q(obs_cur, csr_cur, need_pol)
                         acts_cur[need_pol] = q_acts[need_pol]
                 obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
                     move_indices=acts_cur,
@@ -1096,7 +1325,17 @@ class OnlineASSearchPolicy:
                 live_cur = live_cur & (obs_cur.game_over == 0)
 
             if np.any(live_cur):
-                _, wdl_rem, _ = self.q_policy.best_move_values(obs_cur, csr_cur, live_cur)
+                use_leaf_b2 = (
+                    self.cfg.use_leaf_for_rollout_policy
+                    and self.leaf_as_policy is not None
+                    and 2 >= int(self.cfg.leaf_min_bag)
+                )
+                late_q = (
+                    self.as_policy.proposal_policy
+                    if (self.cfg.late_use_root_q or not use_leaf_b2)
+                    else self.q_policy
+                )
+                _, wdl_rem, _ = late_q.best_move_values(obs_cur, csr_cur, live_cur)
                 rem_idx = np.flatnonzero(live_cur)
                 wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
                 same_side = obs_cur.player_on_turn[rem_idx] == root_mover
@@ -1106,6 +1345,22 @@ class OnlineASSearchPolicy:
 
         best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
         return int(cand_locals[best_m])
+
+    def _tau_for_bag(self, bag_sz: int) -> float:
+        """Return prior residual std tau(b) in WP units (continuous power-law curve > 4-bucket > scalar)."""
+        if self.cfg.tau_curve is not None:
+            c_tau, b0_tau, alpha_tau = (float(x) for x in self.cfg.tau_curve)
+            return float(c_tau * ((max(1, int(bag_sz)) + b0_tau) ** (-alpha_tau)))
+        if self.cfg.calibrated_tau is not None:
+            t_ge35, t_15_34, t_8_14, t_3_7 = (float(x) for x in self.cfg.calibrated_tau)
+            if bag_sz >= 35:
+                return t_ge35
+            if bag_sz >= 15:
+                return t_15_34
+            if bag_sz >= 8:
+                return t_8_14
+            return t_3_7
+        return float(self.cfg.prior_tau_wp)
 
     def _shrinkage_posterior_deltas(
         self,
@@ -1375,24 +1630,38 @@ class OnlineASSearchPolicy:
             eff_search_m = int(self.cfg.late_search_m)
         else:
             eff_search_m = int(self.cfg.search_m)
+        tau_bag = self._tau_for_bag(bag_sz)
+        eff_early_exit_wp = (
+            float(self.cfg.early_exit_tau_mult) * tau_bag
+            if float(self.cfg.early_exit_tau_mult) > 0.0
+            else float(self.cfg.early_exit_wp_gap)
+        )
+        # Always evaluate WP early-exit gap against c_wp (never overloaded spread c_val!)
         if (
             eff_search_m <= 1
             or self.cfg.worlds_r1 <= 0
             or float(c_wp[0]) >= self.cfg.decided_wp_thresh
             or float(c_wp[0]) <= (1.0 - self.cfg.decided_wp_thresh)
-            or (not skip_gap_exit and float(c_val[0] - c_val[1]) >= self.cfg.early_exit_wp_gap)
+            or (
+                not skip_gap_exit
+                and eff_early_exit_wp > 0.0
+                and float(c_wp[0] - c_wp[1]) >= eff_early_exit_wp
+            )
         ):
             self.early_exit_moves += 1
             return best_as_local
 
-        # Prune contenders far below AS #1 (always keeping anchor 0 and at least 2 candidates)
-        if use_peg_v2_late:
+        # Prune contenders far below AS #1 (always keeping anchor 0 and at least 2 candidates).
+        # Always measure WP gap against c_wp (fixes spread/100 unit overload when hybrid_bag_thresh > 0!).
+        if float(self.cfg.prune_tau_mult) > 0.0:
+            eff_prune_gap = float(self.cfg.prune_tau_mult) * tau_bag
+        elif use_peg_v2_late:
             eff_prune_gap = 0.40
         elif is_late_root and (self.cfg.late_diverse_peg_cands or self.cfg.late_prior_tau_wp >= 0.0):
             eff_prune_gap = max(float(self.cfg.prune_wp_gap), 0.25)
         else:
             eff_prune_gap = float(self.cfg.prune_wp_gap)
-        keep_idx = np.flatnonzero((c_val[0] - c_val) <= eff_prune_gap)
+        keep_idx = np.flatnonzero((c_wp[0] - c_wp) <= eff_prune_gap)
         if keep_idx.size < 2:
             keep_idx = np.arange(min(2, nc), dtype=np.int64)
         keep_idx = keep_idx[:eff_search_m]
@@ -1417,28 +1686,16 @@ class OnlineASSearchPolicy:
             if det_seed is not None
             else self._rng
         )
-        if self.cfg.calibrated_tau is not None and len(self.cfg.calibrated_tau) == 4:
-            t_ge35, t_15_34, t_8_14, t_3_7 = (float(x) for x in self.cfg.calibrated_tau)
-            if bag_sz >= 35:
-                eff_tau_s1 = t_ge35
-            elif bag_sz >= 15:
-                eff_tau_s1 = t_15_34
-            elif bag_sz >= 8:
-                eff_tau_s1 = t_8_14
-            else:
-                eff_tau_s1 = t_3_7
-            eff_tau_s2 = eff_tau_s1
+        if is_late_root and self.cfg.late_prior_tau_wp >= 0.0:
+            # Explicit late_prior_tau_wp override always takes precedence on bag <= late_bag_thresh
+            eff_tau_s1 = float(self.cfg.late_stage1_tau_wp) if use_peg_v2_late else float(self.cfg.late_prior_tau_wp)
+            eff_tau_s2 = float(self.cfg.late_prior_tau_wp)
+        elif self.cfg.tau_curve is not None or self.cfg.calibrated_tau is not None:
+            eff_tau_s1 = tau_bag
+            eff_tau_s2 = tau_bag
         elif use_peg_v2_late:
             eff_tau_s1 = float(self.cfg.late_stage1_tau_wp)
-            # Honor late_prior_tau_wp on fresh Stage-2 PEG confirmation (Fable P1-3; zero Stage-1 selection bias!)
-            eff_tau_s2 = (
-                max(0.0, float(self.cfg.late_prior_tau_wp))
-                if self.cfg.late_prior_tau_wp >= 0.0
-                else 0.0
-            )
-        elif is_late_root and self.cfg.late_prior_tau_wp >= 0.0:
-            eff_tau_s1 = float(self.cfg.late_prior_tau_wp)
-            eff_tau_s2 = float(self.cfg.late_prior_tau_wp)
+            eff_tau_s2 = 0.0
         else:
             eff_tau_s1 = None
             eff_tau_s2 = None
@@ -1544,6 +1801,7 @@ class OnlineASSearchPolicy:
             run_stage2
             and (not use_peg_v2_late)
             and ((not is_late_root) or s1_allow_late_as)
+            and (s1_mode == self.cfg.leaf_mode)
             and self.cfg.adaptive_halve_z > 0.0
             and R1 > 1
             and M >= 2
@@ -1574,8 +1832,8 @@ class OnlineASSearchPolicy:
             M2 = min(eff_halve_m2, M)
             # True top-M2 ordered by Stage 2a posterior (leader at index 0 is paired reference)
             sub_idx = np.argsort(-post1)[:M2].astype(np.int32)
-            # In late_peg_v2, ALWAYS retain incumbent AS #1 (index 0) through fresh confirmation!
-            if use_peg_v2_late and 0 not in sub_idx:
+            # In late_peg_v2 or cached_vleaf Stage 1, ALWAYS retain incumbent AS #1 (index 0) into Stage 2!
+            if (use_peg_v2_late or s1_mode == "cached_vleaf") and 0 not in sub_idx:
                 sub_idx[-1] = 0
 
             R2 = eff_worlds_r2

@@ -170,6 +170,11 @@ def main() -> int:
     p.add_argument("--min-lr", type=float, default=2e-5)
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--ema-decay", type=float, default=0.996)
+    p.add_argument("--init-checkpoint", default=None, help="Optional warm-start Belief checkpoint (loads ema_state_dict or model_state_dict).")
+    p.add_argument("--cf-dropout", type=float, default=0.0, help="Per-sample probability of zeroing cf_feats during training for cross-actor calibration.")
+    p.add_argument("--late-bag-weight", type=float, default=1.0, help="Loss upweight factor for bag_size <= 14 samples.")
+    p.add_argument("--rung", type=int, default=7)
+    p.add_argument("--gen", type=int, default=10)
     p.add_argument("--seed", type=int, default=8501)
     p.add_argument("--takeaway", default="")
     args = p.parse_args()
@@ -207,20 +212,34 @@ def main() -> int:
 
     hist_len = int(train_data["hist"].shape[1])
     cf_dim = int(train_data["cf_feats"].shape[2])
-    mcfg = BeliefModelConfig(
-        d_board=args.d_board,
-        n_board_blocks=args.n_board_blocks,
-        d_tile=args.d_tile,
-        n_tile_layers=args.n_tile_layers,
-        n_tile_heads=args.n_tile_heads,
-        n_mix=args.n_mix,
-        use_cf=not args.no_cf,
-        cf_dim=cf_dim,
-        hist_len=hist_len,
-        use_unif_component=bool(args.use_unif_component),
-        dropout=args.dropout,
-    )
-    model = ZeroBerryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
+    if args.init_checkpoint:
+        ck_init = torch.load(args.init_checkpoint, map_location="cpu", weights_only=False)
+        mcfg = BeliefModelConfig.from_dict(ck_init["model_config"])
+        if mcfg.cf_dim != cf_dim or mcfg.hist_len != hist_len:
+            raise ValueError(
+                f"Warm-start checkpoint (cf_dim={mcfg.cf_dim}, hist_len={mcfg.hist_len}) "
+                f"incompatible with dataset (cf_dim={cf_dim}, hist_len={hist_len})"
+            )
+        model = ZeroBerryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
+        sd_init = ck_init.get("ema_state_dict") or ck_init["model_state_dict"]
+        model.load_state_dict(sd_init, strict=True)
+        if is_main:
+            print(f"[belief:{args.run_id}] Warm-started from {args.init_checkpoint}", flush=True)
+    else:
+        mcfg = BeliefModelConfig(
+            d_board=args.d_board,
+            n_board_blocks=args.n_board_blocks,
+            d_tile=args.d_tile,
+            n_tile_layers=args.n_tile_layers,
+            n_tile_heads=args.n_tile_heads,
+            n_mix=args.n_mix,
+            use_cf=not args.no_cf,
+            cf_dim=cf_dim,
+            hist_len=hist_len,
+            use_unif_component=bool(args.use_unif_component),
+            dropout=args.dropout,
+        )
+        model = ZeroBerryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
     ema_model = copy.deepcopy(model).eval() if is_main else None
     n_params = sum(p.numel() for p in model.parameters())
 
@@ -289,16 +308,23 @@ def main() -> int:
                 ex = torch.from_numpy(train_data["true_exchanged"][idx]).to(device, non_blocking=True)
                 kk = torch.from_numpy(train_data["k_keep"][idx]).to(device, non_blocking=True)
                 ke = torch.from_numpy(train_data["k_exch"][idx]).to(device, non_blocking=True)
+                bg = torch.from_numpy(train_data["bag_size"][idx]).to(device, non_blocking=True)
+
+                if args.cf_dropout > 0.0:
+                    drop_m = (torch.rand(cf.shape[0], device=device) < float(args.cf_dropout)).view(-1, 1, 1)
+                    cf = cf.masked_fill(drop_m, 0.0)
 
                 opt.zero_grad(set_to_none=True)
                 with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=(device.type == "cuda")):
                     out = ddp_model(bt, bb, lpm, u, mr, sc, h, cf)
 
                 mk = kk > 0
+                sw = torch.where(bg <= 14, float(args.late_bag_weight), 1.0)
                 lp_k, lpu_k = dp_multiset_log_prob(
                     out["pi_logits"], out["f_keep"], u, lv, kk, model.log_comb_table
                 )
-                loss_keep = (-lp_k * mk.float()).sum() / mk.float().sum().clamp(min=1.0)
+                w_keep = mk.float() * sw
+                loss_keep = (-lp_k * w_keep).sum() / w_keep.sum().clamp(min=1.0)
                 bits_tr = (((lp_k - lpu_k) / math.log(2.0)) * mk.float()).sum() / mk.float().sum().clamp(min=1.0)
 
                 me = ke > 0
@@ -419,13 +445,18 @@ def main() -> int:
 
         if is_main:
             wall_h = (time.perf_counter() - t0) / 3600.0
+            parent_id = (
+                Path(args.init_checkpoint).parent.name
+                if args.init_checkpoint
+                else "h100-r7-diag-oracle-leave-ceiling"
+            )
             rec_idx = {
                 "run_id": args.run_id,
-                "rung": 7,
-                "gen": 10,
+                "rung": int(args.rung),
+                "gen": int(args.gen),
                 "git_sha": _git_sha(),
-                "parent_run": "h100-r7-diag-oracle-leave-ceiling",
-                "eval_split": "val_cross_policy_as9m",
+                "parent_run": parent_id,
+                "eval_split": "val_heldout_actor_family",
                 "val_bits_keep_all": round(best_bits, 4),
                 "gpu_hours": round(wall_h * world_size, 3),
                 "wall_hours": round(wall_h, 4),

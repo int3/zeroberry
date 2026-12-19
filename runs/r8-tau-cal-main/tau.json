@@ -1,0 +1,73 @@
+{
+  "elapsed_sec": 280.6,
+  "args": {
+    "q_ckpt": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt",
+    "as_ckpt": "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt",
+    "as_extra_ckpts": [
+      "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-b.pt",
+      "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-c.pt"
+    ],
+    "leaf_as_ckpt": "artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt",
+    "leaf_q_ckpt": "artifacts/checkpoints/r8-q-fast-2L128-distill/ckpt_final.pt",
+    "use_leaf_rollout": true,
+    "cached_vleaf_ckpt": null,
+    "late_rollout_as_k": 4,
+    "late_eg_max_bag": 7,
+    "mid_leaf_mode": "as_sym_de_ply2",
+    "opp_as_k": 4,
+    "m_cands": 6,
+    "r_half": 64,
+    "positions_per_bucket": 192,
+    "workers": 32,
+    "gpus": "0,1,2,3,4,5,6,7",
+    "tta": true,
+    "compile": false,
+    "out": "runs/r8-tau-cal-main/tau.json"
+  },
+  "buckets": {
+    "bag>=35": {
+      "n_pairs": 916,
+      "tau2": 7.484659713003594e-05,
+      "tau2_se": 1.0186341837848418e-05,
+      "tau": 0.008651392785559788,
+      "tau_ci95": [
+        0.007408195942863083,
+        0.009737136495511339
+      ],
+      "median_half_se": 0.012177683390193138
+    },
+    "bag_15_34": {
+      "n_pairs": 877,
+      "tau2": 0.0002869773242417751,
+      "tau2_se": 3.4477692280878655e-05,
+      "tau": 0.016940405079034417,
+      "tau_ci95": [
+        0.014812192524108404,
+        0.018829593758557226
+      ],
+      "median_half_se": 0.01287243316909783
+    },
+    "bag_8_14": {
+      "n_pairs": 887,
+      "tau2": 0.0013024070976567876,
+      "tau2_se": 0.00019023709377458472,
+      "tau": 0.03608887775557433,
+      "tau_ci95": [
+        0.03048839769254202,
+        0.04093008430793875
+      ],
+      "median_half_se": 0.05279920966661008
+    },
+    "bag_3_7": {
+      "n_pairs": 955,
+      "tau2": 0.007289319776990264,
+      "tau2_se": 0.0008245073472726278,
+      "tau": 0.08537751329823481,
+      "tau_ci95": [
+        0.07532121464989737,
+        0.09436818413874781
+      ],
+      "median_half_se": 0.0485352077120188
+    }
+  }
+}

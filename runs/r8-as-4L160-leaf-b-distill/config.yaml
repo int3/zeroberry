@@ -1,0 +1,27 @@
+run_id: r8-as-4L160-leaf-b-distill
+rung: 8
+gen: 13
+model_type: ZeroBerryASNet
+model_config:
+  d_model: 160
+  n_heads: 4
+  n_layers: 4
+  d_ff: 480
+  d_head_hidden: 256
+  dropout: 0.0
+  residual_spread: true
+  use_opp_reply_aux: true
+  use_playable_cs: true
+  use_opp_rack: false
+num_parameters: 1298917
+proposal_checkpoint: artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt
+as_top_k: 8
+sim_samples_global: 2048000
+top_k: 16
+sim_batch_size_per_rank: 128
+global_sim_batch_size: 1024
+world_size: 8
+total_steps: 24000
+lr: 0.0008
+ema_decay: 0.996
+git_sha: 605fcc9

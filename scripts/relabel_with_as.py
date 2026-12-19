@@ -26,6 +26,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--in-dir", required=True, help="Input CRN shard directory.")
     p.add_argument("--out-dir", required=True, help="Output relabeled shard directory.")
     p.add_argument("--as-checkpoint", required=True, help="Trained ZeroBerry-AS checkpoint.")
+    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra ZeroBerry-AS checkpoints to ensemble.")
     p.add_argument("--worker", type=int, default=0, help="Shard stripe worker index.")
     p.add_argument("--num-workers", type=int, default=1, help="Total shard stripe workers.")
     p.add_argument("--crn-blend", type=float, default=0.30, help="Blend weight on original CRN targets (0.0=pure AS, 0.3=70% AS + 30% CRN).")
@@ -52,21 +53,25 @@ def main(argv: list[str] | None = None) -> int:
         torch.set_float32_matmul_precision("high")
     use_bf16 = bool((not args.no_bf16) and device.type == "cuda")
 
-    payload = torch.load(args.as_checkpoint, map_location="cpu", weights_only=False)
-    mcfg = AfterstateModelConfig.from_dict(payload["model_config"])
+    all_ckpts = [args.as_checkpoint, *(args.as_extra_checkpoints or [])]
+    payloads = [torch.load(p, map_location="cpu", weights_only=False) for p in all_ckpts]
     sq_perm = get_transpose_sq_perm(device)
 
     t0 = time.perf_counter()
     total_states = 0
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
-        model = ZeroBerryASNet(
-            config=mcfg,
-            bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
-            tile_counts=ctx.tile_counts,
-            tile_scores=ctx.tile_scores,
-        ).to(device).eval()
-        model.load_state_dict(payload["model_state_dict"], strict=True)
-        fwd = torch.compile(model, dynamic=True) if (args.compile and device.type == "cuda") else model
+        bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+        fwds = []
+        for pl in payloads:
+            mcfg = AfterstateModelConfig.from_dict(pl["model_config"])
+            m = ZeroBerryASNet(
+                config=mcfg,
+                bonus_types=bonus_types,
+                tile_counts=ctx.tile_counts,
+                tile_scores=ctx.tile_scores,
+            ).to(device).eval()
+            m.load_state_dict(pl["model_state_dict"], strict=True)
+            fwds.append(torch.compile(m, dynamic=True) if (args.compile and device.type == "cuda") else m)
 
         with AfterstatePool(ctx, num_threads=args.num_threads, initial_capacity=args.batch_size * 16) as pool:
             for shard_path in my_files:
@@ -141,27 +146,43 @@ def main(argv: list[str] | None = None) -> int:
                     with torch.inference_mode(), torch.amp.autocast(
                         device_type=device.type, dtype=torch.bfloat16, enabled=use_bf16
                     ):
-                        w_log, sp_norm, opp_norm = fwd(
-                            bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
-                        )
-                        probs = torch.softmax(w_log.float(), dim=-1)
-                        sp_f = sp_norm.float()
-                        opp_f = opp_norm.float() if opp_norm is not None else None
-
-                        if args.tta_transpose:
-                            w_log2, sp_norm2, opp_norm2 = fwd(
-                                bt_t[:, sq_perm],
-                                bb_t[:, sq_perm],
-                                cs_t[:, sq_perm].flip(-1),
-                                csc_t[:, sq_perm].flip(-1),
-                                anc_t[:, sq_perm].flip(-1),
-                                np_t[:, sq_perm],
-                                lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                        probs_acc = None
+                        sp_acc = None
+                        opp_acc = None
+                        n_views = 0
+                        for fwd in fwds:
+                            w_log, sp_norm, opp_norm = fwd(
+                                bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
                             )
-                            probs = 0.5 * (probs + torch.softmax(w_log2.float(), dim=-1))
-                            sp_f = 0.5 * (sp_f + sp_norm2.float())
-                            if opp_f is not None and opp_norm2 is not None:
-                                opp_f = 0.5 * (opp_f + opp_norm2.float())
+                            p1 = torch.softmax(w_log.float(), dim=-1)
+                            s1 = sp_norm.float()
+                            o1 = opp_norm.float() if opp_norm is not None else None
+                            probs_acc = p1 if probs_acc is None else (probs_acc + p1)
+                            sp_acc = s1 if sp_acc is None else (sp_acc + s1)
+                            if o1 is not None:
+                                opp_acc = o1 if opp_acc is None else (opp_acc + o1)
+                            n_views += 1
+
+                            if args.tta_transpose:
+                                w_log2, sp_norm2, opp_norm2 = fwd(
+                                    bt_t[:, sq_perm],
+                                    bb_t[:, sq_perm],
+                                    cs_t[:, sq_perm].flip(-1),
+                                    csc_t[:, sq_perm].flip(-1),
+                                    anc_t[:, sq_perm].flip(-1),
+                                    np_t[:, sq_perm],
+                                    lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                                )
+                                probs_acc = probs_acc + torch.softmax(w_log2.float(), dim=-1)
+                                sp_acc = sp_acc + sp_norm2.float()
+                                if opp_acc is not None and opp_norm2 is not None:
+                                    opp_acc = opp_acc + opp_norm2.float()
+                                n_views += 1
+
+                        inv_v = 1.0 / float(n_views)
+                        probs = probs_acc * inv_v
+                        sp_f = sp_acc * inv_v
+                        opp_f = (opp_acc * inv_v) if opp_acc is not None else None
 
                     new_sp[s:e] = (sp_f * 100.0).view(b, k).cpu().numpy()
                     new_wdl[s:e] = probs.view(b, k, 3).cpu().numpy()

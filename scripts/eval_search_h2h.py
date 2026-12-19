@@ -56,7 +56,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
     if spec.get("leaf_as_checkpoint"):
         leaf_as_pol = AfterStateRerankerPolicy.from_checkpoints(
             ctx=ctx,
-            proposal_ckpt=str(spec["agent"]),
+            proposal_ckpt=str(spec.get("leaf_q_checkpoint") or spec["agent"]),
             as_ckpt=str(spec["leaf_as_checkpoint"]),
             extra_as_ckpts=list(spec.get("leaf_as_extra_checkpoints") or []) or None,
             top_k=int(spec.get("as_top_k", 24)),
@@ -64,11 +64,41 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             use_bf16=True,
             rank_mode=str(spec.get("rank_mode", "wp")),
             hybrid_bag_threshold=int(spec.get("hybrid_bag_threshold", 21)),
-            tta_transpose=bool(spec.get("leaf_tta_transpose", spec.get("tta_transpose", False))),
+            tta_transpose=bool(spec.get("leaf_tta_transpose", False)),
             compile_models=bool(spec.get("compile", False)),
             num_threads=2,
         )
 
+    rollout_as_pol = None
+    if spec.get("rollout_as_checkpoint"):
+        rollout_as_pol = AfterStateRerankerPolicy.from_checkpoints(
+            ctx=ctx,
+            proposal_ckpt=str(spec["agent"]),
+            proposal_policy=as_pol.proposal_policy,
+            as_ckpt=str(spec["rollout_as_checkpoint"]),
+            extra_as_ckpts=list(spec.get("rollout_as_extra_checkpoints") or []) or None,
+            top_k=int(spec.get("as_top_k", 24)),
+            device=device,
+            use_bf16=True,
+            rank_mode=str(spec.get("rank_mode", "wp")),
+            hybrid_bag_threshold=int(spec.get("hybrid_bag_threshold", 21)),
+            tta_transpose=False,
+            compile_models=bool(spec.get("compile", False)),
+            num_threads=2,
+        )
+
+    cached_vleaf_pol = None
+    if spec.get("cached_vleaf_checkpoint"):
+        from zeroberry.models.vleaf import CachedVLeafEvaluator
+
+        cached_vleaf_pol = CachedVLeafEvaluator.from_checkpoint(
+            str(spec["cached_vleaf_checkpoint"]),
+            ctx=ctx,
+            base_as_ckpt=spec.get("cached_vleaf_base_as_checkpoint"),
+            device=device,
+            use_bf16=True,
+            num_threads=2,
+        )
     search_pol = None
     inferrer = None
     belief_pol = None
@@ -85,6 +115,11 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             leaf_mode=str(spec.get("search_leaf_mode", "as_full_ply2")),
             stage1_leaf_mode=str(spec.get("search_stage1_leaf_mode", "as_ply2_k1")),
             stage3_leaf_mode=str(spec.get("search_stage3_leaf_mode", "")),
+            leaf_fast_single=bool(spec.get("search_leaf_fast_single", False)),
+            use_leaf_for_rollout_policy=bool(spec.get("search_use_leaf_rollout", False)),
+            late_use_root_q=bool(spec.get("search_late_use_root_q", False)),
+            leaf_min_bag=int(spec.get("search_leaf_min_bag", 0)),
+            rollout_as_min_bag=int(spec.get("search_rollout_as_min_bag", 0)),
             opp_as_k=int(spec.get("search_opp_as_k", 4)),
             late_bag_thresh=int(spec.get("search_late_bag", 7)),
             hybrid_bag_thresh=int(spec.get("search_hybrid_bag", 0)),
@@ -102,6 +137,9 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             late_rollout_as_k=int(spec.get("search_late_rollout_as_k", 0)),
             prior_tau_wp=float(spec.get("search_tau_wp", 0.045)),
             calibrated_tau=tuple(spec["search_calibrated_tau"]) if spec.get("search_calibrated_tau") else None,
+            tau_curve=tuple(spec["search_tau_curve"]) if spec.get("search_tau_curve") else None,
+            early_exit_tau_mult=float(spec.get("search_early_exit_tau_mult", 0.0)),
+            prune_tau_mult=float(spec.get("search_prune_tau_mult", 0.0)),
             q_early_exit_wp_gap=float(spec.get("search_q_early_gap", 0.0)),
             early_exit_wp_gap=float(spec.get("search_early_gap", 0.12)),
             prune_wp_gap=float(spec.get("search_prune_gap", 0.10)),
@@ -114,6 +152,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             eg_close_fw_margin=int(spec.get("eg_close_fw_margin", 35)),
             eg_margin=int(spec.get("eg_margin", 150)),
             late_eg_solve=bool(spec.get("search_late_eg_solve", True)),
+            late_eg_max_bag=int(spec.get("search_late_eg_max_bag", 14)),
             late_eg_soft_sec=float(spec.get("search_late_eg_soft_ms", 25.0)) / 1000.0,
             late_eg_hard_sec=float(spec.get("search_late_eg_hard_ms", 80.0)) / 1000.0,
             use_exact_bag1=bool(spec.get("search_exact_bag1", True)),
@@ -137,7 +176,12 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             seed=20261212 + gpu_id * 997 + side_tag * 7919,
         )
         search_pol = OnlineASSearchPolicy(
-            ctx=ctx, as_policy=as_pol, cfg=s_cfg, leaf_as_policy=leaf_as_pol
+            ctx=ctx,
+            as_policy=as_pol,
+            cfg=s_cfg,
+            leaf_as_policy=leaf_as_pol,
+            cached_vleaf=cached_vleaf_pol,
+            rollout_as_policy=rollout_as_pol,
         )
         if spec.get("belief_checkpoint"):
             from zeroberry.models.belief import NeuralRackBeliefPolicy
@@ -147,7 +191,9 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
                 ctx=ctx,
                 device=device,
                 rerank_ckpt=spec.get("belief_rerank_checkpoint"),
-                observer_q_ckpt=spec.get("belief_observer_q_ckpt"),
+                observer_q_ckpt=(
+                    spec.get("belief_observer_q_ckpt") or spec.get("belief_observer_q")
+                ),
                 compile_observer=bool(spec.get("compile", False)),
                 rerank_scale=float(spec.get("belief_rerank_scale", 1.0)),
                 use_bf16=device.startswith("cuda"),
@@ -173,7 +219,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
                 num_threads=int(spec.get("search_threads", 2)),
             )
             prev_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
-    return as_pol, leaf_as_pol, search_pol, inferrer, belief_pol, prev_vec
+    return as_pol, leaf_as_pol, rollout_as_pol, cached_vleaf_pol, search_pol, inferrer, belief_pol, prev_vec
 
 
 def _worker_loop(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None:
@@ -194,10 +240,12 @@ def _worker_loop(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None
 
     try:
       with GameContext() as ctx:
-        a_as, a_lf, a_srch, a_inf, a_bel, a_prev = _build_side(ctx, cfg["a_spec"], device, gpu_id, 0)
-        b_as, b_lf, b_srch, b_inf, b_bel, b_prev = _build_side(ctx, cfg["b_spec"], device, gpu_id, 1)
+        a_as, a_lf, a_ra, a_cv, a_srch, a_inf, a_bel, a_prev = _build_side(ctx, cfg["a_spec"], device, gpu_id, 0)
+        b_as, b_lf, b_ra, b_cv, b_srch, b_inf, b_bel, b_prev = _build_side(ctx, cfg["b_spec"], device, gpu_id, 1)
         sides_as = [a_as, b_as]
         sides_lf = [a_lf, b_lf]
+        sides_ra = [a_ra, b_ra]
+        sides_cv = [a_cv, b_cv]
         sides_srch = [a_srch, b_srch]
         sides_inf = [a_inf, b_inf]
         sides_bel = [a_bel, b_bel]
@@ -381,7 +429,7 @@ def _worker_loop(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None
                         }
                     )
         finally:
-            for x in (*sides_bel, *sides_inf, *sides_prev, *sides_srch, *sides_lf, *sides_as):
+            for x in (*sides_bel, *sides_inf, *sides_prev, *sides_srch, *sides_cv, *sides_ra, *sides_lf, *sides_as):
                 if x is not None:
                     x.close()
     except BaseException as exc:

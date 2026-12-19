@@ -60,6 +60,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--n-layers", type=int, default=4)
     p.add_argument("--d-ff", type=int, default=576)
     p.add_argument("--d-sq-proj", type=int, default=64)
+    p.add_argument("--d-leave-static", type=int, default=128)
     p.add_argument("--d-leave-ctx", type=int, default=32)
     p.add_argument("--d-q-hidden", type=int, default=256)
     p.add_argument("--move-perimeter", action="store_true")
@@ -121,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
             n_layers=args.n_layers,
             d_ff=args.d_ff,
             d_sq_proj=args.d_sq_proj,
+            d_leave_static=args.d_leave_static,
             d_leave_ctx=args.d_leave_ctx,
             d_q_hidden=args.d_q_hidden,
             residual_spread=True,

@@ -1,0 +1,93 @@
+{
+  "elapsed_sec": 436.6,
+  "args": {
+    "q_ckpt": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt",
+    "as_ckpt": "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt",
+    "as_extra_ckpts": [
+      "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-b.pt",
+      "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-c.pt"
+    ],
+    "leaf_as_ckpt": "artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt",
+    "leaf_q_ckpt": "artifacts/checkpoints/r8-q-fast-2L128-distill/ckpt_final.pt",
+    "use_leaf_rollout": true,
+    "cached_vleaf_ckpt": null,
+    "late_rollout_as_k": 8,
+    "late_eg_max_bag": 14,
+    "mid_leaf_mode": "as_sym_de_ply2",
+    "opp_as_k": 4,
+    "m_cands": 6,
+    "r_half": 64,
+    "positions_per_bucket": 256,
+    "workers": 32,
+    "gpus": "0,1,2,3,4,5,6,7",
+    "tta": true,
+    "compile": false,
+    "out": "runs/r8-tau-curve-champ/tau.json"
+  },
+  "buckets": {
+    "bag>=35": {
+      "n_pairs": 1219,
+      "tau2": 7.571595537955997e-05,
+      "tau2_se": 8.696524592448585e-06,
+      "tau": 0.008701491560621085,
+      "tau_ci95": [
+        0.007659684535172499,
+        0.009631258670639015
+      ],
+      "median_half_se": 0.011940267958036228
+    },
+    "bag_15_34": {
+      "n_pairs": 1188,
+      "tau2": 0.0002900242087821078,
+      "tau2_se": 3.24329354709756e-05,
+      "tau": 0.017030097145410174,
+      "tau_ci95": [
+        0.015048443615836012,
+        0.018804062388356937
+      ],
+      "median_half_se": 0.013079862595387097
+    },
+    "bag_8_14": {
+      "n_pairs": 1185,
+      "tau2": 0.0015695179518935129,
+      "tau2_se": 0.00015563235294931913,
+      "tau": 0.039617142146973615,
+      "tau_ci95": [
+        0.03555950702854087,
+        0.04329615876349978
+      ],
+      "median_half_se": 0.05531280122873019
+    },
+    "bag_3_7": {
+      "n_pairs": 1279,
+      "tau2": 0.006135010269710726,
+      "tau2_se": 0.0005540882004487607,
+      "tau": 0.07832630637091682,
+      "tau_ci95": [
+        0.07105629737631391,
+        0.08497660350114199
+      ],
+      "median_half_se": 0.04857509002346408
+    }
+  },
+  "tau_curve": {
+    "formula": "tau(b) = c * (max(b, 1) + b0)^(-alpha)",
+    "params": [
+      0.66825,
+      2.525,
+      1.09
+    ],
+    "n_total_pairs": 4871,
+    "samples": {
+      "3": 0.1037,
+      "5": 0.07405,
+      "7": 0.05728,
+      "10": 0.0425,
+      "14": 0.03142,
+      "20": 0.02241,
+      "35": 0.01285,
+      "60": 0.00737,
+      "80": 0.00544
+    }
+  }
+}

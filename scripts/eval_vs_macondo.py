@@ -249,6 +249,8 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
 
         search_ctx = None
         leaf_as_ctx = None
+        rollout_as_ctx = None
+        cached_vleaf_ctx = None
         inferrer_ctx = None
         belief_ctx = None
         prev_opp_vec = None
@@ -262,7 +264,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
 
                 leaf_as_ctx = AfterStateRerankerPolicy.from_checkpoints(
                     ctx=ctx,
-                    proposal_ckpt=agent_str,
+                    proposal_ckpt=str(cfg.get("leaf_q_checkpoint") or agent_str),
                     as_ckpt=str(cfg["leaf_as_checkpoint"]),
                     extra_as_ckpts=cfg.get("leaf_as_extra_checkpoints") or None,
                     top_k=int(cfg["as_top_k"]),
@@ -271,8 +273,41 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                     amp_dtype=amp_dtype,
                     rank_mode=str(cfg["rank_mode"]),
                     hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
-                    tta_transpose=bool(cfg.get("tta_transpose", False)),
+                    tta_transpose=bool(cfg.get("leaf_tta_transpose", False)),
                     compile_models=bool(cfg["compile"]),
+                    num_threads=pool_threads,
+                )
+
+            if cfg.get("rollout_as_checkpoint"):
+                from zeroberry.models.afterstate import AfterStateRerankerPolicy
+
+                rollout_as_ctx = AfterStateRerankerPolicy.from_checkpoints(
+                    ctx=ctx,
+                    proposal_ckpt=agent_str,
+                    proposal_policy=as_pol_ctx.proposal_policy,
+                    as_ckpt=str(cfg["rollout_as_checkpoint"]),
+                    extra_as_ckpts=cfg.get("rollout_as_extra_checkpoints") or None,
+                    top_k=int(cfg["as_top_k"]),
+                    device=device,
+                    use_bf16=use_amp_flag,
+                    amp_dtype=amp_dtype,
+                    rank_mode=str(cfg["rank_mode"]),
+                    hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
+                    tta_transpose=False,
+                    compile_models=bool(cfg["compile"]),
+                    num_threads=pool_threads,
+                )
+
+            if cfg.get("cached_vleaf_checkpoint"):
+                from zeroberry.models.vleaf import CachedVLeafEvaluator
+
+                cached_vleaf_ctx = CachedVLeafEvaluator.from_checkpoint(
+                    str(cfg["cached_vleaf_checkpoint"]),
+                    ctx=ctx,
+                    base_as_ckpt=cfg.get("cached_vleaf_base_as_checkpoint"),
+                    device=device,
+                    use_bf16=use_amp_flag,
+                    amp_dtype=amp_dtype,
                     num_threads=pool_threads,
                 )
 
@@ -287,6 +322,11 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 leaf_mode=str(cfg["search_leaf_mode"]),
                 stage1_leaf_mode=str(cfg["search_stage1_leaf_mode"]),
                 stage3_leaf_mode=str(cfg["search_stage3_leaf_mode"]),
+                leaf_fast_single=bool(cfg.get("search_leaf_fast_single", False)),
+                use_leaf_for_rollout_policy=bool(cfg.get("search_use_leaf_rollout", False)),
+                late_use_root_q=bool(cfg.get("search_late_use_root_q", False)),
+                leaf_min_bag=int(cfg.get("search_leaf_min_bag", 0)),
+                rollout_as_min_bag=int(cfg.get("search_rollout_as_min_bag", 0)),
                 opp_as_k=int(cfg["search_opp_as_k"]),
                 late_bag_thresh=int(cfg["search_late_bag"]),
                 hybrid_bag_thresh=int(cfg["search_hybrid_bag"]),
@@ -304,6 +344,9 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 late_rollout_as_k=int(cfg["search_late_rollout_as_k"]),
                 prior_tau_wp=float(cfg["search_tau_wp"]),
                 calibrated_tau=tuple(cfg["search_calibrated_tau"]) if cfg.get("search_calibrated_tau") else None,
+                tau_curve=tuple(cfg["search_tau_curve"]) if cfg.get("search_tau_curve") else None,
+                early_exit_tau_mult=float(cfg.get("search_early_exit_tau_mult", 0.0)),
+                prune_tau_mult=float(cfg.get("search_prune_tau_mult", 0.0)),
                 q_early_exit_wp_gap=float(cfg["search_q_early_gap"]),
                 early_exit_wp_gap=float(cfg["search_early_gap"]),
                 prune_wp_gap=float(cfg["search_prune_gap"]),
@@ -316,6 +359,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 eg_close_fw_margin=int(cfg["eg_close_fw_margin"]),
                 eg_margin=int(cfg["eg_margin"]),
                 late_eg_solve=bool(cfg["search_late_eg_solve"]),
+                late_eg_max_bag=int(cfg.get("search_late_eg_max_bag", 14)),
                 late_eg_soft_sec=float(cfg["search_late_eg_soft_ms"]) / 1000.0,
                 late_eg_hard_sec=float(cfg["search_late_eg_hard_ms"]) / 1000.0,
                 use_exact_bag1=bool(cfg["search_exact_bag1"]),
@@ -339,7 +383,12 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 seed=20261212 + gpu_id * 997,
             )
             search_ctx = OnlineASSearchPolicy(
-                ctx=ctx, as_policy=as_pol_ctx, cfg=s_cfg, leaf_as_policy=leaf_as_ctx
+                ctx=ctx,
+                as_policy=as_pol_ctx,
+                cfg=s_cfg,
+                leaf_as_policy=leaf_as_ctx,
+                cached_vleaf=cached_vleaf_ctx,
+                rollout_as_policy=rollout_as_ctx,
             )
             if cfg.get("belief_checkpoint"):
                 from zeroberry.models.belief import NeuralRackBeliefPolicy
@@ -713,6 +762,10 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
             if search_ctx is not None:
                 eg_hits += search_ctx.eg_solved_moves
                 search_ctx.close()
+            if cached_vleaf_ctx is not None:
+                cached_vleaf_ctx.close()
+            if rollout_as_ctx is not None:
+                rollout_as_ctx.close()
             if leaf_as_ctx is not None:
                 leaf_as_ctx.close()
             if as_pol_ctx is not None:
@@ -853,9 +906,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-r2", type=int, default=0, help="Stage 2b additional shared worlds R2.")
     p.add_argument("--search-halve-m3", type=int, default=0, help="Stage 2c final shootout contenders M3 (0=off).")
     p.add_argument("--search-r3", type=int, default=0, help="Stage 2c additional shared worlds R3.")
-    p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1"], default="q_ply2")
-    p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1"], default="")
-    p.add_argument("--search-stage3-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1"], default="")
+    p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1", "as_ply1_k1", "cached_vleaf"], default="q_ply2")
+    p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1", "as_ply1_k1", "cached_vleaf"], default="")
+    p.add_argument("--search-stage3-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1", "as_ply1_k1", "cached_vleaf"], default="")
+    p.add_argument("--cached-vleaf-checkpoint", default=None, help="Optional board-cached late-fusion ZeroBerryCachedVLeaf checkpoint.")
+    p.add_argument("--cached-vleaf-base-as-checkpoint", default=None, help="Optional override for cached VLeaf's frozen base AS checkpoint.")
+    p.add_argument("--search-leaf-fast-single", action=argparse.BooleanOptionalAction, default=False, help="Evaluate inner leaves with 1 AS model and no TTA.")
+    p.add_argument("--search-use-leaf-rollout", action=argparse.BooleanOptionalAction, default=False, help="Also use --leaf-as-checkpoint for inner rollout policy picks.")
+    p.add_argument("--search-late-use-root-q", action=argparse.BooleanOptionalAction, default=False, help="Keep root Q policy for late-game (bag<=late_bag_thresh) PEG rollouts even when --search-use-leaf-rollout is enabled.")
+    p.add_argument("--search-leaf-min-bag", type=int, default=0, help="Only use leaf_as_policy / fast Q when bag_size >= leaf_min_bag (e.g. 8 keeps bag<=7 full-precision).")
+    p.add_argument("--search-rollout-as-min-bag", type=int, default=0, help="Only use --rollout-as-checkpoint for inner rollout move selection when bag_size >= min_bag (e.g. 15 = Stage-3 midgame only; 3 = midgame + bag 3..14).")
+    p.add_argument("--leaf-tta-transpose", action=argparse.BooleanOptionalAction, default=False, help="Enable transpose TTA on --leaf-as-checkpoint (default: False).")
     p.add_argument("--search-opp-as-k", type=int, default=4, help="Top-K moves scored by AS in as_ply2 / as_full_ply* modes.")
     p.add_argument("--search-late-bag", type=int, default=7, help="Bag threshold for terminal playouts.")
     p.add_argument("--search-hybrid-bag", type=int, default=0, help="If >0 (e.g. 21), maximize CRN spread (/100) for bag>thresh and WP for bag<=thresh.")
@@ -864,7 +925,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-late-diverse-peg", action="store_true", help="Force-include pass + best empty/1-stick/2-stick/1-tile moves on bag<=late_bag.")
     p.add_argument("--search-late-peg-v2", action="store_true", help="Fable+Astra PEG v2: per-tiles_played coverage + unbiased fresh Stage-2 confirmation.")
     p.add_argument("--search-late-peg-all-legal", action="store_true", help="Fable bitter-lesson PEG: score ALL legal moves directly with AS on 1<=bag<=7.")
-    p.add_argument("--search-calibrated-tau", nargs=4, type=float, default=None, help="Self-play split-half calibrated tau(bag): ge35, 15_34, 8_14, 3_7.")
+    p.add_argument("--search-calibrated-tau", nargs=4, type=float, default=None, help="Legacy 4-bucket calibrated tau(bag): ge35, 15_34, 8_14, 3_7.")
+    p.add_argument("--search-tau-curve", nargs=3, type=float, default=None, help="Continuous self-play calibrated tau(b) = c * (max(b,1) + b0)^(-alpha): c b0 alpha.")
+    p.add_argument("--search-early-exit-tau-mult", type=float, default=0.0, help="If >0, derive WP early-exit gap directly as mult * tau(b) (replaces 0.08).")
+    p.add_argument("--search-prune-tau-mult", type=float, default=0.0, help="If >0, derive WP pruning gap directly as mult * tau(b) (replaces 0.07 / 0.40).")
     p.add_argument("--search-late-peg-prop-k", type=int, default=0, help="If >0, widen Stage-1 proposal K on 1<=bag<=7 (e.g. 48) without diluting midgame.")
     p.add_argument("--search-late-halve-m2", type=int, default=6, help="Finalists confirmed on fresh independent worlds in PEG v2.")
     p.add_argument("--search-late-worlds-r2", type=int, default=256, help="Fresh confirmation worlds in PEG v2.")
@@ -878,6 +942,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-prune-gap", type=float, default=0.07, help="Prune contenders >gap below AS #1.")
     p.add_argument("--search-adaptive-halve-z", type=float, default=0.0, help="Skip Stage 2b when Stage 2a #1-#2 gap >= z * SE.")
     p.add_argument("--search-late-eg-solve", action="store_true", help="Solve bag==0 leaves inside late rollouts (1-shot PEG).")
+    p.add_argument("--search-late-eg-max-bag", type=int, default=14, help="Only invoke late_eg_solve when root bag_size <= max_bag.")
     p.add_argument("--search-late-eg-soft-ms", type=float, default=8.0, help="Soft ms for late_eg_solve.")
     p.add_argument("--search-late-eg-hard-ms", type=float, default=25.0, help="Hard ms for late_eg_solve.")
     p.add_argument("--search-exact-bag1", action="store_true", help="Enable exact pure-rules bag==1 hypergeometric PEG solver.")
@@ -907,8 +972,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--belief-samples", type=int, default=1024, help="Number of sampled posterior leaves per turn for ZeroBerry-Belief.")
     p.add_argument("--belief-min-bag", type=int, default=1, help="Minimum bag size to apply ZeroBerry-Belief.")
     p.add_argument("--belief-max-bag", type=int, default=86, help="Maximum bag size to apply ZeroBerry-Belief.")
-    p.add_argument("--leaf-as-checkpoint", default=None, help="Optional opponent-rack-aware V_leaf(s', my_rack, opp_rack) checkpoint used ONLY at simulated search leaves.")
+    p.add_argument("--leaf-as-checkpoint", default=None, help="Optional opponent-rack-aware V_leaf(s', my_rack, opp_rack) or fast student AS checkpoint used at simulated search leaves.")
+    p.add_argument("--leaf-q-checkpoint", default=None, help="Optional fast Q checkpoint used as proposal/rollout policy inside leaf_as_policy.")
     p.add_argument("--leaf-as-extra-checkpoints", nargs="*", default=None, help="Optional extra V_leaf checkpoints for leaf ensembling.")
+    p.add_argument("--rollout-as-checkpoint", default=None, help="Optional fast AS checkpoint used strictly for inner rollout move selection (Stage-3 ply-1/2 and/or late pre-bag0 rollouts), keeping full AS for root and leaf evaluation.")
+    p.add_argument("--rollout-as-extra-checkpoints", nargs="*", default=None, help="Optional extra rollout AS checkpoints (e.g. second model for ply-2 selection in as_sym_de_ply2).")
     p.add_argument("--search-draw-cv", action="store_true", help="Enable exact zero-mean 2-fold cross-fitted ply-0 draw-luck control variate (bag>14, uniform worlds).")
     p.add_argument("--search-threads", type=int, default=4, help="C threads per worker for CRN sim_vec.")
     p.add_argument(
@@ -1051,6 +1119,12 @@ def main(argv: list[str] | None = None) -> int:
                 "search_leaf_mode": args.search_leaf_mode,
                 "search_stage1_leaf_mode": args.search_stage1_leaf_mode,
                 "search_stage3_leaf_mode": args.search_stage3_leaf_mode,
+                "search_leaf_fast_single": bool(args.search_leaf_fast_single),
+                "search_use_leaf_rollout": bool(args.search_use_leaf_rollout),
+                "search_late_use_root_q": bool(args.search_late_use_root_q),
+                "search_leaf_min_bag": int(args.search_leaf_min_bag),
+                "search_rollout_as_min_bag": int(args.search_rollout_as_min_bag),
+                "leaf_tta_transpose": bool(args.leaf_tta_transpose),
                 "search_opp_as_k": args.search_opp_as_k,
                 "search_late_bag": args.search_late_bag,
                 "search_hybrid_bag": args.search_hybrid_bag,
@@ -1060,6 +1134,9 @@ def main(argv: list[str] | None = None) -> int:
                 "search_late_peg_v2": args.search_late_peg_v2,
                 "search_late_peg_all_legal": args.search_late_peg_all_legal,
                 "search_calibrated_tau": list(args.search_calibrated_tau) if args.search_calibrated_tau else None,
+                "search_tau_curve": list(args.search_tau_curve) if args.search_tau_curve else None,
+                "search_early_exit_tau_mult": float(args.search_early_exit_tau_mult),
+                "search_prune_tau_mult": float(args.search_prune_tau_mult),
                 "search_late_peg_prop_k": args.search_late_peg_prop_k,
                 "search_late_halve_m2": args.search_late_halve_m2,
                 "search_late_worlds_r2": args.search_late_worlds_r2,
@@ -1073,6 +1150,7 @@ def main(argv: list[str] | None = None) -> int:
                 "search_prune_gap": args.search_prune_gap,
                 "search_adaptive_halve_z": args.search_adaptive_halve_z,
                 "search_late_eg_solve": args.search_late_eg_solve,
+                "search_late_eg_max_bag": int(args.search_late_eg_max_bag),
                 "search_late_eg_soft_ms": args.search_late_eg_soft_ms,
                 "search_late_eg_hard_ms": args.search_late_eg_hard_ms,
                 "search_exact_bag1": args.search_exact_bag1,
@@ -1102,7 +1180,12 @@ def main(argv: list[str] | None = None) -> int:
                 "belief_min_bag": args.belief_min_bag,
                 "belief_max_bag": args.belief_max_bag,
                 "leaf_as_checkpoint": args.leaf_as_checkpoint,
+                "leaf_q_checkpoint": args.leaf_q_checkpoint,
                 "leaf_as_extra_checkpoints": list(args.leaf_as_extra_checkpoints or []),
+                "rollout_as_checkpoint": args.rollout_as_checkpoint,
+                "rollout_as_extra_checkpoints": list(args.rollout_as_extra_checkpoints or []),
+                "cached_vleaf_checkpoint": args.cached_vleaf_checkpoint,
+                "cached_vleaf_base_as_checkpoint": args.cached_vleaf_base_as_checkpoint,
                 "search_draw_cv": args.search_draw_cv,
                 "search_threads": args.search_threads,
                 "compile": args.compile,

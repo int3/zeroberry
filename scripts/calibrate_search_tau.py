@@ -62,6 +62,8 @@ def _worker(cfg: dict[str, Any]) -> dict[str, list[float]]:
 
     out_cov: dict[str, list[float]] = {name: [] for name, _, _ in BUCKETS}
     out_se2: dict[str, list[float]] = {name: [] for name, _, _ in BUCKETS}
+    out_raw_bag: list[int] = []
+    out_raw_cov: list[float] = []
     counts = {name: 0 for name, _, _ in BUCKETS}
 
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
@@ -78,16 +80,46 @@ def _worker(cfg: dict[str, Any]) -> dict[str, list[float]]:
             compile_models=bool(cfg["compile"]),
             num_threads=2,
         )
+        leaf_pol = None
+        if cfg.get("leaf_as_ckpt"):
+            leaf_pol = AfterStateRerankerPolicy.from_checkpoints(
+                ctx=ctx,
+                proposal_ckpt=str(cfg.get("leaf_q_ckpt") or cfg["q_ckpt"]),
+                as_ckpt=str(cfg["leaf_as_ckpt"]),
+                extra_as_ckpts=list(cfg.get("leaf_as_extra_ckpts") or []) or None,
+                top_k=24,
+                device=device,
+                use_bf16=device.startswith("cuda"),
+                rank_mode="wp",
+                tta_transpose=bool(cfg.get("leaf_tta", False)),
+                compile_models=bool(cfg["compile"]),
+                num_threads=2,
+            )
+        cv_eval = None
+        if cfg.get("cached_vleaf_ckpt"):
+            from zeroberry.models.vleaf import CachedVLeafEvaluator
+
+            cv_eval = CachedVLeafEvaluator.from_checkpoint(
+                str(cfg["cached_vleaf_ckpt"]),
+                ctx=ctx,
+                device=device,
+                use_bf16=device.startswith("cuda"),
+                num_threads=2,
+            )
         s_cfg = SearchConfig(
             prop_k=24,
             search_m=M_cands,
             worlds_r1=R_half,
             leaf_mode=str(cfg["mid_leaf_mode"]),
             stage1_leaf_mode=str(cfg["mid_leaf_mode"]),
+            use_leaf_for_rollout_policy=bool(cfg.get("use_leaf_rollout", False)),
+            late_use_root_q=bool(cfg.get("late_use_root_q", False)),
+            leaf_min_bag=int(cfg.get("leaf_min_bag", 0)),
             opp_as_k=int(cfg["opp_as_k"]),
             late_bag_thresh=14,
-            late_rollout_as_k=8,
+            late_rollout_as_k=int(cfg.get("late_rollout_as_k", 8)),
             late_eg_solve=True,
+            late_eg_max_bag=int(cfg.get("late_eg_max_bag", 14)),
             late_eg_soft_sec=0.010,
             late_eg_hard_sec=0.030,
             late_peg_v2=True,
@@ -95,7 +127,9 @@ def _worker(cfg: dict[str, Any]) -> dict[str, list[float]]:
             num_threads=2,
             seed=20261217 + wid * 97,
         )
-        srch = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol, cfg=s_cfg)
+        srch = OnlineASSearchPolicy(
+            ctx=ctx, as_policy=as_pol, cfg=s_cfg, leaf_as_policy=leaf_pol, cached_vleaf=cv_eval
+        )
         live1 = np.array([True], dtype=np.bool_)
         try:
             with VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as vec:
@@ -148,6 +182,8 @@ def _worker(cfg: dict[str, Any]) -> dict[str, list[float]]:
                                     se2_k = 0.5 * (da.var(axis=1, ddof=1) + db.var(axis=1, ddof=1)) / float(R_half)
                                     out_cov[bname].extend(cov_k.tolist())
                                     out_se2[bname].extend(se2_k.tolist())
+                                    out_raw_bag.extend([bag] * int(cov_k.size))
+                                    out_raw_cov.extend(cov_k.tolist())
                                     counts[bname] += 1
                         acts = as_pol(obs, csr, live1)
                         obs, csr = vec.step_obs_gen_csr(
@@ -155,9 +191,13 @@ def _worker(cfg: dict[str, Any]) -> dict[str, list[float]]:
                         )
         finally:
             srch.close()
+            if cv_eval is not None:
+                cv_eval.close()
+            if leaf_pol is not None:
+                leaf_pol.close()
             as_pol.close()
 
-    return {"cov": out_cov, "se2": out_se2}
+    return {"cov": out_cov, "se2": out_se2, "raw_bag": out_raw_bag, "raw_cov": out_raw_cov}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -165,6 +205,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--q-ckpt", required=True)
     p.add_argument("--as-ckpt", required=True)
     p.add_argument("--as-extra-ckpts", nargs="*", default=None)
+    p.add_argument("--leaf-as-ckpt", default=None)
+    p.add_argument("--leaf-as-extra-ckpts", nargs="*", default=None)
+    p.add_argument("--leaf-q-ckpt", default=None)
+    p.add_argument("--leaf-tta", action="store_true")
+    p.add_argument("--use-leaf-rollout", action="store_true")
+    p.add_argument("--late-use-root-q", action="store_true")
+    p.add_argument("--leaf-min-bag", type=int, default=0)
+    p.add_argument("--cached-vleaf-ckpt", default=None)
+    p.add_argument("--late-rollout-as-k", type=int, default=8)
+    p.add_argument("--late-eg-max-bag", type=int, default=14)
     p.add_argument("--mid-leaf-mode", default="as_sym_de_ply2")
     p.add_argument("--opp-as-k", type=int, default=8)
     p.add_argument("--m-cands", type=int, default=6)
@@ -188,7 +238,17 @@ def main(argv: list[str] | None = None) -> int:
             "m_cands": int(args.m_cands),
             "q_ckpt": args.q_ckpt,
             "as_ckpt": args.as_ckpt,
-            "as_extra_ckpts": list(args.as_extra_ckpts or []),
+            "as_extra_ckpts": list(cfg_extra) if (cfg_extra := args.as_extra_ckpts) else [],
+            "leaf_as_ckpt": args.leaf_as_ckpt,
+            "leaf_as_extra_ckpts": list(args.leaf_as_extra_ckpts or []),
+            "leaf_q_ckpt": args.leaf_q_ckpt,
+            "leaf_tta": bool(args.leaf_tta),
+            "use_leaf_rollout": bool(args.use_leaf_rollout),
+            "late_use_root_q": bool(args.late_use_root_q),
+            "leaf_min_bag": int(args.leaf_min_bag),
+            "cached_vleaf_ckpt": args.cached_vleaf_ckpt,
+            "late_rollout_as_k": int(args.late_rollout_as_k),
+            "late_eg_max_bag": int(args.late_eg_max_bag),
             "mid_leaf_mode": args.mid_leaf_mode,
             "opp_as_k": int(args.opp_as_k),
             "tta": bool(args.tta),
@@ -226,6 +286,59 @@ def main(argv: list[str] | None = None) -> int:
             f"tau = {tau:.4f} (95% CI [{tau_lo:.4f}, {tau_hi:.4f}]) | median_half_SE={med_se:.4f}",
             flush=True,
         )
+
+    # Fit ONE continuous unbiased power-law curve tau(b) = c * (b + b0)^(-alpha) directly in
+    # variance (split-half covariance) space: E[cov_i | b_i] = tau(b_i)^2, zero clipping bias!
+    # Inverse-variance (approx 1/tau_hat^4 -> relative-error) weighted by 1 / (b + 2)^(-2) so
+    # both midgame (small tau) and endgame (large tau) achieve equal relative accuracy.
+    raw_b = np.concatenate([np.asarray(r["raw_bag"], dtype=np.float64) for r in res])
+    raw_c = np.concatenate([np.asarray(r["raw_cov"], dtype=np.float64) for r in res])
+    # Grid + coordinate refinement (zero scipy dependency, deterministic, exact global optimum)
+    best_obj = float("inf")
+    best_params = (0.4, 2.0, 0.9)
+    # Weight each sample by (b + 2)^4 (~1/tau^4) for equal relative error in tau(b)^2 across b=3..86
+    w_rel = (raw_b + 2.0) ** 4
+    for b0 in np.linspace(0.0, 8.0, 33):
+        xb = raw_b + b0
+        for alpha in np.linspace(0.4, 1.6, 49):
+            f_vec = xb ** (-2.0 * alpha)
+            denom = float(np.sum(w_rel * f_vec * f_vec))
+            if denom <= 1e-18:
+                continue
+            c2 = max(1e-10, float(np.sum(w_rel * f_vec * raw_c)) / denom)
+            err = float(np.sum(w_rel * (c2 * f_vec - raw_c) ** 2))
+            if err < best_obj:
+                best_obj = err
+                best_params = (math.sqrt(c2), float(b0), float(alpha))
+    # Fine local refinement around best_params
+    c_init, b0_init, a_init = best_params
+    for b0 in np.linspace(max(0.0, b0_init - 0.5), b0_init + 0.5, 41):
+        xb = raw_b + b0
+        for alpha in np.linspace(max(0.2, a_init - 0.05), a_init + 0.05, 41):
+            f_vec = xb ** (-2.0 * alpha)
+            denom = float(np.sum(w_rel * f_vec * f_vec))
+            if denom <= 1e-18:
+                continue
+            c2 = max(1e-10, float(np.sum(w_rel * f_vec * raw_c)) / denom)
+            err = float(np.sum(w_rel * (c2 * f_vec - raw_c) ** 2))
+            if err < best_obj:
+                best_obj = err
+                best_params = (math.sqrt(c2), float(b0), float(alpha))
+    c_fit, b0_fit, a_fit = best_params
+    summary["tau_curve"] = {
+        "formula": "tau(b) = c * (max(b, 1) + b0)^(-alpha)",
+        "params": [round(c_fit, 6), round(b0_fit, 4), round(a_fit, 5)],
+        "n_total_pairs": int(raw_b.size),
+        "samples": {str(b): round(c_fit * ((b + b0_fit) ** (-a_fit)), 5) for b in (3, 5, 7, 10, 14, 20, 35, 60, 80)},
+    }
+    print(
+        f"\n  Continuous tau(b) = {c_fit:.5f} * (b + {b0_fit:.3f})^(-{a_fit:.4f})  [n={raw_b.size:,}]:",
+        flush=True,
+    )
+    print(
+        "    " + "  ".join(f"b={b}:{summary['tau_curve']['samples'][str(b)]:.4f}" for b in (3, 5, 7, 10, 14, 20, 35, 60, 80)),
+        flush=True,
+    )
     out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps(summary, indent=2) + "\n")

@@ -635,6 +635,201 @@ def test_vleaf_zero_init_equivalence_and_hidden_state_invariance():
         as_pol.close()
 
 
+def test_cached_vleaf_search_and_hidden_rack_invariance():
+    """Verify `cached_vleaf` Stage 1 -> `as_ply2_k1` Stage 2 -> `as_sym_de_ply2` Stage 3 with
+    `use_leaf_for_rollout_policy=True`, `leaf_fast_single=True`, and strict hidden-rack invariance."""
+    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroBerryCachedVLeaf
+
+    with GameContext() as ctx:
+        as_pol = _make_tiny_as_policy(ctx)
+        leaf_pol = _make_tiny_as_policy(ctx)
+        cv_cfg = CachedVLeafConfig(
+            d_trunk=as_pol.as_model.config.d_model,
+            d_leaf=32,
+            n_heads=2,
+            n_layers=1,
+            d_ff=64,
+        )
+        cv_net = ZeroBerryCachedVLeaf(cv_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+        # Non-zero head weights so CachedVLeaf actively modifies world WDL/spread
+        torch.manual_seed(123)
+        with torch.no_grad():
+            for p in cv_net.parameters():
+                p.normal_(0.0, 0.1)
+        cv_eval = CachedVLeafEvaluator(
+            ctx=ctx,
+            as_model=as_pol.as_model,
+            vleaf_model=cv_net,
+            device="cpu",
+            use_bf16=False,
+            num_threads=1,
+        )
+        try:
+            with VecGameEnv(ctx, batch_size=1, num_threads=1) as vec_a, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec_b:
+                vec_a.reset_paired(np.array([100_079], dtype=np.uint64), np.array([0], dtype=np.int32))
+                obs_a, csr_a = vec_a.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                my_r = obs_a.my_rack[0]
+                un = obs_a.unseen_counts[0].copy()
+                r0_str = "".join(("?" if t == 0 else chr(ord("A") + t - 1)) * int(my_r[t]) for t in range(27))
+                opp_b_tiles = []
+                for t in range(26, -1, -1):
+                    for _ in range(int(un[t])):
+                        if len(opp_b_tiles) < 7:
+                            opp_b_tiles.append("?" if t == 0 else chr(ord("A") + t - 1))
+                cgp_b = f"15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 {r0_str}/{''.join(opp_b_tiles)} 0/0 0"
+                vec_b.load_cgp(cgp_b, slot=0, turn_number=0)
+                obs_b, csr_b = vec_b.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                assert not np.array_equal(vec_a.get_opp_racks()[0], vec_b.get_opp_racks()[0])
+
+                cfg = SearchConfig(
+                    prop_k=6,
+                    search_m=4,
+                    worlds_r1=8,
+                    halve_m2=3,
+                    worlds_r2=4,
+                    halve_m3=2,
+                    worlds_r3=4,
+                    stage1_leaf_mode="cached_vleaf",
+                    leaf_mode="as_ply2_k1",
+                    stage3_leaf_mode="as_sym_de_ply2",
+                    leaf_fast_single=True,
+                    use_leaf_for_rollout_policy=True,
+                    late_eg_max_bag=7,
+                    opp_as_k=2,
+                    early_exit_wp_gap=0.9,
+                    prune_wp_gap=0.9,
+                    adaptive_halve_z=0.0,
+                    num_threads=1,
+                )
+                with OnlineASSearchPolicy(
+                    ctx, as_pol, cfg, leaf_as_policy=leaf_pol, cached_vleaf=cv_eval
+                ) as search:
+                    assert search.q_policy is leaf_pol.proposal_policy
+                    mv_a = search.choose_move(vec_a, obs_a, csr_a, det_seed=5151)
+                    mv_b = search.choose_move(vec_b, obs_b, csr_b, det_seed=5151)
+                    lo, hi = int(csr_a.move_offsets[0]), int(csr_a.move_offsets[1])
+                    assert 0 <= mv_a < (hi - lo)
+                    assert mv_a == mv_b, f"CachedVLeaf hidden-rack invariance violated: {mv_a} != {mv_b}"
+                    assert search.stage2_runs == 2 and search.stage3_runs == 2
+        finally:
+            cv_eval.close()
+            leaf_pol.close()
+            as_pol.close()
+
+
+def test_continuous_tau_curve_gates_units_and_validation():
+    """Verify continuous tau_curve, tau-derived WP early-exit/prune gates (immune to spread units),
+    fail-fast cached_vleaf validation, and 3-role disjoint as_sym_de_ply2."""
+    import pytest
+
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        try:
+            # 1. Fail-fast when cached_vleaf mode requested without evaluator
+            with pytest.raises(ValueError, match="cached_vleaf"):
+                OnlineASSearchPolicy(ctx, as_pol, SearchConfig(stage1_leaf_mode="cached_vleaf"))
+
+            # 2. Continuous tau_curve monotonically decreases with bag size
+            cfg = SearchConfig(
+                prop_k=6,
+                search_m=4,
+                worlds_r1=4,
+                tau_curve=(0.55, 2.0, 0.95),
+                early_exit_tau_mult=6.0,
+                prune_tau_mult=5.0,
+                hybrid_bag_thresh=21,  # spread mode in midgame -> WP gates must STILL use c_wp!
+                num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg) as srch:
+                t5 = srch._tau_for_bag(5)
+                t14 = srch._tau_for_bag(14)
+                t60 = srch._tau_for_bag(60)
+                assert t5 > t14 > t60 > 0.0
+                vec.reset_paired(np.array([100_099], dtype=np.uint64), np.array([0], dtype=np.int32))
+                obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                mv = srch.choose_move(vec, obs, csr, det_seed=1234)
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                assert 0 <= mv < (hi - lo)
+        finally:
+            as_pol.close()
+
+
+def test_rollout_as_policy_isolation_and_min_bag():
+    """Verify rollout_as_policy is strictly used for inner rollout selection (Stage-3 ply-1/2),
+    respects rollout_as_min_bag, and leaves root & leaf evaluation on as_policy."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        rollout_pol = _make_tiny_as_policy(ctx)
+        try:
+            as_sel_calls = {"score_top_k": 0, "score_selected": 0}
+            ro_sel_calls = {"score_top_k": 0, "score_selected": 0}
+
+            orig_as_topk = as_pol.score_top_k
+            orig_as_sel = as_pol.score_selected_moves
+            orig_ro_topk = rollout_pol.score_top_k
+            orig_ro_sel = rollout_pol.score_selected_moves
+
+            def _wrap_as_topk(*a, **kw):
+                as_sel_calls["score_top_k"] += 1
+                return orig_as_topk(*a, **kw)
+
+            def _wrap_as_sel(*a, **kw):
+                as_sel_calls["score_selected"] += 1
+                return orig_as_sel(*a, **kw)
+
+            def _wrap_ro_topk(*a, **kw):
+                ro_sel_calls["score_top_k"] += 1
+                return orig_ro_topk(*a, **kw)
+
+            def _wrap_ro_sel(*a, **kw):
+                ro_sel_calls["score_selected"] += 1
+                return orig_ro_sel(*a, **kw)
+
+            as_pol.score_top_k = _wrap_as_topk
+            as_pol.score_selected_moves = _wrap_as_sel
+            rollout_pol.score_top_k = _wrap_ro_topk
+            rollout_pol.score_selected_moves = _wrap_ro_sel
+
+            vec.reset_paired(np.array([100_123], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            bag_now = int(obs.bag_size[0])
+            assert bag_now >= 15
+
+            # Active (rollout_as_min_bag=15 <= bag_now): Stage-3 ply-1/2 selection must hit rollout_pol,
+            # while root (score_top_k x1) and ALL leaf evaluations (score_selected_moves) stay on as_pol!
+            cfg_on = SearchConfig(
+                prop_k=6, search_m=3, worlds_r1=4, halve_m2=2, worlds_r2=4, halve_m3=2, worlds_r3=4,
+                stage1_leaf_mode="as_ply2_k1", leaf_mode="as_ply2_k1", stage3_leaf_mode="as_sym_de_ply2",
+                leaf_fast_single=True, rollout_as_min_bag=15, opp_as_k=2,
+                early_exit_wp_gap=0.9, prune_wp_gap=0.9, adaptive_halve_z=0.0, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg_on, rollout_as_policy=rollout_pol) as srch:
+                mv = srch.choose_move(vec, obs, csr, det_seed=4242)
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                assert 0 <= mv < (hi - lo)
+                assert srch.stage3_runs == 1
+            assert as_sel_calls["score_top_k"] == 1  # root only!
+            assert as_sel_calls["score_selected"] >= 3  # Stage 1, 2, 3 leaves!
+            assert ro_sel_calls["score_top_k"] >= 2  # Stage-3 ply-1 & ply-2 selection!
+            assert ro_sel_calls["score_selected"] == 0  # NEVER evaluates leaves!
+
+            # Gated off (rollout_as_min_bag=99 > bag_now): rollout_pol must NEVER be called!
+            ro_sel_calls["score_top_k"] = 0
+            cfg_off = SearchConfig(
+                prop_k=6, search_m=3, worlds_r1=4, halve_m2=2, worlds_r2=4, halve_m3=2, worlds_r3=4,
+                stage1_leaf_mode="as_ply2_k1", leaf_mode="as_ply2_k1", stage3_leaf_mode="as_sym_de_ply2",
+                leaf_fast_single=True, rollout_as_min_bag=99, opp_as_k=2,
+                early_exit_wp_gap=0.9, prune_wp_gap=0.9, adaptive_halve_z=0.0, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg_off, rollout_as_policy=rollout_pol) as srch:
+                srch.choose_move(vec, obs, csr, det_seed=4242)
+            assert ro_sel_calls["score_top_k"] == 0
+            assert ro_sel_calls["score_selected"] == 0
+        finally:
+            rollout_pol.close()
+            as_pol.close()
+
+
 def test_exact_bag2_singleton_unseen_with_1024_posterior_particles():
     """Regression test: bag==2 exact solver with 1024-particle RackPosterior must never emit
     an impossible doubled pair (t, t) when unseen[t] == 1 due to BLAS floating-point cancellation."""

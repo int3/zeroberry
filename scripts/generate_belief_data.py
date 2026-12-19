@@ -42,6 +42,25 @@ from zeroberry.search import OnlineASSearchPolicy, SearchConfig
 
 
 OBSERVER_Q_CKPT = "artifacts/checkpoints/h100-r7-gen10-q-1.78M-warm/ckpt_best.pt"
+V4_OBSERVER_Q_CKPT = "artifacts/weights/v1.0/nwl23/zeroberry-belief-observer-q-1.8m.pt"
+
+TRAIN_ZS_POLICIES_V4: list[dict[str, Any]] = [
+    {"name": "v1_as12a_t0", "q": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", "as": "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt", "temp": 0.0},
+    {"name": "v1_as12b_t0", "q": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", "as": "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-b.pt", "temp": 0.0},
+    {"name": "v1_as12c_t0", "q": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", "as": "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-c.pt", "temp": 0.0},
+    {"name": "r8_4l160_t0", "q": "artifacts/checkpoints/r8-q-fast-3L160-distill/ckpt_final.pt", "as": "artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt", "temp": 0.0},
+    {"name": "r8_6l192_t0", "q": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", "as": "artifacts/checkpoints/r8-as-6L192-student-distill/ckpt_final.pt", "temp": 0.0},
+    {"name": "r8_10l_t0", "q": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", "as": "artifacts/checkpoints/r8-as-10L-single-distill/ckpt_final.pt", "temp": 0.0},
+    {"name": "v1_as12a_t015", "q": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", "as": "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt", "temp": 0.015},
+    {"name": "v1_as12a_t035", "q": "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", "as": "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt", "temp": 0.035},
+    {"name": "r8_4l160_t025", "q": "artifacts/checkpoints/r8-q-fast-2L128-distill/ckpt_final.pt", "as": "artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt", "temp": 0.025},
+    {"name": "v1_as12b_t050", "q": "artifacts/checkpoints/r8-q-fast-2L128-distill/ckpt_final.pt", "as": "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-b.pt", "temp": 0.050},
+]
+
+VAL_ZS_POLICIES_V4: list[dict[str, Any]] = [
+    {"name": "heldout_as10_10l", "q": V4_OBSERVER_Q_CKPT, "as": "artifacts/checkpoints/h100-r7-gen10-as-7.16M-10L-blend-pcs/ckpt_final.pt", "temp": 0.0},
+    {"name": "heldout_as11_6l4p", "q": V4_OBSERVER_Q_CKPT, "as": "artifacts/checkpoints/h100-r7-gen11-as-4.52M-4ply-pcs/ckpt_final.pt", "temp": 0.0},
+]
 
 TRAIN_ZS_POLICIES: list[dict[str, Any]] = [
     {
@@ -258,13 +277,14 @@ def _worker_zs(cfg: dict[str, Any]) -> dict[str, Any]:
             tta_transpose=False,
             seed=base_seed + w_id,
         )
+        obs_q_ckpt = str(cfg.get("observer_q_ckpt") or OBSERVER_Q_CKPT)
         # Always compute counterfactual Q-regrets with observer's fixed Q10-S!
         if cf_dim >= 6:
-            if pol_spec["q"] == OBSERVER_Q_CKPT:
+            if pol_spec["q"] == obs_q_ckpt:
                 obs_q = as_pol.proposal_policy
             else:
                 obs_q = NeuralQPolicy.from_checkpoint(
-                    OBSERVER_Q_CKPT, ctx=ctx, device="cuda:0", use_bf16=True, rank_mode="wp"
+                    obs_q_ckpt, ctx=ctx, device="cuda:0", use_bf16=True, rank_mode="wp"
                 )
         else:
             obs_q = None
@@ -506,8 +526,9 @@ def _worker_search(cfg: dict[str, Any]) -> dict[str, Any]:
     t0 = time.perf_counter()
 
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
+        obs_q_ckpt = str(cfg.get("observer_q_ckpt") or OBSERVER_Q_CKPT)
         as_pol = AfterStateRerankerPolicy.from_checkpoints(
-            OBSERVER_Q_CKPT,
+            obs_q_ckpt,
             as_ckpt,
             ctx=ctx,
             top_k=24,
@@ -541,6 +562,7 @@ def _worker_search(cfg: dict[str, Any]) -> dict[str, Any]:
             late_stage1_tau_wp=0.08,
             late_prior_tau_wp=0.0,
             late_eg_solve=True,
+            late_eg_max_bag=7,
             late_eg_soft_sec=0.002,
             late_eg_hard_sec=0.006,
             use_exact_bag1=True,
@@ -717,6 +739,8 @@ def _worker_search(cfg: dict[str, Any]) -> dict[str, Any]:
 def main() -> int:
     p = argparse.ArgumentParser(description="Generate zero-prior ZeroBerry-Belief v2 self-play dataset.")
     p.add_argument("--out-dir", required=True)
+    p.add_argument("--preset", choices=["v2", "v4"], default="v2")
+    p.add_argument("--observer-q-ckpt", default=None)
     p.add_argument("--mode", choices=["train_zs", "train_search", "val_zs", "val_search"], default="train_zs")
     p.add_argument("--workers", type=int, default=48)
     p.add_argument("--samples-per-worker", type=int, default=30000)
@@ -745,8 +769,12 @@ def main() -> int:
     n_gpus = max(1, torch.cuda.device_count())
     cfgs: list[dict[str, Any]] = []
 
+    obs_q_ckpt = args.observer_q_ckpt or (V4_OBSERVER_Q_CKPT if args.preset == "v4" else OBSERVER_Q_CKPT)
     if args.mode in ("train_zs", "val_zs"):
-        pols = TRAIN_ZS_POLICIES if args.mode == "train_zs" else VAL_ZS_POLICIES
+        if args.preset == "v4":
+            pols = TRAIN_ZS_POLICIES_V4 if args.mode == "train_zs" else VAL_ZS_POLICIES_V4
+        else:
+            pols = TRAIN_ZS_POLICIES if args.mode == "train_zs" else VAL_ZS_POLICIES
         for w in range(args.workers):
             pi = w % len(pols)
             cfgs.append({
@@ -754,6 +782,7 @@ def main() -> int:
                 "worker_id": w,
                 "policy_spec": pols[pi],
                 "policy_id": pi if is_train else (100 + pi),
+                "observer_q_ckpt": obs_q_ckpt,
                 "target_samples": args.samples_per_worker,
                 "batch_games": args.batch_games,
                 "base_seed": args.base_seed,
@@ -767,12 +796,20 @@ def main() -> int:
         for w in range(args.workers):
             if args.mode == "train_search":
                 suffix_only = (w % 2 == 1)
-                as_ckpt = (
-                    "artifacts/checkpoints/h100-r7-gen10-as-4.52M-blend-pcs/ckpt_final.pt"
-                    if (w // 2) % 2 == 0
-                    else "artifacts/checkpoints/h100-r7-gen10-as-4.52M-4ply-pcs/ckpt_final.pt"
-                )
-                pname = ("search_suffix" if suffix_only else "search_full") + ("_b" if "blend" in as_ckpt else "_4p")
+                if args.preset == "v4":
+                    as_ckpt = (
+                        "artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt"
+                        if (w // 2) % 2 == 0
+                        else "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt"
+                    )
+                    pname = ("v4_srch_suf" if suffix_only else "v4_srch_full") + ("_4l" if "4L160" in as_ckpt else "_12a")
+                else:
+                    as_ckpt = (
+                        "artifacts/checkpoints/h100-r7-gen10-as-4.52M-blend-pcs/ckpt_final.pt"
+                        if (w // 2) % 2 == 0
+                        else "artifacts/checkpoints/h100-r7-gen10-as-4.52M-4ply-pcs/ckpt_final.pt"
+                    )
+                    pname = ("search_suffix" if suffix_only else "search_full") + ("_b" if "blend" in as_ckpt else "_4p")
                 pid = 20 + (1 if suffix_only else 0)
             else:
                 # Genuinely held-out 10L search policy for val_search!
@@ -783,6 +820,7 @@ def main() -> int:
             cfgs.append({
                 "gpu_id": w % n_gpus,
                 "worker_id": w,
+                "observer_q_ckpt": obs_q_ckpt,
                 "target_samples": args.samples_per_worker,
                 "base_seed": args.base_seed,
                 "hist_len": args.hist_len,
