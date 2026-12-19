@@ -913,9 +913,13 @@ class OnlineASSearchPolicy:
                     rs_v = rem_sum[valid_p]  # [V]
                     inv_den = w_v / (w_sum * rs_v * (rs_v - 1.0))  # [V]
                     # p_post[a, b] = sum_v inv_den[v] * rem_v[v, a] * (rem_v[v, b] - 1[a==b])
+                    # Compute diagonal directly without BLAS dgemm-vs-sum cancellation, and zero
+                    # any doubled pair with <2 unseen copies so floating-point dust can never
+                    # emit an impossible (t, t) bag pair to the C engine.
                     p_post = (rem_v * inv_den[:, None]).T @ rem_v  # [U, U]
-                    diag_sub = (rem_v * inv_den[:, None]).sum(axis=0)
-                    p_post[np.arange(U), np.arange(U)] -= diag_sub
+                    diag_exact = (rem_v * np.maximum(rem_v - 1.0, 0.0) * inv_den[:, None]).sum(axis=0)
+                    diag_idx = np.arange(U)
+                    p_post[diag_idx, diag_idx] = np.where(u_cnt >= 2.0, diag_exact, 0.0)
                     p_post = np.maximum(p_post, 0.0)
                     ps = float(p_post.sum())
                     if np.isfinite(ps) and ps > 0.0:

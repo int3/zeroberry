@@ -635,3 +635,54 @@ def test_vleaf_zero_init_equivalence_and_hidden_state_invariance():
         as_pol.close()
 
 
+def test_exact_bag2_singleton_unseen_with_1024_posterior_particles():
+    """Regression test: bag==2 exact solver with 1024-particle RackPosterior must never emit
+    an impossible doubled pair (t, t) when unseen[t] == 1 due to BLAS floating-point cancellation."""
+    from zeroberry._lib import ALPHABET_SIZE
+    from zeroberry.rack_infer import RackPosterior
+
+    cgp = (
+        "14P/13TI/13RE/11C1OD/10AA1O1/3T5HERTZ1/3OP1JEU2T2F/3ME2ADOBO2U/"
+        "2V1t1ERODING1N/1WILIER2ET3D/2N1O2RoSEBAYS/2I1L2A3A3/2N1E2V2QUA1M/"
+        "2G1S2I1HILLOA/7N3K2X CEFGNWY/AEIIRTU 375/337 0 lex NWL23;"
+    )
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        vec.load_cgp(cgp, slot=0)
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        assert int(obs.bag_size[0]) == 2
+        unseen = obs.unseen_counts[0].copy()
+        assert np.any(unseen == 1)
+
+        rng = np.random.default_rng(7)
+        u_pool = np.repeat(np.arange(ALPHABET_SIZE, dtype=np.uint8), unseen.astype(np.int32))
+        leaves = np.zeros((1024, ALPHABET_SIZE), dtype=np.uint8)
+        for i in range(1024):
+            k_leave = int(rng.integers(0, 7))
+            if k_leave > 0:
+                for t in rng.choice(u_pool, size=k_leave, replace=False):
+                    leaves[i, int(t)] += 1
+        weights = rng.uniform(0.1, 1.0, size=1024).astype(np.float64)
+        weights /= weights.sum()
+        post = RackPosterior(
+            opp_leaves=leaves,
+            weights=weights,
+            prior_weights=weights,
+            regrets=np.zeros(1024, dtype=np.float64),
+            ess=float(1.0 / np.sum(weights * weights)),
+            opp_exchanged=None,
+        )
+
+        as_pol = _make_tiny_as_policy(ctx)
+        try:
+            cfg = SearchConfig(
+                prop_k=6, search_m=4, worlds_r1=4, use_exact_bag2=True, bag2_m=4,
+                bag2_eg_soft_sec=0.005, bag2_eg_hard_sec=0.015,
+                early_exit_wp_gap=0.9, prune_wp_gap=0.9, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg) as srch:
+                mv = srch.choose_move(vec, obs, csr, det_seed=77, opp_posterior=post)
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                assert 0 <= mv < (hi - lo)
+                assert srch.bag2_solved_moves == 1
+        finally:
+            as_pol.close()
