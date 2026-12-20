@@ -51,9 +51,9 @@
     "belief": "v1.0 Belief v2 (scale=1.0, eps=0.15, samples=1024)"
   },
   "execution_workers": {
-    "workers": 112,
-    "macondo_threads": 2,
-    "search_threads": 1,
+    "workers": 64,
+    "macondo_threads": 3,
+    "search_threads": 2,
     "gpus": "0,1,2,3,4,5,6,7"
   }
 }
