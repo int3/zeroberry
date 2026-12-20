@@ -287,62 +287,31 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
 
-    # Fit ONE continuous unbiased power-law curve tau(b) = c * (b + b0)^(-alpha) directly in
-    # variance (split-half covariance) space: E[cov_i | b_i] = tau(b_i)^2, zero clipping bias!
-    # Inverse-variance (approx 1/tau_hat^4 -> relative-error) weighted by 1 / (b + 2)^(-2) so
-    # both midgame (small tau) and endgame (large tau) achieve equal relative accuracy.
+    # Persist raw per-bag split-half covariance samples and report fine-binned empirical tau(b)
+    # (replaces legacy unvalidated (b+2)^4 power-law weighting; see notes/tau-modeling-audit.md).
     raw_b = np.concatenate([np.asarray(r["raw_bag"], dtype=np.float64) for r in res])
     raw_c = np.concatenate([np.asarray(r["raw_cov"], dtype=np.float64) for r in res])
-    # Grid + coordinate refinement (zero scipy dependency, deterministic, exact global optimum)
-    best_obj = float("inf")
-    best_params = (0.4, 2.0, 0.9)
-    # Weight each sample by (b + 2)^4 (~1/tau^4) for equal relative error in tau(b)^2 across b=3..86
-    w_rel = (raw_b + 2.0) ** 4
-    for b0 in np.linspace(0.0, 8.0, 33):
-        xb = raw_b + b0
-        for alpha in np.linspace(0.4, 1.6, 49):
-            f_vec = xb ** (-2.0 * alpha)
-            denom = float(np.sum(w_rel * f_vec * f_vec))
-            if denom <= 1e-18:
-                continue
-            c2 = max(1e-10, float(np.sum(w_rel * f_vec * raw_c)) / denom)
-            err = float(np.sum(w_rel * (c2 * f_vec - raw_c) ** 2))
-            if err < best_obj:
-                best_obj = err
-                best_params = (math.sqrt(c2), float(b0), float(alpha))
-    # Fine local refinement around best_params
-    c_init, b0_init, a_init = best_params
-    for b0 in np.linspace(max(0.0, b0_init - 0.5), b0_init + 0.5, 41):
-        xb = raw_b + b0
-        for alpha in np.linspace(max(0.2, a_init - 0.05), a_init + 0.05, 41):
-            f_vec = xb ** (-2.0 * alpha)
-            denom = float(np.sum(w_rel * f_vec * f_vec))
-            if denom <= 1e-18:
-                continue
-            c2 = max(1e-10, float(np.sum(w_rel * f_vec * raw_c)) / denom)
-            err = float(np.sum(w_rel * (c2 * f_vec - raw_c) ** 2))
-            if err < best_obj:
-                best_obj = err
-                best_params = (math.sqrt(c2), float(b0), float(alpha))
-    c_fit, b0_fit, a_fit = best_params
-    summary["tau_curve"] = {
-        "formula": "tau(b) = c * (max(b, 1) + b0)^(-alpha)",
-        "params": [round(c_fit, 6), round(b0_fit, 4), round(a_fit, 5)],
-        "n_total_pairs": int(raw_b.size),
-        "samples": {str(b): round(c_fit * ((b + b0_fit) ** (-a_fit)), 5) for b in (3, 5, 7, 10, 14, 20, 35, 60, 80)},
-    }
-    print(
-        f"\n  Continuous tau(b) = {c_fit:.5f} * (b + {b0_fit:.3f})^(-{a_fit:.4f})  [n={raw_b.size:,}]:",
-        flush=True,
-    )
-    print(
-        "    " + "  ".join(f"b={b}:{summary['tau_curve']['samples'][str(b)]:.4f}" for b in (3, 5, 7, 10, 14, 20, 35, 60, 80)),
-        flush=True,
-    )
+    fine_bins = [
+        ("3..4", 3, 4), ("5..7", 5, 7), ("8..10", 8, 10), ("11..14", 11, 14),
+        ("15..21", 15, 21), ("22..34", 22, 34), ("35..50", 35, 50), ("51..86", 51, 86),
+    ]
+    fine_summary: dict[str, Any] = {}
+    for fname, lo_b, hi_b in fine_bins:
+        m = (raw_b >= lo_b) & (raw_b <= hi_b)
+        if int(m.sum()) > 0:
+            mc = float(raw_c[m].mean())
+            fine_summary[fname] = {
+                "n": int(m.sum()),
+                "mean_cov": mc,
+                "tau": math.sqrt(max(mc, 0.0)),
+            }
+    summary["fine_bins"] = fine_summary
+    summary["n_total_pairs"] = int(raw_b.size)
     out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text(json.dumps(summary, indent=2) + "\n")
-    print(f"Wrote {out_p}", flush=True)
+    np.savez_compressed(out_p.with_suffix(".raw.npz"), raw_bag=raw_b, raw_cov=raw_c)
+    print(f"Wrote {out_p} (and {out_p.with_suffix('.raw.npz')})", flush=True)
     return 0
 
 

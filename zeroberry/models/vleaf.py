@@ -598,3 +598,77 @@ class CachedVLeafEvaluator:
         probs = torch.softmax(w_log.float(), dim=-1)
         wp = probs[..., 2] + 0.5 * probs[..., 1]
         return wp.cpu().numpy().astype(np.float64)
+
+    @torch.inference_mode()
+    def eval_explicit_racks(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        cand_locals: np.ndarray,
+        opp_mr: np.ndarray,
+        my_mr: np.ndarray,
+        *,
+        use_spread: bool = False,
+    ) -> np.ndarray:
+        """Evaluate `M` root candidates on caller-supplied exact `[M, R, 27]` `(opp_rack, my_rack_after)` worlds."""
+        M = int(cand_locals.size)
+        lo0 = int(csr.move_offsets[0])
+        flat_idx = lo0 + cand_locals.astype(np.int64)
+        parent_ci = np.zeros((M,), dtype=np.int32)
+        pre_bt = obs.board_tiles[0:1].reshape(1, BOARD_SQUARES)
+        pre_bb = obs.board_is_blank[0:1].reshape(1, BOARD_SQUARES)
+        mt_arr = csr.move_type[flat_idx]
+        ms_arr = csr.score[flat_idx]
+        tp_arr = csr.tiles_played[flat_idx]
+        bg_arr = csr.is_bingo[flat_idx]
+        lv_arr = csr.leave_counts[flat_idx]
+
+        as_v = self._pool.compute(
+            pre_board_tiles=pre_bt,
+            pre_board_is_blank=pre_bb,
+            parent_idx=parent_ci,
+            move_type=mt_arr,
+            row=csr.row[flat_idx],
+            col=csr.col[flat_idx],
+            direction=csr.dir[flat_idx],
+            tiles_length=csr.tiles_length[flat_idx],
+            tiles=csr.tiles[flat_idx],
+            tile_is_blank=csr.tile_is_blank[flat_idx],
+            copy_output=False,
+        )
+        un_after = np.repeat(obs.unseen_counts[0:1], M, axis=0)
+        exch_m = mt_arr == 1
+        if np.any(exch_m):
+            returned = obs.my_rack[0:1].astype(np.int16) - lv_arr[exch_m].astype(np.int16)
+            un_after[exch_m] = np.clip(un_after[exch_m].astype(np.int16) + returned, 0, 255).astype(np.uint8)
+
+        def _t(a: np.ndarray) -> torch.Tensor:
+            if not a.flags["C_CONTIGUOUS"]:
+                a = np.ascontiguousarray(a)
+            return torch.from_numpy(a).to(self.device, non_blocking=True)
+
+        sc_rep = np.repeat(obs.scalars[0:1, :6], M, axis=0)
+        with torch.amp.autocast(device_type=self.device.type, dtype=self.amp_dtype, enabled=self.use_amp):
+            tout = self.as_model.forward_with_tokens(
+                board_tiles=_t(as_v.board_tiles),
+                board_is_blank=_t(as_v.board_is_blank),
+                cross_sets=_t(as_v.cross_sets.astype(np.int32, copy=False)),
+                cross_scores=_t(as_v.cross_scores),
+                anchors=_t(as_v.anchors),
+                newly_placed=_t(as_v.newly_placed),
+                leave_counts=_t(lv_arr),
+                unseen_counts=_t(un_after),
+                pre_scalars=_t(sc_rep),
+                move_type=_t(mt_arr),
+                move_score=_t(ms_arr),
+                tiles_played=_t(tp_arr),
+                is_bingo=_t(bg_arr),
+            )
+            cache = self.vleaf_model.encode_cache(tout)
+            w_log, sp_p, _ = self.vleaf_model.score_worlds(cache, _t(opp_mr), _t(my_mr))
+
+        if use_spread:
+            return sp_p.float().cpu().numpy().astype(np.float64)
+        probs = torch.softmax(w_log.float(), dim=-1)
+        wp = probs[..., 2] + 0.5 * probs[..., 1]
+        return wp.cpu().numpy().astype(np.float64)

@@ -1,0 +1,23 @@
+{
+  "preregistered_utc": "2026-12-20T09:12:00Z",
+  "run_id": "r9-bank-v2-terminal",
+  "split": "val",
+  "base_seed": 100000,
+  "seed_offset": 40000,
+  "positions_per_bucket": 288,
+  "buckets": ["bag_3_7", "bag_8_14", "bag_15_21", "bag_22_28"],
+  "referee": "100% non-circular true-rack play-to-terminal + exact bag==0 minimax EG (96 worlds split 48+48 A/B; 4L160 k=6 for bag>14 -> AS12 k=6 for bag<=14 -> exact bag==0 EG)",
+  "preregistered_hypotheses_holm_family": [
+    "H1_s3_terminal_4L_bag15_21: Stage-3 late_terminal (4L160 k=4 -> exact EG) beats Z4a as_sym_de_ply2 in bag 15..21",
+    "H2_s3_terminal_Q_bag15_21: Stage-3 late_terminal_q (Q11-S -> exact EG) beats Z4a as_sym_de_ply2 in bag 15..21",
+    "H3_s2_terminal_4L_bag15_21: Stage-2+3 late_terminal beats Z4a in bag 15..21 (and crossover bag b* measured across 15..28)",
+    "H4_bag3_7_stage1_pruning: Raising Stage-1 R1 (64->128/256) and/or M2 (6->8/10/12) in bag 3..7 beats Z4a",
+    "H5_bag8_14_world_ladder: Expanding bag 8..14 pooled worlds (320->640 with production adaptive_halve_z=2.0) beats Z4a",
+    "H6_bag8_14_belief_on_vs_off: Clean 320w paired Belief v2 ON vs OFF in bag 8..14"
+  ],
+  "secondary_diagnostics": [
+    "Non-circular AS12_ens3TTA vs AS12a_single vs AS10_single across bag 3..28",
+    "Exact natural turn visitation & contested-turn fraction per bag bucket",
+    "Exact per-arm NN & EG op counts mapped to conservative Apple M4 latency model"
+  ]
+}

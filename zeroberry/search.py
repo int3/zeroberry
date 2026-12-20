@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from zeroberry._lib import ALPHABET_SIZE, Policy
+from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES, Policy
 from zeroberry.env import CSRMovesView, GameContext, ObsView, VecGameEnv
 from zeroberry.models.afterstate import AfterStateRerankerPolicy
 from zeroberry.models.qnet import compute_rank_score_from_wp
@@ -110,6 +110,87 @@ class SearchConfig:
     seed: int = 20261212
 
 
+def _compute_bag1_probs(
+    unseen: np.ndarray,
+    opp_posterior: RackPosterior | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return `(u_letters, u_probs)` for exact bag==1 tile distribution (hypergeometric or Bayesian)."""
+    u_total = int(unseen.sum())
+    if u_total <= 0:
+        return np.empty((0,), dtype=np.uint8), np.empty((0,), dtype=np.float64)
+    u_letters = np.flatnonzero(unseen > 0).astype(np.uint8)
+    u_probs = unseen[u_letters].astype(np.float64) / float(u_total)
+    if (
+        opp_posterior is not None
+        and opp_posterior.opp_exchanged is None
+        and opp_posterior.weights.size > 0
+        and np.all(np.isfinite(opp_posterior.weights))
+    ):
+        # Exact marginalization: P(bag = t | L_i) = (unseen[t] - L_i[t]) / (u_total - |L_i|)
+        rem = unseen[None, u_letters].astype(np.float64) - opp_posterior.opp_leaves[:, u_letters].astype(np.float64)
+        rem_sum = rem.sum(axis=1, keepdims=True)
+        valid_p = np.all(rem >= 0.0, axis=1) & (rem_sum[:, 0] > 0.0)
+        if np.any(valid_p):
+            w_v = opp_posterior.weights[valid_p]
+            w_sum = float(w_v.sum())
+            if w_sum > 0.0:
+                p_cond = rem[valid_p] / rem_sum[valid_p]
+                u_post = (w_v[:, None] * p_cond).sum(axis=0) / w_sum
+                if np.all(np.isfinite(u_post)) and float(u_post.sum()) > 0.0:
+                    u_probs = u_post / float(u_post.sum())
+    return u_letters, u_probs
+
+
+def _compute_bag2_ordered_probs(
+    unseen: np.ndarray,
+    opp_posterior: RackPosterior | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return `(u_letters, p_ord [U, U])` for exact ordered bag==2 tile draws (hypergeometric or Bayesian)."""
+    u_total = int(unseen.sum())
+    if u_total < 2:
+        return np.empty((0,), dtype=np.uint8), np.empty((0, 0), dtype=np.float64)
+    u_letters = np.flatnonzero(unseen > 0).astype(np.uint8)
+    U = int(u_letters.size)
+    u_cnt = unseen[u_letters].astype(np.float64)
+    p_ord = np.zeros((U, U), dtype=np.float64)
+    denom = float(u_total * (u_total - 1))
+    for a in range(U):
+        ca = u_cnt[a]
+        for b in range(U):
+            cb = u_cnt[b] - (1.0 if a == b else 0.0)
+            if cb > 0.0:
+                p_ord[a, b] = (ca * cb) / denom
+
+    if (
+        opp_posterior is not None
+        and opp_posterior.opp_exchanged is None
+        and opp_posterior.weights.size > 0
+        and np.all(np.isfinite(opp_posterior.weights))
+    ):
+        # Exact marginalization: P(t0, t1 | L_i) = (rem[t0]/R) * ((rem[t1] - 1[t0==t1])/(R - 1))
+        rem = unseen[None, u_letters].astype(np.float64) - opp_posterior.opp_leaves[:, u_letters].astype(np.float64)
+        rem_sum = rem.sum(axis=1)
+        valid_p = np.all(rem >= 0.0, axis=1) & (rem_sum >= 2.0)
+        if np.any(valid_p):
+            w_v = opp_posterior.weights[valid_p]
+            w_sum = float(w_v.sum())
+            if w_sum > 0.0:
+                rem_v = rem[valid_p]  # [V, U]
+                rs_v = rem_sum[valid_p]  # [V]
+                inv_den = w_v / (w_sum * rs_v * (rs_v - 1.0))  # [V]
+                p_post = (rem_v * inv_den[:, None]).T @ rem_v  # [U, U]
+                # Compute diagonal directly from rem_v * (rem_v - 1) and explicitly zero when unseen < 2
+                # to prevent FP cancellation from creating tiny >0 weights on impossible doubled pairs (ae34fb9).
+                diag_exact = (rem_v * np.maximum(rem_v - 1.0, 0.0) * inv_den[:, None]).sum(axis=0)
+                diag_idx = np.arange(U)
+                p_post[diag_idx, diag_idx] = np.where(u_cnt >= 2.0, diag_exact, 0.0)
+                p_post = np.maximum(p_post, 0.0)
+                ps = float(p_post.sum())
+                if np.isfinite(ps) and ps > 0.0:
+                    p_ord = p_post / ps
+    return u_letters, p_ord
+
+
 class OnlineASSearchPolicy:
     """Online single-game search driver over `AfterStateRerankerPolicy` + `VecGameEnv`."""
 
@@ -127,6 +208,7 @@ class OnlineASSearchPolicy:
             "q_ply4",
             "as_ply2",
             "as_ply2_k1",
+            "as_ply2_vleaf",
             "as_opp_de_ply2",
             "as_sym_de_ply2",
             "as_full_ply2",
@@ -138,6 +220,8 @@ class OnlineASSearchPolicy:
             "as_ply1",
             "as_ply1_k1",
             "cached_vleaf",
+            "late_terminal",
+            "late_terminal_q",
         )
         if cfg.leaf_mode not in valid_modes:
             raise ValueError(f"Unsupported leaf_mode: {cfg.leaf_mode!r}")
@@ -146,10 +230,13 @@ class OnlineASSearchPolicy:
         if cfg.stage3_leaf_mode and cfg.stage3_leaf_mode not in valid_modes:
             raise ValueError(f"Unsupported stage3_leaf_mode: {cfg.stage3_leaf_mode!r}")
         if (
-            "cached_vleaf" in (cfg.leaf_mode, cfg.stage1_leaf_mode, cfg.stage3_leaf_mode)
+            any(
+                m in ("cached_vleaf", "as_ply2_vleaf")
+                for m in (cfg.leaf_mode, cfg.stage1_leaf_mode, cfg.stage3_leaf_mode)
+            )
             and cached_vleaf is None
         ):
-            raise ValueError("cached_vleaf leaf mode requires a non-None cached_vleaf evaluator")
+            raise ValueError("cached_vleaf / as_ply2_vleaf leaf mode requires a non-None cached_vleaf evaluator")
         if cfg.calibrated_tau is not None and len(cfg.calibrated_tau) != 4:
             raise ValueError(f"calibrated_tau must have length 4, got {len(cfg.calibrated_tau)}")
         if cfg.tau_curve is not None and len(cfg.tau_curve) != 3:
@@ -280,12 +367,16 @@ class OnlineASSearchPolicy:
         parent_obs: ObsView | None = None,
         parent_csr: CSRMovesView | None = None,
         allow_late_as: bool = True,
+        out_world_racks: dict[str, np.ndarray] | None = None,
     ) -> np.ndarray:
         """Evaluate `M` candidates across `R` shared worlds; returns `[M, R]` root WP (or spread/100 if use_spread)."""
         eff_leaf_mode = leaf_mode_override if leaf_mode_override else self.cfg.leaf_mode
         M = int(cand_locals.size)
         R = int(world_seeds.size)
         out_wp = np.empty((M, R), dtype=np.float64)
+        if out_world_racks is not None:
+            out_world_racks["opp_mr"] = np.zeros((M, R, ALPHABET_SIZE), dtype=np.uint8)
+            out_world_racks["my_mr"] = np.zeros((M, R, ALPHABET_SIZE), dtype=np.uint8)
         S = self.sim_batch_size
 
         # Build flat list of `(m_idx, w_idx)` pairs ordered by world then candidate
@@ -296,7 +387,13 @@ class OnlineASSearchPolicy:
         lv_buf = np.zeros((S, ALPHABET_SIZE), dtype=np.uint8) if world_opp_leaves is not None else None
         ex_buf = np.zeros((S, ALPHABET_SIZE), dtype=np.uint8) if world_opp_exch is not None else None
 
-        is_late = (not use_spread) and (bag_size <= self.cfg.late_bag_thresh)
+        if use_spread and eff_leaf_mode in ("late_terminal", "late_terminal_q"):
+            raise ValueError(f"{eff_leaf_mode!r} leaf mode supports WP only (use_spread=False)")
+        if out_world_racks is not None and eff_leaf_mode == "cached_vleaf":
+            raise ValueError("out_world_racks capture is not supported for cached_vleaf early-return path")
+        is_late = (not use_spread) and (
+            bag_size <= self.cfg.late_bag_thresh or eff_leaf_mode in ("late_terminal", "late_terminal_q")
+        )
         use_leaf_here = (self.leaf_as_policy is not None) and (bag_size >= int(self.cfg.leaf_min_bag))
         use_rollout_as_here = (
             self.rollout_as_policy is not None
@@ -347,7 +444,7 @@ class OnlineASSearchPolicy:
             and parent_obs is not None
             and parent_csr is not None
             and int(parent_obs.consecutive_scoreless[0]) <= 3
-            and eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_ply4", "as_ply6", "q_ply2", "q_ply4")
+            and eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_ply4", "as_ply6", "q_ply2", "q_ply4")
         )
         cv_valid = want_draw_cv
         luck_mat: np.ndarray | None = None
@@ -420,6 +517,11 @@ class OnlineASSearchPolicy:
                     preserve_opp_leave=False,
                 )
 
+            if out_world_racks is not None:
+                # obs1 is on opponent's turn: obs1.my_rack == opp_rack, get_opp_racks() == root mover's refilled rack!
+                out_world_racks["opp_mr"][m_ids, w_ids] = obs1.my_rack[:n_used]
+                out_world_racks["my_mr"][m_ids, w_ids] = self._sim_vec.get_opp_racks()[:n_used]
+
             wp_chunk = np.zeros((n_used,), dtype=np.float64)
             active = np.zeros((S,), dtype=bool)
             active[:n_used] = True
@@ -458,7 +560,10 @@ class OnlineASSearchPolicy:
                             break
                         acts_cur = np.full((S,), -1, dtype=np.int32)
                         need_q = live_cur.copy()
-                        if self.cfg.late_eg_solve and bag_size <= int(self.cfg.late_eg_max_bag):
+                        if self.cfg.late_eg_solve and (
+                            bag_size <= int(self.cfg.late_eg_max_bag)
+                            or eff_leaf_mode in ("late_terminal", "late_terminal_q")
+                        ):
                             eg_m = live_cur & (obs_cur.bag_size == 0) & (~tried_eg)
                             if np.any(eg_m):
                                 tried_eg |= eg_m
@@ -508,7 +613,11 @@ class OnlineASSearchPolicy:
                                 if (self.cfg.late_use_root_q or not use_leaf_here)
                                 else self.q_policy
                             )
-                            if allow_late_as and self.cfg.late_rollout_as_k > 0:
+                            if (
+                                allow_late_as
+                                and eff_leaf_mode != "late_terminal_q"
+                                and self.cfg.late_rollout_as_k > 0
+                            ):
                                 rollout_pol = (
                                     self.rollout_as_policy
                                     if use_rollout_as_here
@@ -561,7 +670,7 @@ class OnlineASSearchPolicy:
                         wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
                         same_side = obs_cur.player_on_turn[rem_idx] == root_mover
                         wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
-                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
+                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
                     # Even-ply AS leaf:
                     # - as_ply2_k1 / as_ply2(opp_as_k==1): Q picks ply-1 & ply-2, AS scores single ply-2 after-state.
                     # - as_opp_de_ply2: AS top-K picks strong ply-1 opponent reply, then pure double-estimator ply-2 leaf!
@@ -716,6 +825,106 @@ class OnlineASSearchPolicy:
                                     wp_chunk[l2_envs] = (
                                         l2_wdl[:, 2].astype(np.float64) + 0.5 * l2_wdl[:, 1].astype(np.float64)
                                     )
+                            elif eff_leaf_mode == "as_ply2_vleaf":
+                                # Rack-conditioned double-estimator ply-2 leaf reusing AS12 trunk tokens:
+                                # Q picks ply-2 move -> CachedVLeaf scores single after-state with exact
+                                # simulated (opp_rack, my_rack_after) from the CRN world!
+                                assert self.cached_vleaf is not None
+                                q_acts2 = q_pol_here(obs2, csr2, live2)
+                                l2_envs = np.flatnonzero(live2).astype(np.int32)
+                                L2 = int(l2_envs.size)
+                                opp_rack_ply2 = self._sim_vec.get_opp_racks()[l2_envs].copy()
+                                chosen_loc = q_acts2[l2_envs]
+                                flat_m = csr2.move_offsets[l2_envs] + chosen_loc
+                                pre_bt = obs2.board_tiles[l2_envs].reshape(L2, BOARD_SQUARES)
+                                pre_bb = obs2.board_is_blank[l2_envs].reshape(L2, BOARD_SQUARES)
+                                as_v = self.cached_vleaf._pool.compute(
+                                    pre_board_tiles=pre_bt,
+                                    pre_board_is_blank=pre_bb,
+                                    parent_idx=np.arange(L2, dtype=np.int32),
+                                    move_type=csr2.move_type[flat_m],
+                                    row=csr2.row[flat_m],
+                                    col=csr2.col[flat_m],
+                                    direction=csr2.dir[flat_m],
+                                    tiles_length=csr2.tiles_length[flat_m],
+                                    tiles=csr2.tiles[flat_m],
+                                    tile_is_blank=csr2.tile_is_blank[flat_m],
+                                    copy_output=True,
+                                )
+                                pre_unseen = obs2.unseen_counts[l2_envs].copy()
+                                pre_rack = obs2.my_rack[l2_envs].copy()
+                                pre_sc = obs2.scalars[l2_envs, :6].copy()
+                                mt_arr = csr2.move_type[flat_m].copy()
+                                ms_arr = csr2.score[flat_m].copy()
+                                tp_arr = csr2.tiles_played[flat_m].copy()
+                                bg_arr = csr2.is_bingo[flat_m].copy()
+                                lv_arr = csr2.leave_counts[flat_m].copy()
+                                ex_m = mt_arr == 1
+                                if np.any(ex_m):
+                                    ret = (
+                                        pre_rack[ex_m].astype(np.int16)
+                                        - lv_arr[ex_m].astype(np.int16)
+                                    )
+                                    pre_unseen[ex_m] = np.clip(
+                                        pre_unseen[ex_m].astype(np.int16) + ret, 0, 255
+                                    ).astype(np.uint8)
+
+                                obs3, _ = self._sim_vec.step_obs_gen_csr(
+                                    move_indices=q_acts2,
+                                    auto_reply_policy=Policy.NONE,
+                                    env_mask=live2.astype(np.uint8),
+                                    sort_by_equity=False,
+                                    sort_moves=False,
+                                )
+                                term3 = live2 & (obs3.game_over == 1)
+                                _terminal_wp_for_mask(term3, wp_chunk)
+                                live3_loc = np.flatnonzero(obs3.game_over[l2_envs] == 0)
+                                if live3_loc.size > 0:
+                                    my_rack_after_ply2 = self._sim_vec.get_opp_racks()[l2_envs[live3_loc]].copy()
+                                    opp_rack_live = opp_rack_ply2[live3_loc]
+                                    cv = self.cached_vleaf
+                                    bs_cv = max(1, int(self.as_policy.as_batch_size))
+                                    n_live3 = int(live3_loc.size)
+                                    vals_live3 = np.empty((n_live3,), dtype=np.float64)
+
+                                    def _to_cv(a: np.ndarray) -> torch.Tensor:
+                                        if not a.flags["C_CONTIGUOUS"]:
+                                            a = np.ascontiguousarray(a)
+                                        return torch.from_numpy(a).to(cv.device, non_blocking=True)
+
+                                    with torch.inference_mode(), torch.amp.autocast(
+                                        device_type=cv.device.type, dtype=cv.amp_dtype, enabled=cv.use_amp
+                                    ):
+                                        for s_cv in range(0, n_live3, bs_cv):
+                                            e_cv = min(s_cv + bs_cv, n_live3)
+                                            sub = live3_loc[s_cv:e_cv]
+                                            tout = cv.as_model.forward_with_tokens(
+                                                board_tiles=_to_cv(as_v.board_tiles[sub]),
+                                                board_is_blank=_to_cv(as_v.board_is_blank[sub]),
+                                                cross_sets=_to_cv(as_v.cross_sets[sub].astype(np.int32, copy=False)),
+                                                cross_scores=_to_cv(as_v.cross_scores[sub]),
+                                                anchors=_to_cv(as_v.anchors[sub]),
+                                                newly_placed=_to_cv(as_v.newly_placed[sub]),
+                                                leave_counts=_to_cv(lv_arr[sub]),
+                                                unseen_counts=_to_cv(pre_unseen[sub]),
+                                                pre_scalars=_to_cv(pre_sc[sub]),
+                                                move_type=_to_cv(mt_arr[sub]),
+                                                move_score=_to_cv(ms_arr[sub]),
+                                                tiles_played=_to_cv(tp_arr[sub]),
+                                                is_bingo=_to_cv(bg_arr[sub]),
+                                            )
+                                            cache = cv.vleaf_model.encode_cache(tout)
+                                            w_log, w_sp, _ = cv.vleaf_model.score_worlds(
+                                                cache,
+                                                _to_cv(opp_rack_live[s_cv:e_cv, None, :]),
+                                                _to_cv(my_rack_after_ply2[s_cv:e_cv, None, :]),
+                                            )
+                                            if use_spread:
+                                                vals_live3[s_cv:e_cv] = w_sp[:, 0].float().cpu().numpy().astype(np.float64)
+                                            else:
+                                                pv = torch.softmax(w_log[:, 0, :].float(), dim=-1)
+                                                vals_live3[s_cv:e_cv] = (pv[:, 2] + 0.5 * pv[:, 1]).cpu().numpy().astype(np.float64)
+                                    wp_chunk[l2_envs[live3_loc]] = vals_live3
                             elif eff_leaf_mode in ("as_ply2_k1", "as_opp_de_ply2") or (
                                 eff_leaf_mode == "as_ply2" and self.cfg.opp_as_k == 1
                             ):
@@ -878,29 +1087,9 @@ class OnlineASSearchPolicy:
         multiplicity, solves every resulting bag==0 position via exact first_win endgame
         solving, and returns the single root move maximizing expected win probability."""
         unseen = obs.unseen_counts[0]
-        u_total = int(unseen.sum())
-        if u_total <= 0:
+        u_letters, u_probs = _compute_bag1_probs(unseen, opp_posterior=opp_posterior)
+        if u_letters.size == 0:
             return int(cand_locals[0])
-        u_letters = np.flatnonzero(unseen > 0).astype(np.uint8)
-        u_probs = unseen[u_letters].astype(np.float64) / float(u_total)
-        if (
-            opp_posterior is not None
-            and opp_posterior.opp_exchanged is None
-            and opp_posterior.weights.size > 0
-            and np.all(np.isfinite(opp_posterior.weights))
-        ):
-            # Exact marginalization: P(bag = t | L_i) = (unseen[t] - L_i[t]) / (u_total - |L_i|)
-            rem = unseen[None, u_letters].astype(np.float64) - opp_posterior.opp_leaves[:, u_letters].astype(np.float64)
-            rem_sum = rem.sum(axis=1, keepdims=True)
-            valid_p = np.all(rem >= 0.0, axis=1) & (rem_sum[:, 0] > 0.0)
-            if np.any(valid_p):
-                w_v = opp_posterior.weights[valid_p]
-                w_sum = float(w_v.sum())
-                if w_sum > 0.0:
-                    p_cond = rem[valid_p] / rem_sum[valid_p]
-                    u_post = (w_v[:, None] * p_cond).sum(axis=0) / w_sum
-                    if np.all(np.isfinite(u_post)) and float(u_post.sum()) > 0.0:
-                        u_probs = u_post / float(u_post.sum())
         M = int(cand_locals.size)
         U = int(u_letters.size)
         wp_mat = np.zeros((M, U), dtype=np.float64)
@@ -1080,52 +1269,10 @@ class OnlineASSearchPolicy:
         candidates playing <=1 tile (1-stick / PASS) use exact ordered pairs with information-set-
         consistent rollout until bag==0, then exact first_win solving."""
         unseen = obs.unseen_counts[0]
-        u_total = int(unseen.sum())
-        if u_total < 2:
-            return int(cand_locals[0])
-        u_letters = np.flatnonzero(unseen > 0).astype(np.uint8)
+        u_letters, p_ord = _compute_bag2_ordered_probs(unseen, opp_posterior=opp_posterior)
         U = int(u_letters.size)
-
-        # Build exact ordered pair probability matrix P_ord[a, b] = P(tile0=u_letters[a], tile1=u_letters[b])
-        u_cnt = unseen[u_letters].astype(np.float64)
-        p_ord = np.zeros((U, U), dtype=np.float64)
-        denom = float(u_total * (u_total - 1))
-        for a in range(U):
-            ca = u_cnt[a]
-            for b in range(U):
-                cb = u_cnt[b] - (1.0 if a == b else 0.0)
-                if cb > 0.0:
-                    p_ord[a, b] = (ca * cb) / denom
-
-        if (
-            opp_posterior is not None
-            and opp_posterior.opp_exchanged is None
-            and opp_posterior.weights.size > 0
-            and np.all(np.isfinite(opp_posterior.weights))
-        ):
-            # Exact marginalization: P(t0, t1 | L_i) = (rem[t0]/R) * ((rem[t1] - 1[t0==t1])/(R - 1))
-            rem = unseen[None, u_letters].astype(np.float64) - opp_posterior.opp_leaves[:, u_letters].astype(np.float64)
-            rem_sum = rem.sum(axis=1)
-            valid_p = np.all(rem >= 0.0, axis=1) & (rem_sum >= 2.0)
-            if np.any(valid_p):
-                w_v = opp_posterior.weights[valid_p]
-                w_sum = float(w_v.sum())
-                if w_sum > 0.0:
-                    rem_v = rem[valid_p]  # [V, U]
-                    rs_v = rem_sum[valid_p]  # [V]
-                    inv_den = w_v / (w_sum * rs_v * (rs_v - 1.0))  # [V]
-                    # p_post[a, b] = sum_v inv_den[v] * rem_v[v, a] * (rem_v[v, b] - 1[a==b])
-                    # Compute diagonal directly without BLAS dgemm-vs-sum cancellation, and zero
-                    # any doubled pair with <2 unseen copies so floating-point dust can never
-                    # emit an impossible (t, t) bag pair to the C engine.
-                    p_post = (rem_v * inv_den[:, None]).T @ rem_v  # [U, U]
-                    diag_exact = (rem_v * np.maximum(rem_v - 1.0, 0.0) * inv_den[:, None]).sum(axis=0)
-                    diag_idx = np.arange(U)
-                    p_post[diag_idx, diag_idx] = np.where(u_cnt >= 2.0, diag_exact, 0.0)
-                    p_post = np.maximum(p_post, 0.0)
-                    ps = float(p_post.sum())
-                    if np.isfinite(ps) and ps > 0.0:
-                        p_ord = p_post / ps
+        if U == 0:
+            return int(cand_locals[0])
 
         # Construct unordered pair list (a <= b, for tiles_played >= 2) and ordered pair list (for <= 1)
         unord_t0: list[int] = []

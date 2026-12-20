@@ -108,3 +108,41 @@ def test_sample_crn_world_racks_invariants():
     assert np.all(opp_b[:, :, 10] == 0)
     assert np.all(opp_b.sum(axis=-1) == 7)
     assert np.all(my_b.sum(axis=-1) == 7)
+
+
+def test_cached_vleaf_eval_explicit_racks_parity():
+    """Verify `CachedVLeafEvaluator.eval_explicit_racks` matches `eval_worlds_for_cands`
+    when passed identical world racks (both WP and spread/100 modes)."""
+    from zeroberry.env import GameContext, VecGameEnv
+    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+    from zeroberry.models.qnet import encode_bonus_types
+    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroBerryCachedVLeaf, sample_crn_world_racks
+
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+        as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_head_hidden=32)
+        as_net = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        v_cfg = CachedVLeafConfig(d_trunk=32, d_leaf=32, n_heads=2, n_layers=1, d_ff=64, dropout=0.0)
+        v_net = ZeroBerryCachedVLeaf(v_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        with torch.no_grad():
+            for p in v_net.parameters():
+                p.add_(0.03)
+        ev = CachedVLeafEvaluator(ctx, as_net, v_net, device="cpu", use_bf16=False, num_threads=1)
+        try:
+            vec.reset_paired(np.array([100_777], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            cands = np.array([0, 1, 2], dtype=np.int32)
+            seeds = np.array([11, 22, 33, 44], dtype=np.uint64)
+            lo = int(csr.move_offsets[0])
+            flat = lo + cands
+            opp_mr, my_mr = sample_crn_world_racks(
+                obs.unseen_counts[0], int(obs.bag_size[0]), int(obs.opp_rack_size[0]),
+                csr.move_type[flat], csr.tiles_played[flat], csr.leave_counts[flat], seeds,
+            )
+            for use_sp in (False, True):
+                a = ev.eval_worlds_for_cands(obs, csr, cands, seeds, use_spread=use_sp)
+                b = ev.eval_explicit_racks(obs, csr, cands, opp_mr, my_mr, use_spread=use_sp)
+                assert a.shape == (3, 4) and b.shape == (3, 4)
+                assert np.allclose(a, b, atol=1e-6)
+        finally:
+            ev.close()

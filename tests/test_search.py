@@ -881,3 +881,240 @@ def test_exact_bag2_singleton_unseen_with_1024_posterior_particles():
                 assert srch.bag2_solved_moves == 1
         finally:
             as_pol.close()
+
+
+def test_bag1_and_bag2_exact_probs_match_brute_force_combinatorics():
+    """Astra 9B.2 audit: independently enumerate all 9 physical tiles (72 ordered draws / 36 unordered pairs)
+    under uniform AND non-uniform Bayesian RackPosterior with repeated letters, blanks, and singletons."""
+    from itertools import permutations
+    from zeroberry._lib import ALPHABET_SIZE
+    from zeroberry.rack_infer import RackPosterior
+    from zeroberry.search import _compute_bag1_probs, _compute_bag2_ordered_probs
+
+    # Unseen pool with double blank (0), triple E (5), double A (1), singleton U (21), singleton Z (26) = 9 tiles
+    unseen = np.zeros((ALPHABET_SIZE,), dtype=np.uint8)
+    unseen[0] = 2   # two blanks
+    unseen[1] = 2   # two A
+    unseen[5] = 3   # three E
+    unseen[21] = 1  # one U (singleton!)
+    unseen[26] = 1  # one Z (singleton!)
+    assert int(unseen.sum()) == 9
+
+    # 1. Uniform bag==1 and bag==2 exact brute-force enumeration
+    phys = []
+    for t in range(ALPHABET_SIZE):
+        phys.extend([t] * int(unseen[t]))
+    assert len(phys) == 9
+
+    u_let1, u_p1 = _compute_bag1_probs(unseen, None)
+    bf_p1 = np.zeros((ALPHABET_SIZE,), dtype=np.float64)
+    for t in phys:
+        bf_p1[t] += 1.0 / len(phys)
+    assert np.allclose(u_p1, bf_p1[u_let1], atol=1e-14)
+    assert abs(float(u_p1.sum()) - 1.0) < 1e-14
+
+    u_let2, p_ord2 = _compute_bag2_ordered_probs(unseen, None)
+    bf_ord = np.zeros((ALPHABET_SIZE, ALPHABET_SIZE), dtype=np.float64)
+    all_ord = list(permutations(phys, 2))
+    assert len(all_ord) == 72
+    for t0, t1 in all_ord:
+        bf_ord[t0, t1] += 1.0 / len(all_ord)
+    assert np.allclose(p_ord2, bf_ord[np.ix_(u_let2, u_let2)], atol=1e-14)
+    assert abs(float(p_ord2.sum()) - 1.0) < 1e-14
+    # Singleton diagonal entries must be strictly 0
+    for idx_u, t in enumerate(u_let2):
+        if unseen[t] < 2:
+            assert p_ord2[idx_u, idx_u] == 0.0
+
+    # 2. Non-uniform Bayesian RackPosterior with varying keep sizes (including 0-leave, partial, and 7-tile full rack!)
+    # Plus one impossible particle (over-allocating Z) that must be ignored cleanly!
+    leaves = np.zeros((5, ALPHABET_SIZE), dtype=np.uint8)
+    leaves[0, 5] = 2; leaves[0, 21] = 1                    # EE U (3 kept -> 6 rem)
+    leaves[1, 0] = 2; leaves[1, 1] = 2; leaves[1, 5] = 3   # ?? AA EEE (7 kept -> 2 rem: U, Z!)
+    leaves[2, 26] = 1                                       # Z (1 kept -> 8 rem)
+    # leaves[3] = empty leave (0 kept -> 9 rem)
+    leaves[4, 26] = 2                                       # INVALID (2 Z > 1 unseen Z) -> filtered out!
+    weights = np.array([0.40, 0.25, 0.20, 0.10, 0.05], dtype=np.float64)
+    post = RackPosterior(
+        opp_leaves=leaves,
+        weights=weights,
+        prior_weights=weights,
+        regrets=np.zeros(5, dtype=np.float64),
+        ess=3.5,
+        opp_exchanged=None,
+    )
+
+    # Brute-force reference marginalizing over the 4 valid particles
+    bf_post1 = np.zeros((ALPHABET_SIZE,), dtype=np.float64)
+    bf_post2 = np.zeros((ALPHABET_SIZE, ALPHABET_SIZE), dtype=np.float64)
+    valid_w = weights[:4] / weights[:4].sum()
+    for p_i in range(4):
+        rem_phys = []
+        for t in range(ALPHABET_SIZE):
+            c = int(unseen[t]) - int(leaves[p_i, t])
+            assert c >= 0
+            rem_phys.extend([t] * c)
+        for t in rem_phys:
+            bf_post1[t] += valid_w[p_i] / len(rem_phys)
+        rem_ord = list(permutations(rem_phys, 2))
+        for t0, t1 in rem_ord:
+            bf_post2[t0, t1] += valid_w[p_i] / len(rem_ord)
+
+    u_let1_b, u_p1_b = _compute_bag1_probs(unseen, post)
+    assert np.allclose(u_p1_b, bf_post1[u_let1_b], atol=1e-14)
+    assert abs(float(u_p1_b.sum()) - 1.0) < 1e-14
+
+    u_let2_b, p_ord2_b = _compute_bag2_ordered_probs(unseen, post)
+    assert np.allclose(p_ord2_b, bf_post2[np.ix_(u_let2_b, u_let2_b)], atol=1e-14)
+    assert abs(float(p_ord2_b.sum()) - 1.0) < 1e-14
+    for idx_u, t in enumerate(u_let2_b):
+        if unseen[t] < 2:
+            assert p_ord2_b[idx_u, idx_u] == 0.0
+    # Unordered probabilities sum to 1.0 and equal symmetric sum of p_ord2_b
+    p_unord_sum = 0.0
+    for a in range(len(u_let2_b)):
+        for b in range(a, len(u_let2_b)):
+            p_unord_sum += p_ord2_b[a, b] if a == b else (p_ord2_b[a, b] + p_ord2_b[b, a])
+    assert abs(p_unord_sum - 1.0) < 1e-14
+
+
+def test_late_terminal_and_late_terminal_q_modes():
+    """Verify late_terminal (4L/AS -> bag==0 EG) and late_terminal_q (Q-only -> EG) reach exact
+    {0, 0.5, 1} terminal outcomes from a late-midgame position, and raise ValueError on use_spread=True."""
+    import pytest
+
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        ro_pol = _make_tiny_as_policy(ctx)
+        try:
+            vec.reset_paired(np.array([100_321], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            # Advance to bag <= 10 so rollouts reach bag==0 EG and terminal {0, 0.5, 1} outcomes
+            while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > 10:
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                pick = int(np.argmax(csr.score[lo:hi]))
+                obs, csr = vec.step_obs_gen_csr(
+                    np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                )
+            assert not bool(obs.game_over[0]) and 1 <= int(obs.bag_size[0]) <= 10
+            bag_now = int(obs.bag_size[0])
+            cfg = SearchConfig(
+                prop_k=4, search_m=2, worlds_r1=2, late_bag_thresh=14, late_eg_max_bag=14,
+                late_rollout_as_k=2, late_max_plies=24, late_eg_solve=True,
+                late_eg_soft_sec=0.005, late_eg_hard_sec=0.015, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg, rollout_as_policy=ro_pol) as srch:
+                cands = np.array([0, 1], dtype=np.int32)
+                seeds = np.array([111, 222], dtype=np.uint64)
+                w_as = srch._eval_worlds_for_cands(
+                    vec, int(obs.player_on_turn[0]), bag_now, cands, seeds,
+                    leaf_mode_override="late_terminal", parent_obs=obs, parent_csr=csr,
+                )
+                w_q = srch._eval_worlds_for_cands(
+                    vec, int(obs.player_on_turn[0]), bag_now, cands, seeds,
+                    leaf_mode_override="late_terminal_q", parent_obs=obs, parent_csr=csr,
+                )
+                assert w_as.shape == (2, 2) and np.all(np.isfinite(w_as))
+                assert w_q.shape == (2, 2) and np.all(np.isfinite(w_q))
+                assert np.all(np.isin(w_as, [0.0, 0.5, 1.0]))
+                assert np.all(np.isin(w_q, [0.0, 0.5, 1.0]))
+                with pytest.raises(ValueError, match="use_spread=False"):
+                    srch._eval_worlds_for_cands(
+                        vec, int(obs.player_on_turn[0]), bag_now, cands, seeds,
+                        leaf_mode_override="late_terminal", use_spread=True,
+                        parent_obs=obs, parent_csr=csr,
+                    )
+        finally:
+            ro_pol.close()
+            as_pol.close()
+
+
+def test_as_ply2_vleaf_zero_init_parity_and_no_leak():
+    """Verify `as_ply2_vleaf`:
+      1. With zero-init CachedVLeaf head on the exact same AS trunk, matches `as_ply2_k1`
+         to <1e-5 on all non-terminal worlds (in both WP and spread/100 modes).
+      2. Is strictly bit-identical under hidden opponent-rack / bag-order mutations (zero leak).
+    """
+    import pytest
+    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroBerryCachedVLeaf
+
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as base_vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.proposal_policy.tie_tol = 0.0
+        as_pol.tie_tol = 0.0
+        vcfg = CachedVLeafConfig(
+            d_trunk=as_pol.as_model.config.d_model, d_leaf=32, n_heads=2, n_layers=1, d_ff=64, dropout=0.0,
+        )
+        vmodel = ZeroBerryCachedVLeaf(vcfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        cv_eval = CachedVLeafEvaluator(
+            as_model=as_pol.as_model, vleaf_model=vmodel, ctx=ctx, device="cpu", use_bf16=False, num_threads=1,
+        )
+        try:
+            base_vec.reset_paired(np.array([100_455], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs0, csr0 = base_vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            for _ in range(2):
+                lo, hi = int(csr0.move_offsets[0]), int(csr0.move_offsets[1])
+                pick = int(np.argmax(csr0.score[lo:hi]))
+                obs0, csr0 = base_vec.step_obs_gen_csr(
+                    np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                )
+            cfg = SearchConfig(
+                prop_k=4, search_m=3, worlds_r1=4, leaf_mode="as_ply2_vleaf",
+                leaf_fast_single=True, late_bag_thresh=7, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg, cached_vleaf=cv_eval) as srch:
+                cands = np.array([0, 1, 2], dtype=np.int32)
+                seeds = np.array([101, 202, 303, 404], dtype=np.uint64)
+                bag_now = int(obs0.bag_size[0])
+                mover = int(obs0.player_on_turn[0])
+                for use_sp in (False, True):
+                    w_k1 = srch._eval_worlds_for_cands(
+                        base_vec, mover, bag_now, cands, seeds,
+                        leaf_mode_override="as_ply2_k1", use_spread=use_sp,
+                        parent_obs=obs0, parent_csr=csr0,
+                    )
+                    w_vl = srch._eval_worlds_for_cands(
+                        base_vec, mover, bag_now, cands, seeds,
+                        leaf_mode_override="as_ply2_vleaf", use_spread=use_sp,
+                        parent_obs=obs0, parent_csr=csr0,
+                    )
+                    assert np.allclose(w_k1, w_vl, atol=1e-5), f"Mismatch (use_sp={use_sp}): max={np.abs(w_k1 - w_vl).max()}"
+
+                with pytest.raises(ValueError, match="out_world_racks"):
+                    srch._eval_worlds_for_cands(
+                        base_vec, mover, bag_now, cands, seeds,
+                        leaf_mode_override="cached_vleaf", parent_obs=obs0, parent_csr=csr0,
+                        out_world_racks={},
+                    )
+
+                # Strict hidden-rack invariance with NON-ZERO vleaf residual weights!
+                with torch.no_grad():
+                    for p in vmodel.parameters():
+                        p.add_(0.05)
+                lo0, hi0 = int(csr0.move_offsets[0]), int(csr0.move_offsets[1])
+                pass_idx = int(np.flatnonzero(csr0.move_type[lo0:hi0] == 2)[0])
+                with VecGameEnv(ctx, batch_size=1, num_threads=1) as va, VecGameEnv(ctx, batch_size=1, num_threads=1) as vb:
+                    oa, ca = va.fork_crn_csr(
+                        base_vec, np.array([0], dtype=np.int32), np.array([pass_idx], dtype=np.int32),
+                        np.array([11111], dtype=np.uint64), preserve_opp_leave=False,
+                    )
+                    ob, cb = vb.fork_crn_csr(
+                        base_vec, np.array([0], dtype=np.int32), np.array([pass_idx], dtype=np.int32),
+                        np.array([99999], dtype=np.uint64), preserve_opp_leave=False,
+                    )
+                    pa = int(np.flatnonzero(ca.move_type[ca.move_offsets[0]:ca.move_offsets[1]] == 2)[0])
+                    pb = int(np.flatnonzero(cb.move_type[cb.move_offsets[0]:cb.move_offsets[1]] == 2)[0])
+                    oa, ca = va.step_obs_gen_csr(np.array([pa], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+                    ob, cb = vb.step_obs_gen_csr(np.array([pb], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+                    wa = srch._eval_worlds_for_cands(
+                        va, int(oa.player_on_turn[0]), int(oa.bag_size[0]), cands, seeds,
+                        leaf_mode_override="as_ply2_vleaf", parent_obs=oa, parent_csr=ca,
+                    )
+                    wb = srch._eval_worlds_for_cands(
+                        vb, int(ob.player_on_turn[0]), int(ob.bag_size[0]), cands, seeds,
+                        leaf_mode_override="as_ply2_vleaf", parent_obs=ob, parent_csr=cb,
+                    )
+                    assert np.array_equal(wa, wb), "Hidden opponent rack leaked into as_ply2_vleaf!"
+        finally:
+            cv_eval.close()
+            as_pol.close()
