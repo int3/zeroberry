@@ -1,0 +1,184 @@
+{
+  "policy_ladder_verif": {
+    "a02_priv_bingo_lane (over C16, w=+0.945)": {
+      "rule": "a02_priv_bingo_lane",
+      "weight": 0.945,
+      "total_flips_val20k": 118,
+      "zb_mean_dwp_pp": 0.266,
+      "zb_mean_dsp_pts": 0.704,
+      "arms": {
+        "H/H": {
+          "n_pos": 100,
+          "dwp_pp": 1.164,
+          "ci95_wp_pp": 1.349,
+          "z_wp": 1.69,
+          "dsp_pts": 3.765,
+          "ci95_sp_pts": 2.423,
+          "z_sp": 3.04
+        },
+        "Q/Q": {
+          "n_pos": 100,
+          "dwp_pp": 0.586,
+          "ci95_wp_pp": 1.238,
+          "z_wp": 0.93,
+          "dsp_pts": 1.433,
+          "ci95_sp_pts": 2.133,
+          "z_sp": 1.32
+        }
+      }
+    },
+    "a02_priv_bingo_lane (REPLACING r09 over C15, w=+1.20)": {
+      "rule": "a02_priv_bingo_lane",
+      "weight": 1.2,
+      "total_flips_val20k": 184,
+      "zb_mean_dwp_pp": 0.943,
+      "zb_mean_dsp_pts": 2.689,
+      "arms": {
+        "H/H": {
+          "n_pos": 100,
+          "dwp_pp": 0.906,
+          "ci95_wp_pp": 1.455,
+          "z_wp": 1.22,
+          "dsp_pts": 1.978,
+          "ci95_sp_pts": 2.429,
+          "z_sp": 1.6
+        },
+        "Q/Q": {
+          "n_pos": 100,
+          "dwp_pp": 0.578,
+          "ci95_wp_pp": 1.364,
+          "z_wp": 0.83,
+          "dsp_pts": 1.265,
+          "ci95_sp_pts": 2.305,
+          "z_sp": 1.08
+        }
+      }
+    },
+    "a01b_exch_lock_le6 (over C16, w=+0.316)": {
+      "rule": "a01b_exch_lock_le6",
+      "weight": 0.316,
+      "total_flips_val20k": 12,
+      "zb_mean_dwp_pp": 2.167,
+      "zb_mean_dsp_pts": 1.476,
+      "arms": {
+        "H/H": {
+          "n_pos": 12,
+          "dwp_pp": 3.451,
+          "ci95_wp_pp": 4.374,
+          "z_wp": 1.55,
+          "dsp_pts": 4.074,
+          "ci95_sp_pts": 8.366,
+          "z_sp": 0.95
+        },
+        "Q/Q": {
+          "n_pos": 12,
+          "dwp_pp": 1.172,
+          "ci95_wp_pp": 3.618,
+          "z_wp": 0.63,
+          "dsp_pts": 2.517,
+          "ci95_sp_pts": 6.114,
+          "z_sp": 0.81
+        }
+      }
+    },
+    "a01b_exch_lock_le6 (over C16, w=+1.20 probe)": {
+      "rule": "a01b_exch_lock_le6",
+      "weight": 1.2,
+      "total_flips_val20k": 31,
+      "zb_mean_dwp_pp": 0.424,
+      "zb_mean_dsp_pts": -1.428,
+      "arms": {
+        "H/H": {
+          "n_pos": 31,
+          "dwp_pp": 0.68,
+          "ci95_wp_pp": 2.289,
+          "z_wp": 0.58,
+          "dsp_pts": -0.428,
+          "ci95_sp_pts": 4.264,
+          "z_sp": -0.2
+        },
+        "Q/Q": {
+          "n_pos": 31,
+          "dwp_pp": 1.159,
+          "ci95_wp_pp": 2.129,
+          "z_wp": 1.07,
+          "dsp_pts": -1.177,
+          "ci95_sp_pts": 3.571,
+          "z_sp": -0.65
+        }
+      }
+    }
+  },
+  "arenas_val2000p": {
+    "C16+a02+a01b vs C16": {
+      "split": "val",
+      "seed": 100000,
+      "pairs": 2000,
+      "games": 4000,
+      "win_rate": 0.501125,
+      "ci95": 0.00631,
+      "mean_spread": 0.5345,
+      "spread_ci95": 0.9785,
+      "wins": 1992,
+      "losses": 1983,
+      "draws": 25,
+      "pair_sweeps": 84,
+      "pair_splits": 1826,
+      "pair_losses": 79,
+      "pair_other": 11,
+      "mean_p0_score": 425.845,
+      "mean_p1_score": 425.31,
+      "total_turns": 94469,
+      "elapsed_sec": 372.141,
+      "games_per_sec": 10.75,
+      "turns_per_sec": 253.85
+    },
+    "C16+a02+a01b vs HastyBot": {
+      "split": "val",
+      "seed": 100000,
+      "pairs": 2000,
+      "games": 4000,
+      "win_rate": 0.528375,
+      "ci95": 0.012344,
+      "mean_spread": 5.8833,
+      "spread_ci95": 2.1309,
+      "wins": 2104,
+      "losses": 1877,
+      "draws": 19,
+      "pair_sweeps": 375,
+      "pair_splits": 1345,
+      "pair_losses": 261,
+      "pair_other": 19,
+      "mean_p0_score": 434.192,
+      "mean_p1_score": 428.309,
+      "total_turns": 93467,
+      "elapsed_sec": 217.73,
+      "games_per_sec": 18.37,
+      "turns_per_sec": 429.28
+    },
+    "C15(no_r09)+a02+a01b vs HastyBot": {
+      "split": "val",
+      "seed": 100000,
+      "pairs": 2000,
+      "games": 4000,
+      "win_rate": 0.516125,
+      "ci95": 0.012333,
+      "mean_spread": 3.1785,
+      "spread_ci95": 2.0901,
+      "wins": 2053,
+      "losses": 1924,
+      "draws": 23,
+      "pair_sweeps": 348,
+      "pair_splits": 1349,
+      "pair_losses": 282,
+      "pair_other": 21,
+      "mean_p0_score": 431.388,
+      "mean_p1_score": 428.209,
+      "total_turns": 92894,
+      "elapsed_sec": 210.637,
+      "games_per_sec": 18.99,
+      "turns_per_sec": 441.01
+    }
+  },
+  "elapsed_sec": 1150.6
+}

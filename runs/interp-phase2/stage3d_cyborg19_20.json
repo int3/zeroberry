@@ -1,0 +1,119 @@
+{
+  "line_counts": {
+    "a02_priv_bingo_lane": 5,
+    "a01b_exch_lock_le6": 4,
+    "r19_excess_duplicate_risk": 6,
+    "r20_blank_saturation": 5
+  },
+  "train_fits": {
+    "w19_only": -7.0743,
+    "w19_joint": -7.1163,
+    "w20_joint": -19.1915
+  },
+  "offline_val20k_wpr": {
+    "C16": 0.3199,
+    "C18": 0.329,
+    "C19": 0.3606,
+    "C20": 0.3604,
+    "C19_plus_gbdt_leave_bag_pool": 0.3869
+  },
+  "policy_ladder_r19": {
+    "rule": "r19_excess_duplicate_risk",
+    "weight": -7.0743,
+    "total_flips_val20k": 806,
+    "zb_mean_dwp_pp": 0.438,
+    "zb_mean_dsp_pts": 1.825,
+    "arms": {
+      "H/H": {
+        "n_pos": 100,
+        "dwp_pp": 0.445,
+        "ci95_wp_pp": 1.054,
+        "z_wp": 0.83,
+        "dsp_pts": 2.734,
+        "ci95_sp_pts": 1.742,
+        "z_sp": 3.08
+      },
+      "Q/Q": {
+        "n_pos": 100,
+        "dwp_pp": 0.312,
+        "ci95_wp_pp": 1.069,
+        "z_wp": 0.57,
+        "dsp_pts": 1.451,
+        "ci95_sp_pts": 1.566,
+        "z_sp": 1.82
+      }
+    }
+  },
+  "arenas_val_seed100k": {
+    "C19_vs_C18_2000p": {
+      "split": "val",
+      "seed": 100000,
+      "pairs": 2000,
+      "games": 4000,
+      "win_rate": 0.492625,
+      "ci95": 0.009476,
+      "mean_spread": 0.6558,
+      "spread_ci95": 1.4204,
+      "wins": 1964,
+      "losses": 2023,
+      "draws": 13,
+      "pair_sweeps": 170,
+      "pair_splits": 1616,
+      "pair_losses": 201,
+      "pair_other": 13,
+      "mean_p0_score": 426.229,
+      "mean_p1_score": 425.573,
+      "total_turns": 94345,
+      "elapsed_sec": 423.803,
+      "games_per_sec": 9.44,
+      "turns_per_sec": 222.62
+    },
+    "C19_vs_Hasty_4000p": {
+      "split": "val",
+      "seed": 100000,
+      "pairs": 4000,
+      "games": 8000,
+      "win_rate": 0.520375,
+      "ci95": 0.008614,
+      "mean_spread": 4.2382,
+      "spread_ci95": 1.4669,
+      "wins": 4146,
+      "losses": 3820,
+      "draws": 34,
+      "pair_sweeps": 698,
+      "pair_splits": 2732,
+      "pair_losses": 536,
+      "pair_other": 34,
+      "mean_p0_score": 433.609,
+      "mean_p1_score": 429.371,
+      "total_turns": 186664,
+      "elapsed_sec": 414.383,
+      "games_per_sec": 19.31,
+      "turns_per_sec": 450.46
+    },
+    "C20_vs_Hasty_2000p": {
+      "split": "val",
+      "seed": 100000,
+      "pairs": 2000,
+      "games": 4000,
+      "win_rate": 0.525,
+      "ci95": 0.012075,
+      "mean_spread": 5.832,
+      "spread_ci95": 2.0712,
+      "wins": 2094,
+      "losses": 1894,
+      "draws": 12,
+      "pair_sweeps": 353,
+      "pair_splits": 1379,
+      "pair_losses": 256,
+      "pair_other": 12,
+      "mean_p0_score": 434.539,
+      "mean_p1_score": 428.707,
+      "total_turns": 93323,
+      "elapsed_sec": 205.485,
+      "games_per_sec": 19.47,
+      "turns_per_sec": 454.16
+    }
+  },
+  "elapsed_sec": 1131.1
+}

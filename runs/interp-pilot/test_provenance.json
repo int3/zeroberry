@@ -1,0 +1,27 @@
+{
+  "git_head_sha": "c57d2e2",
+  "note": "interp/ and runs/interp-pilot/ are untracked pending user review before commit. mtime order proves rules.py, eval_cyborg.py, and frozen_final_rules.json were frozen strictly before test_seed42_final.json was generated.",
+  "mtime_monotone_before_test": true,
+  "files": {
+    "interp/rules.py": {
+      "sha256": "3059aeb38256c7faea86d40084478de44ec05daee0748cb6a33bd6d23cf09e12",
+      "bytes": 20065,
+      "mtime_unix": 1797655493.16
+    },
+    "interp/eval_cyborg.py": {
+      "sha256": "b0fe669495e0ee4d26bdf9fddb322429eb71549073fb35695733044b7d6b38c7",
+      "bytes": 17637,
+      "mtime_unix": 1797650813.119
+    },
+    "runs/interp-pilot/frozen_final_rules.json": {
+      "sha256": "f59d78814fad7e1ab228d9a380e6ee3c2399527976ad85b5258272146a081d1b",
+      "bytes": 788,
+      "mtime_unix": 1797656738.004
+    },
+    "runs/interp-pilot/test_seed42_final.json": {
+      "sha256": "3aaf836a595cd5ac4568c4f56c569a0beff82793ee8c11a81f26e72e51103e01",
+      "bytes": 893,
+      "mtime_unix": 1797656797.613
+    }
+  }
+}

@@ -1,0 +1,217 @@
+{
+  "generations": [
+    {
+      "gen": 2,
+      "label": "Gen 2 (R3 Q)",
+      "overall_18rule_mid_flip_agree": 0.6335,
+      "concept_agreement": {
+        "r01_pool_vc": 0.7164,
+        "r02_power_draw": 0.4468,
+        "r04_tw_lanes": 0.6887,
+        "r07_hotspots": 0.6087,
+        "r09_private_setup": 0.3958,
+        "r10_lead_openness": 0.3636,
+        "r11_lead_tempo": 0.5128,
+        "r15_peg_empty": 0.5077,
+        "r16_peg_stick1": 0.3333,
+        "r18_eg_stranding": 0.4167
+      },
+      "elapsed_sec": 1.4
+    },
+    {
+      "gen": 3,
+      "label": "Gen 3 (R4 AS)",
+      "overall_18rule_mid_flip_agree": 0.6796,
+      "concept_agreement": {
+        "r01_pool_vc": 0.6866,
+        "r02_power_draw": 0.3901,
+        "r04_tw_lanes": 0.6689,
+        "r07_hotspots": 0.7101,
+        "r09_private_setup": 0.4583,
+        "r10_lead_openness": 0.5,
+        "r11_lead_tempo": 0.5641,
+        "r15_peg_empty": 0.5538,
+        "r16_peg_stick1": 0.5455,
+        "r18_eg_stranding": 0.3333
+      },
+      "elapsed_sec": 20.8
+    },
+    {
+      "gen": 4,
+      "label": "Gen 4 (R4 AS)",
+      "overall_18rule_mid_flip_agree": 0.6888,
+      "concept_agreement": {
+        "r01_pool_vc": 0.7313,
+        "r02_power_draw": 0.4113,
+        "r04_tw_lanes": 0.6623,
+        "r07_hotspots": 0.6667,
+        "r09_private_setup": 0.5208,
+        "r10_lead_openness": 0.5455,
+        "r11_lead_tempo": 0.6154,
+        "r15_peg_empty": 0.5385,
+        "r16_peg_stick1": 0.5455,
+        "r18_eg_stranding": 0.5
+      },
+      "elapsed_sec": 21.3
+    },
+    {
+      "gen": 5,
+      "label": "Gen 5 (R4 AS)",
+      "overall_18rule_mid_flip_agree": 0.7072,
+      "concept_agreement": {
+        "r01_pool_vc": 0.6866,
+        "r02_power_draw": 0.4007,
+        "r04_tw_lanes": 0.6887,
+        "r07_hotspots": 0.7246,
+        "r09_private_setup": 0.4792,
+        "r10_lead_openness": 0.4091,
+        "r11_lead_tempo": 0.5641,
+        "r15_peg_empty": 0.5538,
+        "r16_peg_stick1": 0.5152,
+        "r18_eg_stranding": 0.5
+      },
+      "elapsed_sec": 21.6
+    },
+    {
+      "gen": 6,
+      "label": "Gen 6 (R5 EG)",
+      "overall_18rule_mid_flip_agree": 0.6703,
+      "concept_agreement": {
+        "r01_pool_vc": 0.7015,
+        "r02_power_draw": 0.3901,
+        "r04_tw_lanes": 0.6291,
+        "r07_hotspots": 0.6377,
+        "r09_private_setup": 0.375,
+        "r10_lead_openness": 0.5,
+        "r11_lead_tempo": 0.5641,
+        "r15_peg_empty": 0.6,
+        "r16_peg_stick1": 0.5152,
+        "r18_eg_stranding": 0.3333
+      },
+      "elapsed_sec": 21.6
+    },
+    {
+      "gen": 7,
+      "label": "Gen 7 (R6 AS)",
+      "overall_18rule_mid_flip_agree": 0.6777,
+      "concept_agreement": {
+        "r01_pool_vc": 0.6567,
+        "r02_power_draw": 0.4043,
+        "r04_tw_lanes": 0.649,
+        "r07_hotspots": 0.7391,
+        "r09_private_setup": 0.4167,
+        "r10_lead_openness": 0.4545,
+        "r11_lead_tempo": 0.5641,
+        "r15_peg_empty": 0.5692,
+        "r16_peg_stick1": 0.5758,
+        "r18_eg_stranding": 0.3333
+      },
+      "elapsed_sec": 21.6
+    },
+    {
+      "gen": 8,
+      "label": "Gen 8 (R6 AS)",
+      "overall_18rule_mid_flip_agree": 0.6832,
+      "concept_agreement": {
+        "r01_pool_vc": 0.6567,
+        "r02_power_draw": 0.4007,
+        "r04_tw_lanes": 0.6424,
+        "r07_hotspots": 0.7101,
+        "r09_private_setup": 0.4167,
+        "r10_lead_openness": 0.4545,
+        "r11_lead_tempo": 0.5385,
+        "r15_peg_empty": 0.5538,
+        "r16_peg_stick1": 0.5455,
+        "r18_eg_stranding": 0.1667
+      },
+      "elapsed_sec": 21.6
+    },
+    {
+      "gen": 9,
+      "label": "Gen 9 (R7 pcs)",
+      "overall_18rule_mid_flip_agree": 0.6924,
+      "concept_agreement": {
+        "r01_pool_vc": 0.6716,
+        "r02_power_draw": 0.3972,
+        "r04_tw_lanes": 0.6623,
+        "r07_hotspots": 0.7246,
+        "r09_private_setup": 0.4375,
+        "r10_lead_openness": 0.4091,
+        "r11_lead_tempo": 0.5385,
+        "r15_peg_empty": 0.5077,
+        "r16_peg_stick1": 0.5758,
+        "r18_eg_stranding": 0.3333
+      },
+      "elapsed_sec": 21.9
+    },
+    {
+      "gen": 10,
+      "label": "Gen 10 (10L)",
+      "overall_18rule_mid_flip_agree": 0.6961,
+      "concept_agreement": {
+        "r01_pool_vc": 0.6866,
+        "r02_power_draw": 0.3972,
+        "r04_tw_lanes": 0.6623,
+        "r07_hotspots": 0.6812,
+        "r09_private_setup": 0.5,
+        "r10_lead_openness": 0.3636,
+        "r11_lead_tempo": 0.5641,
+        "r15_peg_empty": 0.5231,
+        "r16_peg_stick1": 0.6061,
+        "r18_eg_stranding": 0.5
+      },
+      "elapsed_sec": 33.7
+    },
+    {
+      "gen": 11,
+      "label": "Gen 11 (4ply)",
+      "overall_18rule_mid_flip_agree": 0.698,
+      "concept_agreement": {
+        "r01_pool_vc": 0.7164,
+        "r02_power_draw": 0.3901,
+        "r04_tw_lanes": 0.649,
+        "r07_hotspots": 0.7101,
+        "r09_private_setup": 0.5417,
+        "r10_lead_openness": 0.4091,
+        "r11_lead_tempo": 0.5897,
+        "r15_peg_empty": 0.5385,
+        "r16_peg_stick1": 0.5455,
+        "r18_eg_stranding": 0.3333
+      },
+      "elapsed_sec": 33.8
+    },
+    {
+      "gen": 12,
+      "label": "Gen 12 (v1.0)",
+      "overall_18rule_mid_flip_agree": 0.6796,
+      "concept_agreement": {
+        "r01_pool_vc": 0.7015,
+        "r02_power_draw": 0.3972,
+        "r04_tw_lanes": 0.6358,
+        "r07_hotspots": 0.6957,
+        "r09_private_setup": 0.4583,
+        "r10_lead_openness": 0.3636,
+        "r11_lead_tempo": 0.5128,
+        "r15_peg_empty": 0.6,
+        "r16_peg_stick1": 0.6061,
+        "r18_eg_stranding": 0.3333
+      },
+      "elapsed_sec": 33.9
+    }
+  ],
+  "elapsed_sec": 253.5,
+  "weights_source": "frozen_18_rules.json (18-rule TRAIN-fit weights, alpha=1.0)",
+  "overall_18rule_mid_flip_count": 543,
+  "concept_flip_counts": {
+    "r01_pool_vc": 67,
+    "r02_power_draw": 282,
+    "r04_tw_lanes": 151,
+    "r07_hotspots": 69,
+    "r09_private_setup": 48,
+    "r10_lead_openness": 22,
+    "r11_lead_tempo": 39,
+    "r15_peg_empty": 65,
+    "r16_peg_stick1": 33,
+    "r18_eg_stranding": 12
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "implied_leave_lzb": {
+    "val_r2_lzb_vs_as_leave_resid": 0.7694,
+    "val_r2_klv_vs_as_leave_resid": 0.7208,
+    "val_corr_lzb_klv": 0.9459,
+    "val_rmse_r_pure_pts": 3.513,
+    "val_rmse_r_hasty_pts": 3.865,
+    "by_bag_bucket": {
+      "bag_8_15": {
+        "r2_lzb": 0.6091,
+        "r2_klv": 0.4337,
+        "std_r_pure": 5.114,
+        "std_r_hasty": 6.156
+      },
+      "bag_16_30": {
+        "r2_lzb": 0.6792,
+        "r2_klv": 0.6091,
+        "std_r_pure": 4.032,
+        "std_r_hasty": 4.451
+      },
+      "bag_31_55": {
+        "r2_lzb": 0.782,
+        "r2_klv": 0.7715,
+        "std_r_pure": 3.297,
+        "std_r_hasty": 3.374
+      },
+      "bag_56_86": {
+        "r2_lzb": 0.8604,
+        "r2_klv": 0.8411,
+        "std_r_pure": 2.739,
+        "std_r_hasty": 2.923
+      }
+    },
+    "elapsed_sec": 93.6
+  },
+  "wp_sigma_poly": [
+    -0.001900874908638267,
+    0.9105372179762323,
+    30.832498688411352
+  ],
+  "control_baseline_offline_val": {
+    "features": [
+      "open_tw_adj",
+      "open_dw_adj",
+      "open_tl_adj",
+      "open_dl_adj",
+      "vowel_adj_tw",
+      "vowel_adj_dw",
+      "vowel_adj_tl",
+      "vowel_adj_dl",
+      "tw_reach_2_4",
+      "dw_reach_2_4",
+      "unused_tw",
+      "unused_dw",
+      "anchor_count",
+      "open_bingo_lines"
+    ],
+    "r2_hasty_sp": 0.103,
+    "r2_pure_sp": 0.0514,
+    "r2_hasty_wp": 0.0726,
+    "slice_a_r2": 0.1944,
+    "slice_a_sign_acc_ge2pt": 0.7415,
+    "weights_spread_fit": {
+      "open_tw_adj": -1.4267,
+      "open_dw_adj": -0.0213,
+      "open_tl_adj": 0.1663,
+      "open_dl_adj": -0.0014,
+      "vowel_adj_tw": -1.7448,
+      "vowel_adj_dw": -0.15,
+      "vowel_adj_tl": -0.7061,
+      "vowel_adj_dl": -0.3597,
+      "tw_reach_2_4": -0.1401,
+      "dw_reach_2_4": -0.3707,
+      "unused_tw": -1.4918,
+      "unused_dw": 0.236,
+      "anchor_count": -0.0914,
+      "open_bingo_lines": -0.4502
+    },
+    "weights_wp_fit": {
+      "open_tw_adj": -1.3292,
+      "open_dw_adj": -0.0159,
+      "open_tl_adj": 0.2069,
+      "open_dl_adj": 0.0417,
+      "vowel_adj_tw": -1.5539,
+      "vowel_adj_dw": -0.1403,
+      "vowel_adj_tl": -0.6554,
+      "vowel_adj_dl": -0.3555,
+      "tw_reach_2_4": -0.1171,
+      "dw_reach_2_4": -0.4036,
+      "unused_tw": -0.855,
+      "unused_dw": 0.475,
+      "anchor_count": -0.1418,
+      "open_bingo_lines": -0.3713
+    }
+  },
+  "control_baseline_arena_val_spread_fit": {
+    "split": "val",
+    "seed": 100000,
+    "pairs": 2000,
+    "games": 4000,
+    "win_rate": 0.516375,
+    "ci95": 0.01239,
+    "mean_spread": 3.4867,
+    "spread_ci95": 2.1316,
+    "wins": 2057,
+    "losses": 1926,
+    "draws": 17,
+    "pair_sweeps": 351,
+    "pair_splits": 1346,
+    "pair_losses": 286,
+    "pair_other": 17,
+    "mean_p0_score": 439.212,
+    "mean_p1_score": 435.725,
+    "total_turns": 93585,
+    "elapsed_sec": 13.676,
+    "games_per_sec": 292.49,
+    "turns_per_sec": 6843.21,
+    "behavior": {
+      "turns": 46817,
+      "placements": 46208,
+      "exchanges": 583,
+      "passes": 26,
+      "bingos": 8379,
+      "exchange_rate": 0.012453,
+      "pass_rate": 0.000555,
+      "bingo_rate": 0.178973,
+      "avg_tiles_played": 4.1754,
+      "avg_tiles_placed": 4.182,
+      "avg_move_score": 37.1565
+    }
+  },
+  "control_baseline_arena_val_wp_fit": {
+    "split": "val",
+    "seed": 100000,
+    "pairs": 2000,
+    "games": 4000,
+    "win_rate": 0.510875,
+    "ci95": 0.012387,
+    "mean_spread": 2.2785,
+    "spread_ci95": 2.1463,
+    "wins": 2034,
+    "losses": 1947,
+    "draws": 19,
+    "pair_sweeps": 339,
+    "pair_splits": 1346,
+    "pair_losses": 296,
+    "pair_other": 19,
+    "mean_p0_score": 439.044,
+    "mean_p1_score": 436.765,
+    "total_turns": 93793,
+    "elapsed_sec": 12.876,
+    "games_per_sec": 310.65,
+    "turns_per_sec": 7284.19,
+    "behavior": {
+      "turns": 46909,
+      "placements": 46288,
+      "exchanges": 596,
+      "passes": 25,
+      "bingos": 8380,
+      "exchange_rate": 0.012705,
+      "pass_rate": 0.000533,
+      "bingo_rate": 0.178644,
+      "avg_tiles_played": 4.1582,
+      "avg_tiles_placed": 4.1644,
+      "avg_move_score": 37.0744
+    }
+  }
+}
