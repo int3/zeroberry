@@ -27,8 +27,7 @@
 - **Core RL/ML concepts:**
   - **Why outcome-only RL stalls (~48% vs. HastyBot):** One scalar win/loss at the end of ~24 turns is drowned out by tile-draw variance (high-variance Monte Carlo credit assignment).
   - **Dense auxiliary supervision (representation shaping):** Predicting a win-conditioned per-square opponent threat map gives dense spatial gradients every turn without leaking domain heuristics (discarded at inference time).
-  - **Common Random Numbers (CRN) variance reduction:** Evaluating multiple candidate moves under the *exact same* sampled opponent racks and future tile draws cancels environmental luck in the differences `Q(s, a_i) - Q(s, a_j)`.
-  - **Modern RL connection:** Directly analogous to **group-relative advantage estimation (GRPO / RLOO)** in LLM post-training—comparing actions within a shared context/rollout group so gradients track action quality instead of noise.
+  - **Common Random Numbers (CRN) variance reduction:** Evaluating multiple candidate moves under the *exact same* sampled opponent racks and future tile draws cancels environmental luck in the differences `Q(s, a_i) - Q(s, a_j)` (harvested directly via within-state pairwise difference losses).
 - **Visuals:** Figure 3 (Held-out progression ladder vs. HastyBot) + Figure 4 (CRN paired-rollout diagram).
 - **Interview checkpoint:** Variance of a difference $\operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y) - 2\operatorname{Cov}(X, Y)$; why paired CRN rollouts dramatically raise signal-to-noise; how auxiliary heads shape representations even when unused at test time.
 

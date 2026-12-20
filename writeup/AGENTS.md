@@ -11,10 +11,11 @@ Read [BRIEF.md](BRIEF.md) and [OUTLINE.md](OUTLINE.md) before drafting or editin
    - **Never include internal run IDs, checkpoint codenames (`Q8-S`, `AS7-M`, `AS11-10L`), self-play generation numbers (`Gen 7`, `Gen 8`, `Gen 9–11`), or internal sprint labels (`Rung 5`, `Rung 6`, `Rung 7`, `Rung 8`)**—neither in the main prose nor in sidenotes. Organize by transferable *ideas* ("after-states", "common random numbers", "winner's curse and debiasing"), not by internal project chronology.
    - **Keep sidenotes brief (2–4 sentences max).** Use them for prior-work credits, honest evaluation caveats (endgame solver on/off, bundled changes, hardware conditions), and the handful of numbers that substantiate a claim—never as a dumping ground for hyperparameter logs or methodological trivia.
 
-2. **Zero filler, zero upfront jargon lists, zero eval boilerplate.**
-   - Cut phrases that sound smart or throat-cleary without carrying concrete information (*"structural choices"*, *"outsized leverage"*, *"climbing from a simple score-maximizing baseline..."*). State the concrete mechanism in plain English instead.
-   - **Earn every ML/RL concept name.** Citing real ML/RL terminology (after-states, common random numbers, GRPO, expert iteration, winner's curse, empirical-Bayes shrinkage, belief filtering) is great *at the exact point where the problem demands it*—never dump an upfront laundry list of buzzwords in the intro without causal grounding.
-   - **Skip standard test-set boilerplate in headline prose.** Don't repeat *"pre-registered"*, *"held-out"*, or *"strictly disjoint"* to prove basic test-set hygiene—that's standard operating procedure. Only surface specific eval conditions when they materially change interpretation (e.g., whether an opponent uses an endgame solver, or hardware speed caveats).
+2. **Understated builder tone: zero filler, zero pseudo-jargon, zero eval boilerplate.**
+   - Keep an understated, personal voice ("What I learned building an AlphaZero-style self-play AI")—never marketing hype or throat-clearing phrases (*"structural choices"*, *"outsized leverage"*, *"climbing from a simple score-maximizing baseline..."*).
+   - **Trust the reader's intelligence:** Don't define obvious terms (win rate, point margin), don't defend against objections nobody raised (*"independently, so shuffling the move list cannot change any score"*), and skip standard test-set boilerplate (*"pre-registered"*, *"held-out"*, *"strictly disjoint"*) in headline prose. Only surface eval conditions when they materially change interpretation (e.g., endgame solver on/off, bundled changes, hardware speed caveats).
+   - **Cut uninterpretable micro-details:** If a detail (like *"with heavier weight"* without showing the loss formula) can't be interpreted without extra scaffolding we aren't showing, leave it out.
+   - **Never invent pseudo-jargon, and earn every real ML term.** Avoid casual shorthand that masquerades as technical terminology (*"action-space squeeze"*, *"rule scalars"*). Citing real ML/RL concepts (after-states, common random numbers, expert iteration, winner's curse, empirical-Bayes shrinkage, belief filtering) is great *at the exact point where the problem demands it*—never dump upfront buzzword lists or tangential analogies to methods we didn't actually use.
 
 3. **Plain English paired with canonical ML/RL terminology.**
    Target a smart Hacker News engineer or ML/RL practitioner (not a crossword-bot specialist).
@@ -29,13 +30,14 @@ Read [BRIEF.md](BRIEF.md) and [OUTLINE.md](OUTLINE.md) before drafting or editin
 5. **Don't plant rabbit holes.**
    Avoid mentioning side anomalies or unexplained counts (*"collapsed to 47.7% from winner's curse"*, *"failed three separate times"*) unless you actually explain them. Every detail in the main column should advance the story rather than raise distracting questions.
 
-6. **Define metrics once and stick to one metric per point.**
-   - Define **win rate** (`%` of games won, ties = ½ win, `50%` = dead even) and **point margin** (average final score difference) clearly up front.
+6. **Stick to one metric per point.**
    - Use **win rate (`%`)** as the primary metric in prose and progression charts. Only bring in **point margin** when it directly illuminates the mechanism (e.g., defensive score reduction or winning blowouts while losing close games).
    - Never mix `%`, `pts`, `std dev`, and `σ` in the same main-column sentence. Keep `σ` values inside sidenotes and always label which metric they refer to.
 
-7. **Write from a builder's point of view (observation → hypothesis → confirmation).**
-   Pull the reader into our thought process rather than dropping detached conclusions from above. Use framing like *"We suspected the bottleneck was... Indeed, switching to post-move after-states..."* to connect an initial observation, an idea, and the confirming experiment—avoid detached assertions like *"The likely reason is..."* or *"Our best explanation is..."* that leave the reader wondering what evidence they missed.
+7. **Strict dependency order & builder's POV (action → limitation → fix; observation → hypothesis → confirmation).**
+   - **Dependency order:** Introduce foundational concepts (like AlphaZero/Expert Iteration, or what a "world" is) *before* using them, and anchor footnotes *after* introducing the concept they substantiate.
+   - **Action → limitation → mitigation:** When explaining a design, say what we do first, why it's limited, and how the next piece fixes it.
+   - **Observation → hypothesis → confirmation:** Separate a priori hypotheses from proof. Frame diagnoses as hypotheses until the confirming experiment lands (*"Our strongest hypothesis was... Attaching the spatial heads confirmed it..."*).
 
 8. **Explicit logic, honest epistemology, and fair framing of prior work.**
    - Spell out logical bridges explicitly (e.g., *why* feeding MAGPIE's cross-checks saves the Transformer from memorizing a dictionary).
