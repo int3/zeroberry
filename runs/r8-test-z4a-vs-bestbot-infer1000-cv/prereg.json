@@ -1,0 +1,13 @@
+{
+  "preregistered_utc": "2026-12-20T03:59:15.779652+00:00",
+  "run_id": "r8-test-z4a-vs-bestbot-infer1000-cv",
+  "parent_run": "r8-test-z4a-vs-bestbot-infer",
+  "frozen_git_sha": "3cd6160",
+  "opponent": "MacondoZig v1.0.2 bestbot-infer (inferbudget=1000, infertime=600s, movetime=900s, trunc=0)",
+  "split": "test",
+  "base_seed": 42,
+  "pair_offset": 35000,
+  "pairs": 512,
+  "games": 1024,
+  "estimator": "Paired control variate: p_1000_CV = p_200_full + (p_1000_sub - p_200_sub) on identical 512 pairs [35000..35511], with exact finite-population-adjusted paired SE."
+}
