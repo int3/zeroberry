@@ -1,4 +1,4 @@
-/* ZeroBerry Write-Up Interactivity
+/* Zeroberry Write-Up Interactivity
  * 1. Sticky left TOC active-section tracking (IntersectionObserver + scroll fallback)
  * 2. Wide-figure TOC collision hide (gracefully fades .left-toc when overlapping any .wide-figure)
  * 3. Model Diagram click/keyboard inspection (highlights connected edges & updates inspector strip)
@@ -136,7 +136,7 @@
       edges: ["edge-input-q", "edge-trunk-aux", "edge-trunk-qhead"],
       neighbors: ["node-cls", "node-board", "node-tiles", "node-spatial-aux", "node-q-head"],
       html:
-        "<code>ZeroBerryQNet</code> Pre-LN Transformer (<code>4L, d=192, 6 heads, d_ff=576</code>; <strong>1,784,809</strong> total params). Runs <strong>once</strong> per board on all 253 tokens, outputting contextual vectors for the global state, 225 squares, and 27 tile types.",
+        "<code>Zeroberry-Q</code> Pre-LN Transformer (<code>4L, d=192, 6 heads, d_ff=576</code>; <strong>1,784,809</strong> total params). Runs <strong>once</strong> per board on all 253 tokens, outputting contextual vectors for the global state, 225 squares, and 27 tile types.",
     },
     "node-spatial-aux": {
       badge: "Train-Time Aux",
@@ -176,7 +176,7 @@
       edges: ["edge-as-trunk", "edge-as-out"],
       neighbors: ["node-afterstate", "node-as-out"],
       html:
-        "<code>ZeroBerryASNet</code> Pre-LN Transformer (<code>6L, d=256, 8 heads, d_ff=768</code>; <strong>4,501,893</strong> params). Readout pools <code>[global, leave_pool, newly_placed_pool]</code> into a <code>768 &rarr; 384 &rarr; 384</code> 2-layer MLP.",
+        "<code>Zeroberry-AS</code> Pre-LN Transformer (<code>6L, d=256, 8 heads, d_ff=768</code>; <strong>4,501,893</strong> params). Readout pools <code>[global, leave_pool, newly_placed_pool]</code> into a <code>768 &rarr; 384 &rarr; 384</code> 2-layer MLP.",
     },
     "node-as-out": {
       badge: "Stage 2 · Outputs",

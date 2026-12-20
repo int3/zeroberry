@@ -1,4 +1,4 @@
-# ZeroBerry Write-Up — Writing & Design Guidelines (`writeup/AGENTS.md`)
+# Zeroberry Write-Up — Writing & Design Guidelines (`writeup/AGENTS.md`)
 
 Read [BRIEF.md](BRIEF.md) and [OUTLINE.md](OUTLINE.md) before drafting or editing sections. Stay strictly inside `writeup/` (treat `zeroberry/`, `notes/`, and `runs/` as read-only ground truth; never edit `web/`, `csrc/`, `scripts/`, or root files). Never use Hasbro's "Scrabble" trademark in titles, headings, or branding.
 
@@ -6,17 +6,20 @@ Read [BRIEF.md](BRIEF.md) and [OUTLINE.md](OUTLINE.md) before drafting or editin
 
 ## Editorial Voice & Patterns (Jez's Preferences)
 
-1. **Teach transferable ideas, not a lab notebook.**
-   This is a technical essay for smart Hacker News engineers who want RL and systems concepts they can apply to their own work—not a chronological changelog of every training run.
-   - **Never include internal run IDs, checkpoint codenames (`Q8-S`, `AS7-M`, `AS11-10L`), self-play generation numbers (`Gen 7`, `Gen 8`, `Gen 9–11`), or internal sprint labels (`Rung 5`, `Rung 6`, `Rung 7`)**—neither in the main prose nor in sidenotes. Organize by transferable *ideas* ("dense spatial supervision", "deepening rollouts from 2 to 4 plies", "adding GPU search and rack belief"), not by internal project chronology.
-   - **Keep sidenotes brief (2–4 sentences max).** Use them for prior-work credits, honest evaluation caveats (held-out vs. validation, bundled changes, hardware conditions), and the handful of numbers that substantiate a claim—never as a dumping ground for hyperparameter logs or methodological trivia.
+1. **Framing: Teach transferable RL ideas, not a lab notebook.**
+   Zeroberry is framed as an AlphaZero-style AI for crossword board games built as a learning exercise in RL with a team of agents. This essay focuses strictly on the **model architecture and the highest-leverage RL/ML concepts** that moved the needle—deferring low-level C/CSR/GPU systems engineering to a separate post and omitting the playable web demo for now.
+   - **Never include internal run IDs, checkpoint codenames (`Q8-S`, `AS7-M`, `AS11-10L`), self-play generation numbers (`Gen 7`, `Gen 8`, `Gen 9–11`), or internal sprint labels (`Rung 5`, `Rung 6`, `Rung 7`, `Rung 8`)**—neither in the main prose nor in sidenotes. Organize by transferable *ideas* ("after-states", "common random numbers", "winner's curse and debiasing"), not by internal project chronology.
+   - **Keep sidenotes brief (2–4 sentences max).** Use them for prior-work credits, honest evaluation caveats (endgame solver on/off, bundled changes, hardware conditions), and the handful of numbers that substantiate a claim—never as a dumping ground for hyperparameter logs or methodological trivia.
 
-2. **Zero filler or prestige buzzwords.**
-   Cut phrases that sound smart without carrying information (*"structural choices"*, *"outsized leverage"*, *"vaulted"*, *"broke wide open"*, *"striking"*). State the concrete mechanism in plain English instead (*"doesn't waste capacity approximating simple addition"*, *"let additional capacity pay off"*).
+2. **Zero filler, zero upfront jargon lists, zero eval boilerplate.**
+   - Cut phrases that sound smart or throat-cleary without carrying concrete information (*"structural choices"*, *"outsized leverage"*, *"climbing from a simple score-maximizing baseline..."*). State the concrete mechanism in plain English instead.
+   - **Earn every ML/RL concept name.** Citing real ML/RL terminology (after-states, common random numbers, GRPO, expert iteration, winner's curse, empirical-Bayes shrinkage, belief filtering) is great *at the exact point where the problem demands it*—never dump an upfront laundry list of buzzwords in the intro without causal grounding.
+   - **Skip standard test-set boilerplate in headline prose.** Don't repeat *"pre-registered"*, *"held-out"*, or *"strictly disjoint"* to prove basic test-set hygiene—that's standard operating procedure. Only surface specific eval conditions when they materially change interpretation (e.g., whether an opponent uses an endgame solver, or hardware speed caveats).
 
-3. **Plain English over ML/domain shorthand in the main column.**
-   Target a smart Hacker News software/systems engineer, not a crossword-bot or RL specialist.
-   - Replace ML shorthand with what the component actually does: **"global state token"** (not `[CLS]`), **"the same 2-layer MLP scores all ~500 moves in parallel"** (not *"shared MLP"*), **"looks up the Transformer's output vectors"** (not *"cached square embeddings"*), **"layers initialized as pass-throughs"** (not *"zero-initialized depth extension"*).
+3. **Plain English paired with canonical ML/RL terminology.**
+   Target a smart Hacker News engineer or ML/RL practitioner (not a crossword-bot specialist).
+   - Explain mechanics in plain English rather than shorthand: **"global state token"** (not `[CLS]`), **"the same 2-layer MLP scores all ~500 moves in parallel"** (not *"shared MLP"*), **"looks up the Transformer's output vectors"** (not *"cached square embeddings"*), **"layers initialized as pass-throughs"** (not *"zero-initialized depth extension"*).
+   - When a mechanism corresponds to a canonical RL/ML concept, name it cleanly and explain the *why* so readers (and interview conversations) see how it transfers beyond board games.
    - Define domain terms (`leave`, `bingo`, `cross-checks`, `after-state`) cleanly on first use.
 
 4. **Citations and supporting stats belong in brief sidenotes, not inline prose.**
@@ -37,8 +40,8 @@ Read [BRIEF.md](BRIEF.md) and [OUTLINE.md](OUTLINE.md) before drafting or editin
 8. **Explicit logic, honest epistemology, and fair framing of prior work.**
    - Spell out logical bridges explicitly (e.g., *why* feeding MAGPIE's cross-checks saves the Transformer from memorizing a dictionary).
    - Avoid tautologies (don't "explain" leading on margin with a lower win rate by saying *"won fewer games per point of margin"*—explain the actual play behavior, like winning blowouts while dropping close games).
-   - Be fair to classic engines: leave tables (`KLV2`) are **precomputed static leave tables** learned from millions of simulated games, not "hand-crafted"; ZeroBerry **avoids** them (for Bitter Lesson exploration + context-aware leave valuation) rather than dogmatically "forbidding" them.
-   - State evaluation conditions transparently (e.g., whether an opponent uses an endgame solver, held-out vs. validation split, bundled changes, GPU vs. CPU timings).
+   - Be fair to classic engines: leave tables (`KLV2`) are **precomputed static leave tables** learned from millions of simulated games, not "hand-crafted"; Zeroberry **avoids** them (for Bitter Lesson exploration + context-aware leave valuation) rather than dogmatically "forbidding" them.
+   - State evaluation conditions transparently when they materially affect interpretation (e.g., whether an opponent uses an endgame solver, bundled changes, GPU vs. CPU timings), without belaboring standard test-set boilerplate ("pre-registered", "held-out", "strictly disjoint") in headline prose—proper test hygiene is assumed and belongs in brief notes only when needed.
 
 ---
 

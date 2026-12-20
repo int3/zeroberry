@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ZeroBerry — A Zero-Prior Neural Engine for Crossword Board Games</title>
+  <title>Zeroberry — A Zero-Prior Neural Engine for Crossword Board Games</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -16,18 +16,17 @@
   <nav class="site-nav" aria-label="Site navigation">
     <a class="site-brand" href="#top">
       <span class="brand-mark" aria-hidden="true"></span>
-      ZeroBerry
+      Zeroberry
     </a>
-    <span class="site-meta-pill">ZeroBerry v1.0 · Technical Write-Up</span>
+    <span class="site-meta-pill">Zeroberry · Technical Write-Up</span>
   </nav>
 
   <header class="article-header" id="top">
     <p class="article-kicker">Technical Write-Up</p>
-    <h1 class="article-title">ZeroBerry: A Zero-Prior Neural Engine for Crossword Board Games</h1>
+    <h1 class="article-title">Zeroberry: A Zero-Prior Neural Engine for Crossword Board Games</h1>
     <p class="article-subtitle">
-      How a zero-prior self-play engine—starting from two compact Transformers and growing into a
-      neural search and rack-belief stack—climbed from a 33% greedy baseline to beating
-      Macondo&rsquo;s strongest engine.
+      An AlphaZero-style self-play AI that beats Macondo&rsquo;s <code>bestbot-infer</code>—and
+      the reinforcement learning ideas that actually moved the needle.
     </p>
     <div class="article-byline">
       <span>December 2026</span>
@@ -42,11 +41,14 @@
       <p class="toc-heading">Contents</p>
       <ul class="toc-list">
         <li>
-          <a href="#architecture" class="is-active">Two-Stage Architecture</a>
+          <a href="#intro" class="is-active">Introduction</a>
+        </li>
+        <li>
+          <a href="#architecture">Two-Stage Architecture</a>
           <ul class="toc-sublist">
             <li><a href="#board-tokens">Board as 253 Tokens</a></li>
-            <li><a href="#stage1-q">Stage 1: ZeroBerry-Q</a></li>
-            <li><a href="#stage2-as">Stage 2: ZeroBerry-AS</a></li>
+            <li><a href="#stage1-q">Stage 1: Zeroberry-Q</a></li>
+            <li><a href="#stage2-as">Stage 2: Zeroberry-AS</a></li>
             <li><a href="#decision">From Win % to Full Play</a></li>
           </ul>
         </li>
@@ -76,24 +78,50 @@
     </aside>
 
     <main class="article-body">
-      <section id="architecture">
+      <section id="intro">
         <p>
-          In chess, a typical turn offers thirty or forty legal moves. In a tournament crossword
-          board game, a single rack of seven tiles routinely generates <strong>300 to 1,000+ legal
-          plays</strong>—word placements scattered across the 15&times;15 grid, plus tile exchanges
-          and passing. Worse, immediate points are a deceptive guide: two plays that both score 32
-          points can differ wildly in the letters they leave behind on your rack and the triple-word
-          hooks they hand to your opponent.
+          <strong>Zeroberry</strong> is an AlphaZero-style AI for crossword board games (such as
+          Scrabble), built as a learning exercise in reinforcement learning. With the help of a
+          team of agents, I trained an engine from scratch—with no precomputed tile-leave tables
+          or hand-crafted strategy heuristics—that beats the strongest open-source crossword
+          engine, Macondo&rsquo;s <code>bestbot-infer</code>, over an 8,192-game test match.
         </p>
 
         <p>
-          That creates an awkward engineering squeeze for a neural network. Running a capable
-          Transformer separately on 500 candidate boards is far too slow, yet looking only at the
-          <em>pre-move</em> board leaves the network guessing what new cross-word opportunities its
-          own tiles will open up. <strong>ZeroBerry</strong> splits the problem into two stages: a
-          fast <em>encode-once</em> model (<code>ZeroBerry-Q</code>) scores every legal move in a
-          single pass, and a deeper post-move verifier (<code>ZeroBerry-AS</code>) inspects the real
-          resulting boards for only the top 12 candidates.
+          A crossword board game has several properties that make it an interesting RL testbed.
+          Unlike chess or Go, a single turn combines three difficult properties: a large
+          combinatorial action space, heavy environmental randomness (blind tile draws), and hidden
+          information (your opponent&rsquo;s rack).
+        </p>
+
+        <p>
+          This write-up walks through Zeroberry&rsquo;s model architecture and the highest-leverage
+          RL concepts we applied during training and search, leaving the C and GPU systems
+          engineering to a separate post.
+        </p>
+      </section>
+
+      <section id="architecture">
+        <h2>Two-Stage Architecture &amp; After-States</h2>
+        <p>
+          In chess or Go, an AlphaZero network can output a policy distribution directly over a
+          small, fixed grid of moves. A crossword turn doesn&rsquo;t fit that mold: a single
+          seven-tile rack generates hundreds of variable-length word placements scattered across
+          the 15&times;15 board, plus tile exchanges and passing. Immediate points are also a
+          deceptive guide—two plays that both score 32 points can differ wildly in the letters they
+          leave behind on your rack and the triple-word hooks they hand to your opponent.
+        </p>
+
+        <p>
+          We deal with this using a two-stage retrieval strategy that&rsquo;s common in search and
+          recommendation systems. Since running a deep Transformer separately on 500 candidate
+          boards is far too slow, we first run a lightweight encode-once network
+          (<code>Zeroberry-Q</code>) that scores all ~500 legal moves in a single pass over the
+          current board. However, looking only at the <em>pre-move</em> board leaves
+          <code>Zeroberry-Q</code> guessing what new cross-word opportunities its own tiles will
+          open up. To fix that, we take only its top candidates and pass their real post-move
+          boards—their <strong>after-states</strong>—into a deeper reranking network
+          (<code>Zeroberry-AS</code>) for a closer look.
         </p>
 
         <!-- Centerpiece Wide Figure: Interactive Model Diagram -->
@@ -105,7 +133,7 @@
                 class="model-diagram-svg"
                 viewBox="0 0 960 632"
                 role="img"
-                aria-label="ZeroBerry two-stage neural architecture diagram: 253 pre-move tokens flow into Stage 1 ZeroBerry-Q to score all roughly 500 legal moves once, a Top-K funnel passes the best 12 moves to MAGPIE to build real post-move after-states, Stage 2 ZeroBerry-AS evaluates those 12 boards, and the engine picks the highest expected win probability."
+                aria-label="Zeroberry two-stage neural architecture diagram: 253 pre-move tokens flow into Stage 1 Zeroberry-Q to score all roughly 500 legal moves once, a Top-K funnel passes the best 12 moves to MAGPIE to build real post-move after-states, Stage 2 Zeroberry-AS evaluates those 12 boards, and the engine picks the highest expected win probability."
               >
                 <defs>
                   <marker id="arrow-ink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -257,7 +285,7 @@
                 <rect x="242" y="102" width="26" height="15" rx="3" fill="#FFFFFF" stroke="#B9D1F0" stroke-width="0.8" />
                 <text x="255" y="112.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0155BF">253</text>
 
-                <!-- Node: ZeroBerry-Q Transformer Trunk -->
+                <!-- Node: Zeroberry-Q Transformer Trunk -->
                 <g class="diag-node" id="node-q-trunk">
                   <rect class="node-frame" x="278" y="56" width="134" height="134" rx="5" fill="#FFFFFF" stroke="#B9D1F0" stroke-width="1.2" />
                   <rect x="278" y="56" width="4.5" height="134" rx="2" fill="#0155BF" />
@@ -467,7 +495,7 @@
                   marker-end="url(#arrow-emerald)"
                 />
 
-                <!-- Node: ZeroBerry-AS Transformer Trunk -->
+                <!-- Node: Zeroberry-AS Transformer Trunk -->
                 <g class="diag-node stage2-node" id="node-as-trunk">
                   <rect class="node-frame" x="452" y="386" width="150" height="218" rx="5" fill="#FFFFFF" stroke="#A6DAC9" stroke-width="1.2" />
                   <rect x="452" y="386" width="4.5" height="218" rx="2" fill="#0E9972" />
@@ -607,7 +635,7 @@
           </div>
 
           <figcaption class="figure-caption">
-            <strong>Figure 1:</strong> One turn through ZeroBerry (board and move values
+            <strong>Figure 1:</strong> One turn through Zeroberry (board and move values
             illustrative). Click any block to inspect exact tensor shapes and parameter counts.
           </figcaption>
         </figure>
@@ -618,7 +646,7 @@
         <p>
           Classic crossword engines rely heavily on precomputed <em>static leave tables</em>—lookup
           tables trained from millions of simulated games that assign a single fixed point value to
-          keeping <code>E-R-S</code> versus <code>G-U-V</code>. ZeroBerry avoids them, both to test
+          keeping <code>E-R-S</code> versus <code>G-U-V</code>. Zeroberry avoids them, both to test
           how far pure self-play from bare rules can go and because a static table is blind to
           context: an <code>S</code> is worth far more when live bonus hooks are open, and a rack
           that shines midgame can be a liability when the bag is nearly empty. Instead, every
@@ -629,31 +657,30 @@
         </p>
 
         <p>
-          The one domain feature worth demystifying is <strong>cross-checks</strong>. Whether an
-          empty square next to a bonus tile is a real threat depends on which letters form valid
-          perpendicular words in the dictionary—for instance, the square directly below
-          <code>O</code> in Figure&nbsp;1 can only accept letters that make a legal two-letter word
-          like <code>OB</code>, <code>OD</code>, or <code>OE</code>. Because the open-source C move
-          generator MAGPIE, which we wrap, already computes these exact legal letter sets and
-          cross-word scores for every square when enumerating moves, feeding them straight into each
-          square token spares a compact Transformer from having to memorize a ~200,000-word
-          dictionary just to spot valid hooks.
+          <strong>Cross-checks</strong> are a particularly important input feature that we encode in
+          each board token. Whether an empty square next to a bonus tile is a real threat depends on
+          which letters form valid perpendicular words in the dictionary—for instance, the square
+          directly below <code>O</code> in Figure&nbsp;1 can only accept letters that make a legal
+          two-letter word like <code>OB</code>, <code>OD</code>, or <code>OE</code>. Since we can
+          compute these cross-checks efficiently on the CPU,<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-2">2</button><span class="sidenote" id="sn-2"><span class="sidenote-num">2.</span><strong>MAGPIE &amp; GADDAGs:</strong> We wrap <a href="https://github.com/jvc56/MAGPIE" target="_blank" rel="noopener">MAGPIE</a>, an open-source C move generator that stores the dictionary as a GADDAG (Gordon, 1994)—a finite automaton over reversed word prefixes enabling fast bidirectional traversal from any anchor square. Because MAGPIE computes exact per-square cross-checks and cross-scores in microseconds during move generation, exposing them as input features is essentially free.</span></span>
+          feeding them straight into each board token spares a compact Transformer from having to
+          memorize a ~200,000-word dictionary just to spot valid hooks.
         </p>
 
-        <!-- Subsection 2: Stage 1 ZeroBerry-Q -->
-        <h3 id="stage1-q">2. Stage 1: Scoring 500 Moves in One Pass (<code>ZeroBerry-Q</code>)</h3>
+        <!-- Subsection 2: Stage 1 Zeroberry-Q -->
+        <h3 id="stage1-q">2. Stage 1: Scoring 500 Moves in One Pass (<code>Zeroberry-Q</code>)</h3>
 
         <p>
-          <code>ZeroBerry-Q</code> avoids running a Transformer 500 times by encoding the board
+          <code>Zeroberry-Q</code> avoids running a Transformer 500 times by encoding the board
           <strong>once</strong>. A compact 4-layer, <code>1.78M</code>-parameter Transformer
           processes the 253 pre-move tokens a single time, producing contextual output vectors for
-          the global state, every board square, and every tile type. For each of the ~500 legal
-          moves—whether placing tiles, exchanging, or passing—we assemble a lightweight per-move
-          input by looking up the Transformer&rsquo;s output vectors for the squares where the move
-          places tiles, paired with the placed letters, and for the tiles it leaves on the rack,
-          alongside the global state vector and basic rule scalars like immediate score. The same
-          small 2-layer MLP evaluates all ~500 move inputs in one parallel batch—independently, so
-          shuffling the move list cannot change any score.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-2">2</button><span class="sidenote" id="sn-2"><span class="sidenote-num">2.</span><strong><code>ZeroBerry-Q</code> specs:</strong> <code>1,784,809</code> params (4 layers, <code>d=192</code>, 6 heads, <code>d_ff=576</code>). Per-move inputs combine mean/max pooled placed-square vectors (<code>2&times;64</code>) with a multiplicative letter&times;square interaction (<code>d=32</code>), static leave (<code>128</code>), contextual leave pooled from the 27 tile output vectors (<code>32</code>), and 9 rule scalars, added to a factored projection of the global state vector inside a <code>d=256</code> 2-layer MLP.</span></span>
+          the global state, every board square, and every tile type.
+          We then assemble a lightweight per-move input by looking up the Transformer&rsquo;s
+          output vectors for the squares where the move places tiles and combining them with
+          learned embeddings of the placed tiles, a representation of the tiles left on the rack
+          (the <strong>leave</strong>), the global state vector, and scalar move features like the
+          immediate score. The same small 2-layer MLP evaluates all ~500 move inputs in one
+          parallel batch.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong><code>Zeroberry-Q</code> specs:</strong> <code>1,784,809</code> params (4 layers, <code>d=192</code>, 6 heads, <code>d_ff=576</code>). Per-move inputs combine mean/max pooled placed-square vectors (<code>2&times;64</code>) with a multiplicative letter&times;square interaction (<code>d=32</code>), static leave (<code>128</code>), contextual leave pooled from the 27 tile output vectors (<code>32</code>), and 9 scalar move features, added to a factored projection of the global state vector inside a <code>d=256</code> 2-layer MLP.</span></span>
         </p>
 
         <p>
@@ -665,7 +692,7 @@
           225 square representations, so during training we attach four <strong>auxiliary spatial
           heads</strong> directly to the square outputs—asking them to predict where we will play
           and where the opponent will reply next turn. That dense per-square supervision sharpens
-          defensive board awareness and is dropped completely at inference time.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>Inspiration — KataGo:</strong> Directly inspired by David Wu&rsquo;s <a href="https://arxiv.org/abs/1902.10565" target="_blank" rel="noopener">KataGo</a> (2019), which added auxiliary targets (per-square board ownership, final score, and the opponent&rsquo;s next move)—among several techniques that together cut self-play compute roughly 50&times;.</span></span>
+          defensive board awareness and is dropped completely at inference time.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-4">4</button><span class="sidenote" id="sn-4"><span class="sidenote-num">4.</span><strong>Inspiration — KataGo:</strong> Directly inspired by David Wu&rsquo;s <a href="https://arxiv.org/abs/1902.10565" target="_blank" rel="noopener">KataGo</a> (2019), which added auxiliary targets (per-square board ownership, final score, and the opponent&rsquo;s next move)—among several techniques that together cut self-play compute roughly 50&times;.</span></span>
         </p>
 
         <figure class="column-figure" id="fig-threat-map">
@@ -674,12 +701,12 @@
               src="assets/opponent-threat-map.png"
               width="1039"
               height="1035"
-              alt="Win-conditioned opponent threat map predicted by ZeroBerry-Q on a midgame crossword board, highlighting the open triple-letter square at F6 beside WAUL and the bottom row leading from CUBE into the triple-word square at A15 in darker red."
+              alt="Win-conditioned opponent threat map predicted by Zeroberry-Q on a midgame crossword board, highlighting the open triple-letter square at F6 beside WAUL and the bottom row leading from CUBE into the triple-word square at A15 in darker red."
             />
           </div>
           <figcaption class="figure-caption">
             <strong>Figure 2:</strong> Win-conditioned opponent threat map from
-            <code>ZeroBerry-Q</code>&rsquo;s spatial auxiliary head—darker red marks squares where
+            <code>Zeroberry-Q</code>&rsquo;s spatial auxiliary head—darker red marks squares where
             the opponent is likely to place tiles next turn in games they go on to win. Without any
             hand-coded strategy, the network spotlights the open triple-letter square at
             <code>F6</code> beside <code>WAUL</code> and the bottom lane from <code>CUBE</code> into
@@ -687,23 +714,36 @@
           </figcaption>
         </figure>
 
-        <!-- Subsection 3: Stage 2 ZeroBerry-AS -->
-        <h3 id="stage2-as">3. Stage 2: Looking at the Real Post-Move Board (<code>ZeroBerry-AS</code>)</h3>
+        <!-- Subsection 3: Stage 2 Zeroberry-AS -->
+        <h3 id="stage2-as">3. Stage 2: After-State Evaluation (<code>Zeroberry-AS</code>)</h3>
 
         <p>
-          As fast as <code>ZeroBerry-Q</code> is, it operates with a fundamental blind spot: its
+          As fast as <code>Zeroberry-Q</code> is, it operates with a fundamental blind spot: its
           Transformer only sees the board <em>before</em> your word is placed. It has to infer, from
           the pre-move board alone, what dangerous hooks a move opens for the opponent.
         </p>
 
         <p>
-          <code>ZeroBerry-AS</code> removes that guesswork. We take just the top
-          <strong>12 candidates</strong> ranked by Stage&nbsp;1 and have MAGPIE deterministically
-          place each move on the board in C—stopping <em>before</em> drawing new tiles or seeing the
-          opponent&rsquo;s rack. That deterministic post-move snapshot, called an
-          <strong>after-state</strong>, comes with exact recomputed cross-checks and a mask marking
-          the newly placed tiles. A deeper 6-layer, <code>4.50M</code>-parameter Transformer then
-          evaluates those 12 real post-move boards in one small GPU batch.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-4">4</button><span class="sidenote" id="sn-4"><span class="sidenote-num">4.</span><strong><code>ZeroBerry-AS</code> specs &amp; pedigree:</strong> Our baseline Stage&nbsp;2 model has <code>4,501,893</code> params (6 layers, <code>d=256</code>, 8 heads, <code>d_ff=768</code>) over 253 post-move tokens; in our final configuration we widen reranking to top-24 and scale to 10 layers (<code>7.15M</code> params) once deeper training rollouts unlock extra depth. The after-state formulation follows <a href="https://incompleteideas.net/book/the-book-2nd.html" target="_blank" rel="noopener">Sutton &amp; Barto</a> (&sect;6.8) and Tesauro&rsquo;s TD-Gammon, evaluating deterministic states right before the random chance event.</span></span>
+          <code>Zeroberry-AS</code> removes that guesswork using a classic RL idea for stochastic
+          games: <strong>after-state value functions</strong>. Every turn splits into a
+          <em>deterministic</em> half you control (placing your tiles on the board and keeping your
+          remaining rack) and a <em>random</em> half you don&rsquo;t (drawing replacement tiles
+          from the bag). We take the top <strong>12 candidates</strong> from Stage&nbsp;1, have
+          MAGPIE deterministically apply each play to the board, and stop right before the random
+          draw. Each resulting <strong>after-state</strong> comes with exact recomputed
+          cross-checks and a mask marking the newly placed tiles. A deeper 6-layer,
+          <code>4.50M</code>-parameter Transformer then evaluates those 12 real post-move boards in
+          one small GPU batch. Because the deterministic rules engine already computed the exact
+          new board and cross-checks, the network sees every newly opened hook directly—and because
+          it evaluates the position right <em>before</em> the random tile draw, a single forward
+          pass implicitly averages over future draws, letting the engine pick a move via
+          <code>argmax V(after-state)</code> without enumerating possible refills.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-5">5</button><span class="sidenote" id="sn-5"><span class="sidenote-num">5.</span><strong><code>Zeroberry-AS</code> specs &amp; pedigree:</strong> Our baseline Stage&nbsp;2 model has <code>4,501,893</code> params (6 layers, <code>d=256</code>, 8 heads, <code>d_ff=768</code>) over 253 post-move tokens; in our final configuration we widen reranking to top-24 and scale to 10 layers (<code>7.15M</code> params) once deeper training rollouts unlock extra depth. The after-state formulation follows <a href="https://incompleteideas.net/book/the-book-2nd.html" target="_blank" rel="noopener">Sutton &amp; Barto</a> (&sect;6.8) and Tesauro&rsquo;s TD-Gammon, evaluating deterministic states right before the random chance event.</span></span>
+        </p>
+
+        <p>
+          Naturally, <code>Zeroberry-AS</code> is a much stronger estimator of move strength than
+          <code>Zeroberry-Q</code>. We therefore use it to re-rank the 12 candidates and pick the
+          best one.
         </p>
 
         <!-- Subsection 4: Decision & Full Engine Hook -->
@@ -712,19 +752,21 @@
         <p>
           Both stages predict <strong>Win / Draw / Loss</strong> probabilities and <strong>final
           point margin</strong>; an auxiliary head predicting the opponent&rsquo;s next-turn score
-          helps training only and is unused at move time. ZeroBerry chooses the candidate with the
-          highest expected win probability, <code>P(win) + &frac12; P(draw)</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-5">5</button><span class="sidenote" id="sn-5"><span class="sidenote-num">5.</span><strong>Blowout tie-breaking:</strong> When a game is effectively decided (<code>|2&middot;WP &minus; 1| &gt; 0.94</code>), the ranker blends in <code>0.02 &times; sigmoid(margin)</code> so it still prefers winning by more or losing by less rather than picking arbitrarily among moves near 100%.</span></span>
+          helps training only and is unused at move time. Zeroberry ranks moves primarily by
+          expected win probability, <code>P(win) + &frac12; P(draw)</code>. Once a game is
+          effectively decided (above 97% or below 3% win probability), it also blends in the
+          predicted final point margin—which matters in tournament play, where equal win-loss
+          records are broken by cumulative point spread.
         </p>
 
         <p>
           With <em>no midgame search and no endgame solver</em>, our final three-model ensemble
           beats <code>macondo-tf</code>—Macondo&rsquo;s <code>9.6M</code> supervised Transformer,
-          also without an endgame solver—at a <strong>51.7%</strong> win rate over 8,000 held-out
-          test games. Pairing the same networks with GPU lookahead search, exact solvers for the
-          last 0, 1, or 2 tiles in the bag, and a learned zero-prior opponent-rack belief model
-          then beats <code>bestbot-infer</code>—Macondo&rsquo;s strongest engine, running with no
-          binding time limit—at a <strong>51.6%</strong> win rate across 8,192 pre-registered
-          held-out games.
+          also without an endgame solver—at a <strong>51.7%</strong> win rate over 8,000 games.
+          Pairing these models with lookahead search, exact solvers for the last 0, 1, or 2 tiles
+          in the bag, and a learned opponent-rack belief model then beats
+          <code>bestbot-infer</code>—Macondo&rsquo;s strongest engine, running with no binding time
+          limit—at a <strong>51.6%</strong> win rate over 8,192 games.
         </p>
       </section>
 
@@ -761,7 +803,7 @@
                 class="model-diagram-svg"
                 viewBox="0 0 960 402"
                 role="img"
-                aria-label="Held-out win rate progression vs Classic HastyBot on the held-out test set (20,000 games per milestone, zero search, zero endgame solver): Greedy baseline 33.2%, outcome-only self-play 47.9%, spatial supervision 49.4%, rollout distillation 53.2%, splitting at after-states into single-pass ZeroBerry-Q (55.4%, 55.9% after outcome calibration, 56.5% with stronger rollout targets) and two-stage ZeroBerry-AS (57.2%, 56.8% after outcome calibration, 57.6% with stronger rollout targets, and 58.3% with 4-ply rollouts, 10 layers, and diagonal mirror averaging)."
+                aria-label="Held-out win rate progression vs Classic HastyBot on the held-out test set (20,000 games per milestone, zero search, zero endgame solver): Greedy baseline 33.2%, outcome-only self-play 47.9%, spatial supervision 49.4%, rollout distillation 53.2%, splitting at after-states into single-pass Zeroberry-Q (55.4%, 55.9% after outcome calibration, 56.5% with stronger rollout targets) and two-stage Zeroberry-AS (57.2%, 56.8% after outcome calibration, 57.6% with stronger rollout targets, and 58.3% with 4-ply rollouts, 10 layers, and diagonal mirror averaging)."
               >
                 <!-- Chart Title -->
                 <text x="20" y="24" font-size="11.5" font-weight="700" fill="#282828">Held-Out Win Rate vs. Classic HastyBot</text>
@@ -831,7 +873,7 @@
                   <text x="892" y="369" font-size="9" fill="#676767">10 layers</text>
                 </g>
 
-                <!-- Track 1 Line: Single-Pass ZeroBerry-Q (Cobalt) -->
+                <!-- Track 1 Line: Single-Pass Zeroberry-Q (Cobalt) -->
                 <polyline
                   points="108,307.2 220,175.3 332,161.4 444,127.6 556,107.1 668,102.7 780,97.9"
                   fill="none"
@@ -840,7 +882,7 @@
                   stroke-linejoin="round"
                 />
 
-                <!-- Track 2 Branch: Two-Stage ZeroBerry-AS (Emerald, branches from rollout distill) -->
+                <!-- Track 2 Branch: Two-Stage Zeroberry-AS (Emerald, branches from rollout distill) -->
                 <polyline
                   points="444,127.6 556,91.6 668,95.1 780,87.6 892,81.6"
                   fill="none"
@@ -898,9 +940,9 @@
                 <text x="438" y="111" text-anchor="end" font-size="10.5" font-weight="700" fill="#0155BF">53.2%</text>
                 <text x="438" y="98" text-anchor="end" font-size="9.2" fill="#504945">Beats HastyBot</text>
 
-                <!-- Track 2 (ZeroBerry-AS, above curve) -->
+                <!-- Track 2 (Zeroberry-AS, above curve) -->
                 <text x="556" y="74" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0E9972">57.2%</text>
-                <text x="556" y="61" text-anchor="middle" font-size="9.2" font-weight="600" fill="#0E9972">ZeroBerry-AS</text>
+                <text x="556" y="61" text-anchor="middle" font-size="9.2" font-weight="600" fill="#0E9972">Zeroberry-AS</text>
 
                 <text x="668" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0E9972">56.8%</text>
 
@@ -909,9 +951,9 @@
                 <text x="892" y="63" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0E9972">58.3%</text>
                 <text x="892" y="50" text-anchor="middle" font-size="9" font-weight="600" fill="#0E9972">10-layer + mirror</text>
 
-                <!-- Track 1 (ZeroBerry-Q, below curve) -->
+                <!-- Track 1 (Zeroberry-Q, below curve) -->
                 <text x="556" y="127" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0155BF">55.4%</text>
-                <text x="556" y="140" text-anchor="middle" font-size="9.2" font-weight="600" fill="#0155BF">ZeroBerry-Q (1.78M)</text>
+                <text x="556" y="140" text-anchor="middle" font-size="9.2" font-weight="600" fill="#0155BF">Zeroberry-Q (1.78M)</text>
 
                 <text x="668" y="123" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0155BF">55.9%</text>
 
@@ -936,7 +978,7 @@
         <h3 id="ladder-plateau">1. Breaking the 48% Plateau with Dense Supervision</h3>
 
         <p>
-          Our first pure self-play loop trained <code>ZeroBerry-Q</code> solely on end-of-game
+          Our first pure self-play loop trained <code>Zeroberry-Q</code> solely on end-of-game
           outcomes. It climbed quickly from 33.2% to a <strong>47.9%</strong> win rate against
           HastyBot<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-6">6</button><span class="sidenote" id="sn-6"><span class="sidenote-num">6.</span><strong>Dense supervision stats:</strong> Outcome-only self-play reached <code>47.86% &plusmn; 0.56%</code> (<code>&minus;6.26</code> pt margin) on held-out test. Adding the four spatial auxiliary heads on identical data gained <code>+0.97</code> pp win rate (+2.4&sigma;) and <code>+3.55</code> pts margin (+5.1&sigma;) on validation, reaching <code>49.40% &plusmn; 0.56%</code> on held-out test. Adding diagonal-transpose augmentation and an opponent-reply auxiliary target later reached validation parity (<code>50.38% &plusmn; 0.55%</code>).</span></span>—already
           managing its kept tiles, or <em>leaves</em>, and finding seven-tile <em>bingos</em> for
@@ -953,7 +995,7 @@
           dataset confirmed that suspicion, lifting our held-out win rate to <strong>49.4%</strong>.
           Almost the entire gain came from defense: in a controlled A/B on identical data, the
           spatial heads cut HastyBot&rsquo;s average score by <code>4.2</code> points per game
-          while ZeroBerry&rsquo;s own score barely moved.
+          while Zeroberry&rsquo;s own score barely moved.
         </p>
 
         <!-- Subsection 4.2 -->
@@ -1103,13 +1145,13 @@
         </figure>
 
         <p>
-          For each training position, our zero-prior teacher takes ZeroBerry&rsquo;s top
+          For each training position, our zero-prior teacher takes Zeroberry&rsquo;s top
           <em>K</em> candidates, deals them the same <em>R</em> shuffled bags, and plays each
           forward <strong>two plies</strong>—our move, the opponent&rsquo;s reply, and our value
           estimate on our next turn—extending to four plies near the endgame.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-8">8</button><span class="sidenote" id="sn-8"><span class="sidenote-num">8.</span><strong>Why 2-ply instead of 1-ply:</strong> A 1-ply rollout stops on the opponent&rsquo;s turn—whose observation hides our kept tiles in the unseen pool, erasing leave equity. Stopping at 2 plies (our next turn) sees both the opponent&rsquo;s reply and our kept leave plus drawn tiles. Scoring 6 candidates across 12 shared worlds (extending to 4-ply near the endgame) reached <code>52.64% &plusmn; 0.57%</code> after one iteration and <code>53.16% &plusmn; 0.57%</code> (<code>+6.56</code> pt margin) after two on held-out test.</span></span>
           Individual worlds remain noisy, so averaging across <em>R</em> worlds and training across
           hundreds of thousands of positions lets that zero-mean rollout noise smooth out cleanly.
-          Distilling those multi-move targets into single-pass <code>ZeroBerry-Q</code> pushed our
+          Distilling those multi-move targets into single-pass <code>Zeroberry-Q</code> pushed our
           held-out win rate to <strong>52.6%</strong> after one CRN generation and
           <strong>53.2%</strong> after two—clearly beating Classic HastyBot without search at
           inference.
@@ -1120,7 +1162,7 @@
 
         <p>
           Scaling CRN generation to 2 million states per generation on 8&times;H100 surfaced an
-          architectural ceiling: making pre-move <code>ZeroBerry-Q</code> deeper and wider—from
+          architectural ceiling: making pre-move <code>Zeroberry-Q</code> deeper and wider—from
           <code>1.78M</code> to <code>4.30M</code> parameters—failed to improve win rate, staying
           flat around <strong>55.0%</strong> even on 16 million CRN move labels.
         </p>
@@ -1130,17 +1172,17 @@
           Transformer only sees the <em>pre-move</em> board, deeper attention layers still cannot
           attend across the consequences of a specific play, leaving move-specific reasoning
           squeezed into the shallow 2-layer head afterward. Indeed, switching to post-move
-          after-states let additional capacity pay off. At equal size, <code>ZeroBerry-AS</code>
-          merely matched <code>ZeroBerry-Q</code> at roughly <strong>55%</strong>—but scaling
-          <code>ZeroBerry-AS</code> to 6 layers and <code>4.50M</code> parameters jumped immediately
+          after-states let additional capacity pay off. At equal size, <code>Zeroberry-AS</code>
+          merely matched <code>Zeroberry-Q</code> at roughly <strong>55%</strong>—but scaling
+          <code>Zeroberry-AS</code> to 6 layers and <code>4.50M</code> parameters jumped immediately
           to <strong>56.1%</strong> on validation, and two more generations with top-12 reranking
-          pushed it to a <strong>57.2%</strong> held-out win rate against HastyBot.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Scaling &amp; flywheel details:</strong> Adding a small multiplicative square&times;letter interaction inside Stage&nbsp;1&rsquo;s per-move head gave a <code>+3.8&sigma;</code> head-to-head win-rate gain, pointing directly at the head bottleneck. On identical 2-ply rollout data, scaling <code>ZeroBerry-Q</code> from <code>1.78M</code> to <code>4.30M</code> tied (<code>55.07%</code> vs. <code>54.93%</code>), while scaling <code>ZeroBerry-AS</code> from 4 layers to 6 layers jumped <code>+1.15</code> pp (<code>54.91% &rarr; 56.06%</code>; <code>+5.2&sigma;</code> head-to-head vs. Q). Distilling <code>ZeroBerry-AS</code> predictions back into single-pass <code>ZeroBerry-Q</code> lifted held-out test win rate to <code>55.43% &plusmn; 0.55%</code>.</span></span>
+          pushed it to a <strong>57.2%</strong> held-out win rate against HastyBot.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Scaling &amp; flywheel details:</strong> Adding a small multiplicative square&times;letter interaction inside Stage&nbsp;1&rsquo;s per-move head gave a <code>+3.8&sigma;</code> head-to-head win-rate gain, pointing directly at the head bottleneck. On identical 2-ply rollout data, scaling <code>Zeroberry-Q</code> from <code>1.78M</code> to <code>4.30M</code> tied (<code>55.07%</code> vs. <code>54.93%</code>), while scaling <code>Zeroberry-AS</code> from 4 layers to 6 layers jumped <code>+1.15</code> pp (<code>54.91% &rarr; 56.06%</code>; <code>+5.2&sigma;</code> head-to-head vs. Q). Distilling <code>Zeroberry-AS</code> predictions back into single-pass <code>Zeroberry-Q</code> lifted held-out test win rate to <code>55.43% &plusmn; 0.55%</code>.</span></span>
         </p>
 
         <p>
           The two networks also fed each other in a two-way <strong>flywheel</strong>: we used
-          <code>ZeroBerry-AS</code> to relabel millions of CRN states with low-variance post-move
-          predictions and distilled them back into fast single-pass <code>ZeroBerry-Q</code>,
+          <code>Zeroberry-AS</code> to relabel millions of CRN states with low-variance post-move
+          predictions and distilled them back into fast single-pass <code>Zeroberry-Q</code>,
           lifting single-pass win rate to <strong>55.4%</strong> on held-out test.
         </p>
 
@@ -1148,8 +1190,8 @@
         <h3 id="ladder-calibration">4. Outcome Calibration: Narrowing the Margin-to-Win Gap</h3>
 
         <p>
-          When we first matched our 57.2% <code>ZeroBerry-AS</code> against <code>macondo-tf</code>
-          on validation, we ran into an odd split between our two metrics. On average, ZeroBerry
+          When we first matched our 57.2% <code>Zeroberry-AS</code> against <code>macondo-tf</code>
+          on validation, we ran into an odd split between our two metrics. On average, Zeroberry
           outscored <code>macondo-tf</code> by <code>+1.4</code> points per game. Yet it won only
           <strong>48.9%</strong> of those games—piling up larger margins in blowouts while dropping
           too many close endings.
@@ -1162,9 +1204,9 @@
           <strong>4 million fresh self-play positions</strong> played all the way to the end of
           the game (using MAGPIE&rsquo;s exact empty-bag solver <em>at training time only</em> so
           late-game outcome labels were exact) and co-trained on those finished-game outcomes,
-          weighted more heavily toward the late game.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-10">10</button><span class="sidenote" id="sn-10"><span class="sidenote-num">10.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on held-out test, while late-game outcome weighting traded some raw HastyBot margin on top-12 <code>ZeroBerry-AS</code> (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise) for sharper close-game conversion.</span></span>
-          That lifted single-pass <code>ZeroBerry-Q</code> to <strong>55.9%</strong> on held-out
-          test and sharpened close-game conversion on <code>ZeroBerry-AS</code>—trading a slight
+          weighted more heavily toward the late game.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-10">10</button><span class="sidenote" id="sn-10"><span class="sidenote-num">10.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on held-out test, while late-game outcome weighting traded some raw HastyBot margin on top-12 <code>Zeroberry-AS</code> (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise) for sharper close-game conversion.</span></span>
+          That lifted single-pass <code>Zeroberry-Q</code> to <strong>55.9%</strong> on held-out
+          test and sharpened close-game conversion on <code>Zeroberry-AS</code>—trading a slight
           win-rate dip against HastyBot in Figure&nbsp;3 (within noise) for better late-game play.
         </p>
 
@@ -1173,17 +1215,17 @@
 
         <p>
           Our rollout teacher still had one clear mismatch: its 2-ply rollouts evaluated the
-          positions where each rollout stopped using the weaker pre-move <code>ZeroBerry-Q</code>.
-          Letting <code>ZeroBerry-AS</code> itself score those end-of-rollout positions—and
+          positions where each rollout stopped using the weaker pre-move <code>Zeroberry-Q</code>.
+          Letting <code>Zeroberry-AS</code> itself score those end-of-rollout positions—and
           widening inference reranking from top-12 to top-24—nudged held-out test performance
-          against HastyBot to <strong>56.5%</strong> for single-pass <code>ZeroBerry-Q</code> and
+          against HastyBot to <strong>56.5%</strong> for single-pass <code>Zeroberry-Q</code> and
           <strong>57.6%</strong> for the compact two-stage pair.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-11">11</button><span class="sidenote" id="sn-11"><span class="sidenote-num">11.</span><strong>Stronger rollout scorer (held-out test):</strong> <code>56.46% &plusmn; 0.56%</code> for single-pass Q and <code>57.60% &plusmn; 0.56%</code> (<code>+11.35</code> pt margin) for the compact top-24 pair over 20,000 games vs. HastyBot with zero search and zero endgame solver—bundling the after-state rollout scorer with top-24 reranking.</span></span>
         </p>
 
         <p>
           Then self-play hit a different bottleneck. Repeating the same 2-ply teacher for another
           iteration went flat on validation. In parallel, we ran a controlled depth check: we
-          doubled <code>ZeroBerry-Q</code> from 4 to 8 layers and extended <code>ZeroBerry-AS</code>
+          doubled <code>Zeroberry-Q</code> from 4 to 8 layers and extended <code>Zeroberry-AS</code>
           from 6 to 10 layers, initializing every added layer as a pass-through so each deeper model
           started identical to its smaller parent. Trained on the exact same 2-ply rollout targets,
           neither deeper model improved win rate.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-12">12</button><span class="sidenote" id="sn-12"><span class="sidenote-num">12.</span><strong>Controlled depth check (validation):</strong> Starting from pass-through identity on identical 2-ply targets (zero search, zero endgame solver vs. HastyBot), 8-layer Q (<code>3.28M</code>) scored <code>56.9%</code> vs. <code>57.4%</code> for its 4-layer parent (<code>1.78M</code>), and 10-layer AS (<code>7.14M</code>, before adding playable cross-sets) scored <code>58.1%</code> vs. <code>58.5%</code> for its 6-layer parent (<code>4.50M</code>). Repeating the same 2-ply teacher also stayed flat at <code>58.2%</code>.</span></span>
@@ -1199,12 +1241,12 @@
           (two full turns each), playing late-game rollouts (seven or fewer tiles left in the bag)
           all the way to the exact empty-bag solver <em>at training time only</em>, and letting
           self-play games follow the teacher&rsquo;s moves rather than the raw network. Second, we
-          gave <code>ZeroBerry-AS</code> <em>playable cross-sets</em>—intersecting each
+          gave <code>Zeroberry-AS</code> <em>playable cross-sets</em>—intersecting each
           square&rsquo;s legal cross-checks with the tiles still unseen in the bag and
           opponent&rsquo;s rack, so a scary-looking <code>S</code>-hook vanishes as a threat once
           every <code>S</code> and blank is already on the board.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-13">13</button><span class="sidenote" id="sn-13"><span class="sidenote-num">13.</span><strong>Final zero-search held-out results:</strong> The deeper teacher, playable cross-sets, refreshed proposal network, 10-layer model (<code>7.15M</code>), and diagonal mirror averaging were bundled rather than isolated as separate A/Bs (the earlier 57.6% benchmark had no mirror averaging). Over 20,000 held-out games vs. HastyBot (zero search, zero endgame solver), this bundle hit <code>58.27% &plusmn; 0.55%</code> (<code>+0.67</code> pp WR; stronger signal on margin, <code>+11.35 &rarr; +13.48</code> pts) and <code>73.37%</code> vs. Greedy. Against <code>macondo-tf</code> with <em>both</em> engines running zero search and zero endgame solver (8,000 held-out games), our three-model 10-layer ensemble won <code>51.69% &plusmn; 0.83%</code> (+3.98&sigma; WR; <code>+3.87</code> pt margin). Scaling further to 16 layers (<code>11.1M</code>) did not beat 10 layers on validation.</span></span>
           That bundled upgrade—combining the deeper teacher, playable cross-sets, a refreshed
-          proposal network, a 10-layer <code>ZeroBerry-AS</code>, and diagonal mirror
+          proposal network, a 10-layer <code>Zeroberry-AS</code>, and diagonal mirror
           averaging—pushed held-out win rate against HastyBot to <strong>58.3%</strong> with no
           search and no endgame solver. With the same pure-neural setup, a three-model 10-layer
           ensemble also beat <code>macondo-tf</code> at <strong>51.7%</strong> over 8,000 held-out
@@ -1230,7 +1272,7 @@
         <h3 id="search-exact-eg">1. GPU Lookahead Search &amp; Exact Endgames</h3>
 
         <p>
-          At move time, ZeroBerry uses the same Common Random Numbers idea that powered its
+          At move time, Zeroberry uses the same Common Random Numbers idea that powered its
           training teacher: scoring top candidate plays across hundreds of shared random worlds via
           multi-stage GPU lookahead, and switching to exact rules-only solvers once the bag empties
           or has only one or two tiles left. With our 2-ply-trained models, that search loop
@@ -1239,8 +1281,8 @@
           Once we plugged in our 4-ply-trained models, search beat <code>BestBot</code> on
           validation yet still hovered near 50% against <code>bestbot-infer</code>. We suspected
           the missing piece was hidden information: <code>bestbot-infer</code> was inferring what
-          tiles we held from our past plays, while ZeroBerry still sampled opponent racks uniformly
-          at random. A privileged oracle test—briefly letting ZeroBerry peek at the opponent&rsquo;s
+          tiles we held from our past plays, while Zeroberry still sampled opponent racks uniformly
+          at random. A privileged oracle test—briefly letting Zeroberry peek at the opponent&rsquo;s
           true kept tiles—suggested a ceiling of roughly two percentage points of win rate.
         </p>
 
@@ -1248,8 +1290,8 @@
 
         <p>
           Rather than rely on a static leave table to infer opponent racks, we trained a compact
-          <code>3.8M</code>-parameter neural belief model, <code>ZeroBerry-Belief</code>, purely on
-          ZeroBerry&rsquo;s own self-play games. Given the public board, the opponent&rsquo;s recent
+          <code>3.8M</code>-parameter neural belief model, <code>Zeroberry-Belief</code>, purely on
+          Zeroberry&rsquo;s own self-play games. Given the public board, the opponent&rsquo;s recent
           moves, and quick counterfactual checks of what plays each unseen letter <em>could</em>
           have enabled, it predicts a weighted mixture of legal tile-count distributions over the
           opponent&rsquo;s kept rack. A tiny dynamic program—one step per tile type,
@@ -1259,7 +1301,7 @@
           of worlds so successive search stages never double-count the same opponent racks, and
           keeping the helper model that scores those counterfactual plays frozen to the exact
           version used during belief training so later policy updates cannot throw off its inputs.
-          Because <code>ZeroBerry-Belief</code> shipped alongside our pre-endgame search upgrades,
+          Because <code>Zeroberry-Belief</code> shipped alongside our pre-endgame search upgrades,
           its standalone online contribution has not yet been isolated in an on/off ablation.
         </p>
 
@@ -1290,7 +1332,7 @@
             <strong>All-legal pre-endgame evaluation:</strong> Once seven or fewer tiles remain in
             the bag, subtle defensive plays that score few points can easily fall outside a
             shortlist. Dropping hand-crafted candidate buckets and scoring <em>every</em> legal move
-            directly with <code>ZeroBerry-AS</code> before running exact-endgame rollouts closed
+            directly with <code>Zeroberry-AS</code> before running exact-endgame rollouts closed
             those recall blind spots.
           </li>
         </ul>
@@ -1300,10 +1342,10 @@
           <strong>8,192 fresh held-out games</strong> against single-threaded
           <code>MacondoZig v1.0.2 bestbot-infer</code>—after first auditing and removing a silent
           20-second default inference timeout in the Macondo bridge so no time limit ever triggered
-          (0 of Macondo&rsquo;s 68,486 rack inferences were cut short). ZeroBerry won
-          <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Pre-registered held-out match &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games, 600&nbsp;s move / 180&nbsp;s inference ceilings with 0 truncations), ZeroBerry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games vs. 1 CPU thread), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini (4 games / 45 moves), full search averages <code>65.5&nbsp;s</code> mean per move vs. <code>2.0&ndash;10.7&nbsp;s</code> mean for 1-to-8-thread CPU <code>bestbot-infer</code>.</span></span>
+          (0 of Macondo&rsquo;s 68,486 rack inferences were cut short). Zeroberry won
+          <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Pre-registered held-out match &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games, 600&nbsp;s move / 180&nbsp;s inference ceilings with 0 truncations), Zeroberry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games vs. 1 CPU thread), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini (4 games / 45 moves), full search averages <code>65.5&nbsp;s</code> mean per move vs. <code>2.0&ndash;10.7&nbsp;s</code> mean for 1-to-8-thread CPU <code>bestbot-infer</code>.</span></span>
           Most of that edge emerged late: both engines reached an empty bag roughly tied, and
-          ZeroBerry then converted <strong>91.2%</strong> of games where it led at empty bag versus
+          Zeroberry then converted <strong>91.2%</strong> of games where it led at empty bag versus
           Macondo&rsquo;s <strong>87.7%</strong>. That clears a decisive statistical bar for pure
           zero-prior self-play—though as the hardware caveat in the margin makes clear, beating
           Macondo on strength and beating it on consumer speed are two very different problems.
@@ -1317,7 +1359,7 @@
         <h2>What Comes Next</h2>
 
         <p>
-          Releasing ZeroBerry <code>v1.0</code> wraps up our first goal: showing that a strictly
+          Releasing Zeroberry <code>v1.0</code> wraps up our first goal: showing that a strictly
           zero-prior neural engine trained purely from self-play can surpass both Macondo&rsquo;s
           supervised Transformer and its strongest searching engine. All six frozen
           <code>v1.0</code> checkpoints are released under the MIT license on
@@ -1330,7 +1372,7 @@
         <h3 id="future-speed">1. Making Full Search Fast on Consumer Hardware</h3>
 
         <p>
-          Porting ZeroBerry to an entry-level Apple M4 Mac Mini revealed two very different speed
+          Porting Zeroberry to an entry-level Apple M4 Mac Mini revealed two very different speed
           profiles. Without search, our neural models are already fast: a full move from a single
           10-layer model—including move generation, Stage&nbsp;1 scoring, and mirror
           averaging—runs in <strong>76&nbsp;ms</strong> on Metal. Even our full three-model
@@ -1357,7 +1399,7 @@
 
         <p>
           Because we archived checkpoints at every stage from our 33% greedy baseline to our 58.3%
-          final evaluator, ZeroBerry gives us a longitudinal record of how strategy emerges from
+          final evaluator, Zeroberry gives us a longitudinal record of how strategy emerges from
           bare rules alone. Simple linear predictors trained on our early outcome-only and
           spatial-supervision checkpoints already recovered Macondo&rsquo;s precomputed static
           leave table fairly closely—and that correlation actually <em>dropped</em> slightly as the
@@ -1368,18 +1410,18 @@
           In a follow-up write-up, we plan to trace that emergence across the full training arc:
           testing whether deeper after-state networks replace fixed rack values with
           <em>board-conditional</em> leave strategy, and using counterfactual board edits to isolate
-          the concrete tactical patterns ZeroBerry discovered that static leave tables cannot
+          the concrete tactical patterns Zeroberry discovered that static leave tables cannot
           express.
         </p>
       </section>
 
       <footer class="article-footer">
-        <span>ZeroBerry v1.0 · Technical Write-Up</span>
+        <span>Zeroberry · Technical Write-Up</span>
         <span>Strictly zero-prior self-play</span>
       </footer>
     </main>
   </div>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

@@ -1,34 +1,79 @@
-# ZeroBerry Technical Write-Up — Proposed Outline
+# Zeroberry Write-Up — RL Concepts Outline
 
-*Target audience:* Smart Hacker News systems/ML readers (familiar with Transformers, RL, and search, not crossword-bot internals).  
-*Editorial discipline:* Intuition before notation, short paragraphs (2–4 sentences), visual diagrams carrying structural weight, exact dims/ablations tucked into margin sidenotes.
+**Scope & Positioning:** Focus on the model architecture and the highest-leverage reinforcement learning / ML concepts behind **Zeroberry**—how a zero-prior engine climbed from a 33% greedy baseline to beating Macondo's `bestbot-infer`, and then compressed its test-time compute ~4.5× without losing strength. Low-level systems/infra engineering (C/pthread MAGPIE wrapper, CSR ragged batching, multi-GPU orchestration) is intentionally deferred to a separate post.
 
----
-
-## Proposed 6-Section Arc
-
-1. **Hook & Headline Result** *(To draft)*  
-   Introduce ZeroBerry—a strictly zero-prior crossword board game AI trained purely from self-play with no human games or precomputed static leave tables. With no midgame search plus a rules-only empty-bag endgame solver, a compact single `6.28M` two-stage pair (top-24 reranking) beats `9.6M` `macondo-tf` (`51.6% ± 0.9%` over 8,000 held-out test games; `52.0%` ensemble; `53.3%` ensemble on validation after deepening the teacher to 4 plies). Adding GPU search, exact pre-endgame solvers, and a learned zero-prior opponent-rack belief model beats uncapped `BestBot` on validation (`52.4%`) and edges ahead of truly uncapped `Macondo v1.0.2 bestbot-infer` (`50.9% ± 1.2%` directional WR, `+2.1 ± 2.1` pts over 4,096 held-out test games; `7.8×` faster median latency, 8×H100 GPUs under load vs. single-threaded CPU)—plus a link to play it in the browser.
-
-2. **Why Crossword Board Games Are Weirdly Hard for Neural Nets** *(To draft)*  
-   Explain the three properties that break off-the-shelf game-playing recipes—500+ legal moves per turn, hidden information (unseen bag and opponent rack), and sharp lexical geometry—and contrast that with how classic bots rely on precomputed static leave tables and Monte Carlo simulation.
-
-3. **Two-Stage Architecture: `ZeroBerry-Q` + `ZeroBerry-AS`** *(Drafted in Milestone 1 — `writeup/index.html`)*  
-   Centerpiece interactive Model Diagram and concise walkthrough: 253 zero-prior rule tokens, the encode-once `1.78M` `ZeroBerry-Q` proposal scorer (with scoreboard residual skip and train-time spatial heatmaps), and the `4.50M` `ZeroBerry-AS` post-move after-state verifier that sees exact newly opened cross-checks for the top 12 moves.
-
-4. **The Self-Play Ladder: From Greedy's 33% to Beating `macondo-tf`** *(Drafted in `writeup/index.html`)*  
-   Tell the rung-by-rung climb around five transferable RL ideas rather than a lab log: dense spatial auxiliary supervision (breaking the noisy-outcome plateau), Common-Random-Numbers multi-move distillation (canceling tile-draw variance), post-move after-states & the `AS → Q` flywheel (why pre-move capacity saturates), real-outcome calibration + empty-bag solving (fixing margin-vs-win conversion), and the teacher-horizon ceiling (why scaling a student past a 2-ply teacher goes flat until you deepen the teacher to 4 plies + exact pre-endgames and add playable cross-sets). Include a focused visual explaining how CRN cuts rollout variance.
-
-5. **Equal-Compute Benchmarks, Pure-Rules Search & Opponent Rack Belief** *(To draft)*  
-   Present a clean win-rate vs. latency Pareto frontier comparing ZeroBerry's modes (single-pass Q, zero-search AS + exact `bag == 0`, GPU search + exact `bag == 0/1/2` solvers, and learned zero-prior `ZeroBerry-Belief` opponent-rack inference) against HastyBot, `macondo-tf`, uncapped `BestBot`, and truly uncapped `bestbot-infer`—with honest hardware accounting.
-
-6. **What the Network Learned (Interpretability & Concept Emergence)** *(To draft)*  
-   Show visual evidence of strategy emerging from zero priors: linear probes showing classic leave equity emerging spontaneously (`R² = 0.84` vs. Macondo's precomputed static leave table in Rung 2 `2026-12-10-r2-01-spatial-aux` without ever seeing it), pre-move spatial threat heatmaps, and concrete board examples where `ZeroBerry-AS` catches subtle defensive hooks that `ZeroBerry-Q` misses.
+**Workflow:** Draft and refine one section at a time, confirming clear intuition (and interview-ready mastery of every mechanism) before moving on.
 
 ---
 
-## Open Calibration Questions for Review
+## 1. Introduction *(Drafted)*
+- **Hook:** AlphaZero-style AI for crossword board games (such as Scrabble), built as an RL learning exercise with a team of coding and research agents—trained from scratch with no precomputed tile-leave tables or hand-crafted heuristics to beat Macondo's `bestbot-infer`.
+- **Why this game is a revealing RL testbed:** Combines three hard properties at once—large combinatorial action spaces (~300–1,000+ legal moves/turn), heavy environmental stochasticity (blind tile draws), and hidden information (the opponent's rack).
+- **Roadmap & scope:** Covers the two-stage neural architecture and the highest-leverage RL ideas; defers the C/GPU systems stack and concept-emergence probes to future posts.
 
-- **CRN visual in Section 4:** Opus seconded giving Common Random Numbers (scoring all candidate moves against the *same* sampled opponent racks) its own compact diagram—should we include that as Figure 2 alongside the progression curve?
-- **Playable demo link:** Once the `web/` demo lands, should Section 1 open with a clean "Play ZeroBerry in your browser" button above the fold, or link at the end of the intro?
-- **Interpretability visuals in Section 6:** Would you like real board-state heatmap renders exported from the frozen Rung 5 checkpoints (e.g., an iconic defensive hook where `ZeroBerry-Q` and `ZeroBerry-AS` disagree)?
+---
+
+## 2. Action-Space Factorization & After-States
+- **Core RL/ML concepts:**
+  - **Two-stage retrieve-and-rerank for large action spaces:** Encode-once bi-encoder (`Zeroberry-Q`, `1.78M`) scores all ~500 legal moves in a single board pass; cross-encoder (`Zeroberry-AS`) inspects only the top-`K` resulting boards.
+  - **After-state value functions (Sutton & Barto §6.8 / TD-Gammon):** Evaluating the deterministic post-move board *before* the random tile draw separates action effects from chance outcomes.
+  - **Rule-derived legality features & inductive biases:** Feeding exact board cross-checks and a scoreboard residual skip so the Transformer spends capacity on positional judgment rather than memorizing a dictionary or simple arithmetic.
+- **Visuals:** Interactive Figure 1 (Two-stage architecture diagram) + Figure 2 (Win-conditioned opponent threat map).
+- **Interview checkpoint:** Why a single pass over 500 moves beats 500 full board passes; why after-states reduce variance vs. standard `Q(s, a)` or `V(s)` in stochastic MDPs; permutation invariance over unordered move lists.
+
+---
+
+## 3. Breaking the Variance Wall: Dense Auxiliary Supervision & Common Random Numbers (CRN)
+- **Core RL/ML concepts:**
+  - **Why outcome-only RL stalls (~48% vs. HastyBot):** One scalar win/loss at the end of ~24 turns is drowned out by tile-draw variance (high-variance Monte Carlo credit assignment).
+  - **Dense auxiliary supervision (representation shaping):** Predicting a win-conditioned per-square opponent threat map gives dense spatial gradients every turn without leaking domain heuristics (discarded at inference time).
+  - **Common Random Numbers (CRN) variance reduction:** Evaluating multiple candidate moves under the *exact same* sampled opponent racks and future tile draws cancels environmental luck in the differences `Q(s, a_i) - Q(s, a_j)`.
+  - **Modern RL connection:** Directly analogous to **group-relative advantage estimation (GRPO / RLOO)** in LLM post-training—comparing actions within a shared context/rollout group so gradients track action quality instead of noise.
+- **Visuals:** Figure 3 (Held-out progression ladder vs. HastyBot) + Figure 4 (CRN paired-rollout diagram).
+- **Interview checkpoint:** Variance of a difference $\operatorname{Var}(X - Y) = \operatorname{Var}(X) + \operatorname{Var}(Y) - 2\operatorname{Cov}(X, Y)$; why paired CRN rollouts dramatically raise signal-to-noise; how auxiliary heads shape representations even when unused at test time.
+
+---
+
+## 4. Expert Iteration, Value Calibration & Teacher Horizon Ceilings
+- **Core RL/ML concepts:**
+  - **Expert Iteration (ExIt / AlphaZero flywheel):** Distilling a slower multi-move rollout teacher into a fast single-pass after-state network (`Zeroberry-AS`), then plugging that stronger network back in as the rollout policy/scorer for the next round.
+  - **Objective mismatch & value calibration:** Why pure rollout distillation drifted on endgames and blowouts (a classic proxy-objective failure), and how mixing terminal game outcomes (with a training-time-only exact empty-bag solver) fixed calibration.
+  - **Teacher horizon ceilings & unlocking depth:** Once the student matched its 2-ply rollout teacher, extra training stalled—showing the ceiling was teacher myopia, not model capacity. Deepening rollouts from 2 to 4 plies, adding rule-derived playable cross-sets, and scaling to 10 layers pushed pure single-pass neural play past `macondo-tf` (`51.7%`).
+- **Interview checkpoint:** Why distillation targets cap student strength at the teacher's horizon; on-policy vs. replay mixing; why expected point spread and win probability diverge sharply when ahead or behind.
+
+---
+
+## 5. Test-Time Search, Winner's Curse & Empirical-Bayes Shrinkage
+- **Core RL/ML concepts:**
+  - **Lookahead search + exact endgames:** GPU-batched Monte Carlo simulation paired with exact solvers once hidden randomness collapses (`bag = 0/1/2`).
+  - **Winner's curse / maximization bias ($\mathbb{E}[\max_a \hat{Q}] > \max_a \mathbb{E}[\hat{Q}]$):** Selecting top candidates and estimating their final values from the *same* noisy rollouts systematically inflates lucky moves (the same statistical bias behind Double Q-learning). Splitting Stage-1 screening from completely fresh, unbiased Stage-2 worlds fixes it.
+  - **Empirical-Bayes shrinkage ($\hat{\tau}$):** Deciding how much to trust finite-sample noisy rollouts versus the static neural prior across game phases via split-half covariance ($\frac{\tau^2}{\tau^2 + s^2}$)—plus an honest post-mortem on a subtle statistical trap we caught during audit (split-half covariance cancels Monte Carlo noise, *not* shared rollout-policy bias).
+- **Interview checkpoint:** Maximization bias / Double Q-learning intuition; why empirical-Bayes shrinkage adapts automatically to sample size and game phase; the bias-variance decomposition of split-half covariance $\mathbb{E}[D_1 D_2] = \mathbb{E}[(\delta + \beta)^2]$.
+
+---
+
+## 6. Imperfect Information: Learned Rack Belief Without Domain Heuristics
+- **Core RL/ML concepts:**
+  - **Bayes filtering in imperfect-information games:** Why naive uniform sampling of unseen tiles fails—an opponent's past plays leak strong evidence about what they kept (e.g., fishing for a 7-letter bingo or holding an awkward tile).
+  - **Modeling multisets without replacement:** How `Zeroberry-Belief` (`3.8M`) factors rack probabilities via a 27-step dynamic-programming mixture conditioned on public game history and counterfactual observer `Q`-values.
+  - **Audit & negative results:** Catching subtle target-leakage bugs during audit, rejecting a later belief iteration when paired validation showed no gain, and noting honestly that belief's standalone online delta hasn't yet been isolated.
+- **Interview checkpoint:** Why imperfect-information games need belief states (connection to ReBeL/Pluribus); sampling without replacement vs. i.i.d. factorization; guarding against information leakage in history-conditioned models.
+
+---
+
+## 7. Asymmetric Test-Time Compute: Distilling Search Back Into Speed
+- **Core RL/ML concepts (incorporating Rung 8 results):**
+  - **The compute problem:** Initial full search beat `bestbot-infer` (`51.6%` over 8,192 games), but took `~87 s` median per move on an Apple M4 Mac Mini (96% of time running the 10-layer Transformer ensemble across thousands of rollout boards).
+  - **Asymmetric compute allocation inside search:** Distilling a tiny `1.3M` 4-layer model (`~10 ms` single-pass on M4) to play fast, accurate replies *inside* lookahead rollouts while reserving the heavy `10L` model for the final leaves.
+  - **Board-cached late-fusion world evaluation (`CachedVLeaf`):** Running the frozen `10L` trunk *once* per candidate board, caching its K/V projections, and scoring `256` sampled hidden-information worlds in milliseconds with a tiny 2-layer cross-attention residual head—enabling fast Stage-1 screening with completely fresh, unpooled Stage-2 rollouts.
+  - **Result:** Cut M4 median latency **4.5×** (`~87 s → ~20 s` p50) while matching full strength (`51.57% ± 0.81%`, `z = +3.78`, `0/68,453` truncations) over an 8,192-game test match.
+- **Interview checkpoint:** Asymmetric student distillation (policy inside rollouts vs. value at leaves); KV-cached late fusion for conditioning a heavy backbone on many lightweight world samples; navigating the test-time compute Pareto frontier.
+
+---
+
+## 8. Eval Discipline, Steering Agents & What's Next
+- **Scientific & agent-steering lessons:**
+  - How to run a heavily agent-assisted RL project without fooling yourself: paired-seed evaluation (variance reduction on the benchmark itself), catching subtle baseline confounds (timeout and CPU contention), and ruthlessly rejecting hypotheses that looked promising on small samples (`Z2` aggressive pruning, `Belief v4`, unfloored power-law $\tau$).
+- **What comes next:**
+  - Open-source code (`github.com/int3/zeroberry`) and MIT weights (`huggingface.co/int3/zeroberry`).
+  - Two planned follow-ups: (1) the systems & infra stack (C/pthread MAGPIE wrapper, CSR batching, GPU search orchestration, and consumer-hardware deployment) and (2) concept emergence across self-play training.
