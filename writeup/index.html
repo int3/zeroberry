@@ -1,0 +1,1385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ZeroBerry — A Zero-Prior Neural Engine for Crossword Board Games</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css?v=3" />
+</head>
+<body>
+  <nav class="site-nav" aria-label="Site navigation">
+    <a class="site-brand" href="#top">
+      <span class="brand-mark" aria-hidden="true"></span>
+      ZeroBerry
+    </a>
+    <span class="site-meta-pill">ZeroBerry v1.0 · Technical Write-Up</span>
+  </nav>
+
+  <header class="article-header" id="top">
+    <p class="article-kicker">Technical Write-Up</p>
+    <h1 class="article-title">ZeroBerry: A Zero-Prior Neural Engine for Crossword Board Games</h1>
+    <p class="article-subtitle">
+      How a zero-prior self-play engine—starting from two compact Transformers and growing into a
+      neural search and rack-belief stack—climbed from a 33% greedy baseline to beating
+      Macondo&rsquo;s strongest engine.
+    </p>
+    <div class="article-byline">
+      <span>December 2026</span>
+      <span class="byline-sep">·</span>
+      <span>Architecture, Self-Play &amp; Search</span>
+    </div>
+  </header>
+
+  <div class="page-shell">
+    <!-- Sticky Left Table of Contents (automatically hides when wide figures scroll past) -->
+    <aside class="left-toc" aria-label="Table of contents">
+      <p class="toc-heading">Contents</p>
+      <ul class="toc-list">
+        <li>
+          <a href="#architecture" class="is-active">Two-Stage Architecture</a>
+          <ul class="toc-sublist">
+            <li><a href="#board-tokens">Board as 253 Tokens</a></li>
+            <li><a href="#stage1-q">Stage 1: ZeroBerry-Q</a></li>
+            <li><a href="#stage2-as">Stage 2: ZeroBerry-AS</a></li>
+            <li><a href="#decision">From Win % to Full Play</a></li>
+          </ul>
+        </li>
+        <li>
+          <a href="#self-play-ladder">Training the Neural Evaluator</a>
+          <ul class="toc-sublist">
+            <li><a href="#ladder-plateau">Dense Supervision</a></li>
+            <li><a href="#ladder-crn">CRN Distillation</a></li>
+            <li><a href="#ladder-as-flywheel">After-States &amp; Flywheel</a></li>
+            <li><a href="#ladder-calibration">Outcome Calibration</a></li>
+            <li><a href="#ladder-horizon">The 2-Ply Teacher Ceiling</a></li>
+          </ul>
+        </li>
+        <li>
+          <a href="#search-and-belief">Search, Endgames &amp; Belief</a>
+          <ul class="toc-sublist">
+            <li><a href="#search-exact-eg">Search &amp; Exact Endgames</a></li>
+            <li><a href="#search-rack-belief">Learned Rack Belief</a></li>
+            <li><a href="#search-calibration">Calibration &amp; Final Match</a></li>
+          </ul>
+        </li>
+        <hr class="toc-divider" />
+        <li>
+          <a href="#future-work">What Comes Next</a>
+        </li>
+      </ul>
+    </aside>
+
+    <main class="article-body">
+      <section id="architecture">
+        <p>
+          In chess, a typical turn offers thirty or forty legal moves. In a tournament crossword
+          board game, a single rack of seven tiles routinely generates <strong>300 to 1,000+ legal
+          plays</strong>—word placements scattered across the 15&times;15 grid, plus tile exchanges
+          and passing. Worse, immediate points are a deceptive guide: two plays that both score 32
+          points can differ wildly in the letters they leave behind on your rack and the triple-word
+          hooks they hand to your opponent.
+        </p>
+
+        <p>
+          That creates an awkward engineering squeeze for a neural network. Running a capable
+          Transformer separately on 500 candidate boards is far too slow, yet looking only at the
+          <em>pre-move</em> board leaves the network guessing what new cross-word opportunities its
+          own tiles will open up. <strong>ZeroBerry</strong> splits the problem into two stages: a
+          fast <em>encode-once</em> model (<code>ZeroBerry-Q</code>) scores every legal move in a
+          single pass, and a deeper post-move verifier (<code>ZeroBerry-AS</code>) inspects the real
+          resulting boards for only the top 12 candidates.
+        </p>
+
+        <!-- Centerpiece Wide Figure: Interactive Model Diagram -->
+        <figure class="wide-figure" id="fig-architecture">
+          <div class="figure-box">
+            <div class="diagram-scroll">
+              <svg
+                id="model-diagram"
+                class="model-diagram-svg"
+                viewBox="0 0 960 632"
+                role="img"
+                aria-label="ZeroBerry two-stage neural architecture diagram: 253 pre-move tokens flow into Stage 1 ZeroBerry-Q to score all roughly 500 legal moves once, a Top-K funnel passes the best 12 moves to MAGPIE to build real post-move after-states, Stage 2 ZeroBerry-AS evaluates those 12 boards, and the engine picks the highest expected win probability."
+              >
+                <defs>
+                  <marker id="arrow-ink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#676767" />
+                  </marker>
+                  <marker id="arrow-cobalt" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0155BF" />
+                  </marker>
+                  <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0E9972" />
+                  </marker>
+                  <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#C4780A" />
+                  </marker>
+                </defs>
+
+                <!-- =========================================================
+                     ZONE 1 PLATE: ENCODE THE BOARD (Pre-Move 253 Tokens)
+                     ========================================================= -->
+                <rect x="12" y="12" width="234" height="608" rx="6" fill="#F6F6F4" stroke="#E0E0DC" stroke-width="1" />
+                <rect x="24" y="22" width="20" height="20" rx="4" fill="#282828" />
+                <text x="34" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+                <text x="52" y="36" font-size="11.5" font-weight="700" letter-spacing="0.03em" fill="#282828">ENCODE THE BOARD</text>
+                <text x="24" y="54" font-size="10.2" fill="#676767">Public game rules only · 253 tokens</text>
+
+                <!-- Concrete Mini-Visual Anchor: 5x5 Board Patch + 7-Tile Rack -->
+                <g aria-hidden="true">
+                  <rect x="24" y="66" width="210" height="142" rx="5" fill="#FFFFFF" stroke="#DCDCD8" stroke-width="1" />
+
+                  <!-- Mini 5x5 Crossword Grid at (34, 78), cell=17px -->
+                  <g transform="translate(34, 78)">
+                    <rect x="0" y="0" width="85" height="85" fill="#FAF9F6" stroke="#D5D3CC" stroke-width="1" />
+                    <path d="M17 0 V85 M34 0 V85 M51 0 V85 M68 0 V85 M0 17 H85 M0 34 H85 M0 51 H85 M0 68 H85" stroke="#E5E3DC" stroke-width="0.8" />
+
+                    <!-- Bonus square DW at (col=3, row=1) -->
+                    <rect x="51.5" y="17.5" width="16" height="16" fill="#FDF0EE" />
+                    <text x="59.5" y="28.5" text-anchor="middle" font-size="7" font-weight="700" fill="#BF2A1A">DW</text>
+
+                    <!-- Bonus square TL at (col=3, row=3) -->
+                    <rect x="51.5" y="51.5" width="16" height="16" fill="#EDF3FB" />
+                    <text x="59.5" y="62.5" text-anchor="middle" font-size="7" font-weight="700" fill="#0155BF">TL</text>
+
+                    <!-- Existing placed word T O N E on row 2 (y=34) -->
+                    <rect x="0.8" y="34.8" width="15.4" height="15.4" rx="2" fill="#F4ECDA" stroke="#C5B693" stroke-width="0.9" />
+                    <text x="8.5" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="#282828">T</text>
+                    <rect x="17.8" y="34.8" width="15.4" height="15.4" rx="2" fill="#F4ECDA" stroke="#C5B693" stroke-width="0.9" />
+                    <text x="25.5" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="#282828">O</text>
+                    <rect x="34.8" y="34.8" width="15.4" height="15.4" rx="2" fill="#F4ECDA" stroke="#C5B693" stroke-width="0.9" />
+                    <text x="42.5" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="#282828">N</text>
+                    <rect x="51.8" y="34.8" width="15.4" height="15.4" rx="2" fill="#F4ECDA" stroke="#C5B693" stroke-width="0.9" />
+                    <text x="59.5" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="#282828">E</text>
+
+                    <!-- Cross-check anchor highlight at (col=1, row=3) under O: B,D,E,... -->
+                    <rect x="17.8" y="51.8" width="15.4" height="15.4" rx="2" fill="#ECF7F3" stroke="#0E9972" stroke-width="1.2" stroke-dasharray="2.5 1.5" />
+                    <text x="25.5" y="61.8" text-anchor="middle" font-size="6.4" font-weight="700" fill="#0E9972">B,D…</text>
+                  </g>
+
+                  <text x="34" y="178" font-size="9.2" font-weight="600" fill="#504945">15&times;15 board +</text>
+                  <text x="34" y="191" font-size="9.2" fill="#0E9972">legal cross-checks</text>
+
+                  <line x1="129" y1="78" x2="129" y2="195" stroke="#EAEAE6" stroke-width="1" />
+
+                  <!-- Right side: Non-bingo 7-Tile Rack (A E G R T U V) + Exact 89 Unseen -->
+                  <text x="138" y="88" font-size="9.2" font-weight="600" fill="#504945">7-Tile Rack</text>
+                  <g transform="translate(138, 96)">
+                    <!-- Row 1: A E G R -->
+                    <rect x="0" y="0" width="18" height="20" rx="2.5" fill="#FEF7EA" stroke="#D4962A" stroke-width="1" />
+                    <text x="9" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">A</text>
+                    <rect x="21" y="0" width="18" height="20" rx="2.5" fill="#FEF7EA" stroke="#D4962A" stroke-width="1" />
+                    <text x="30" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">E</text>
+                    <rect x="42" y="0" width="18" height="20" rx="2.5" fill="#FEF7EA" stroke="#D4962A" stroke-width="1" />
+                    <text x="51" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">G</text>
+                    <rect x="63" y="0" width="18" height="20" rx="2.5" fill="#FEF7EA" stroke="#D4962A" stroke-width="1" />
+                    <text x="72" y="14" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">R</text>
+                    <!-- Row 2: T U V -->
+                    <rect x="0" y="24" width="18" height="20" rx="2.5" fill="#FEF7EA" stroke="#D4962A" stroke-width="1" />
+                    <text x="9" y="38" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">T</text>
+                    <rect x="21" y="24" width="18" height="20" rx="2.5" fill="#FEF7EA" stroke="#D4962A" stroke-width="1" />
+                    <text x="30" y="38" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">U</text>
+                    <rect x="42" y="24" width="18" height="20" rx="2.5" fill="#FEF7EA" stroke="#D4962A" stroke-width="1" />
+                    <text x="51" y="38" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">V</text>
+                  </g>
+
+                  <rect x="138" y="150" width="84" height="22" rx="3" fill="#F3F3F2" stroke="#E0E0DC" stroke-width="0.8" />
+                  <text x="180" y="164.5" text-anchor="middle" font-size="9.2" font-weight="500" fill="#504945">Unseen: 89 tiles</text>
+                  <text x="138" y="191" font-size="9.2" fill="#676767">Bag + opp rack</text>
+                </g>
+
+                <!-- Arrow from mini-anchor to 253 token cards -->
+                <line x1="129" y1="208" x2="129" y2="224" stroke="#969696" stroke-width="1.3" marker-end="url(#arrow-ink)" />
+
+                <!-- Token Card A: 1 Global State -->
+                <g class="diag-node" id="node-cls">
+                  <rect class="node-frame" x="24" y="228" width="210" height="68" rx="5" fill="#FFFFFF" stroke="#D5D5D0" stroke-width="1" />
+                  <rect x="33" y="239" width="34" height="22" rx="4" fill="#282828" />
+                  <text x="50" y="254" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+                  <text x="75" y="249" font-size="11" font-weight="600" fill="#282828">Global State</text>
+                  <text x="75" y="264" font-size="9.6" fill="#676767">Scores, lead, bag count,</text>
+                  <text x="75" y="278" font-size="9.6" fill="#676767">turn #, passes (10 scalars)</text>
+                </g>
+
+                <!-- Token Card B: 225 Board Squares -->
+                <g class="diag-node" id="node-board">
+                  <rect class="node-frame" x="24" y="306" width="210" height="104" rx="5" fill="#FFFFFF" stroke="#D5D5D0" stroke-width="1" />
+                  <rect x="33" y="317" width="34" height="22" rx="4" fill="#0155BF" />
+                  <text x="50" y="332" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">225</text>
+                  <text x="75" y="328" font-size="11" font-weight="600" fill="#282828">Board Squares (15&times;15)</text>
+                  <text x="33" y="355" font-size="9.6" fill="#504945">&bull; Tile, blank, bonus square</text>
+                  <text x="33" y="371" font-size="9.6" fill="#504945">&bull; 2D row, col &amp; square embeddings</text>
+                  <text x="33" y="387" font-size="9.6" fill="#504945">&bull; Exact H/V cross-checks (62 feat)</text>
+                </g>
+
+                <!-- Token Card C: 27 Tile Types -->
+                <g class="diag-node" id="node-tiles">
+                  <rect class="node-frame" x="24" y="420" width="210" height="86" rx="5" fill="#FFFFFF" stroke="#D5D5D0" stroke-width="1" />
+                  <rect x="33" y="431" width="34" height="22" rx="4" fill="#D9820B" />
+                  <text x="50" y="446" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">27</text>
+                  <text x="75" y="442" font-size="11" font-weight="600" fill="#282828">Tile Types (? + A&ndash;Z)</text>
+                  <text x="33" y="469" font-size="9.6" fill="#504945">&bull; Count on rack vs. unseen pool</text>
+                  <text x="33" y="485" font-size="9.6" fill="#504945">&bull; Point value &amp; initial tile count (7)</text>
+                </g>
+
+                <!-- Zero-Prior Guarantee Footnote Card -->
+                <rect x="24" y="520" width="210" height="86" rx="5" fill="#FFFFFF" stroke="#C5C5C0" stroke-width="1" stroke-dasharray="3.5 2.5" />
+                <text x="35" y="541" font-size="10.2" font-weight="700" fill="#282828">Zero-Prior Input</text>
+                <text x="35" y="558" font-size="9.5" fill="#676767">No human games, no leave tables,</text>
+                <text x="35" y="572" font-size="9.5" fill="#676767">no move-order or equity hints.</text>
+                <text x="35" y="592" font-size="9.3" font-weight="600" fill="#0E9972">Moves scored independently</text>
+
+                <!-- =========================================================
+                     ZONE 2 PLATE: STAGE 1 — ZEROBERRY-Q
+                     ========================================================= -->
+                <rect x="264" y="12" width="516" height="288" rx="6" fill="#EEF4FC" stroke="#B9D1F0" stroke-width="1" />
+                <rect x="276" y="22" width="20" height="20" rx="4" fill="#0155BF" />
+                <text x="286" y="36" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+                <text x="304" y="36" font-size="11.5" font-weight="700" letter-spacing="0.03em" fill="#0155BF">STAGE 1 · ZEROBERRY-Q</text>
+                <text x="766" y="36" text-anchor="end" font-size="10.4" fill="#504945">Score all ~500 legal moves in one pass</text>
+
+                <!-- Edge: Zone 1 (253 tokens) -> Q Trunk -->
+                <path
+                  id="edge-input-q"
+                  class="diag-edge"
+                  d="M 246 124 L 274 124"
+                  fill="none"
+                  stroke="#0155BF"
+                  stroke-width="1.6"
+                  marker-end="url(#arrow-cobalt)"
+                />
+                <rect x="242" y="102" width="26" height="15" rx="3" fill="#FFFFFF" stroke="#B9D1F0" stroke-width="0.8" />
+                <text x="255" y="112.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0155BF">253</text>
+
+                <!-- Node: ZeroBerry-Q Transformer Trunk -->
+                <g class="diag-node" id="node-q-trunk">
+                  <rect class="node-frame" x="278" y="56" width="134" height="134" rx="5" fill="#FFFFFF" stroke="#B9D1F0" stroke-width="1.2" />
+                  <rect x="278" y="56" width="4.5" height="134" rx="2" fill="#0155BF" />
+                  <text x="292" y="77" font-size="11.5" font-weight="700" fill="#282828">Pre-LN</text>
+                  <text x="292" y="92" font-size="11.5" font-weight="700" fill="#282828">Transformer</text>
+                  <text x="292" y="109" font-size="9.6" font-weight="600" fill="#0155BF">Runs ONCE / turn</text>
+                  <rect x="292" y="118" width="108" height="20" rx="3" fill="#EEF4FC" />
+                  <text x="346" y="131.5" text-anchor="middle" font-size="9.6" font-weight="600" fill="#0155BF">4L · d=192 · 6H</text>
+                  <text x="292" y="153" font-size="9.6" fill="#504945">1.78M total params</text>
+                  <rect x="292" y="162" width="108" height="3.5" rx="1.5" fill="#C7DCF7" />
+                  <rect x="292" y="168" width="108" height="3.5" rx="1.5" fill="#A5C8F3" />
+                  <rect x="292" y="174" width="108" height="3.5" rx="1.5" fill="#7FB0EE" />
+                  <rect x="292" y="180" width="108" height="3.5" rx="1.5" fill="#0155BF" />
+                </g>
+
+                <!-- Edge: Q Trunk -> Spatial Aux Head -->
+                <path
+                  id="edge-trunk-aux"
+                  class="diag-edge"
+                  d="M 345 190 L 345 208"
+                  fill="none"
+                  stroke="#C4780A"
+                  stroke-width="1.4"
+                  stroke-dasharray="3 2"
+                  marker-end="url(#arrow-amber)"
+                />
+
+                <!-- Node: Auxiliary Spatial Head -->
+                <g class="diag-node" id="node-spatial-aux">
+                  <rect class="node-frame" x="278" y="210" width="134" height="76" rx="5" fill="#FFFFFF" stroke="#D9A34A" stroke-width="1.1" stroke-dasharray="4 2.5" />
+                  <text x="290" y="228" font-size="10.4" font-weight="600" fill="#282828">Spatial Aux Head</text>
+                  <g transform="translate(290, 236)">
+                    <rect x="0" y="0" width="12" height="12" rx="1.5" fill="#EDF3FB" stroke="#0155BF" stroke-width="0.7" />
+                    <rect x="4" y="4" width="4" height="4" fill="#0155BF" />
+                    <rect x="15" y="0" width="12" height="12" rx="1.5" fill="#FDF0EE" stroke="#EF402C" stroke-width="0.7" />
+                    <rect x="20" y="3" width="4" height="5" fill="#EF402C" />
+                    <rect x="30" y="0" width="12" height="12" rx="1.5" fill="#ECF7F3" stroke="#0E9972" stroke-width="0.7" />
+                    <rect x="34" y="5" width="4" height="4" fill="#0E9972" />
+                    <rect x="45" y="0" width="12" height="12" rx="1.5" fill="#FEF7EA" stroke="#D9820B" stroke-width="0.7" />
+                    <rect x="48" y="4" width="5" height="4" fill="#D9820B" />
+                  </g>
+                  <text x="353" y="245.5" font-size="9.2" font-weight="600" fill="#504945">4 maps</text>
+                  <text x="290" y="264" font-size="9.2" fill="#676767">Where we &amp; opp play</text>
+                  <text x="290" y="278" font-size="9.2" font-weight="600" fill="#945904">Train only · 0 test cost</text>
+                </g>
+
+                <!-- Edge: Q Trunk -> All-Moves Q-Head -->
+                <path
+                  id="edge-trunk-qhead"
+                  class="diag-edge"
+                  d="M 412 123 L 434 123"
+                  fill="none"
+                  stroke="#0155BF"
+                  stroke-width="1.6"
+                  marker-end="url(#arrow-cobalt)"
+                />
+
+                <!-- Node: Encode-Once All-Moves Q-Head -->
+                <g class="diag-node" id="node-q-head">
+                  <rect class="node-frame" x="438" y="56" width="214" height="230" rx="5" fill="#FFFFFF" stroke="#8EB6E8" stroke-width="1.2" />
+                  <text x="450" y="76" font-size="11.2" font-weight="700" fill="#282828">All-Moves Q-Head</text>
+                  <text x="450" y="91" font-size="9.3" fill="#676767">Same 2-layer MLP · all ~500 moves</text>
+
+                  <!-- Mini Rack Split Visual Anchor: RATE + GUV -->
+                  <rect x="450" y="102" width="190" height="54" rx="4" fill="#FAF9F6" stroke="#E4E2DC" stroke-width="0.9" />
+                  <text x="458" y="115" font-size="8.6" font-weight="600" fill="#676767">Each legal move splits rack into:</text>
+
+                  <g transform="translate(458, 121)">
+                    <rect x="0" y="0" width="15" height="16" rx="2" fill="#EDF3FB" stroke="#0155BF" stroke-width="0.9" />
+                    <text x="7.5" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#0155BF">R</text>
+                    <rect x="17" y="0" width="15" height="16" rx="2" fill="#EDF3FB" stroke="#0155BF" stroke-width="0.9" />
+                    <text x="24.5" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#0155BF">A</text>
+                    <rect x="34" y="0" width="15" height="16" rx="2" fill="#EDF3FB" stroke="#0155BF" stroke-width="0.9" />
+                    <text x="41.5" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#0155BF">T</text>
+                    <rect x="51" y="0" width="15" height="16" rx="2" fill="#EDF3FB" stroke="#0155BF" stroke-width="0.9" />
+                    <text x="58.5" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#0155BF">E</text>
+                  </g>
+                  <text x="491" y="149.5" text-anchor="middle" font-size="8.4" font-weight="600" fill="#0155BF">Played tiles</text>
+
+                  <text x="537" y="133" text-anchor="middle" font-size="11" font-weight="700" fill="#969696">+</text>
+
+                  <g transform="translate(550, 121)">
+                    <rect x="0" y="0" width="15" height="16" rx="2" fill="#FEF7EA" stroke="#D9820B" stroke-width="0.9" />
+                    <text x="7.5" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#945904">G</text>
+                    <rect x="17" y="0" width="15" height="16" rx="2" fill="#FEF7EA" stroke="#D9820B" stroke-width="0.9" />
+                    <text x="24.5" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#945904">U</text>
+                    <rect x="34" y="0" width="15" height="16" rx="2" fill="#FEF7EA" stroke="#D9820B" stroke-width="0.9" />
+                    <text x="41.5" y="11.5" text-anchor="middle" font-size="9" font-weight="700" fill="#945904">V</text>
+                  </g>
+                  <text x="575" y="149.5" text-anchor="middle" font-size="8.4" font-weight="600" fill="#945904">Kept leave</text>
+
+                  <!-- Clean single-line feature strips (specs live in click inspector) -->
+                  <rect x="450" y="167" width="190" height="30" rx="3.5" fill="#EDF3FB" />
+                  <text x="460" y="185.5" font-size="9.8" font-weight="600" fill="#0155BF">Placed squares + letter binding</text>
+
+                  <rect x="450" y="205" width="190" height="30" rx="3.5" fill="#FEF7EA" />
+                  <text x="460" y="223.5" font-size="9.8" font-weight="600" fill="#945904">Kept leave (static + context)</text>
+
+                  <rect x="450" y="243" width="190" height="30" rx="3.5" fill="#F3F3F2" />
+                  <text x="460" y="261.5" font-size="9.8" font-weight="600" fill="#282828">Move scalars + global vector</text>
+                </g>
+
+                <!-- Edge: All-Moves Q-Head -> Stage 1 Outputs -->
+                <path
+                  id="edge-qhead-qout"
+                  class="diag-edge"
+                  d="M 652 171 L 668 171"
+                  fill="none"
+                  stroke="#0155BF"
+                  stroke-width="1.6"
+                  marker-end="url(#arrow-cobalt)"
+                />
+
+                <!-- Node: Stage 1 Per-Move Outputs -->
+                <g class="diag-node" id="node-q-out">
+                  <rect class="node-frame" x="672" y="56" width="96" height="230" rx="5" fill="#FFFFFF" stroke="#B9D1F0" stroke-width="1.2" />
+                  <text x="720" y="76" text-anchor="middle" font-size="9.8" font-weight="700" fill="#282828">~500 scored</text>
+
+                  <rect x="680" y="88" width="80" height="44" rx="4" fill="#ECF7F3" stroke="#B2DFD2" stroke-width="0.9" />
+                  <text x="720" y="107" text-anchor="middle" font-size="9.6" font-weight="700" fill="#0E9972">Win / Draw</text>
+                  <text x="720" y="121" text-anchor="middle" font-size="9.2" fill="#0E9972">/ Loss</text>
+
+                  <rect x="680" y="140" width="80" height="38" rx="4" fill="#EDF3FB" stroke="#B9D1F0" stroke-width="0.9" />
+                  <text x="720" y="163" text-anchor="middle" font-size="9.6" font-weight="700" fill="#0155BF">Final Spread</text>
+
+                  <!-- Train-only aux styled dashed amber to distinguish from decision heads -->
+                  <rect x="680" y="188" width="80" height="44" rx="4" fill="#FFFDF8" stroke="#D9A34A" stroke-width="1" stroke-dasharray="3.5 2" />
+                  <text x="720" y="206" text-anchor="middle" font-size="9.2" font-weight="700" fill="#945904">Opp Reply</text>
+                  <text x="720" y="220" text-anchor="middle" font-size="8.4" fill="#945904">Aux (train only)</text>
+
+                  <text x="720" y="256" text-anchor="middle" font-size="9.2" font-weight="600" fill="#0155BF">Single GPU pass</text>
+                  <text x="720" y="270" text-anchor="middle" font-size="8.4" fill="#676767">1&times; trunk encode</text>
+                </g>
+
+                <!-- =========================================================
+                     TRANSFER CHANNEL: TOP-K FUNNEL (Stage 1 -> Stage 2)
+                     ========================================================= -->
+                <path
+                  id="edge-topk-funnel"
+                  class="diag-edge"
+                  d="M 720 286 L 720 315 Q 720 322 713 322 L 360 322 Q 353 322 353 329 L 353 382"
+                  fill="none"
+                  stroke="#0E9972"
+                  stroke-width="1.8"
+                  marker-end="url(#arrow-emerald)"
+                />
+                <rect x="454" y="309" width="174" height="25" rx="12.5" fill="#FFFFFF" stroke="#0E9972" stroke-width="1.2" />
+                <text x="541" y="325" text-anchor="middle" font-size="10.2" font-weight="700" fill="#0E9972">Top-K Funnel · best K = 12</text>
+
+                <!-- =========================================================
+                     ZONE 3 PLATE: STAGE 2 — ZEROBERRY-AS
+                     ========================================================= -->
+                <rect x="264" y="342" width="516" height="278" rx="6" fill="#ECF7F3" stroke="#B2DFD2" stroke-width="1" />
+                <rect x="276" y="352" width="20" height="20" rx="4" fill="#0E9972" />
+                <text x="286" y="366" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+                <text x="304" y="366" font-size="11.5" font-weight="700" letter-spacing="0.03em" fill="#0E9972">STAGE 2 · ZEROBERRY-AS</text>
+                <text x="766" y="366" text-anchor="end" font-size="10.4" fill="#504945">Look closely at the top 12 real post-move boards</text>
+
+                <!-- Node: MAGPIE Deterministic After-States -->
+                <g class="diag-node stage2-node" id="node-afterstate">
+                  <rect class="node-frame" x="278" y="386" width="150" height="218" rx="5" fill="#FFFFFF" stroke="#A6DAC9" stroke-width="1.2" />
+                  <text x="290" y="406" font-size="10.8" font-weight="700" fill="#282828">12 Real After-States</text>
+                  <text x="290" y="420" font-size="9.2" fill="#676767">Before new tiles are drawn</text>
+
+                  <!-- Mini Post-Move Board Patch showing Newly Exposed Hooks -->
+                  <rect x="290" y="432" width="126" height="98" rx="4" fill="#FAF9F6" stroke="#E2E0DA" stroke-width="0.9" />
+                  <g transform="translate(298, 440)">
+                    <rect x="0" y="0" width="60" height="60" fill="#FFFFFF" stroke="#D5D3CC" stroke-width="0.9" />
+                    <path d="M15 0 V60 M30 0 V60 M45 0 V60 M0 15 H60 M0 30 H60 M0 45 H60" stroke="#E8E6DF" stroke-width="0.7" />
+                    <rect x="0.8" y="15.8" width="13.4" height="13.4" rx="1.8" fill="#DFF3EC" stroke="#0E9972" stroke-width="0.9" />
+                    <text x="7.5" y="26" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0E9972">R</text>
+                    <rect x="15.8" y="15.8" width="13.4" height="13.4" rx="1.8" fill="#DFF3EC" stroke="#0E9972" stroke-width="0.9" />
+                    <text x="22.5" y="26" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0E9972">A</text>
+                    <rect x="30.8" y="15.8" width="13.4" height="13.4" rx="1.8" fill="#DFF3EC" stroke="#0E9972" stroke-width="0.9" />
+                    <text x="37.5" y="26" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0E9972">T</text>
+                    <rect x="45.8" y="15.8" width="13.4" height="13.4" rx="1.8" fill="#DFF3EC" stroke="#0E9972" stroke-width="0.9" />
+                    <text x="52.5" y="26" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0E9972">E</text>
+
+                    <rect x="45.8" y="0.8" width="13.4" height="13.4" rx="1.8" fill="#FDF0EE" stroke="#EF402C" stroke-width="1" />
+                    <text x="52.5" y="10.8" text-anchor="middle" font-size="9" font-weight="700" fill="#EF402C">!</text>
+                    <rect x="45.8" y="30.8" width="13.4" height="13.4" rx="1.8" fill="#FDF0EE" stroke="#EF402C" stroke-width="1" />
+                    <text x="52.5" y="40.8" text-anchor="middle" font-size="9" font-weight="700" fill="#EF402C">!</text>
+                  </g>
+
+                  <rect x="364" y="449" width="8" height="8" rx="1.5" fill="#DFF3EC" stroke="#0E9972" stroke-width="0.8" />
+                  <text x="376" y="456.5" font-size="8.4" fill="#504945">Placed</text>
+                  <rect x="364" y="469" width="8" height="8" rx="1.5" fill="#FDF0EE" stroke="#EF402C" stroke-width="0.8" />
+                  <text x="376" y="476.5" font-size="8.4" fill="#BF2A1A">New</text>
+                  <text x="376" y="487" font-size="8.4" fill="#BF2A1A">hooks</text>
+
+                  <text x="353" y="518" text-anchor="middle" font-size="8.8" font-weight="600" fill="#504945">Exact new cross-checks</text>
+
+                  <!-- Concise post-move token reference (no repeating Zone 1) -->
+                  <rect x="290" y="542" width="126" height="48" rx="4" fill="#F2FAF7" stroke="#C5E7DC" stroke-width="0.9" />
+                  <text x="353" y="562" text-anchor="middle" font-size="9.4" font-weight="700" fill="#0E9972">Same 253-token</text>
+                  <text x="353" y="577" text-anchor="middle" font-size="9.2" fill="#504945">format, post-move</text>
+                </g>
+
+                <!-- Edge: After-States -> AS Trunk -->
+                <path
+                  id="edge-as-trunk"
+                  class="diag-edge"
+                  d="M 428 495 L 448 495"
+                  fill="none"
+                  stroke="#0E9972"
+                  stroke-width="1.6"
+                  marker-end="url(#arrow-emerald)"
+                />
+
+                <!-- Node: ZeroBerry-AS Transformer Trunk -->
+                <g class="diag-node stage2-node" id="node-as-trunk">
+                  <rect class="node-frame" x="452" y="386" width="150" height="218" rx="5" fill="#FFFFFF" stroke="#A6DAC9" stroke-width="1.2" />
+                  <rect x="452" y="386" width="4.5" height="218" rx="2" fill="#0E9972" />
+                  <text x="466" y="408" font-size="11.5" font-weight="700" fill="#282828">After-State</text>
+                  <text x="466" y="423" font-size="11.5" font-weight="700" fill="#282828">Transformer</text>
+
+                  <rect x="466" y="434" width="122" height="20" rx="3" fill="#ECF7F3" />
+                  <text x="527" y="447.5" text-anchor="middle" font-size="9.6" font-weight="600" fill="#0E9972">6L · d=256 · 8H</text>
+                  <text x="466" y="472" font-size="9.6" fill="#504945">4.50M params</text>
+
+                  <rect x="466" y="482" width="122" height="3.2" rx="1.5" fill="#CBECE1" />
+                  <rect x="466" y="488" width="122" height="3.2" rx="1.5" fill="#A9E0CE" />
+                  <rect x="466" y="494" width="122" height="3.2" rx="1.5" fill="#82D3B9" />
+                  <rect x="466" y="500" width="122" height="3.2" rx="1.5" fill="#58C4A2" />
+                  <rect x="466" y="506" width="122" height="3.2" rx="1.5" fill="#2EB189" />
+                  <rect x="466" y="512" width="122" height="3.2" rx="1.5" fill="#0E9972" />
+
+                  <rect x="466" y="534" width="122" height="54" rx="4" fill="#F6F6F4" stroke="#E0E0DC" stroke-width="0.9" />
+                  <text x="527" y="555" text-anchor="middle" font-size="9.8" font-weight="700" fill="#282828">Readout MLP</text>
+                  <text x="527" y="572" text-anchor="middle" font-size="8.8" fill="#504945">Pools global, leave</text>
+                  <text x="527" y="583" text-anchor="middle" font-size="8.8" fill="#504945">&amp; newly placed tiles</text>
+                </g>
+
+                <!-- Edge: AS Trunk -> Stage 2 Outputs -->
+                <path
+                  id="edge-as-out"
+                  class="diag-edge"
+                  d="M 602 495 L 622 495"
+                  fill="none"
+                  stroke="#0E9972"
+                  stroke-width="1.6"
+                  marker-end="url(#arrow-emerald)"
+                />
+
+                <!-- Node: Stage 2 Outputs -->
+                <g class="diag-node stage2-node" id="node-as-out">
+                  <rect class="node-frame" x="626" y="386" width="142" height="218" rx="5" fill="#FFFFFF" stroke="#A6DAC9" stroke-width="1.2" />
+                  <text x="697" y="406" text-anchor="middle" font-size="10.2" font-weight="700" fill="#282828">12 candidate scores</text>
+
+                  <rect x="636" y="418" width="122" height="44" rx="4" fill="#0E9972" />
+                  <text x="697" y="436" text-anchor="middle" font-size="10.4" font-weight="700" fill="#FFFFFF">Expected Win %</text>
+                  <text x="697" y="452" text-anchor="middle" font-size="8.8" fill="#E3F7F0">P(win) + &frac12; P(draw)</text>
+
+                  <rect x="636" y="470" width="122" height="38" rx="4" fill="#EDF3FB" stroke="#B9D1F0" stroke-width="0.9" />
+                  <text x="697" y="493" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0155BF">Final Spread</text>
+
+                  <!-- Train-only aux styled dashed amber -->
+                  <rect x="636" y="518" width="122" height="40" rx="4" fill="#FFFDF8" stroke="#D9A34A" stroke-width="1" stroke-dasharray="3.5 2" />
+                  <text x="697" y="535" text-anchor="middle" font-size="9.4" font-weight="700" fill="#945904">Opp Reply Aux</text>
+                  <text x="697" y="549" text-anchor="middle" font-size="8.4" fill="#945904">Train only · 0 test cost</text>
+
+                  <text x="697" y="579" text-anchor="middle" font-size="9.4" font-weight="700" fill="#0E9972">14.4 ms p50 / move</text>
+                  <text x="697" y="593" text-anchor="middle" font-size="8.4" fill="#676767">end-to-end (1&times;H100)</text>
+                </g>
+
+                <!-- =========================================================
+                     ZONE 4 COLUMN: INSPECT HINT, FAST BYPASS, DECISION & NEXT
+                     ========================================================= -->
+
+                <!-- Minimal Editorial Interaction Hint (no redundant color key) -->
+                <rect x="798" y="12" width="150" height="46" rx="5" fill="#F8F8F7" stroke="#E0E0DC" stroke-width="1" />
+                <text x="873" y="31" text-anchor="middle" font-size="9.6" font-weight="600" fill="#282828">Interactive Diagram</text>
+                <text x="873" y="46" text-anchor="middle" font-size="9" font-style="italic" fill="#676767">Click any block for specs</text>
+
+                <!-- Optional Fast Single-Pass Bypass Arrow (Stage 1 -> Decision) -->
+                <path
+                  id="edge-fast-bypass"
+                  class="diag-edge"
+                  d="M 768 159 L 866 159 Q 873 159 873 166 L 873 382"
+                  fill="none"
+                  stroke="#0155BF"
+                  stroke-width="1.35"
+                  stroke-dasharray="4 3"
+                  marker-end="url(#arrow-cobalt)"
+                />
+                <rect x="808" y="236" width="130" height="36" rx="4" fill="#FFFFFF" stroke="#B9D1F0" stroke-width="0.9" />
+                <text x="873" y="251" text-anchor="middle" font-size="9" font-weight="600" fill="#0155BF">Optional fast path</text>
+                <text x="873" y="264" text-anchor="middle" font-size="8.5" fill="#676767">Q-only (single pass)</text>
+
+                <!-- Main Edge: Stage 2 Outputs -> Decision -->
+                <path
+                  id="edge-as-decision"
+                  class="diag-edge"
+                  d="M 768 446 L 794 446"
+                  fill="none"
+                  stroke="#0E9972"
+                  stroke-width="2"
+                  marker-end="url(#arrow-emerald)"
+                />
+
+                <!-- Node: Decision Output -->
+                <g class="diag-node stage2-node" id="node-decision">
+                  <rect class="node-frame" x="798" y="386" width="150" height="122" rx="6" fill="#FFFFFF" stroke="#0E9972" stroke-width="1.6" />
+                  <text x="873" y="407" text-anchor="middle" font-size="10.4" font-weight="700" letter-spacing="0.04em" fill="#0E9972">CHOSEN MOVE</text>
+
+                  <rect x="810" y="418" width="126" height="48" rx="4" fill="#ECF7F3" stroke="#A6DAC9" stroke-width="0.9" />
+                  <text x="873" y="437" text-anchor="middle" font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#282828">RATE 8F +34</text>
+                  <text x="873" y="454" text-anchor="middle" font-size="9.4" font-weight="600" fill="#0E9972">Win 61.4% · +18.2</text>
+
+                  <text x="873" y="484" text-anchor="middle" font-size="9.4" font-weight="600" fill="#282828">Highest Win %</text>
+                  <text x="873" y="497" text-anchor="middle" font-size="8.4" fill="#676767">(illustrative example)</text>
+                </g>
+
+                <!-- Dotted connector to Full Engine hook -->
+                <path
+                  id="edge-decision-next"
+                  class="diag-edge"
+                  d="M 873 508 L 873 524"
+                  fill="none"
+                  stroke="#969696"
+                  stroke-width="1.3"
+                  stroke-dasharray="2.5 2"
+                />
+
+                <!-- Node: Coming Next / Full Engine Hook -->
+                <g class="diag-node" id="node-next">
+                  <rect class="node-frame" x="798" y="526" width="150" height="94" rx="6" fill="#FAFAF8" stroke="#B8B8B2" stroke-width="1.1" stroke-dasharray="4 2.5" />
+                  <text x="810" y="546" font-size="9.4" font-weight="700" letter-spacing="0.05em" fill="#504945">IN FULL ENGINE</text>
+                  <text x="810" y="566" font-size="9.4" fill="#504945">&bull; 2-ply GPU search</text>
+                  <text x="810" y="583" font-size="9.4" fill="#504945">&bull; Exact bag 0/1/2 + belief</text>
+                  <text x="810" y="605" font-size="9" font-weight="600" fill="#0E9972">Beats bestbot-infer</text>
+                </g>
+              </svg>
+            </div>
+
+            <!-- Unobtrusive Single-Line Interactive Inspector Strip -->
+            <div class="diagram-inspector" aria-live="polite">
+              <div class="inspector-main">
+                <span class="inspector-badge tone-neutral" id="inspector-badge">Interactive Diagram</span>
+                <span class="inspector-text" id="inspector-text">
+                  Click any block above to trace its dataflow and inspect exact tensor shapes and
+                  parameter counts.
+                </span>
+              </div>
+              <button type="button" class="inspector-reset" id="inspector-reset" hidden>Reset</button>
+            </div>
+          </div>
+
+          <figcaption class="figure-caption">
+            <strong>Figure 1:</strong> One turn through ZeroBerry (board and move values
+            illustrative). Click any block to inspect exact tensor shapes and parameter counts.
+          </figcaption>
+        </figure>
+
+        <!-- Subsection 1: Board as 253 Tokens -->
+        <h3 id="board-tokens">1. Representing a Board as 253 Tokens</h3>
+
+        <p>
+          Classic crossword engines rely heavily on precomputed <em>static leave tables</em>—lookup
+          tables trained from millions of simulated games that assign a single fixed point value to
+          keeping <code>E-R-S</code> versus <code>G-U-V</code>. ZeroBerry avoids them, both to test
+          how far pure self-play from bare rules can go and because a static table is blind to
+          context: an <code>S</code> is worth far more when live bonus hooks are open, and a rack
+          that shines midgame can be a liability when the bag is nearly empty. Instead, every
+          feature entering the network comes strictly from the public rules of the game, serialized
+          into a fixed sequence of <strong>253 tokens</strong>: one global state token, one token
+          for each of the 225 squares on the 15&times;15 board, and 27 tile-type tokens covering the
+          blank and <code>A–Z</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-1">1</button><span class="sidenote" id="sn-1"><span class="sidenote-num">1.</span><strong>Exact 253-token inputs:</strong> The global state token (a BERT/ViT-style <code>[CLS]</code> token) projects 10 public scalars (scores, lead, bag count, <code>bag==0</code>, <code>bag&ge;7</code>, rack sizes, consecutive passes, turn&nbsp;#). Each of the 225 board tokens sums tile, bonus, row, col, and 2D position embeddings with a projection of 62 rule features (blank/occupied flags, H/V anchors, cross-scores, and 54+2 cross-check bits/popcounts). Each of the 27 tile-type tokens encodes 7 scalars (rack counts, unseen counts, point value, and initial tile count).</span></span>
+        </p>
+
+        <p>
+          The one domain feature worth demystifying is <strong>cross-checks</strong>. Whether an
+          empty square next to a bonus tile is a real threat depends on which letters form valid
+          perpendicular words in the dictionary—for instance, the square directly below
+          <code>O</code> in Figure&nbsp;1 can only accept letters that make a legal two-letter word
+          like <code>OB</code>, <code>OD</code>, or <code>OE</code>. Because the open-source C move
+          generator MAGPIE, which we wrap, already computes these exact legal letter sets and
+          cross-word scores for every square when enumerating moves, feeding them straight into each
+          square token spares a compact Transformer from having to memorize a ~200,000-word
+          dictionary just to spot valid hooks.
+        </p>
+
+        <!-- Subsection 2: Stage 1 ZeroBerry-Q -->
+        <h3 id="stage1-q">2. Stage 1: Scoring 500 Moves in One Pass (<code>ZeroBerry-Q</code>)</h3>
+
+        <p>
+          <code>ZeroBerry-Q</code> avoids running a Transformer 500 times by encoding the board
+          <strong>once</strong>. A compact 4-layer, <code>1.78M</code>-parameter Transformer
+          processes the 253 pre-move tokens a single time, producing contextual output vectors for
+          the global state, every board square, and every tile type. For each of the ~500 legal
+          moves—whether placing tiles, exchanging, or passing—we assemble a lightweight per-move
+          input by looking up the Transformer&rsquo;s output vectors for the squares where the move
+          places tiles, paired with the placed letters, and for the tiles it leaves on the rack,
+          alongside the global state vector and basic rule scalars like immediate score. The same
+          small 2-layer MLP evaluates all ~500 move inputs in one parallel batch—independently, so
+          shuffling the move list cannot change any score.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-2">2</button><span class="sidenote" id="sn-2"><span class="sidenote-num">2.</span><strong><code>ZeroBerry-Q</code> specs:</strong> <code>1,784,809</code> params (4 layers, <code>d=192</code>, 6 heads, <code>d_ff=576</code>). Per-move inputs combine mean/max pooled placed-square vectors (<code>2&times;64</code>) with a multiplicative letter&times;square interaction (<code>d=32</code>), static leave (<code>128</code>), contextual leave pooled from the 27 tile output vectors (<code>32</code>), and 9 rule scalars, added to a factored projection of the global state vector inside a <code>d=256</code> 2-layer MLP.</span></span>
+        </p>
+
+        <p>
+          Two additions make Stage&nbsp;1 much easier to train. First, when predicting the final
+          score margin, a <strong>scoreboard residual skip</strong> adds
+          <code>current lead + move score</code> directly to the output so the network
+          doesn&rsquo;t waste capacity approximating simple addition and only has to estimate the
+          <em>future</em> point swing. Second, end-of-game outcomes are a noisy signal for shaping
+          225 square representations, so during training we attach four <strong>auxiliary spatial
+          heads</strong> directly to the square outputs—asking them to predict where we will play
+          and where the opponent will reply next turn. That dense per-square supervision sharpens
+          defensive board awareness and is dropped completely at inference time.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>Inspiration — KataGo:</strong> Directly inspired by David Wu&rsquo;s <a href="https://arxiv.org/abs/1902.10565" target="_blank" rel="noopener">KataGo</a> (2019), which added auxiliary targets (per-square board ownership, final score, and the opponent&rsquo;s next move)—among several techniques that together cut self-play compute roughly 50&times;.</span></span>
+        </p>
+
+        <figure class="column-figure" id="fig-threat-map">
+          <div class="column-figure-box">
+            <img
+              src="assets/opponent-threat-map.png"
+              width="1039"
+              height="1035"
+              alt="Win-conditioned opponent threat map predicted by ZeroBerry-Q on a midgame crossword board, highlighting the open triple-letter square at F6 beside WAUL and the bottom row leading from CUBE into the triple-word square at A15 in darker red."
+            />
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Figure 2:</strong> Win-conditioned opponent threat map from
+            <code>ZeroBerry-Q</code>&rsquo;s spatial auxiliary head—darker red marks squares where
+            the opponent is likely to place tiles next turn in games they go on to win. Without any
+            hand-coded strategy, the network spotlights the open triple-letter square at
+            <code>F6</code> beside <code>WAUL</code> and the bottom lane from <code>CUBE</code> into
+            the triple-word square at <code>A15</code>.
+          </figcaption>
+        </figure>
+
+        <!-- Subsection 3: Stage 2 ZeroBerry-AS -->
+        <h3 id="stage2-as">3. Stage 2: Looking at the Real Post-Move Board (<code>ZeroBerry-AS</code>)</h3>
+
+        <p>
+          As fast as <code>ZeroBerry-Q</code> is, it operates with a fundamental blind spot: its
+          Transformer only sees the board <em>before</em> your word is placed. It has to infer, from
+          the pre-move board alone, what dangerous hooks a move opens for the opponent.
+        </p>
+
+        <p>
+          <code>ZeroBerry-AS</code> removes that guesswork. We take just the top
+          <strong>12 candidates</strong> ranked by Stage&nbsp;1 and have MAGPIE deterministically
+          place each move on the board in C—stopping <em>before</em> drawing new tiles or seeing the
+          opponent&rsquo;s rack. That deterministic post-move snapshot, called an
+          <strong>after-state</strong>, comes with exact recomputed cross-checks and a mask marking
+          the newly placed tiles. A deeper 6-layer, <code>4.50M</code>-parameter Transformer then
+          evaluates those 12 real post-move boards in one small GPU batch.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-4">4</button><span class="sidenote" id="sn-4"><span class="sidenote-num">4.</span><strong><code>ZeroBerry-AS</code> specs &amp; pedigree:</strong> Our baseline Stage&nbsp;2 model has <code>4,501,893</code> params (6 layers, <code>d=256</code>, 8 heads, <code>d_ff=768</code>) over 253 post-move tokens; in our final configuration we widen reranking to top-24 and scale to 10 layers (<code>7.15M</code> params) once deeper training rollouts unlock extra depth. The after-state formulation follows <a href="https://incompleteideas.net/book/the-book-2nd.html" target="_blank" rel="noopener">Sutton &amp; Barto</a> (&sect;6.8) and Tesauro&rsquo;s TD-Gammon, evaluating deterministic states right before the random chance event.</span></span>
+        </p>
+
+        <!-- Subsection 4: Decision & Full Engine Hook -->
+        <h3 id="decision">4. From Win Probability to Full-Engine Play</h3>
+
+        <p>
+          Both stages predict <strong>Win / Draw / Loss</strong> probabilities and <strong>final
+          point margin</strong>; an auxiliary head predicting the opponent&rsquo;s next-turn score
+          helps training only and is unused at move time. ZeroBerry chooses the candidate with the
+          highest expected win probability, <code>P(win) + &frac12; P(draw)</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-5">5</button><span class="sidenote" id="sn-5"><span class="sidenote-num">5.</span><strong>Blowout tie-breaking:</strong> When a game is effectively decided (<code>|2&middot;WP &minus; 1| &gt; 0.94</code>), the ranker blends in <code>0.02 &times; sigmoid(margin)</code> so it still prefers winning by more or losing by less rather than picking arbitrarily among moves near 100%.</span></span>
+        </p>
+
+        <p>
+          With <em>no midgame search and no endgame solver</em>, our final three-model ensemble
+          beats <code>macondo-tf</code>—Macondo&rsquo;s <code>9.6M</code> supervised Transformer,
+          also without an endgame solver—at a <strong>51.7%</strong> win rate over 8,000 held-out
+          test games. Pairing the same networks with GPU lookahead search, exact solvers for the
+          last 0, 1, or 2 tiles in the bag, and a learned zero-prior opponent-rack belief model
+          then beats <code>bestbot-infer</code>—Macondo&rsquo;s strongest engine, running with no
+          binding time limit—at a <strong>51.6%</strong> win rate across 8,192 pre-registered
+          held-out games.
+        </p>
+      </section>
+
+      <!-- =================================================================
+           SECTION 2: TRAINING THE NEURAL EVALUATOR (ZERO SEARCH)
+           ================================================================= -->
+      <section id="self-play-ladder">
+        <h2>Training the Neural Evaluator: From 33% Greedy to Beating <code>macondo-tf</code></h2>
+
+        <p>
+          To measure progress without tuning to our benchmark, we locked an immutable held-out test
+          set of <strong>10,000 paired seeds</strong>—20,000 games total—from day one, pitting every
+          training milestone against <strong>Classic HastyBot</strong>, the standard one-move
+          benchmark that combines immediate score with a precomputed static leave table. Throughout
+          this post, <strong>win rate</strong> is the share of games won, counting ties as half a
+          win, so 50% is dead even; <strong>point margin</strong> is the average final score
+          difference per game. A pure greedy player that simply picks the highest-scoring word wins
+          just <strong>33.2%</strong> of its games against HastyBot.
+        </p>
+
+        <p>
+          Climbing from 33.2% to <strong>58.3%</strong> against HastyBot—and past
+          <code>macondo-tf</code> with <em>neither</em> engine using search or an endgame
+          solver—was not a smooth curve of &ldquo;train longer and make the model bigger.&rdquo;
+          Instead, pure self-play repeatedly hit distinct bottlenecks, forcing us to diagnose what
+          was holding the neural evaluator back before each jump.
+        </p>
+
+        <!-- Figure 3: Held-Out Self-Play Progression Chart -->
+        <figure class="wide-figure" id="fig-ladder">
+          <div class="figure-box">
+            <div class="diagram-scroll">
+              <svg
+                class="model-diagram-svg"
+                viewBox="0 0 960 402"
+                role="img"
+                aria-label="Held-out win rate progression vs Classic HastyBot on the held-out test set (20,000 games per milestone, zero search, zero endgame solver): Greedy baseline 33.2%, outcome-only self-play 47.9%, spatial supervision 49.4%, rollout distillation 53.2%, splitting at after-states into single-pass ZeroBerry-Q (55.4%, 55.9% after outcome calibration, 56.5% with stronger rollout targets) and two-stage ZeroBerry-AS (57.2%, 56.8% after outcome calibration, 57.6% with stronger rollout targets, and 58.3% with 4-ply rollouts, 10 layers, and diagonal mirror averaging)."
+              >
+                <!-- Chart Title -->
+                <text x="20" y="24" font-size="11.5" font-weight="700" fill="#282828">Held-Out Win Rate vs. Classic HastyBot</text>
+                <text x="940" y="24" text-anchor="end" font-size="10.2" fill="#676767">Held-out test set · 20,000 games/point · zero search · zero endgame solver · 95% CI bars</text>
+
+                <!-- Horizontal Gridlines (y = 336 - (wr - 30) * 9) -->
+                <g stroke="#ECECE8" stroke-width="1">
+                  <line x1="72" y1="336" x2="928" y2="336" />
+                  <line x1="72" y1="291" x2="928" y2="291" />
+                  <line x1="72" y1="246" x2="928" y2="246" />
+                  <line x1="72" y1="201" x2="928" y2="201" />
+                  <line x1="72" y1="111" x2="928" y2="111" />
+                  <line x1="72" y1="66" x2="928" y2="66" />
+                </g>
+
+                <!-- 50% Classic HastyBot Parity Reference Line (y=156) -->
+                <line x1="72" y1="156" x2="928" y2="156" stroke="#969696" stroke-width="1.25" stroke-dasharray="5 4" />
+                <text x="924" y="150" text-anchor="end" font-size="9.5" font-weight="600" fill="#676767">50.0% · Classic HastyBot parity</text>
+
+                <!-- Y-Axis Labels -->
+                <g font-size="10" fill="#676767" text-anchor="end">
+                  <text x="62" y="339.5">30%</text>
+                  <text x="62" y="294.5">35%</text>
+                  <text x="62" y="249.5">40%</text>
+                  <text x="62" y="204.5">45%</text>
+                  <text x="62" y="159.5" font-weight="700" fill="#282828">50%</text>
+                  <text x="62" y="114.5">55%</text>
+                  <text x="62" y="69.5">60%</text>
+                </g>
+
+                <!-- Vertical Milestone Guides (8 evenly spaced columns: x = 108 + 112*i) -->
+                <g stroke="#F2F2EE" stroke-width="1">
+                  <line x1="108" y1="46" x2="108" y2="336" />
+                  <line x1="220" y1="46" x2="220" y2="336" />
+                  <line x1="332" y1="46" x2="332" y2="336" />
+                  <line x1="444" y1="46" x2="444" y2="336" />
+                  <line x1="556" y1="46" x2="556" y2="336" />
+                  <line x1="668" y1="46" x2="668" y2="336" />
+                  <line x1="780" y1="46" x2="780" y2="336" />
+                  <line x1="892" y1="46" x2="892" y2="336" />
+                </g>
+
+                <!-- X-Axis Labels (organized by concept, not sprint number) -->
+                <g text-anchor="middle" font-size="9.6" fill="#282828">
+                  <text x="108" y="356" font-weight="600">Greedy</text>
+                  <text x="108" y="369" font-size="9" fill="#676767">baseline</text>
+
+                  <text x="220" y="356" font-weight="600">Outcome-</text>
+                  <text x="220" y="369" font-size="9" fill="#676767">only</text>
+
+                  <text x="332" y="356" font-weight="600">+ Spatial</text>
+                  <text x="332" y="369" font-size="9" fill="#676767">supervision</text>
+
+                  <text x="444" y="356" font-weight="600">+ Rollout</text>
+                  <text x="444" y="369" font-size="9" fill="#676767">distillation</text>
+
+                  <text x="556" y="356" font-weight="600">+ After-</text>
+                  <text x="556" y="369" font-size="9" fill="#676767">states</text>
+
+                  <text x="668" y="356" font-weight="600">+ Outcome</text>
+                  <text x="668" y="369" font-size="9" fill="#676767">calibration</text>
+
+                  <text x="780" y="356" font-weight="600">+ Stronger</text>
+                  <text x="780" y="369" font-size="9" fill="#676767">rollouts</text>
+
+                  <text x="892" y="356" font-weight="600">+ 4-ply &amp;</text>
+                  <text x="892" y="369" font-size="9" fill="#676767">10 layers</text>
+                </g>
+
+                <!-- Track 1 Line: Single-Pass ZeroBerry-Q (Cobalt) -->
+                <polyline
+                  points="108,307.2 220,175.3 332,161.4 444,127.6 556,107.1 668,102.7 780,97.9"
+                  fill="none"
+                  stroke="#0155BF"
+                  stroke-width="2.4"
+                  stroke-linejoin="round"
+                />
+
+                <!-- Track 2 Branch: Two-Stage ZeroBerry-AS (Emerald, branches from rollout distill) -->
+                <polyline
+                  points="444,127.6 556,91.6 668,95.1 780,87.6 892,81.6"
+                  fill="none"
+                  stroke="#0E9972"
+                  stroke-width="2.4"
+                  stroke-linejoin="round"
+                />
+
+                <!-- 95% CI Error Bars (±0.56% ≈ ±5.0px) -->
+                <g stroke="#0155BF" stroke-width="1.3">
+                  <line x1="108" y1="302.2" x2="108" y2="312.2" />
+                  <line x1="220" y1="170.3" x2="220" y2="180.3" />
+                  <line x1="332" y1="156.3" x2="332" y2="166.5" />
+                  <line x1="444" y1="122.5" x2="444" y2="132.7" />
+                  <line x1="556" y1="102.2" x2="556" y2="112.1" />
+                  <line x1="668" y1="97.8" x2="668" y2="107.7" />
+                  <line x1="780" y1="92.8" x2="780" y2="102.9" />
+                </g>
+                <g stroke="#0E9972" stroke-width="1.3">
+                  <line x1="556" y1="86.6" x2="556" y2="96.6" />
+                  <line x1="668" y1="90.1" x2="668" y2="100.1" />
+                  <line x1="780" y1="82.6" x2="780" y2="92.6" />
+                  <line x1="892" y1="76.6" x2="892" y2="86.5" />
+                </g>
+
+                <!-- Data Points: Track 1 (Cobalt) -->
+                <circle cx="108" cy="307.2" r="4.5" fill="#676767" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="220" cy="175.3" r="4.5" fill="#0155BF" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="332" cy="161.4" r="4.5" fill="#0155BF" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="444" cy="127.6" r="4.5" fill="#0155BF" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="556" cy="107.1" r="4.5" fill="#0155BF" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="668" cy="102.7" r="4.5" fill="#0155BF" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="780" cy="97.9" r="4.5" fill="#0155BF" stroke="#FFFFFF" stroke-width="1.5" />
+
+                <!-- Data Points: Track 2 (Emerald) -->
+                <circle cx="556" cy="91.6" r="4.8" fill="#0E9972" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="668" cy="95.1" r="4.8" fill="#0E9972" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="780" cy="87.6" r="4.8" fill="#0E9972" stroke="#FFFFFF" stroke-width="1.5" />
+                <circle cx="892" cy="81.6" r="4.8" fill="#0E9972" stroke="#FFFFFF" stroke-width="1.5" />
+
+                <!-- Direct Value Annotations (pure Win Rate %) -->
+                <!-- Greedy -->
+                <text x="122" y="310" font-size="10.5" font-weight="700" fill="#504945">33.2%</text>
+                <text x="122" y="324" font-size="9.2" fill="#676767">Greedy baseline</text>
+
+                <!-- Outcome-only -->
+                <text x="226" y="197" text-anchor="start" font-size="10.5" font-weight="700" fill="#0155BF">47.9%</text>
+                <text x="226" y="211" text-anchor="start" font-size="9.2" fill="#676767">Outcome plateau</text>
+
+                <!-- Spatial aux -->
+                <text x="338" y="182" text-anchor="start" font-size="10.5" font-weight="700" fill="#0155BF">49.4%</text>
+                <text x="338" y="196" text-anchor="start" font-size="9.2" fill="#676767">+ Spatial aux</text>
+
+                <!-- Rollout distill -->
+                <text x="438" y="111" text-anchor="end" font-size="10.5" font-weight="700" fill="#0155BF">53.2%</text>
+                <text x="438" y="98" text-anchor="end" font-size="9.2" fill="#504945">Beats HastyBot</text>
+
+                <!-- Track 2 (ZeroBerry-AS, above curve) -->
+                <text x="556" y="74" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0E9972">57.2%</text>
+                <text x="556" y="61" text-anchor="middle" font-size="9.2" font-weight="600" fill="#0E9972">ZeroBerry-AS</text>
+
+                <text x="668" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0E9972">56.8%</text>
+
+                <text x="780" y="70" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0E9972">57.6%</text>
+
+                <text x="892" y="63" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0E9972">58.3%</text>
+                <text x="892" y="50" text-anchor="middle" font-size="9" font-weight="600" fill="#0E9972">10-layer + mirror</text>
+
+                <!-- Track 1 (ZeroBerry-Q, below curve) -->
+                <text x="556" y="127" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0155BF">55.4%</text>
+                <text x="556" y="140" text-anchor="middle" font-size="9.2" font-weight="600" fill="#0155BF">ZeroBerry-Q (1.78M)</text>
+
+                <text x="668" y="123" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0155BF">55.9%</text>
+
+                <text x="780" y="118" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0155BF">56.5%</text>
+                <text x="780" y="131" text-anchor="middle" font-size="9" font-weight="600" fill="#0155BF">Single-pass Q</text>
+              </svg>
+            </div>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Figure 3:</strong> Zero-search, zero-endgame-solver win rate against Classic
+            HastyBot on the immutable held-out test set (20,000 games per point). After-states and
+            outcome calibration reranked the top 12 candidates (the slight dip at outcome
+            calibration, within noise, reflects trading raw HastyBot margin for tighter close-game
+            conversion); stronger rollouts widened reranking to top-24; the final point bundles a
+            4-ply teacher, playable cross-sets, a refreshed proposal network, a 10-layer
+            after-state model, and diagonal mirror averaging (single-pass Q was not re-run
+            standalone on this final 20,000-game sweep).
+          </figcaption>
+        </figure>
+
+        <!-- Subsection 4.1 -->
+        <h3 id="ladder-plateau">1. Breaking the 48% Plateau with Dense Supervision</h3>
+
+        <p>
+          Our first pure self-play loop trained <code>ZeroBerry-Q</code> solely on end-of-game
+          outcomes. It climbed quickly from 33.2% to a <strong>47.9%</strong> win rate against
+          HastyBot<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-6">6</button><span class="sidenote" id="sn-6"><span class="sidenote-num">6.</span><strong>Dense supervision stats:</strong> Outcome-only self-play reached <code>47.86% &plusmn; 0.56%</code> (<code>&minus;6.26</code> pt margin) on held-out test. Adding the four spatial auxiliary heads on identical data gained <code>+0.97</code> pp win rate (+2.4&sigma;) and <code>+3.55</code> pts margin (+5.1&sigma;) on validation, reaching <code>49.40% &plusmn; 0.56%</code> on held-out test. Adding diagonal-transpose augmentation and an opponent-reply auxiliary target later reached validation parity (<code>50.38% &plusmn; 0.55%</code>).</span></span>—already
+          managing its kept tiles, or <em>leaves</em>, and finding seven-tile <em>bingos</em> for
+          the 50-point bonus—and then bogged down. Two more self-play generations crept up only
+          ~0.6 percentage points on validation, and scaling the model from <code>1.78M</code> to
+          <code>4.30M</code> parameters actually dropped win rate by nearly a full percentage point.
+        </p>
+
+        <p>
+          We suspected label noise, not model size, was the bottleneck. In outcome-only self-play,
+          each training position labels just one played move with a single end-of-game result
+          corrupted by dozens of future random tile draws—far too noisy a signal to resolve subtle
+          defensive tradeoffs. Adding the four spatial auxiliary heads on the exact same 3.2M
+          dataset confirmed that suspicion, lifting our held-out win rate to <strong>49.4%</strong>.
+          Almost the entire gain came from defense: in a controlled A/B on identical data, the
+          spatial heads cut HastyBot&rsquo;s average score by <code>4.2</code> points per game
+          while ZeroBerry&rsquo;s own score barely moved.
+        </p>
+
+        <!-- Subsection 4.2 -->
+        <h3 id="ladder-crn">2. Common Random Numbers &amp; Multi-Move Distillation</h3>
+
+        <p>
+          Even with dense spatial heads, learning from one played move per turn leaves 499
+          alternatives unlabeled. To build an AlphaZero-style improvement loop<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-7">7</button><span class="sidenote" id="sn-7"><span class="sidenote-num">7.</span><strong>Inspirations — AlphaZero &amp; CRN:</strong> Distilling lookahead back into a fast neural evaluator follows <a href="https://arxiv.org/abs/1712.01815" target="_blank" rel="noopener">AlphaZero</a> (Silver et al., 2017). Sharing random opponent racks across candidate moves—Common Random Numbers—is a classic variance-reduction technique used in crossword engines such as Brian Sheppard&rsquo;s Maven (2002) and <a href="https://github.com/domino14/macondo" target="_blank" rel="noopener">Macondo</a>.</span></span>—using
+          short lookahead to score several candidate moves and distilling those sharper targets back
+          into a single-pass model—we needed a fast teacher that compares candidates directly
+          without static leave tables.
+        </p>
+
+        <p>
+          In an imperfect-information tile game, independent rollouts are swamped by tile-draw luck:
+          if candidate A faces a strong sampled opponent rack while candidate B faces a weak one,
+          the luck gap easily hides a real 3-point move advantage. The classic remedy is
+          <strong>Common Random Numbers (CRN)</strong>: deal the <em>exact same shuffled bag</em>
+          and sampled opponent racks to every candidate move so both moves face the same luck.
+        </p>
+
+        <!-- Figure 3: Common Random Numbers (CRN) Visual Diagram -->
+        <figure class="wide-figure" id="fig-crn">
+          <div class="figure-box">
+            <div class="diagram-scroll">
+              <svg
+                class="model-diagram-svg"
+                viewBox="0 0 960 318"
+                role="img"
+                aria-label="Comparison of independent rollouts versus Common Random Numbers (CRN). Without CRN, Move A and Move B face different random opponent racks (~37-pt difference std). With CRN, both moves face the exact same shuffled bag and opponent racks across R shared worlds, cutting pairwise noise to ~22-pt std (correlation rho roughly 0.63) so averaging over R worlds isolates the true move gap."
+              >
+                <defs>
+                  <marker id="crn-arrow-muted" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#8C8680" />
+                  </marker>
+                  <marker id="crn-arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0E9972" />
+                  </marker>
+                </defs>
+
+                <!-- =========================================================
+                     LEFT PANEL: WITHOUT CRN (Independent Rollouts)
+                     ========================================================= -->
+                <rect x="14" y="12" width="452" height="294" rx="6" fill="#FAF7F6" stroke="#E5D8D5" stroke-width="1" />
+                <rect x="28" y="24" width="20" height="20" rx="4" fill="#BF2A1A" />
+                <text x="38" y="38" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">&times;</text>
+                <text x="56" y="38" font-size="11" font-weight="700" letter-spacing="0.03em" fill="#BF2A1A">INDEPENDENT ROLLOUTS (HIGH VARIANCE)</text>
+                <text x="28" y="57" font-size="10" fill="#676767">Each move faces a different random opponent rack</text>
+
+                <!-- Row 1: Move A -> Strong Opp Rack -> -18 -->
+                <rect x="28" y="72" width="98" height="58" rx="5" fill="#FFFFFF" stroke="#B9D1F0" stroke-width="1.1" />
+                <text x="77" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0155BF">Move A</text>
+                <text x="77" y="112" text-anchor="middle" font-size="9" fill="#676767">True edge: +3</text>
+
+                <line x1="126" y1="101" x2="148" y2="101" stroke="#8C8680" stroke-width="1.4" marker-end="url(#crn-arrow-muted)" />
+
+                <rect x="152" y="72" width="166" height="58" rx="5" fill="#FDF0EE" stroke="#F0BBB3" stroke-width="1" />
+                <text x="235" y="92" text-anchor="middle" font-size="9.6" font-weight="700" fill="#BF2A1A">Random Bag #1 (strong opp)</text>
+                <text x="235" y="108" text-anchor="middle" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.4" fill="#504945">Z X S E R I ?</text>
+                <text x="235" y="122" text-anchor="middle" font-size="8.6" fill="#676767">Opponent scores 68 pts</text>
+
+                <line x1="318" y1="101" x2="340" y2="101" stroke="#8C8680" stroke-width="1.4" marker-end="url(#crn-arrow-muted)" />
+
+                <rect x="344" y="72" width="108" height="58" rx="5" fill="#FFFFFF" stroke="#F0BBB3" stroke-width="1.1" />
+                <text x="398" y="98" text-anchor="middle" font-size="13" font-weight="700" fill="#BF2A1A">&minus;18 pts</text>
+                <text x="398" y="116" text-anchor="middle" font-size="9" fill="#676767">Looks terrible</text>
+
+                <!-- Row 2: Move B -> Weak Opp Rack -> +24 -->
+                <rect x="28" y="148" width="98" height="58" rx="5" fill="#FFFFFF" stroke="#D5D5D0" stroke-width="1.1" />
+                <text x="77" y="172" text-anchor="middle" font-size="10.5" font-weight="700" fill="#504945">Move B</text>
+                <text x="77" y="188" text-anchor="middle" font-size="9" fill="#676767">True edge: 0</text>
+
+                <line x1="126" y1="177" x2="148" y2="177" stroke="#8C8680" stroke-width="1.4" marker-end="url(#crn-arrow-muted)" />
+
+                <rect x="152" y="148" width="166" height="58" rx="5" fill="#F3F3F2" stroke="#DCDCD8" stroke-width="1" />
+                <text x="235" y="168" text-anchor="middle" font-size="9.6" font-weight="700" fill="#504945">Random Bag #2 (weak opp)</text>
+                <text x="235" y="184" text-anchor="middle" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.4" fill="#504945">U U V W I O O</text>
+                <text x="235" y="198" text-anchor="middle" font-size="8.6" fill="#676767">Opponent scores 14 pts</text>
+
+                <line x1="318" y1="177" x2="340" y2="177" stroke="#8C8680" stroke-width="1.4" marker-end="url(#crn-arrow-muted)" />
+
+                <rect x="344" y="148" width="108" height="58" rx="5" fill="#FFFFFF" stroke="#DCDCD8" stroke-width="1.1" />
+                <text x="398" y="174" text-anchor="middle" font-size="13" font-weight="700" fill="#282828">+24 pts</text>
+                <text x="398" y="192" text-anchor="middle" font-size="9" fill="#676767">Wrong winner!</text>
+
+                <!-- Verdict Left -->
+                <rect x="28" y="226" width="424" height="64" rx="5" fill="#FFFFFF" stroke="#E5D8D5" stroke-width="1" />
+                <rect x="28" y="226" width="4" height="64" rx="2" fill="#BF2A1A" />
+                <text x="44" y="248" font-size="10.2" font-weight="700" fill="#BF2A1A">Draw luck overwhelms strategy</text>
+                <text x="44" y="265" font-size="9.4" fill="#504945">Independent rollouts have ~37-pt pairwise std, burying</text>
+                <text x="44" y="279" font-size="9.4" fill="#504945">the 2&ndash;4 pt gap between good and mediocre plays.</text>
+
+                <!-- =========================================================
+                     RIGHT PANEL: WITH CRN (Shared Shuffled Bags)
+                     ========================================================= -->
+                <rect x="494" y="12" width="452" height="294" rx="6" fill="#ECF7F3" stroke="#B2DFD2" stroke-width="1" />
+                <rect x="508" y="24" width="20" height="20" rx="4" fill="#0E9972" />
+                <text x="518" y="38" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">&#10003;</text>
+                <text x="536" y="38" font-size="11" font-weight="700" letter-spacing="0.03em" fill="#0E9972">COMMON RANDOM NUMBERS (SHARED BAGS)</text>
+                <text x="508" y="57" font-size="10" fill="#504945">Deal the same shuffled bag to all K candidate moves</text>
+
+                <!-- World 1 Card (A wins) -->
+                <rect x="508" y="72" width="424" height="62" rx="5" fill="#FFFFFF" stroke="#B2DFD2" stroke-width="1.1" />
+                <rect x="518" y="83" width="132" height="40" rx="4" fill="#FDF0EE" stroke="#F0BBB3" stroke-width="0.9" />
+                <text x="584" y="99" text-anchor="middle" font-size="9.4" font-weight="700" fill="#BF2A1A">World 1 · Same bag</text>
+                <text x="584" y="114" text-anchor="middle" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8" fill="#504945">Z X S E R I ?</text>
+
+                <line x1="650" y1="103" x2="668" y2="103" stroke="#0E9972" stroke-width="1.3" marker-end="url(#crn-arrow-emerald)" />
+
+                <text x="676" y="98" font-size="9.6" font-weight="600" fill="#0155BF">Move A: &minus;14 pts</text>
+                <text x="676" y="115" font-size="9.6" fill="#504945">Move B: &minus;26 pts</text>
+
+                <rect x="836" y="85" width="84" height="36" rx="4" fill="#0E9972" />
+                <text x="878" y="101" text-anchor="middle" font-size="9" fill="#E3F7F0">World 1 diff</text>
+                <text x="878" y="115" text-anchor="middle" font-size="10.8" font-weight="700" fill="#FFFFFF">A +12</text>
+
+                <!-- World 2 Card (B wins — honest residual variance!) -->
+                <rect x="508" y="146" width="424" height="62" rx="5" fill="#FFFFFF" stroke="#B2DFD2" stroke-width="1.1" />
+                <rect x="518" y="157" width="132" height="40" rx="4" fill="#F3F3F2" stroke="#DCDCD8" stroke-width="0.9" />
+                <text x="584" y="173" text-anchor="middle" font-size="9.4" font-weight="700" fill="#504945">World 2 · Same bag</text>
+                <text x="584" y="188" text-anchor="middle" font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8" fill="#504945">U U V W I O O</text>
+
+                <line x1="650" y1="177" x2="668" y2="177" stroke="#0E9972" stroke-width="1.3" marker-end="url(#crn-arrow-emerald)" />
+
+                <text x="676" y="172" font-size="9.6" font-weight="600" fill="#0155BF">Move A: +14 pts</text>
+                <text x="676" y="189" font-size="9.6" fill="#504945">Move B: +20 pts</text>
+
+                <rect x="836" y="159" width="84" height="36" rx="4" fill="#F3F3F2" stroke="#D5D5D0" stroke-width="0.9" />
+                <text x="878" y="175" text-anchor="middle" font-size="9" fill="#676767">World 2 diff</text>
+                <text x="878" y="189" text-anchor="middle" font-size="10.8" font-weight="700" fill="#504945">B +6</text>
+
+                <!-- Verdict Right -->
+                <rect x="508" y="226" width="424" height="64" rx="5" fill="#FFFFFF" stroke="#B2DFD2" stroke-width="1" />
+                <rect x="508" y="226" width="4" height="64" rx="2" fill="#0E9972" />
+                <text x="524" y="248" font-size="10.2" font-weight="700" fill="#0E9972">Pairwise variance drops (~37 &rarr; ~22 pt std; &rho; &approx; 0.63)</text>
+                <text x="524" y="265" font-size="9.4" fill="#504945">Individual worlds remain noisy, so we average across R</text>
+                <text x="524" y="279" font-size="9.4" fill="#504945">shared worlds (12&ndash;64) to isolate the true move gap.</text>
+              </svg>
+            </div>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Figure 4:</strong> How Common Random Numbers cuts rollout variance (illustrative
+            scores). Sharing the same shuffled bag correlates candidates&rsquo; outcomes in each
+            world (&rho;&nbsp;&approx;&nbsp;0.63), trimming pairwise standard deviation from ~37 to
+            ~22 points before averaging across <em>R</em> worlds.
+          </figcaption>
+        </figure>
+
+        <p>
+          For each training position, our zero-prior teacher takes ZeroBerry&rsquo;s top
+          <em>K</em> candidates, deals them the same <em>R</em> shuffled bags, and plays each
+          forward <strong>two plies</strong>—our move, the opponent&rsquo;s reply, and our value
+          estimate on our next turn—extending to four plies near the endgame.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-8">8</button><span class="sidenote" id="sn-8"><span class="sidenote-num">8.</span><strong>Why 2-ply instead of 1-ply:</strong> A 1-ply rollout stops on the opponent&rsquo;s turn—whose observation hides our kept tiles in the unseen pool, erasing leave equity. Stopping at 2 plies (our next turn) sees both the opponent&rsquo;s reply and our kept leave plus drawn tiles. Scoring 6 candidates across 12 shared worlds (extending to 4-ply near the endgame) reached <code>52.64% &plusmn; 0.57%</code> after one iteration and <code>53.16% &plusmn; 0.57%</code> (<code>+6.56</code> pt margin) after two on held-out test.</span></span>
+          Individual worlds remain noisy, so averaging across <em>R</em> worlds and training across
+          hundreds of thousands of positions lets that zero-mean rollout noise smooth out cleanly.
+          Distilling those multi-move targets into single-pass <code>ZeroBerry-Q</code> pushed our
+          held-out win rate to <strong>52.6%</strong> after one CRN generation and
+          <strong>53.2%</strong> after two—clearly beating Classic HastyBot without search at
+          inference.
+        </p>
+
+        <!-- Subsection 4.3 -->
+        <h3 id="ladder-as-flywheel">3. Pre-Move Saturation, After-States, and the <code>AS &rarr; Q</code> Flywheel</h3>
+
+        <p>
+          Scaling CRN generation to 2 million states per generation on 8&times;H100 surfaced an
+          architectural ceiling: making pre-move <code>ZeroBerry-Q</code> deeper and wider—from
+          <code>1.78M</code> to <code>4.30M</code> parameters—failed to improve win rate, staying
+          flat around <strong>55.0%</strong> even on 16 million CRN move labels.
+        </p>
+
+        <p>
+          We suspected the bottleneck was in Stage&nbsp;1&rsquo;s architecture: because its
+          Transformer only sees the <em>pre-move</em> board, deeper attention layers still cannot
+          attend across the consequences of a specific play, leaving move-specific reasoning
+          squeezed into the shallow 2-layer head afterward. Indeed, switching to post-move
+          after-states let additional capacity pay off. At equal size, <code>ZeroBerry-AS</code>
+          merely matched <code>ZeroBerry-Q</code> at roughly <strong>55%</strong>—but scaling
+          <code>ZeroBerry-AS</code> to 6 layers and <code>4.50M</code> parameters jumped immediately
+          to <strong>56.1%</strong> on validation, and two more generations with top-12 reranking
+          pushed it to a <strong>57.2%</strong> held-out win rate against HastyBot.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Scaling &amp; flywheel details:</strong> Adding a small multiplicative square&times;letter interaction inside Stage&nbsp;1&rsquo;s per-move head gave a <code>+3.8&sigma;</code> head-to-head win-rate gain, pointing directly at the head bottleneck. On identical 2-ply rollout data, scaling <code>ZeroBerry-Q</code> from <code>1.78M</code> to <code>4.30M</code> tied (<code>55.07%</code> vs. <code>54.93%</code>), while scaling <code>ZeroBerry-AS</code> from 4 layers to 6 layers jumped <code>+1.15</code> pp (<code>54.91% &rarr; 56.06%</code>; <code>+5.2&sigma;</code> head-to-head vs. Q). Distilling <code>ZeroBerry-AS</code> predictions back into single-pass <code>ZeroBerry-Q</code> lifted held-out test win rate to <code>55.43% &plusmn; 0.55%</code>.</span></span>
+        </p>
+
+        <p>
+          The two networks also fed each other in a two-way <strong>flywheel</strong>: we used
+          <code>ZeroBerry-AS</code> to relabel millions of CRN states with low-variance post-move
+          predictions and distilled them back into fast single-pass <code>ZeroBerry-Q</code>,
+          lifting single-pass win rate to <strong>55.4%</strong> on held-out test.
+        </p>
+
+        <!-- Subsection 4.4 -->
+        <h3 id="ladder-calibration">4. Outcome Calibration: Narrowing the Margin-to-Win Gap</h3>
+
+        <p>
+          When we first matched our 57.2% <code>ZeroBerry-AS</code> against <code>macondo-tf</code>
+          on validation, we ran into an odd split between our two metrics. On average, ZeroBerry
+          outscored <code>macondo-tf</code> by <code>+1.4</code> points per game. Yet it won only
+          <strong>48.9%</strong> of those games—piling up larger margins in blowouts while dropping
+          too many close endings.
+        </p>
+
+        <p>
+          We suspected that repeated rounds of bootstrapping win probability off our own
+          model&rsquo;s predictions—rather than real finished games—had softened its urgency in
+          tight endings. To ground the win-probability head in real outcomes, we generated
+          <strong>4 million fresh self-play positions</strong> played all the way to the end of
+          the game (using MAGPIE&rsquo;s exact empty-bag solver <em>at training time only</em> so
+          late-game outcome labels were exact) and co-trained on those finished-game outcomes,
+          weighted more heavily toward the late game.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-10">10</button><span class="sidenote" id="sn-10"><span class="sidenote-num">10.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on held-out test, while late-game outcome weighting traded some raw HastyBot margin on top-12 <code>ZeroBerry-AS</code> (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise) for sharper close-game conversion.</span></span>
+          That lifted single-pass <code>ZeroBerry-Q</code> to <strong>55.9%</strong> on held-out
+          test and sharpened close-game conversion on <code>ZeroBerry-AS</code>—trading a slight
+          win-rate dip against HastyBot in Figure&nbsp;3 (within noise) for better late-game play.
+        </p>
+
+        <!-- Subsection 2.5 -->
+        <h3 id="ladder-horizon">5. The 2-Ply Teacher Ceiling</h3>
+
+        <p>
+          Our rollout teacher still had one clear mismatch: its 2-ply rollouts evaluated the
+          positions where each rollout stopped using the weaker pre-move <code>ZeroBerry-Q</code>.
+          Letting <code>ZeroBerry-AS</code> itself score those end-of-rollout positions—and
+          widening inference reranking from top-12 to top-24—nudged held-out test performance
+          against HastyBot to <strong>56.5%</strong> for single-pass <code>ZeroBerry-Q</code> and
+          <strong>57.6%</strong> for the compact two-stage pair.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-11">11</button><span class="sidenote" id="sn-11"><span class="sidenote-num">11.</span><strong>Stronger rollout scorer (held-out test):</strong> <code>56.46% &plusmn; 0.56%</code> for single-pass Q and <code>57.60% &plusmn; 0.56%</code> (<code>+11.35</code> pt margin) for the compact top-24 pair over 20,000 games vs. HastyBot with zero search and zero endgame solver—bundling the after-state rollout scorer with top-24 reranking.</span></span>
+        </p>
+
+        <p>
+          Then self-play hit a different bottleneck. Repeating the same 2-ply teacher for another
+          iteration went flat on validation. In parallel, we ran a controlled depth check: we
+          doubled <code>ZeroBerry-Q</code> from 4 to 8 layers and extended <code>ZeroBerry-AS</code>
+          from 6 to 10 layers, initializing every added layer as a pass-through so each deeper model
+          started identical to its smaller parent. Trained on the exact same 2-ply rollout targets,
+          neither deeper model improved win rate.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-12">12</button><span class="sidenote" id="sn-12"><span class="sidenote-num">12.</span><strong>Controlled depth check (validation):</strong> Starting from pass-through identity on identical 2-ply targets (zero search, zero endgame solver vs. HastyBot), 8-layer Q (<code>3.28M</code>) scored <code>56.9%</code> vs. <code>57.4%</code> for its 4-layer parent (<code>1.78M</code>), and 10-layer AS (<code>7.14M</code>, before adding playable cross-sets) scored <code>58.1%</code> vs. <code>58.5%</code> for its 6-layer parent (<code>4.50M</code>). Repeating the same 2-ply teacher also stayed flat at <code>58.2%</code>.</span></span>
+          We suspected the bottleneck had shifted from model capacity to the <strong>teacher&rsquo;s
+          2-ply horizon</strong>: stopping after a single opponent reply is too shallow to expose
+          multi-turn midgame setups or delicate pre-endgames with only a few tiles left in the bag,
+          leaving a larger student nothing deeper to learn.
+        </p>
+
+        <p>
+          To test that hypothesis, we upgraded the training loop in two ways. First, we deepened
+          the teacher itself: extending midgame rollouts from <strong>2 plies to 4 plies</strong>
+          (two full turns each), playing late-game rollouts (seven or fewer tiles left in the bag)
+          all the way to the exact empty-bag solver <em>at training time only</em>, and letting
+          self-play games follow the teacher&rsquo;s moves rather than the raw network. Second, we
+          gave <code>ZeroBerry-AS</code> <em>playable cross-sets</em>—intersecting each
+          square&rsquo;s legal cross-checks with the tiles still unseen in the bag and
+          opponent&rsquo;s rack, so a scary-looking <code>S</code>-hook vanishes as a threat once
+          every <code>S</code> and blank is already on the board.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-13">13</button><span class="sidenote" id="sn-13"><span class="sidenote-num">13.</span><strong>Final zero-search held-out results:</strong> The deeper teacher, playable cross-sets, refreshed proposal network, 10-layer model (<code>7.15M</code>), and diagonal mirror averaging were bundled rather than isolated as separate A/Bs (the earlier 57.6% benchmark had no mirror averaging). Over 20,000 held-out games vs. HastyBot (zero search, zero endgame solver), this bundle hit <code>58.27% &plusmn; 0.55%</code> (<code>+0.67</code> pp WR; stronger signal on margin, <code>+11.35 &rarr; +13.48</code> pts) and <code>73.37%</code> vs. Greedy. Against <code>macondo-tf</code> with <em>both</em> engines running zero search and zero endgame solver (8,000 held-out games), our three-model 10-layer ensemble won <code>51.69% &plusmn; 0.83%</code> (+3.98&sigma; WR; <code>+3.87</code> pt margin). Scaling further to 16 layers (<code>11.1M</code>) did not beat 10 layers on validation.</span></span>
+          That bundled upgrade—combining the deeper teacher, playable cross-sets, a refreshed
+          proposal network, a 10-layer <code>ZeroBerry-AS</code>, and diagonal mirror
+          averaging—pushed held-out win rate against HastyBot to <strong>58.3%</strong> with no
+          search and no endgame solver. With the same pure-neural setup, a three-model 10-layer
+          ensemble also beat <code>macondo-tf</code> at <strong>51.7%</strong> over 8,000 held-out
+          games with <em>both</em> engines running without an endgame solver.
+        </p>
+      </section>
+
+      <!-- =================================================================
+           SECTION 3: SEARCH, EXACT ENDGAMES & LEARNED RACK BELIEF
+           ================================================================= -->
+      <section id="search-and-belief">
+        <h2>Adding Search, Exact Endgames, and Learned Rack Belief</h2>
+
+        <p>
+          Everything above evaluates a position without lookahead search or an endgame solver at
+          move time. To take on Macondo&rsquo;s full searching engine—<code>BestBot</code>, which
+          runs deep Monte Carlo simulation alongside exact pre-endgame and endgame solving, and its
+          strongest mode, <code>bestbot-infer</code>, which adds Bayesian opponent-rack
+          inference—we layered three inference-time additions on top of our trained networks, none
+          using human priors or static leave tables.
+        </p>
+
+        <h3 id="search-exact-eg">1. GPU Lookahead Search &amp; Exact Endgames</h3>
+
+        <p>
+          At move time, ZeroBerry uses the same Common Random Numbers idea that powered its
+          training teacher: scoring top candidate plays across hundreds of shared random worlds via
+          multi-stage GPU lookahead, and switching to exact rules-only solvers once the bag empties
+          or has only one or two tiles left. With our 2-ply-trained models, that search loop
+          already reached <strong>50% parity</strong> against both <code>BestBot</code> and
+          <code>bestbot-infer</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-14">14</button><span class="sidenote" id="sn-14"><span class="sidenote-num">14.</span><strong>Diagnosing the rack-inference gap:</strong> With our 2-ply-trained models and zero rack inference, search reached parity on held-out test against <code>BestBot</code> (<code>50.22% &plusmn; 1.70%</code>, 2,048 games) and <code>bestbot-infer</code> (<code>49.73% &plusmn; 1.68%</code>, 2,048 games, run under Macondo&rsquo;s upstream 20&nbsp;s inference / 180&nbsp;s move defaults before our timeout fix). Plugging in our 4-ply-trained models beat <code>BestBot</code> on validation (<code>52.4% &plusmn; 2.2%</code>, 1,024 games) while hovering near <code>50.3%</code> against <code>bestbot-infer</code>; peeking at the opponent&rsquo;s true kept tiles gained <code>+2.2 &plusmn; 1.7</code> pp.</span></span>
+          Once we plugged in our 4-ply-trained models, search beat <code>BestBot</code> on
+          validation yet still hovered near 50% against <code>bestbot-infer</code>. We suspected
+          the missing piece was hidden information: <code>bestbot-infer</code> was inferring what
+          tiles we held from our past plays, while ZeroBerry still sampled opponent racks uniformly
+          at random. A privileged oracle test—briefly letting ZeroBerry peek at the opponent&rsquo;s
+          true kept tiles—suggested a ceiling of roughly two percentage points of win rate.
+        </p>
+
+        <h3 id="search-rack-belief">2. Learned Zero-Prior Rack Belief</h3>
+
+        <p>
+          Rather than rely on a static leave table to infer opponent racks, we trained a compact
+          <code>3.8M</code>-parameter neural belief model, <code>ZeroBerry-Belief</code>, purely on
+          ZeroBerry&rsquo;s own self-play games. Given the public board, the opponent&rsquo;s recent
+          moves, and quick counterfactual checks of what plays each unseen letter <em>could</em>
+          have enabled, it predicts a weighted mixture of legal tile-count distributions over the
+          opponent&rsquo;s kept rack. A tiny dynamic program—one step per tile type,
+          <code>A&ndash;Z</code> plus blank—normalizes each component exactly over the remaining
+          bag counts, so every sampled rack is legal without discarding invalid draws.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-15">15</button><span class="sidenote" id="sn-15"><span class="sidenote-num">15.</span><strong>Belief design:</strong> When its learned weights are zero, the dynamic-program decoder reduces exactly to the uniform hypergeometric deal. During training, one mixture component emerged as a flatter, more uncertain distribution whose weight rises from 36% in the early game (<code>&ge;35</code> tiles left) to over 50% near the endgame.</span></span>
+          Two bugs caught during a codebase audit also mattered: sampling a without-replacement pool
+          of worlds so successive search stages never double-count the same opponent racks, and
+          keeping the helper model that scores those counterfactual plays frozen to the exact
+          version used during belief training so later policy updates cannot throw off its inputs.
+          Because <code>ZeroBerry-Belief</code> shipped alongside our pre-endgame search upgrades,
+          its standalone online contribution has not yet been isolated in an on/off ablation.
+        </p>
+
+        <h3 id="search-calibration">3. Search Calibration &amp; Pre-Registered Match Against <code>bestbot-infer</code></h3>
+
+        <p>
+          Auditing our search loop turned up three final improvements that replaced fragile
+          heuristics with better statistics:
+        </p>
+
+        <ul class="editorial-list">
+          <li>
+            <strong>Disjoint double-evaluation:</strong> In the deepest search stage, one ensemble
+            model selects the opponent&rsquo;s best reply while the <em>other</em> ensemble members
+            evaluate the resulting board—suppressing selection bias, the tendency for a single
+            network to overestimate whichever reply happened to get lucky in its own estimate.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-16">16</button><span class="sidenote" id="sn-16"><span class="sidenote-num">16.</span><strong>Double-evaluation credit:</strong> Decoupling action selection from value evaluation mirrors Double Q-Learning (van Hasselt, 2010). In head-to-head validation, this single change gave our largest suggestive gain (<code>+1.79&sigma;</code> WR), though no bullet here was individually significant at <code>p &lt; 0.05</code>.</span></span>
+          </li>
+          <li>
+            <strong>Self-play calibrated blending:</strong> When combining a fast neural estimate
+            with a finite batch of noisy rollouts, you need to know how uncertain the neural
+            estimate really is. An audit caught a hand-picked pre-endgame blending constant that
+            was over four times too tight, quietly drowning out our rollouts. Replacing every
+            hand-picked shrinkage constant with an error estimate measured directly by splitting
+            self-play rollouts in half let search trust rollouts in the exact phases where static
+            predictions are least certain.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-17">17</button><span class="sidenote" id="sn-17"><span class="sidenote-num">17.</span><strong>Calibrated error scales:</strong> Measuring win-probability RMS error directly from split-half self-play yielded phase scales <code>(0.010, 0.018, 0.034, 0.086)</code> from early game to <code>bag &le; 7</code>—showing why our old hand-picked <code>0.02</code> pre-endgame clamp was 4.3&times; too tight and put ~80% weight on the static network.</span></span>
+          </li>
+          <li>
+            <strong>All-legal pre-endgame evaluation:</strong> Once seven or fewer tiles remain in
+            the bag, subtle defensive plays that score few points can easily fall outside a
+            shortlist. Dropping hand-crafted candidate buckets and scoring <em>every</em> legal move
+            directly with <code>ZeroBerry-AS</code> before running exact-endgame rollouts closed
+            those recall blind spots.
+          </li>
+        </ul>
+
+        <p>
+          We froze this full <code>v1.0</code> engine in advance and ran a pre-registered match of
+          <strong>8,192 fresh held-out games</strong> against single-threaded
+          <code>MacondoZig v1.0.2 bestbot-infer</code>—after first auditing and removing a silent
+          20-second default inference timeout in the Macondo bridge so no time limit ever triggered
+          (0 of Macondo&rsquo;s 68,486 rack inferences were cut short). ZeroBerry won
+          <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Pre-registered held-out match &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games, 600&nbsp;s move / 180&nbsp;s inference ceilings with 0 truncations), ZeroBerry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games vs. 1 CPU thread), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini (4 games / 45 moves), full search averages <code>65.5&nbsp;s</code> mean per move vs. <code>2.0&ndash;10.7&nbsp;s</code> mean for 1-to-8-thread CPU <code>bestbot-infer</code>.</span></span>
+          Most of that edge emerged late: both engines reached an empty bag roughly tied, and
+          ZeroBerry then converted <strong>91.2%</strong> of games where it led at empty bag versus
+          Macondo&rsquo;s <strong>87.7%</strong>. That clears a decisive statistical bar for pure
+          zero-prior self-play—though as the hardware caveat in the margin makes clear, beating
+          Macondo on strength and beating it on consumer speed are two very different problems.
+        </p>
+      </section>
+
+      <!-- =================================================================
+           CONCLUSION: WHAT COMES NEXT
+           ================================================================= -->
+      <section class="future-section" id="future-work">
+        <h2>What Comes Next</h2>
+
+        <p>
+          Releasing ZeroBerry <code>v1.0</code> wraps up our first goal: showing that a strictly
+          zero-prior neural engine trained purely from self-play can surpass both Macondo&rsquo;s
+          supervised Transformer and its strongest searching engine. All six frozen
+          <code>v1.0</code> checkpoints are released under the MIT license on
+          <a href="https://huggingface.co/int3/zeroberry" target="_blank" rel="noopener">Hugging Face</a>
+          alongside the open-source repository on
+          <a href="https://github.com/int3/zeroberry" target="_blank" rel="noopener">GitHub</a>.
+          Two major threads remain open—and we are reserving both for a future write-up:
+        </p>
+
+        <h3 id="future-speed">1. Making Full Search Fast on Consumer Hardware</h3>
+
+        <p>
+          Porting ZeroBerry to an entry-level Apple M4 Mac Mini revealed two very different speed
+          profiles. Without search, our neural models are already fast: a full move from a single
+          10-layer model—including move generation, Stage&nbsp;1 scoring, and mirror
+          averaging—runs in <strong>76&nbsp;ms</strong> on Metal. Even our full three-model
+          ensemble with mirror averaging—the same configuration that beats <code>macondo-tf</code>
+          on held-out test—runs slightly faster on the exact same M4 machine, averaging
+          <strong>221&nbsp;ms</strong> on Metal versus <strong>236&nbsp;ms</strong> for
+          <code>macondo-tf</code> on CoreML and <strong>473&nbsp;ms</strong> on CPU. Full search is
+          another story: evaluating tens of thousands of simulated positions with a three-model
+          ensemble averages roughly <strong>66&nbsp;seconds per move</strong> on the M4&rsquo;s
+          10-core GPU, far slower than multi-threaded CPU <code>bestbot-infer</code> at
+          <strong>2&ndash;3&nbsp;seconds</strong> on 4&ndash;8 threads.
+        </p>
+
+        <p>
+          Profiling showed that 96% of that wall time sits inside neural forward passes—especially
+          the late-game search tail—rather than move generation or belief sampling. Closing that gap
+          for laptops and browser WebGPU means tackling the compute budget directly: distilling our
+          ensemble and full search back into a single compact student, adding alpha-beta pruning and
+          learned stopping rules to trim the late-game tail, and isolating the standalone value of
+          our belief model before training a successor across a broader mix of playing styles.
+        </p>
+
+        <h3 id="future-emergence">2. Studying Concept Emergence Across Self-Play</h3>
+
+        <p>
+          Because we archived checkpoints at every stage from our 33% greedy baseline to our 58.3%
+          final evaluator, ZeroBerry gives us a longitudinal record of how strategy emerges from
+          bare rules alone. Simple linear predictors trained on our early outcome-only and
+          spatial-supervision checkpoints already recovered Macondo&rsquo;s precomputed static
+          leave table fairly closely—and that correlation actually <em>dropped</em> slightly as the
+          model grew stronger.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-19">19</button><span class="sidenote" id="sn-19"><span class="sidenote-num">19.</span><strong>Early emergence probes:</strong> Linear probes on internal leave representations peaked at <code>R&sup2; = 0.843</code> against Macondo&rsquo;s static leave table during outcome-only self-play and dropped to <code>0.799</code> after adding spatial supervision, even as playing strength climbed.</span></span>
+        </p>
+
+        <p>
+          In a follow-up write-up, we plan to trace that emergence across the full training arc:
+          testing whether deeper after-state networks replace fixed rack values with
+          <em>board-conditional</em> leave strategy, and using counterfactual board edits to isolate
+          the concrete tactical patterns ZeroBerry discovered that static leave tables cannot
+          express.
+        </p>
+      </section>
+
+      <footer class="article-footer">
+        <span>ZeroBerry v1.0 · Technical Write-Up</span>
+        <span>Strictly zero-prior self-play</span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="app.js?v=2"></script>
+</body>
+</html>
