@@ -1,0 +1,59 @@
+{
+  "preregistered_utc": "2026-12-20T19:02:00Z",
+  "run_id": "r9-test-z4a-vs-bestbot-infer1000",
+  "candidate_name": "R8-Champ-Z4a (Z4a_cv10L_R2_384_ro4L_k4_lk8 + Belief v2)",
+  "frozen_git_sha": "52920dd3331af737b82a96e564d2a6307469724c",
+  "checkpoints": {
+    "v1_manifest": {
+      "path": "artifacts/weights/v1.0/nwl23/manifest.json",
+      "sha256": "57598dd8012723281f6486cac9bf8a349c83685a28836cb25f2b061866f7d4db"
+    },
+    "cached_vleaf_10L": {
+      "path": "artifacts/checkpoints/r8-cached-vleaf-10L/ckpt_best.pt",
+      "sha256": "87fb467c5425ffc0a0a59f5cd301dc7c8a133e5312e1c92bc13fd358ad2392a0"
+    },
+    "rollout_as_4L160": {
+      "path": "artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt",
+      "sha256": "9bd05620e0091228a28dfaa27cc155015fbb080c5fbf8af2c9d9665a1af5593d"
+    }
+  },
+  "opponent": "MacondoZig v1.0.2 bestbot-infer (go auto, 5-14 ply, top-100, cap=1000, bestcap=10000, inferbudget=1000, infertime=600000ms, movetime=900000ms, uncapped trunc=0)",
+  "split": "test",
+  "base_seed": 42,
+  "pair_offset": 50000,
+  "pairs": 4096,
+  "games": 8192,
+  "seed_disjointness": "TEST seeds [50042, 54138) strictly disjoint from all prior TEST slices (0..9999, 20000..24095, 35000..39095).",
+  "stopping_rule": "Fixed N=4096 pairs (8192 games); zero peeking / zero early stopping.",
+  "primary_endpoint": "Paired Win Rate vs 50.0% (success criterion: two-sided 95% CI lower bound > 50.0% and Macondo infer_movetime_trunc == 0).",
+  "secondary_endpoints": [
+    "paired mean_spread",
+    "close_games_le10_wr",
+    "bag0_mean_lead",
+    "macondo infer_mean_sims and infer_mean_bits"
+  ],
+  "search_config_overrides": {
+    "preset": "search (v1.0 manifest defaults, search_hybrid_bag=0 pure WP, sort_moves=False, sort_by_equity=False, include_diagnostics=False)",
+    "stage1_leaf_mode": "cached_vleaf",
+    "leaf_mode": "as_ply2_k1",
+    "stage3_leaf_mode": "as_sym_de_ply2",
+    "search_m": 18,
+    "search_r1": 256,
+    "search_halve_m2": 6,
+    "search_r2": 384,
+    "search_halve_m3": 3,
+    "search_r3": 384,
+    "search_leaf_fast_single": true,
+    "search_adaptive_halve_z": 2.0,
+    "search_opp_as_k": 4,
+    "search_rollout_as_min_bag": 3,
+    "search_late_rollout_as_k": 8,
+    "belief": "v1.0 Belief v2 (scale=1.0, eps=0.15, samples=1024)"
+  },
+  "execution_workers": {
+    "workers": 112,
+    "macondo_threads": 2,
+    "search_threads": 1,
+    "gpus": "0,1,2,3,4,5,6,7"
+  }
+}
