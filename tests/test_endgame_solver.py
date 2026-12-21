@@ -129,3 +129,66 @@ def test_solve_endgame_parallel_matches_single():
                 f"Parallel delta {delta_p[b]} != single {delta_s[0]} on seed {seeds[b]}"
             )
             assert int(b_idx_p[b]) >= 0 and int(depth_p[b]) >= 1
+
+
+def test_solve_endgame_movegen_budget_determinism_and_guards():
+    """Verify deterministic MovegenBudget stopping, exactness flag, cross-thread parity,
+    and rejection of mixed wall-clock + movegen_budget."""
+    import pytest
+
+    seeds = np.array([100_070, 100_071, 100_072, 100_073, 100_074, 100_075, 100_076, 100_077], dtype=np.uint64)
+    B = len(seeds)
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=B, num_threads=4) as vec_p, VecGameEnv(
+        ctx, batch_size=B, num_threads=1
+    ) as vec_s:
+        for vec in (vec_p, vec_s):
+            vec.reset_paired(seeds, np.zeros(B, dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            for _ in range(45):
+                need = (obs.game_over == 0) & (obs.bag_size > 0)
+                if not np.any(need):
+                    break
+                acts = np.full(B, -1, dtype=np.int32)
+                for b in np.flatnonzero(need):
+                    lo, hi = int(csr.move_offsets[b]), int(csr.move_offsets[b + 1])
+                    acts[b] = int(np.argmax(csr.score[lo:hi]))
+                obs, csr = vec.step_obs_gen_csr(
+                    acts, env_mask=need.astype(np.uint8), sort_moves=False, sort_by_equity=False
+                )
+
+        # Reject ambiguous combination of movegen_budget > 0 with wall-clock limits
+        with pytest.raises(ValueError, match="Cannot combine positive movegen_budget"):
+            vec_p.solve_endgame(movegen_budget=5000, soft_time_limit=0.01)
+        with pytest.raises(ValueError, match="Cannot combine positive movegen_budget"):
+            vec_p.solve_endgame(movegen_budget=5000, hard_time_limit=0.05)
+
+        obs_p = vec_p._obs_pool.view()
+        bag0 = (obs_p.game_over == 0) & (obs_p.bag_size == 0)
+        assert int(bag0.sum()) >= 1
+
+        # 4-thread vs 1-thread must be 100% bit-identical under deterministic MovegenBudget
+        bi4, sp4, d4, st4 = vec_p.solve_endgame(
+            bag0, plies=0, movegen_budget=4000, first_win=False, return_stats=True
+        )
+        bi1, sp1, d1, st1 = vec_s.solve_endgame(
+            bag0, plies=0, movegen_budget=4000, first_win=False, return_stats=True
+        )
+        assert np.array_equal(bi4, bi1)
+        assert np.array_equal(sp4, sp1)
+        assert np.array_equal(d4, d1)
+        assert np.array_equal(st4["is_exact"], st1["is_exact"])
+        assert np.array_equal(st4["movegens_spent"], st1["movegens_spent"])
+        assert np.array_equal(st4["nodes_searched"], st1["nodes_searched"])
+
+        # Larger budget (200k) must prove exact on all positions whose spent <= 4000 (prefix property)
+        _, _, _, st_big = vec_s.solve_endgame(
+            bag0, plies=0, movegen_budget=200_000, first_win=False, return_stats=True
+        )
+        for b in np.flatnonzero(bag0):
+            if bool(st_big["is_exact"][b]) and int(st_big["movegens_spent"][b]) <= 4000:
+                assert bool(st1["is_exact"][b]), (
+                    f"Prefix violation on env {b}: big exact at {st_big['movegens_spent'][b]} <= 4000, "
+                    f"but B=4000 exact={st1['is_exact'][b]}"
+                )
+            if bool(st1["is_exact"][b]):
+                assert int(d1[b]) == int(st1["eff_plies"][b])

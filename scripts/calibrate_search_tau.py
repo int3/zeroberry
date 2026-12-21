@@ -122,6 +122,7 @@ def _worker(cfg: dict[str, Any]) -> dict[str, list[float]]:
             late_eg_max_bag=int(cfg.get("late_eg_max_bag", 14)),
             late_eg_soft_sec=0.010,
             late_eg_hard_sec=0.030,
+            late_eg_movegen_budget=int(cfg.get("late_eg_movegen_budget", 8_000)),
             late_peg_v2=True,
             late_peg_prop_k=48,
             num_threads=2,
@@ -215,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cached-vleaf-ckpt", default=None)
     p.add_argument("--late-rollout-as-k", type=int, default=8)
     p.add_argument("--late-eg-max-bag", type=int, default=14)
+    p.add_argument("--late-eg-movegen-budget", type=int, default=8000)
     p.add_argument("--mid-leaf-mode", default="as_sym_de_ply2")
     p.add_argument("--opp-as-k", type=int, default=8)
     p.add_argument("--m-cands", type=int, default=6)
@@ -249,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
             "cached_vleaf_ckpt": args.cached_vleaf_ckpt,
             "late_rollout_as_k": int(args.late_rollout_as_k),
             "late_eg_max_bag": int(args.late_eg_max_bag),
+            "late_eg_movegen_budget": int(args.late_eg_movegen_budget),
             "mid_leaf_mode": args.mid_leaf_mode,
             "opp_as_k": int(args.opp_as_k),
             "tta": bool(args.tta),

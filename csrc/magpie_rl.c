@@ -2828,9 +2828,14 @@ typedef struct VecEndgameJob {
   double soft_time_limit_sec;
   double hard_time_limit_sec;
   int32_t first_win;
+  uint64_t movegen_budget;
   int32_t *out_best_move_idx;
   int32_t *out_spread_delta;
   int32_t *out_depth;
+  int32_t *out_eff_plies;
+  uint8_t *out_is_exact;
+  uint64_t *out_movegens_spent;
+  uint64_t *out_nodes_searched;
 } VecEndgameJob;
 
 static void vec_solve_endgame_item(void *arg, int b) {
@@ -2838,6 +2843,18 @@ static void vec_solve_endgame_item(void *arg, int b) {
   j->out_best_move_idx[b] = -1;
   j->out_spread_delta[b] = 0;
   j->out_depth[b] = -1;
+  if (j->out_eff_plies) {
+    j->out_eff_plies[b] = -1;
+  }
+  if (j->out_is_exact) {
+    j->out_is_exact[b] = 0;
+  }
+  if (j->out_movegens_spent) {
+    j->out_movegens_spent[b] = 0;
+  }
+  if (j->out_nodes_searched) {
+    j->out_nodes_searched[b] = 0;
+  }
 
   if (j->env_mask && !j->env_mask[b]) {
     return;
@@ -2882,6 +2899,9 @@ static void vec_solve_endgame_item(void *arg, int b) {
       eff_plies = 24;
     }
   }
+  if (j->out_eff_plies) {
+    j->out_eff_plies[b] = eff_plies;
+  }
 
   EndgameArgs ea;
   endgame_args_fill(
@@ -2904,7 +2924,24 @@ static void vec_solve_endgame_item(void *arg, int b) {
   /* Strictly zero-prior: pure score + going-out end-of-game rules only */
   ea.static_leaf_playouts = false;
 
-  endgame_solve_inline(&slot->ctx, &ea, slot->res);
+  if (j->movegen_budget > 0 || j->out_movegens_spent != NULL) {
+    MovegenBudget budget;
+    movegen_budget_init(&budget, j->movegen_budget);
+    MovegenBudget *prev_budget = gen_set_movegen_budget(&budget);
+    endgame_solve_inline(&slot->ctx, &ea, slot->res);
+    (void)gen_set_movegen_budget(prev_budget);
+    if (j->out_movegens_spent) {
+      j->out_movegens_spent[b] = movegen_budget_get_spent(&budget);
+    }
+  } else {
+    endgame_solve_inline(&slot->ctx, &ea, slot->res);
+  }
+  if (j->out_nodes_searched && slot->ctx != NULL) {
+    j->out_nodes_searched[b] = endgame_ctx_get_nodes_searched(slot->ctx);
+  }
+  if (j->out_is_exact && slot->ctx != NULL) {
+    j->out_is_exact[b] = endgame_ctx_get_is_exact(slot->ctx) ? 1 : 0;
+  }
 
   const int depth = endgame_results_get_depth(slot->res, ENDGAME_RESULT_BEST);
   if (depth >= 1) {
@@ -2927,11 +2964,15 @@ static void vec_solve_endgame_item(void *arg, int b) {
   atomic_store_explicit(&slot->in_use, 0, memory_order_release);
 }
 
-int mrl_vec_solve_endgame(MRLVecEnv *vec, const uint8_t *env_mask,
-                          int32_t plies, double soft_time_limit_sec,
-                          double hard_time_limit_sec, int32_t first_win,
-                          int32_t *out_best_move_idx,
-                          int32_t *out_spread_delta, int32_t *out_depth) {
+int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
+                             int32_t plies, double soft_time_limit_sec,
+                             double hard_time_limit_sec, int32_t first_win,
+                             uint64_t movegen_budget,
+                             int32_t *out_best_move_idx,
+                             int32_t *out_spread_delta, int32_t *out_depth,
+                             int32_t *out_eff_plies, uint8_t *out_is_exact,
+                             uint64_t *out_movegens_spent,
+                             uint64_t *out_nodes_searched) {
   if (!vec || !out_best_move_idx || !out_spread_delta || !out_depth) {
     return MRL_ERR_INVALID_ARG;
   }
@@ -2968,14 +3009,30 @@ int mrl_vec_solve_endgame(MRLVecEnv *vec, const uint8_t *env_mask,
       .soft_time_limit_sec = soft_time_limit_sec,
       .hard_time_limit_sec = hard_time_limit_sec,
       .first_win = first_win,
+      .movegen_budget = movegen_budget,
       .out_best_move_idx = out_best_move_idx,
       .out_spread_delta = out_spread_delta,
       .out_depth = out_depth,
+      .out_eff_plies = out_eff_plies,
+      .out_is_exact = out_is_exact,
+      .out_movegens_spent = out_movegens_spent,
+      .out_nodes_searched = out_nodes_searched,
   };
   pool_dispatch(&vec->pool, vec_solve_endgame_item, &job, vec->batch_size);
 
   vec_release(vec);
   return MRL_OK;
+}
+
+int mrl_vec_solve_endgame(MRLVecEnv *vec, const uint8_t *env_mask,
+                          int32_t plies, double soft_time_limit_sec,
+                          double hard_time_limit_sec, int32_t first_win,
+                          int32_t *out_best_move_idx,
+                          int32_t *out_spread_delta, int32_t *out_depth) {
+  return mrl_vec_solve_endgame_ex(
+      vec, env_mask, plies, soft_time_limit_sec, hard_time_limit_sec, first_win,
+      /*movegen_budget=*/0, out_best_move_idx, out_spread_delta, out_depth,
+      NULL, NULL, NULL, NULL);
 }
 
 /* ---------------- Pure-C multi-threaded paired match runner ---------------- */

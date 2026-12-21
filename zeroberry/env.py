@@ -1166,28 +1166,89 @@ class VecGameEnv:
         env_mask: np.ndarray | None = None,
         *,
         plies: int = 0,
-        soft_time_limit: float = 0.05,
-        hard_time_limit: float = 0.15,
+        soft_time_limit: float | None = None,
+        hard_time_limit: float | None = None,
         first_win: bool = False,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        movegen_budget: int = 0,
+        return_stats: bool = False,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
         """Solve exact pure-rules bag==0 endgames for active envs in parallel.
 
         Strictly zero-prior (`static_leaf_playouts = false`; never touches KLV2).
-        Returns `(best_move_idx [B], spread_delta [B], depth [B])`. Envs that are
-        not masked, have `bag > 0`, are terminal, or did not finish depth 1 return
-        `best_move_idx == -1` and `depth == -1`.
+        - When `movegen_budget > 0`, enforces MAGPIE's deterministic hardware-invariant
+          `MovegenBudget` with wall-clock timers disabled (passing positive
+          `soft_time_limit` / `hard_time_limit` alongside `movegen_budget > 0`
+          raises `ValueError`).
+        - When `movegen_budget == 0`, uses wall-clock limits (default `0.05` / `0.15` s
+          when omitted; pass `0.0` / `0.0` for unrestricted exact solving).
+        - Returns `(best_move_idx [B], spread_delta [B], depth [B])`, or a 4-tuple
+          including `stats = {"eff_plies", "is_exact", "movegens_spent", "nodes_searched", "completed_full"}`
+          when `return_stats=True`.
         """
+        budget_u64 = int(movegen_budget)
+        if budget_u64 < 0:
+            raise ValueError(f"movegen_budget must be >= 0, got {movegen_budget}")
+        if budget_u64 > 0:
+            if (soft_time_limit is not None and float(soft_time_limit) > 0.0) or (
+                hard_time_limit is not None and float(hard_time_limit) > 0.0
+            ):
+                raise ValueError(
+                    "Cannot combine positive movegen_budget with wall-clock time limits "
+                    f"(movegen_budget={budget_u64}, soft={soft_time_limit}, hard={hard_time_limit})"
+                )
+            eff_soft = 0.0
+            eff_hard = 0.0
+        else:
+            eff_soft = 0.05 if soft_time_limit is None else float(soft_time_limit)
+            eff_hard = 0.15 if hard_time_limit is None else float(hard_time_limit)
+
         mask = self._as_mask(env_mask)
         best_idx = np.full((self.batch_size,), -1, dtype=np.int32)
         spread_delta = np.zeros((self.batch_size,), dtype=np.int32)
         depth = np.full((self.batch_size,), -1, dtype=np.int32)
+
+        if budget_u64 > 0 or return_stats:
+            eff_plies = np.full((self.batch_size,), -1, dtype=np.int32)
+            is_exact = np.zeros((self.batch_size,), dtype=np.uint8)
+            mg_spent = np.zeros((self.batch_size,), dtype=np.uint64)
+            nodes = np.zeros((self.batch_size,), dtype=np.uint64)
+            check_status(
+                self._lib.mrl_vec_solve_endgame_ex(
+                    self.handle,
+                    u8_ptr(mask),
+                    int(plies),
+                    eff_soft,
+                    eff_hard,
+                    int(bool(first_win)),
+                    budget_u64,
+                    i32_ptr(best_idx),
+                    i32_ptr(spread_delta),
+                    i32_ptr(depth),
+                    i32_ptr(eff_plies),
+                    u8_ptr(is_exact),
+                    u64_ptr(mg_spent),
+                    u64_ptr(nodes),
+                ),
+                "mrl_vec_solve_endgame_ex",
+            )
+            if return_stats:
+                stats = {
+                    "eff_plies": eff_plies,
+                    "is_exact": is_exact.astype(np.bool_),
+                    "movegens_spent": mg_spent,
+                    "nodes_searched": nodes,
+                    "completed_full": (depth >= 1) & (eff_plies >= 1) & (depth >= eff_plies),
+                }
+                return best_idx, spread_delta, depth, stats
+            return best_idx, spread_delta, depth
+
         check_status(
             self._lib.mrl_vec_solve_endgame(
                 self.handle,
                 u8_ptr(mask),
                 int(plies),
-                float(soft_time_limit),
-                float(hard_time_limit),
+                eff_soft,
+                eff_hard,
                 int(bool(first_win)),
                 i32_ptr(best_idx),
                 i32_ptr(spread_delta),

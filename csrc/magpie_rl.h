@@ -399,6 +399,30 @@ int mrl_vec_solve_endgame(MRLVecEnv *vec, const uint8_t *env_mask,
                           int32_t *out_best_move_idx,
                           int32_t *out_spread_delta, int32_t *out_depth);
 
+/*
+ * Extended pure-rules bag==0 endgame solver with deterministic MAGPIE
+ * `MovegenBudget` support and optional per-env telemetry outputs.
+ *
+ * - When `movegen_budget > 0`, installs a thread-local `MovegenBudget` with
+ *   that limit on each worker thread (enforcing hardware-invariant stopping).
+ *   Callers using `movegen_budget > 0` should pass `soft_time_limit_sec = 0`
+ *   and `hard_time_limit_sec = 0`.
+ * - When `movegen_budget == 0` and `out_movegens_spent != NULL`, installs an
+ *   unlimited accounting-only `MovegenBudget` (`limit = 0`) so exact movegen
+ *   expenditure is recorded without altering stopping behavior.
+ * - Any of `out_eff_plies`, `out_is_exact`, `out_movegens_spent`,
+ *   `out_nodes_searched` may be NULL.
+ */
+int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
+                             int32_t plies, double soft_time_limit_sec,
+                             double hard_time_limit_sec, int32_t first_win,
+                             uint64_t movegen_budget,
+                             int32_t *out_best_move_idx,
+                             int32_t *out_spread_delta, int32_t *out_depth,
+                             int32_t *out_eff_plies, uint8_t *out_is_exact,
+                             uint64_t *out_movegens_spent,
+                             uint64_t *out_nodes_searched);
+
 /* -------- Deterministic zero-prior after-state batch extractor -------- */
 
 typedef struct MRLAfterstatePool MRLAfterstatePool;

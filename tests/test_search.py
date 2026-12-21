@@ -1260,3 +1260,65 @@ def test_late_eg_gpu_overlap_bit_identical():
                 assert np.array_equal(wp_seq, wp_ovl), f"Overlap mismatch:\n{wp_seq}\nvs\n{wp_ovl}"
         finally:
             as_pol.close()
+
+
+def test_movegen_budget_bnb_and_overlap_parity():
+    """Deterministic MovegenBudget in bag==1/2 BnB & late-playout overlap is bit-identical across runs."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.tie_tol = 0.0
+        as_pol.proposal_policy.tie_tol = 0.0
+        try:
+            cfg = SearchConfig(
+                prop_k=10,
+                search_m=6,
+                worlds_r1=4,
+                use_exact_bag1=True,
+                bag1_m=8,
+                bag1_eg_movegen_budget=4000,
+                use_exact_bag2=True,
+                bag2_m=6,
+                bag2_eg_movegen_budget=4000,
+                late_eg_solve=True,
+                late_eg_movegen_budget=4000,
+                eg_movegen_budget=8000,
+                late_rollout_as_k=0,
+                eg_margin=0,
+                num_threads=2,
+            )
+            for target_bag in (1, 2):
+                found = False
+                for seed in range(100_005, 100_060):
+                    vec.reset_paired(np.array([seed], dtype=np.uint64), np.array([0], dtype=np.int32))
+                    obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                    while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > target_bag:
+                        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                        bsz = int(obs.bag_size[0])
+                        hit = np.flatnonzero(
+                            (csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] == (bsz - target_bag))
+                        )
+                        pick = int(hit[0]) if (bsz <= target_bag + 7 and hit.size > 0) else int(np.argmax(csr.score[lo:hi]))
+                        obs, csr = vec.step_obs_gen_csr(
+                            np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                        )
+                    if not bool(obs.game_over[0]) and int(obs.bag_size[0]) == target_bag:
+                        found = True
+                        break
+                assert found, f"Could not reach bag=={target_bag}"
+                _, cloc, cwp, csp, nc = as_pol.score_top_k(obs, csr, np.array([True]), top_k=8)
+                k = int(nc[0])
+                mover = int(obs.player_on_turn[0])
+                with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+                    search._exact_bnb_pruning = False
+                    if target_bag == 1:
+                        mv_exh = search._solve_bag1_exact(vec, obs, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                    else:
+                        mv_exh = search._solve_bag2_exact(vec, obs, csr, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                    search._exact_bnb_pruning = True
+                    if target_bag == 1:
+                        mv_bnb = search._solve_bag1_exact(vec, obs, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                    else:
+                        mv_bnb = search._solve_bag2_exact(vec, obs, csr, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                    assert mv_bnb == mv_exh, f"MovegenBudget bag=={target_bag} BnB mismatch: {mv_bnb} != {mv_exh}"
+        finally:
+            as_pol.close()

@@ -1,0 +1,4115 @@
+{
+  "elapsed_sec": 1541.2,
+  "args": {
+    "cv_report": "runs/r10-continuous-tau/cv_report.json",
+    "weights_dir": "artifacts/weights/v1.1/nwl23",
+    "games": 200,
+    "seed_start": 500000,
+    "r_ref": 256,
+    "models": "M2_frozen,M2_4buckets,M3_3reg_pl,M4_3reg_spline,M5_3reg_iso,M7_sqrtp0x_M2_4buckets,M7_sqrtp0x_M4_3reg_spline,M7_sqrtp0x_M5_3reg_iso",
+    "workers": 40,
+    "gpus": "0,1,2,3,4,5,6,7",
+    "out": "runs/r10-continuous-tau/decision_bank.json"
+  },
+  "n_turns_total": 3396,
+  "n_turns_by_stratum": [
+    146,
+    240,
+    751,
+    2259
+  ],
+  "n_any_disagree": 177,
+  "summary": {
+    "vs_M2_frozen": {
+      "M2_4buckets": {
+        "n_disagree": 24,
+        "disagree_pct": 0.71,
+        "mean_dwp_per_turn_bps": -0.346,
+        "ci95_per_turn_bps": [
+          -1.009,
+          0.254
+        ],
+        "mean_dwp_on_disagree_pct": -0.489,
+        "ci95_on_disagree_pct": [
+          -1.448,
+          0.486
+        ],
+        "by_stratum_disagree": [
+          3,
+          1,
+          8,
+          12
+        ],
+        "by_stratum_dwp_sum": [
+          -0.0703,
+          -0.0469,
+          0.0367,
+          -0.037
+        ]
+      },
+      "M3_3reg_pl": {
+        "n_disagree": 37,
+        "disagree_pct": 1.09,
+        "mean_dwp_per_turn_bps": -0.378,
+        "ci95_per_turn_bps": [
+          -0.963,
+          0.158
+        ],
+        "mean_dwp_on_disagree_pct": -0.347,
+        "ci95_on_disagree_pct": [
+          -0.886,
+          0.151
+        ],
+        "by_stratum_disagree": [
+          1,
+          1,
+          13,
+          22
+        ],
+        "by_stratum_dwp_sum": [
+          -0.0195,
+          0.0,
+          -0.082,
+          -0.0268
+        ]
+      },
+      "M4_3reg_spline": {
+        "n_disagree": 38,
+        "disagree_pct": 1.12,
+        "mean_dwp_per_turn_bps": -0.546,
+        "ci95_per_turn_bps": [
+          -1.074,
+          -0.066
+        ],
+        "mean_dwp_on_disagree_pct": -0.488,
+        "ci95_on_disagree_pct": [
+          -0.953,
+          -0.079
+        ],
+        "by_stratum_disagree": [
+          1,
+          2,
+          10,
+          25
+        ],
+        "by_stratum_dwp_sum": [
+          -0.0195,
+          0.0195,
+          -0.0497,
+          -0.1355
+        ]
+      },
+      "M5_3reg_iso": {
+        "n_disagree": 63,
+        "disagree_pct": 1.86,
+        "mean_dwp_per_turn_bps": 0.028,
+        "ci95_per_turn_bps": [
+          -0.666,
+          0.745
+        ],
+        "mean_dwp_on_disagree_pct": 0.015,
+        "ci95_on_disagree_pct": [
+          -0.389,
+          0.377
+        ],
+        "by_stratum_disagree": [
+          1,
+          5,
+          16,
+          41
+        ],
+        "by_stratum_dwp_sum": [
+          -0.0195,
+          0.1015,
+          -0.0862,
+          0.0136
+        ]
+      },
+      "M7_sqrtp0x_M2_4buckets": {
+        "n_disagree": 80,
+        "disagree_pct": 2.36,
+        "mean_dwp_per_turn_bps": -0.946,
+        "ci95_per_turn_bps": [
+          -2.302,
+          0.225
+        ],
+        "mean_dwp_on_disagree_pct": -0.402,
+        "ci95_on_disagree_pct": [
+          -0.948,
+          0.083
+        ],
+        "by_stratum_disagree": [
+          7,
+          20,
+          16,
+          37
+        ],
+        "by_stratum_dwp_sum": [
+          -0.1191,
+          -0.0122,
+          -0.0264,
+          -0.1634
+        ]
+      },
+      "M7_sqrtp0x_M4_3reg_spline": {
+        "n_disagree": 105,
+        "disagree_pct": 3.09,
+        "mean_dwp_per_turn_bps": -1.016,
+        "ci95_per_turn_bps": [
+          -2.344,
+          0.198
+        ],
+        "mean_dwp_on_disagree_pct": -0.329,
+        "ci95_on_disagree_pct": [
+          -0.75,
+          0.081
+        ],
+        "by_stratum_disagree": [
+          7,
+          17,
+          20,
+          61
+        ],
+        "by_stratum_dwp_sum": [
+          -0.1191,
+          -0.0866,
+          -0.0887,
+          -0.0506
+        ]
+      },
+      "M7_sqrtp0x_M5_3reg_iso": {
+        "n_disagree": 94,
+        "disagree_pct": 2.77,
+        "mean_dwp_per_turn_bps": -0.777,
+        "ci95_per_turn_bps": [
+          -2.003,
+          0.314
+        ],
+        "mean_dwp_on_disagree_pct": -0.281,
+        "ci95_on_disagree_pct": [
+          -0.729,
+          0.114
+        ],
+        "by_stratum_disagree": [
+          7,
+          12,
+          25,
+          50
+        ],
+        "by_stratum_dwp_sum": [
+          -0.1191,
+          -0.0343,
+          -0.1206,
+          0.0102
+        ]
+      }
+    },
+    "vs_M2_4buckets": {
+      "M2_frozen": {
+        "n_disagree": 24,
+        "disagree_pct": 0.71,
+        "mean_dwp_per_turn_bps": 0.346,
+        "ci95_per_turn_bps": [
+          -0.254,
+          1.009
+        ],
+        "mean_dwp_on_disagree_pct": 0.489,
+        "ci95_on_disagree_pct": [
+          -0.486,
+          1.448
+        ],
+        "by_stratum_disagree": [
+          3,
+          1,
+          8,
+          12
+        ],
+        "by_stratum_dwp_sum": [
+          0.0703,
+          0.0469,
+          -0.0367,
+          0.037
+        ]
+      },
+      "M3_3reg_pl": {
+        "n_disagree": 39,
+        "disagree_pct": 1.15,
+        "mean_dwp_per_turn_bps": -0.032,
+        "ci95_per_turn_bps": [
+          -0.821,
+          0.77
+        ],
+        "mean_dwp_on_disagree_pct": -0.028,
+        "ci95_on_disagree_pct": [
+          -0.726,
+          0.64
+        ],
+        "by_stratum_disagree": [
+          2,
+          2,
+          11,
+          24
+        ],
+        "by_stratum_dwp_sum": [
+          0.0508,
+          0.0469,
+          -0.1187,
+          0.0102
+        ]
+      },
+      "M4_3reg_spline": {
+        "n_disagree": 26,
+        "disagree_pct": 0.77,
+        "mean_dwp_per_turn_bps": -0.2,
+        "ci95_per_turn_bps": [
+          -0.915,
+          0.546
+        ],
+        "mean_dwp_on_disagree_pct": -0.261,
+        "ci95_on_disagree_pct": [
+          -1.184,
+          0.635
+        ],
+        "by_stratum_disagree": [
+          2,
+          3,
+          8,
+          13
+        ],
+        "by_stratum_dwp_sum": [
+          0.0508,
+          0.0664,
+          -0.0864,
+          -0.0985
+        ]
+      },
+      "M5_3reg_iso": {
+        "n_disagree": 65,
+        "disagree_pct": 1.91,
+        "mean_dwp_per_turn_bps": 0.374,
+        "ci95_per_turn_bps": [
+          -0.508,
+          1.282
+        ],
+        "mean_dwp_on_disagree_pct": 0.195,
+        "ci95_on_disagree_pct": [
+          -0.286,
+          0.656
+        ],
+        "by_stratum_disagree": [
+          2,
+          6,
+          14,
+          43
+        ],
+        "by_stratum_dwp_sum": [
+          0.0508,
+          0.1484,
+          -0.123,
+          0.0506
+        ]
+      },
+      "M7_sqrtp0x_M2_4buckets": {
+        "n_disagree": 74,
+        "disagree_pct": 2.18,
+        "mean_dwp_per_turn_bps": -0.6,
+        "ci95_per_turn_bps": [
+          -1.699,
+          0.499
+        ],
+        "mean_dwp_on_disagree_pct": -0.275,
+        "ci95_on_disagree_pct": [
+          -0.782,
+          0.237
+        ],
+        "by_stratum_disagree": [
+          4,
+          21,
+          16,
+          33
+        ],
+        "by_stratum_dwp_sum": [
+          -0.0488,
+          0.0347,
+          -0.0632,
+          -0.1264
+        ]
+      },
+      "M7_sqrtp0x_M4_3reg_spline": {
+        "n_disagree": 93,
+        "disagree_pct": 2.74,
+        "mean_dwp_per_turn_bps": -0.67,
+        "ci95_per_turn_bps": [
+          -1.811,
+          0.473
+        ],
+        "mean_dwp_on_disagree_pct": -0.245,
+        "ci95_on_disagree_pct": [
+          -0.683,
+          0.195
+        ],
+        "by_stratum_disagree": [
+          4,
+          18,
+          20,
+          51
+        ],
+        "by_stratum_dwp_sum": [
+          -0.0488,
+          -0.0397,
+          -0.1254,
+          -0.0136
+        ]
+      },
+      "M7_sqrtp0x_M5_3reg_iso": {
+        "n_disagree": 94,
+        "disagree_pct": 2.77,
+        "mean_dwp_per_turn_bps": -0.431,
+        "ci95_per_turn_bps": [
+          -1.524,
+          0.639
+        ],
+        "mean_dwp_on_disagree_pct": -0.156,
+        "ci95_on_disagree_pct": [
+          -0.544,
+          0.254
+        ],
+        "by_stratum_disagree": [
+          4,
+          13,
+          25,
+          52
+        ],
+        "by_stratum_dwp_sum": [
+          -0.0488,
+          0.0126,
+          -0.1574,
+          0.0472
+        ]
+      }
+    }
+  },
+  "disagreements": [
+    {
+      "game_id": 500040,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.47426751255989075,
+      "choices": {
+        "M2_frozen": 4,
+        "M2_4buckets": 4,
+        "M3_3reg_pl": 6,
+        "M4_3reg_spline": 4,
+        "M5_3reg_iso": 6,
+        "M7_sqrtp0x_M2_4buckets": 4,
+        "M7_sqrtp0x_M4_3reg_spline": 4,
+        "M7_sqrtp0x_M5_3reg_iso": 6
+      },
+      "ref_wp": {
+        "4": 0.46686516189083704,
+        "6": 0.4735138516191455
+      }
+    },
+    {
+      "game_id": 500080,
+      "ply": 7,
+      "bag": 48,
+      "stratum": 3,
+      "root_wp": 0.6172934770584106,
+      "choices": {
+        "M2_frozen": 203,
+        "M2_4buckets": 203,
+        "M3_3reg_pl": 203,
+        "M4_3reg_spline": 203,
+        "M5_3reg_iso": 203,
+        "M7_sqrtp0x_M2_4buckets": 203,
+        "M7_sqrtp0x_M4_3reg_spline": 303,
+        "M7_sqrtp0x_M5_3reg_iso": 303
+      },
+      "ref_wp": {
+        "203": 0.6300538427213951,
+        "303": 0.6484586284547866
+      }
+    },
+    {
+      "game_id": 500120,
+      "ply": 17,
+      "bag": 13,
+      "stratum": 1,
+      "root_wp": 0.3732813894748688,
+      "choices": {
+        "M2_frozen": 1,
+        "M2_4buckets": 1,
+        "M3_3reg_pl": 1,
+        "M4_3reg_spline": 1,
+        "M5_3reg_iso": 1,
+        "M7_sqrtp0x_M2_4buckets": 4,
+        "M7_sqrtp0x_M4_3reg_spline": 4,
+        "M7_sqrtp0x_M5_3reg_iso": 1
+      },
+      "ref_wp": {
+        "1": 0.20118404948152602,
+        "4": 0.21289062616415322
+      }
+    },
+    {
+      "game_id": 500160,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5439754724502563,
+      "choices": {
+        "M2_frozen": 74,
+        "M2_4buckets": 74,
+        "M3_3reg_pl": 74,
+        "M4_3reg_spline": 74,
+        "M5_3reg_iso": 156,
+        "M7_sqrtp0x_M2_4buckets": 74,
+        "M7_sqrtp0x_M4_3reg_spline": 74,
+        "M7_sqrtp0x_M5_3reg_iso": 74
+      },
+      "ref_wp": {
+        "74": 0.5637664395429738,
+        "156": 0.5547214053453899
+      }
+    },
+    {
+      "game_id": 500160,
+      "ply": 11,
+      "bag": 47,
+      "stratum": 3,
+      "root_wp": 0.9787829518318176,
+      "choices": {
+        "M2_frozen": 4043,
+        "M2_4buckets": 4043,
+        "M3_3reg_pl": 2397,
+        "M4_3reg_spline": 2397,
+        "M5_3reg_iso": 2397,
+        "M7_sqrtp0x_M2_4buckets": 4043,
+        "M7_sqrtp0x_M4_3reg_spline": 4043,
+        "M7_sqrtp0x_M5_3reg_iso": 4043
+      },
+      "ref_wp": {
+        "2397": 0.9774128449160502,
+        "4043": 0.9761206535844753
+      }
+    },
+    {
+      "game_id": 500001,
+      "ply": 18,
+      "bag": 12,
+      "stratum": 1,
+      "root_wp": 0.6014983654022217,
+      "choices": {
+        "M2_frozen": 103,
+        "M2_4buckets": 103,
+        "M3_3reg_pl": 103,
+        "M4_3reg_spline": 103,
+        "M5_3reg_iso": 103,
+        "M7_sqrtp0x_M2_4buckets": 191,
+        "M7_sqrtp0x_M4_3reg_spline": 191,
+        "M7_sqrtp0x_M5_3reg_iso": 103
+      },
+      "ref_wp": {
+        "103": 0.524943680036813,
+        "191": 0.513689711689949
+      }
+    },
+    {
+      "game_id": 500041,
+      "ply": 19,
+      "bag": 8,
+      "stratum": 1,
+      "root_wp": 0.9629442095756531,
+      "choices": {
+        "M2_frozen": 270,
+        "M2_4buckets": 270,
+        "M3_3reg_pl": 270,
+        "M4_3reg_spline": 270,
+        "M5_3reg_iso": 270,
+        "M7_sqrtp0x_M2_4buckets": 307,
+        "M7_sqrtp0x_M4_3reg_spline": 270,
+        "M7_sqrtp0x_M5_3reg_iso": 270
+      },
+      "ref_wp": {
+        "270": 0.96484375,
+        "307": 0.9785152873955667
+      }
+    },
+    {
+      "game_id": 500081,
+      "ply": 6,
+      "bag": 65,
+      "stratum": 3,
+      "root_wp": 0.4808923006057739,
+      "choices": {
+        "M2_frozen": 411,
+        "M2_4buckets": 289,
+        "M3_3reg_pl": 411,
+        "M4_3reg_spline": 289,
+        "M5_3reg_iso": 411,
+        "M7_sqrtp0x_M2_4buckets": 289,
+        "M7_sqrtp0x_M4_3reg_spline": 289,
+        "M7_sqrtp0x_M5_3reg_iso": 411
+      },
+      "ref_wp": {
+        "289": 0.4806834020256474,
+        "411": 0.4954232374695948
+      }
+    },
+    {
+      "game_id": 500081,
+      "ply": 16,
+      "bag": 23,
+      "stratum": 2,
+      "root_wp": 0.12217070907354355,
+      "choices": {
+        "M2_frozen": 353,
+        "M2_4buckets": 353,
+        "M3_3reg_pl": 353,
+        "M4_3reg_spline": 353,
+        "M5_3reg_iso": 353,
+        "M7_sqrtp0x_M2_4buckets": 353,
+        "M7_sqrtp0x_M4_3reg_spline": 353,
+        "M7_sqrtp0x_M5_3reg_iso": 515
+      },
+      "ref_wp": {
+        "353": 0.10728417610650168,
+        "515": 0.11902657375899969
+      }
+    },
+    {
+      "game_id": 500161,
+      "ply": 9,
+      "bag": 45,
+      "stratum": 3,
+      "root_wp": 0.08363889157772064,
+      "choices": {
+        "M2_frozen": 299,
+        "M2_4buckets": 299,
+        "M3_3reg_pl": 299,
+        "M4_3reg_spline": 299,
+        "M5_3reg_iso": 299,
+        "M7_sqrtp0x_M2_4buckets": 285,
+        "M7_sqrtp0x_M4_3reg_spline": 299,
+        "M7_sqrtp0x_M5_3reg_iso": 299
+      },
+      "ref_wp": {
+        "285": 0.07255003381495584,
+        "299": 0.08145517084657516
+      }
+    },
+    {
+      "game_id": 500161,
+      "ply": 18,
+      "bag": 10,
+      "stratum": 1,
+      "root_wp": 0.9732325077056885,
+      "choices": {
+        "M2_frozen": 3590,
+        "M2_4buckets": 3590,
+        "M3_3reg_pl": 3590,
+        "M4_3reg_spline": 3590,
+        "M5_3reg_iso": 3590,
+        "M7_sqrtp0x_M2_4buckets": 3641,
+        "M7_sqrtp0x_M4_3reg_spline": 3590,
+        "M7_sqrtp0x_M5_3reg_iso": 3590
+      },
+      "ref_wp": {
+        "3590": 0.9882812201976776,
+        "3641": 0.9687499811407179
+      }
+    },
+    {
+      "game_id": 500002,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.7218185067176819,
+      "choices": {
+        "M2_frozen": 191,
+        "M2_4buckets": 191,
+        "M3_3reg_pl": 191,
+        "M4_3reg_spline": 191,
+        "M5_3reg_iso": 191,
+        "M7_sqrtp0x_M2_4buckets": 191,
+        "M7_sqrtp0x_M4_3reg_spline": 199,
+        "M7_sqrtp0x_M5_3reg_iso": 191
+      },
+      "ref_wp": {
+        "191": 0.7245052536785295,
+        "199": 0.7364554329201951
+      }
+    },
+    {
+      "game_id": 500122,
+      "ply": 10,
+      "bag": 41,
+      "stratum": 3,
+      "root_wp": 0.1376657783985138,
+      "choices": {
+        "M2_frozen": 83,
+        "M2_4buckets": 2,
+        "M3_3reg_pl": 2,
+        "M4_3reg_spline": 2,
+        "M5_3reg_iso": 2,
+        "M7_sqrtp0x_M2_4buckets": 83,
+        "M7_sqrtp0x_M4_3reg_spline": 2,
+        "M7_sqrtp0x_M5_3reg_iso": 2
+      },
+      "ref_wp": {
+        "2": 0.12584393360439883,
+        "83": 0.10999853209323884
+      }
+    },
+    {
+      "game_id": 500162,
+      "ply": 5,
+      "bag": 67,
+      "stratum": 3,
+      "root_wp": 0.15781532227993011,
+      "choices": {
+        "M2_frozen": 167,
+        "M2_4buckets": 167,
+        "M3_3reg_pl": 167,
+        "M4_3reg_spline": 167,
+        "M5_3reg_iso": 159,
+        "M7_sqrtp0x_M2_4buckets": 159,
+        "M7_sqrtp0x_M4_3reg_spline": 167,
+        "M7_sqrtp0x_M5_3reg_iso": 159
+      },
+      "ref_wp": {
+        "159": 0.14226031360096858,
+        "167": 0.1471776825592741
+      }
+    },
+    {
+      "game_id": 500162,
+      "ply": 11,
+      "bag": 44,
+      "stratum": 3,
+      "root_wp": 0.021172093227505684,
+      "choices": {
+        "M2_frozen": 387,
+        "M2_4buckets": 387,
+        "M3_3reg_pl": 387,
+        "M4_3reg_spline": 387,
+        "M5_3reg_iso": 387,
+        "M7_sqrtp0x_M2_4buckets": 383,
+        "M7_sqrtp0x_M4_3reg_spline": 383,
+        "M7_sqrtp0x_M5_3reg_iso": 383
+      },
+      "ref_wp": {
+        "383": 0.019922410774581234,
+        "387": 0.023868984899107826
+      }
+    },
+    {
+      "game_id": 500162,
+      "ply": 16,
+      "bag": 23,
+      "stratum": 2,
+      "root_wp": 0.9891000986099243,
+      "choices": {
+        "M2_frozen": 88,
+        "M2_4buckets": 88,
+        "M3_3reg_pl": 88,
+        "M4_3reg_spline": 88,
+        "M5_3reg_iso": 103,
+        "M7_sqrtp0x_M2_4buckets": 88,
+        "M7_sqrtp0x_M4_3reg_spline": 88,
+        "M7_sqrtp0x_M5_3reg_iso": 88
+      },
+      "ref_wp": {
+        "88": 0.9859321834467984,
+        "103": 0.9799933153083217
+      }
+    },
+    {
+      "game_id": 500003,
+      "ply": 17,
+      "bag": 24,
+      "stratum": 2,
+      "root_wp": 0.9128997921943665,
+      "choices": {
+        "M2_frozen": 299,
+        "M2_4buckets": 299,
+        "M3_3reg_pl": 299,
+        "M4_3reg_spline": 299,
+        "M5_3reg_iso": 299,
+        "M7_sqrtp0x_M2_4buckets": 257,
+        "M7_sqrtp0x_M4_3reg_spline": 257,
+        "M7_sqrtp0x_M5_3reg_iso": 257
+      },
+      "ref_wp": {
+        "257": 0.896237408177822,
+        "299": 0.8868633278140796
+      }
+    },
+    {
+      "game_id": 500123,
+      "ply": 2,
+      "bag": 83,
+      "stratum": 3,
+      "root_wp": 0.48833343386650085,
+      "choices": {
+        "M2_frozen": 198,
+        "M2_4buckets": 198,
+        "M3_3reg_pl": 198,
+        "M4_3reg_spline": 198,
+        "M5_3reg_iso": 198,
+        "M7_sqrtp0x_M2_4buckets": 198,
+        "M7_sqrtp0x_M4_3reg_spline": 139,
+        "M7_sqrtp0x_M5_3reg_iso": 198
+      },
+      "ref_wp": {
+        "139": 0.4733390519998011,
+        "198": 0.48176431059937386
+      }
+    },
+    {
+      "game_id": 500123,
+      "ply": 3,
+      "bag": 80,
+      "stratum": 3,
+      "root_wp": 0.48169660568237305,
+      "choices": {
+        "M2_frozen": 71,
+        "M2_4buckets": 71,
+        "M3_3reg_pl": 71,
+        "M4_3reg_spline": 71,
+        "M5_3reg_iso": 71,
+        "M7_sqrtp0x_M2_4buckets": 71,
+        "M7_sqrtp0x_M4_3reg_spline": 74,
+        "M7_sqrtp0x_M5_3reg_iso": 71
+      },
+      "ref_wp": {
+        "71": 0.44847213352250037,
+        "74": 0.4557179419638828
+      }
+    },
+    {
+      "game_id": 500004,
+      "ply": 12,
+      "bag": 40,
+      "stratum": 3,
+      "root_wp": 0.5656101107597351,
+      "choices": {
+        "M2_frozen": 327,
+        "M2_4buckets": 327,
+        "M3_3reg_pl": 327,
+        "M4_3reg_spline": 327,
+        "M5_3reg_iso": 327,
+        "M7_sqrtp0x_M2_4buckets": 327,
+        "M7_sqrtp0x_M4_3reg_spline": 224,
+        "M7_sqrtp0x_M5_3reg_iso": 224
+      },
+      "ref_wp": {
+        "224": 0.5532532053196064,
+        "327": 0.5612355211404569
+      }
+    },
+    {
+      "game_id": 500084,
+      "ply": 27,
+      "bag": 21,
+      "stratum": 2,
+      "root_wp": 0.042208801954984665,
+      "choices": {
+        "M2_frozen": 285,
+        "M2_4buckets": 285,
+        "M3_3reg_pl": 285,
+        "M4_3reg_spline": 285,
+        "M5_3reg_iso": 285,
+        "M7_sqrtp0x_M2_4buckets": 283,
+        "M7_sqrtp0x_M4_3reg_spline": 283,
+        "M7_sqrtp0x_M5_3reg_iso": 283
+      },
+      "ref_wp": {
+        "283": 0.02698535369333266,
+        "285": 0.02344698438464911
+      }
+    },
+    {
+      "game_id": 500084,
+      "ply": 28,
+      "bag": 16,
+      "stratum": 2,
+      "root_wp": 0.9833072423934937,
+      "choices": {
+        "M2_frozen": 245,
+        "M2_4buckets": 245,
+        "M3_3reg_pl": 245,
+        "M4_3reg_spline": 245,
+        "M5_3reg_iso": 245,
+        "M7_sqrtp0x_M2_4buckets": 299,
+        "M7_sqrtp0x_M4_3reg_spline": 299,
+        "M7_sqrtp0x_M5_3reg_iso": 299
+      },
+      "ref_wp": {
+        "245": 0.9949468285494936,
+        "299": 0.9923098688065766
+      }
+    },
+    {
+      "game_id": 500124,
+      "ply": 7,
+      "bag": 51,
+      "stratum": 3,
+      "root_wp": 0.7465195059776306,
+      "choices": {
+        "M2_frozen": 775,
+        "M2_4buckets": 775,
+        "M3_3reg_pl": 775,
+        "M4_3reg_spline": 775,
+        "M5_3reg_iso": 775,
+        "M7_sqrtp0x_M2_4buckets": 775,
+        "M7_sqrtp0x_M4_3reg_spline": 775,
+        "M7_sqrtp0x_M5_3reg_iso": 767
+      },
+      "ref_wp": {
+        "767": 0.730102775350332,
+        "775": 0.7229202711080713
+      }
+    },
+    {
+      "game_id": 500045,
+      "ply": 2,
+      "bag": 80,
+      "stratum": 3,
+      "root_wp": 0.5727516412734985,
+      "choices": {
+        "M2_frozen": 191,
+        "M2_4buckets": 191,
+        "M3_3reg_pl": 205,
+        "M4_3reg_spline": 191,
+        "M5_3reg_iso": 205,
+        "M7_sqrtp0x_M2_4buckets": 191,
+        "M7_sqrtp0x_M4_3reg_spline": 191,
+        "M7_sqrtp0x_M5_3reg_iso": 191
+      },
+      "ref_wp": {
+        "191": 0.5781891440067284,
+        "205": 0.5931484974554451
+      }
+    },
+    {
+      "game_id": 500125,
+      "ply": 1,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5553593635559082,
+      "choices": {
+        "M2_frozen": 73,
+        "M2_4buckets": 73,
+        "M3_3reg_pl": 73,
+        "M4_3reg_spline": 48,
+        "M5_3reg_iso": 73,
+        "M7_sqrtp0x_M2_4buckets": 48,
+        "M7_sqrtp0x_M4_3reg_spline": 48,
+        "M7_sqrtp0x_M5_3reg_iso": 73
+      },
+      "ref_wp": {
+        "48": 0.5160596751848061,
+        "73": 0.5409813323926755
+      }
+    },
+    {
+      "game_id": 500125,
+      "ply": 19,
+      "bag": 8,
+      "stratum": 1,
+      "root_wp": 0.9534748196601868,
+      "choices": {
+        "M2_frozen": 417,
+        "M2_4buckets": 417,
+        "M3_3reg_pl": 417,
+        "M4_3reg_spline": 417,
+        "M5_3reg_iso": 417,
+        "M7_sqrtp0x_M2_4buckets": 415,
+        "M7_sqrtp0x_M4_3reg_spline": 417,
+        "M7_sqrtp0x_M5_3reg_iso": 417
+      },
+      "ref_wp": {
+        "415": 0.9687499997671694,
+        "417": 0.9765625
+      }
+    },
+    {
+      "game_id": 500006,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5754255652427673,
+      "choices": {
+        "M2_frozen": 161,
+        "M2_4buckets": 161,
+        "M3_3reg_pl": 161,
+        "M4_3reg_spline": 161,
+        "M5_3reg_iso": 161,
+        "M7_sqrtp0x_M2_4buckets": 161,
+        "M7_sqrtp0x_M4_3reg_spline": 166,
+        "M7_sqrtp0x_M5_3reg_iso": 161
+      },
+      "ref_wp": {
+        "161": 0.5713326831694303,
+        "166": 0.5797326861954843
+      }
+    },
+    {
+      "game_id": 500046,
+      "ply": 6,
+      "bag": 56,
+      "stratum": 3,
+      "root_wp": 0.7996450662612915,
+      "choices": {
+        "M2_frozen": 1023,
+        "M2_4buckets": 1023,
+        "M3_3reg_pl": 1023,
+        "M4_3reg_spline": 1023,
+        "M5_3reg_iso": 1031,
+        "M7_sqrtp0x_M2_4buckets": 1023,
+        "M7_sqrtp0x_M4_3reg_spline": 1023,
+        "M7_sqrtp0x_M5_3reg_iso": 1031
+      },
+      "ref_wp": {
+        "1023": 0.7749781961520412,
+        "1031": 0.7793704510954402
+      }
+    },
+    {
+      "game_id": 500046,
+      "ply": 17,
+      "bag": 6,
+      "stratum": 0,
+      "root_wp": 0.39969518780708313,
+      "choices": {
+        "M2_frozen": 5071,
+        "M2_4buckets": 4623,
+        "M3_3reg_pl": 5071,
+        "M4_3reg_spline": 5071,
+        "M5_3reg_iso": 5071,
+        "M7_sqrtp0x_M2_4buckets": 4623,
+        "M7_sqrtp0x_M4_3reg_spline": 4623,
+        "M7_sqrtp0x_M5_3reg_iso": 4623
+      },
+      "ref_wp": {
+        "4623": 0.4453125016298145,
+        "5071": 0.4375
+      }
+    },
+    {
+      "game_id": 500086,
+      "ply": 1,
+      "bag": 84,
+      "stratum": 3,
+      "root_wp": 0.4166598916053772,
+      "choices": {
+        "M2_frozen": 112,
+        "M2_4buckets": 112,
+        "M3_3reg_pl": 112,
+        "M4_3reg_spline": 112,
+        "M5_3reg_iso": 112,
+        "M7_sqrtp0x_M2_4buckets": 112,
+        "M7_sqrtp0x_M4_3reg_spline": 106,
+        "M7_sqrtp0x_M5_3reg_iso": 112
+      },
+      "ref_wp": {
+        "106": 0.40746497511963753,
+        "112": 0.40500019730529857
+      }
+    },
+    {
+      "game_id": 500086,
+      "ply": 19,
+      "bag": 28,
+      "stratum": 2,
+      "root_wp": 0.012282483279705048,
+      "choices": {
+        "M2_frozen": 95,
+        "M2_4buckets": 95,
+        "M3_3reg_pl": 95,
+        "M4_3reg_spline": 95,
+        "M5_3reg_iso": 95,
+        "M7_sqrtp0x_M2_4buckets": 119,
+        "M7_sqrtp0x_M4_3reg_spline": 119,
+        "M7_sqrtp0x_M5_3reg_iso": 119
+      },
+      "ref_wp": {
+        "95": 0.011831039223190398,
+        "119": 0.01099769189078037
+      }
+    },
+    {
+      "game_id": 500007,
+      "ply": 17,
+      "bag": 10,
+      "stratum": 1,
+      "root_wp": 0.7608250975608826,
+      "choices": {
+        "M2_frozen": 471,
+        "M2_4buckets": 471,
+        "M3_3reg_pl": 471,
+        "M4_3reg_spline": 471,
+        "M5_3reg_iso": 403,
+        "M7_sqrtp0x_M2_4buckets": 403,
+        "M7_sqrtp0x_M4_3reg_spline": 403,
+        "M7_sqrtp0x_M5_3reg_iso": 403
+      },
+      "ref_wp": {
+        "403": 0.7480261619202793,
+        "471": 0.724609375
+      }
+    },
+    {
+      "game_id": 500127,
+      "ply": 17,
+      "bag": 33,
+      "stratum": 2,
+      "root_wp": 0.040749870240688324,
+      "choices": {
+        "M2_frozen": 191,
+        "M2_4buckets": 191,
+        "M3_3reg_pl": 191,
+        "M4_3reg_spline": 191,
+        "M5_3reg_iso": 191,
+        "M7_sqrtp0x_M2_4buckets": 191,
+        "M7_sqrtp0x_M4_3reg_spline": 99,
+        "M7_sqrtp0x_M5_3reg_iso": 99
+      },
+      "ref_wp": {
+        "99": 0.04951459745525155,
+        "191": 0.04163831716883393
+      }
+    },
+    {
+      "game_id": 500127,
+      "ply": 22,
+      "bag": 16,
+      "stratum": 2,
+      "root_wp": 0.9829100966453552,
+      "choices": {
+        "M2_frozen": 323,
+        "M2_4buckets": 323,
+        "M3_3reg_pl": 323,
+        "M4_3reg_spline": 323,
+        "M5_3reg_iso": 323,
+        "M7_sqrtp0x_M2_4buckets": 259,
+        "M7_sqrtp0x_M4_3reg_spline": 259,
+        "M7_sqrtp0x_M5_3reg_iso": 323
+      },
+      "ref_wp": {
+        "259": 0.9913660993307388,
+        "323": 0.9886534041330035
+      }
+    },
+    {
+      "game_id": 500167,
+      "ply": 19,
+      "bag": 6,
+      "stratum": 0,
+      "root_wp": 0.7530273795127869,
+      "choices": {
+        "M2_frozen": 1119,
+        "M2_4buckets": 1635,
+        "M3_3reg_pl": 1119,
+        "M4_3reg_spline": 1119,
+        "M5_3reg_iso": 1119,
+        "M7_sqrtp0x_M2_4buckets": 1635,
+        "M7_sqrtp0x_M4_3reg_spline": 1635,
+        "M7_sqrtp0x_M5_3reg_iso": 1635
+      },
+      "ref_wp": {
+        "1119": 0.64453125,
+        "1635": 0.5859375
+      }
+    },
+    {
+      "game_id": 500167,
+      "ply": 20,
+      "bag": 5,
+      "stratum": 0,
+      "root_wp": 0.5341427326202393,
+      "choices": {
+        "M2_frozen": 103,
+        "M2_4buckets": 103,
+        "M3_3reg_pl": 103,
+        "M4_3reg_spline": 103,
+        "M5_3reg_iso": 103,
+        "M7_sqrtp0x_M2_4buckets": 91,
+        "M7_sqrtp0x_M4_3reg_spline": 91,
+        "M7_sqrtp0x_M5_3reg_iso": 91
+      },
+      "ref_wp": {
+        "91": 0.408203125,
+        "103": 0.47265625
+      }
+    },
+    {
+      "game_id": 500008,
+      "ply": 5,
+      "bag": 62,
+      "stratum": 3,
+      "root_wp": 0.5123039484024048,
+      "choices": {
+        "M2_frozen": 255,
+        "M2_4buckets": 255,
+        "M3_3reg_pl": 255,
+        "M4_3reg_spline": 255,
+        "M5_3reg_iso": 255,
+        "M7_sqrtp0x_M2_4buckets": 255,
+        "M7_sqrtp0x_M4_3reg_spline": 293,
+        "M7_sqrtp0x_M5_3reg_iso": 255
+      },
+      "ref_wp": {
+        "255": 0.5181784733103001,
+        "293": 0.5346735270755403
+      }
+    },
+    {
+      "game_id": 500008,
+      "ply": 18,
+      "bag": 6,
+      "stratum": 0,
+      "root_wp": 0.9540818333625793,
+      "choices": {
+        "M2_frozen": 303,
+        "M2_4buckets": 303,
+        "M3_3reg_pl": 303,
+        "M4_3reg_spline": 303,
+        "M5_3reg_iso": 303,
+        "M7_sqrtp0x_M2_4buckets": 255,
+        "M7_sqrtp0x_M4_3reg_spline": 255,
+        "M7_sqrtp0x_M5_3reg_iso": 255
+      },
+      "ref_wp": {
+        "255": 0.93359375,
+        "303": 0.921875
+      }
+    },
+    {
+      "game_id": 500048,
+      "ply": 11,
+      "bag": 38,
+      "stratum": 3,
+      "root_wp": 0.1789405345916748,
+      "choices": {
+        "M2_frozen": 4159,
+        "M2_4buckets": 4159,
+        "M3_3reg_pl": 4255,
+        "M4_3reg_spline": 4255,
+        "M5_3reg_iso": 4255,
+        "M7_sqrtp0x_M2_4buckets": 4159,
+        "M7_sqrtp0x_M4_3reg_spline": 4255,
+        "M7_sqrtp0x_M5_3reg_iso": 4255
+      },
+      "ref_wp": {
+        "4159": 0.1933858757840614,
+        "4255": 0.19320923200659257
+      }
+    },
+    {
+      "game_id": 500088,
+      "ply": 17,
+      "bag": 3,
+      "stratum": 0,
+      "root_wp": 0.16267211735248566,
+      "choices": {
+        "M2_frozen": 4224,
+        "M2_4buckets": 4095,
+        "M3_3reg_pl": 4095,
+        "M4_3reg_spline": 4095,
+        "M5_3reg_iso": 4095,
+        "M7_sqrtp0x_M2_4buckets": 4095,
+        "M7_sqrtp0x_M4_3reg_spline": 4095,
+        "M7_sqrtp0x_M5_3reg_iso": 4095
+      },
+      "ref_wp": {
+        "4095": 0.16796875,
+        "4224": 0.18750754417851567
+      }
+    },
+    {
+      "game_id": 500009,
+      "ply": 6,
+      "bag": 67,
+      "stratum": 3,
+      "root_wp": 0.36990052461624146,
+      "choices": {
+        "M2_frozen": 165,
+        "M2_4buckets": 165,
+        "M3_3reg_pl": 165,
+        "M4_3reg_spline": 165,
+        "M5_3reg_iso": 153,
+        "M7_sqrtp0x_M2_4buckets": 165,
+        "M7_sqrtp0x_M4_3reg_spline": 165,
+        "M7_sqrtp0x_M5_3reg_iso": 165
+      },
+      "ref_wp": {
+        "153": 0.3626279253735163,
+        "165": 0.3633992360261118
+      }
+    },
+    {
+      "game_id": 500009,
+      "ply": 11,
+      "bag": 47,
+      "stratum": 3,
+      "root_wp": 0.6117479801177979,
+      "choices": {
+        "M2_frozen": 141,
+        "M2_4buckets": 141,
+        "M3_3reg_pl": 141,
+        "M4_3reg_spline": 87,
+        "M5_3reg_iso": 87,
+        "M7_sqrtp0x_M2_4buckets": 87,
+        "M7_sqrtp0x_M4_3reg_spline": 87,
+        "M7_sqrtp0x_M5_3reg_iso": 87
+      },
+      "ref_wp": {
+        "87": 0.6039229604688785,
+        "141": 0.5983565316834074
+      }
+    },
+    {
+      "game_id": 500009,
+      "ply": 21,
+      "bag": 10,
+      "stratum": 1,
+      "root_wp": 0.7479429841041565,
+      "choices": {
+        "M2_frozen": 662,
+        "M2_4buckets": 662,
+        "M3_3reg_pl": 662,
+        "M4_3reg_spline": 662,
+        "M5_3reg_iso": 662,
+        "M7_sqrtp0x_M2_4buckets": 552,
+        "M7_sqrtp0x_M4_3reg_spline": 552,
+        "M7_sqrtp0x_M5_3reg_iso": 552
+      },
+      "ref_wp": {
+        "552": 0.609375,
+        "662": 0.6913884177338332
+      }
+    },
+    {
+      "game_id": 500089,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5048621296882629,
+      "choices": {
+        "M2_frozen": 129,
+        "M2_4buckets": 129,
+        "M3_3reg_pl": 129,
+        "M4_3reg_spline": 129,
+        "M5_3reg_iso": 129,
+        "M7_sqrtp0x_M2_4buckets": 129,
+        "M7_sqrtp0x_M4_3reg_spline": 127,
+        "M7_sqrtp0x_M5_3reg_iso": 129
+      },
+      "ref_wp": {
+        "127": 0.5222392938441089,
+        "129": 0.5120387499300705
+      }
+    },
+    {
+      "game_id": 500089,
+      "ply": 17,
+      "bag": 12,
+      "stratum": 1,
+      "root_wp": 0.05286483094096184,
+      "choices": {
+        "M2_frozen": 197,
+        "M2_4buckets": 197,
+        "M3_3reg_pl": 197,
+        "M4_3reg_spline": 197,
+        "M5_3reg_iso": 195,
+        "M7_sqrtp0x_M2_4buckets": 191,
+        "M7_sqrtp0x_M4_3reg_spline": 191,
+        "M7_sqrtp0x_M5_3reg_iso": 191
+      },
+      "ref_wp": {
+        "191": 0.02734375,
+        "195": 0.0390625,
+        "197": 0.01953125
+      }
+    },
+    {
+      "game_id": 500129,
+      "ply": 2,
+      "bag": 75,
+      "stratum": 3,
+      "root_wp": 0.6344665884971619,
+      "choices": {
+        "M2_frozen": 523,
+        "M2_4buckets": 523,
+        "M3_3reg_pl": 539,
+        "M4_3reg_spline": 523,
+        "M5_3reg_iso": 539,
+        "M7_sqrtp0x_M2_4buckets": 523,
+        "M7_sqrtp0x_M4_3reg_spline": 523,
+        "M7_sqrtp0x_M5_3reg_iso": 539
+      },
+      "ref_wp": {
+        "523": 0.6137585645962531,
+        "539": 0.6393896094339198
+      }
+    },
+    {
+      "game_id": 500090,
+      "ply": 6,
+      "bag": 60,
+      "stratum": 3,
+      "root_wp": 0.4355906844139099,
+      "choices": {
+        "M2_frozen": 395,
+        "M2_4buckets": 395,
+        "M3_3reg_pl": 395,
+        "M4_3reg_spline": 395,
+        "M5_3reg_iso": 383,
+        "M7_sqrtp0x_M2_4buckets": 395,
+        "M7_sqrtp0x_M4_3reg_spline": 395,
+        "M7_sqrtp0x_M5_3reg_iso": 395
+      },
+      "ref_wp": {
+        "383": 0.44682520603143416,
+        "395": 0.4463142678623342
+      }
+    },
+    {
+      "game_id": 500130,
+      "ply": 13,
+      "bag": 32,
+      "stratum": 2,
+      "root_wp": 0.24162843823432922,
+      "choices": {
+        "M2_frozen": 176,
+        "M2_4buckets": 176,
+        "M3_3reg_pl": 167,
+        "M4_3reg_spline": 167,
+        "M5_3reg_iso": 167,
+        "M7_sqrtp0x_M2_4buckets": 176,
+        "M7_sqrtp0x_M4_3reg_spline": 176,
+        "M7_sqrtp0x_M5_3reg_iso": 167
+      },
+      "ref_wp": {
+        "167": 0.16358789504082072,
+        "176": 0.19611411689984837
+      }
+    },
+    {
+      "game_id": 500051,
+      "ply": 8,
+      "bag": 45,
+      "stratum": 3,
+      "root_wp": 0.7173085808753967,
+      "choices": {
+        "M2_frozen": 3167,
+        "M2_4buckets": 4215,
+        "M3_3reg_pl": 4215,
+        "M4_3reg_spline": 4215,
+        "M5_3reg_iso": 4215,
+        "M7_sqrtp0x_M2_4buckets": 4215,
+        "M7_sqrtp0x_M4_3reg_spline": 4215,
+        "M7_sqrtp0x_M5_3reg_iso": 4215
+      },
+      "ref_wp": {
+        "3167": 0.7469779725371382,
+        "4215": 0.7228843724152654
+      }
+    },
+    {
+      "game_id": 500171,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5186362266540527,
+      "choices": {
+        "M2_frozen": 190,
+        "M2_4buckets": 189,
+        "M3_3reg_pl": 190,
+        "M4_3reg_spline": 189,
+        "M5_3reg_iso": 190,
+        "M7_sqrtp0x_M2_4buckets": 189,
+        "M7_sqrtp0x_M4_3reg_spline": 189,
+        "M7_sqrtp0x_M5_3reg_iso": 190
+      },
+      "ref_wp": {
+        "189": 0.5281534303485387,
+        "190": 0.5207383425463377
+      }
+    },
+    {
+      "game_id": 500052,
+      "ply": 6,
+      "bag": 56,
+      "stratum": 3,
+      "root_wp": 0.9524785280227661,
+      "choices": {
+        "M2_frozen": 457,
+        "M2_4buckets": 457,
+        "M3_3reg_pl": 457,
+        "M4_3reg_spline": 457,
+        "M5_3reg_iso": 457,
+        "M7_sqrtp0x_M2_4buckets": 423,
+        "M7_sqrtp0x_M4_3reg_spline": 457,
+        "M7_sqrtp0x_M5_3reg_iso": 423
+      },
+      "ref_wp": {
+        "423": 0.9566826922485459,
+        "457": 0.9624863343073322
+      }
+    },
+    {
+      "game_id": 500132,
+      "ply": 14,
+      "bag": 28,
+      "stratum": 2,
+      "root_wp": 0.7833943963050842,
+      "choices": {
+        "M2_frozen": 465,
+        "M2_4buckets": 465,
+        "M3_3reg_pl": 707,
+        "M4_3reg_spline": 707,
+        "M5_3reg_iso": 707,
+        "M7_sqrtp0x_M2_4buckets": 465,
+        "M7_sqrtp0x_M4_3reg_spline": 465,
+        "M7_sqrtp0x_M5_3reg_iso": 707
+      },
+      "ref_wp": {
+        "465": 0.789598888497089,
+        "707": 0.7801334206377248
+      }
+    },
+    {
+      "game_id": 500172,
+      "ply": 5,
+      "bag": 65,
+      "stratum": 3,
+      "root_wp": 0.46700385212898254,
+      "choices": {
+        "M2_frozen": 95,
+        "M2_4buckets": 95,
+        "M3_3reg_pl": 95,
+        "M4_3reg_spline": 95,
+        "M5_3reg_iso": 148,
+        "M7_sqrtp0x_M2_4buckets": 95,
+        "M7_sqrtp0x_M4_3reg_spline": 95,
+        "M7_sqrtp0x_M5_3reg_iso": 95
+      },
+      "ref_wp": {
+        "95": 0.47170826531396415,
+        "148": 0.4706205917607349
+      }
+    },
+    {
+      "game_id": 500172,
+      "ply": 19,
+      "bag": 13,
+      "stratum": 1,
+      "root_wp": 0.32938963174819946,
+      "choices": {
+        "M2_frozen": 143,
+        "M2_4buckets": 143,
+        "M3_3reg_pl": 213,
+        "M4_3reg_spline": 213,
+        "M5_3reg_iso": 213,
+        "M7_sqrtp0x_M2_4buckets": 143,
+        "M7_sqrtp0x_M4_3reg_spline": 143,
+        "M7_sqrtp0x_M5_3reg_iso": 143
+      },
+      "ref_wp": {
+        "143": 0.125,
+        "213": 0.125
+      }
+    },
+    {
+      "game_id": 500053,
+      "ply": 17,
+      "bag": 19,
+      "stratum": 2,
+      "root_wp": 0.7537840604782104,
+      "choices": {
+        "M2_frozen": 167,
+        "M2_4buckets": 167,
+        "M3_3reg_pl": 167,
+        "M4_3reg_spline": 167,
+        "M5_3reg_iso": 167,
+        "M7_sqrtp0x_M2_4buckets": 167,
+        "M7_sqrtp0x_M4_3reg_spline": 81,
+        "M7_sqrtp0x_M5_3reg_iso": 81
+      },
+      "ref_wp": {
+        "81": 0.77662226439751,
+        "167": 0.7766147886781629
+      }
+    },
+    {
+      "game_id": 500093,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5346338748931885,
+      "choices": {
+        "M2_frozen": 215,
+        "M2_4buckets": 156,
+        "M3_3reg_pl": 215,
+        "M4_3reg_spline": 156,
+        "M5_3reg_iso": 215,
+        "M7_sqrtp0x_M2_4buckets": 156,
+        "M7_sqrtp0x_M4_3reg_spline": 156,
+        "M7_sqrtp0x_M5_3reg_iso": 215
+      },
+      "ref_wp": {
+        "156": 0.529155341611613,
+        "215": 0.5331902367113344
+      }
+    },
+    {
+      "game_id": 500093,
+      "ply": 11,
+      "bag": 35,
+      "stratum": 3,
+      "root_wp": 0.394186794757843,
+      "choices": {
+        "M2_frozen": 127,
+        "M2_4buckets": 127,
+        "M3_3reg_pl": 127,
+        "M4_3reg_spline": 159,
+        "M5_3reg_iso": 159,
+        "M7_sqrtp0x_M2_4buckets": 127,
+        "M7_sqrtp0x_M4_3reg_spline": 159,
+        "M7_sqrtp0x_M5_3reg_iso": 159
+      },
+      "ref_wp": {
+        "127": 0.40880551215849437,
+        "159": 0.4165780184525545
+      }
+    },
+    {
+      "game_id": 500093,
+      "ply": 17,
+      "bag": 14,
+      "stratum": 1,
+      "root_wp": 0.27606385946273804,
+      "choices": {
+        "M2_frozen": 205,
+        "M2_4buckets": 205,
+        "M3_3reg_pl": 205,
+        "M4_3reg_spline": 205,
+        "M5_3reg_iso": 205,
+        "M7_sqrtp0x_M2_4buckets": 119,
+        "M7_sqrtp0x_M4_3reg_spline": 119,
+        "M7_sqrtp0x_M5_3reg_iso": 205
+      },
+      "ref_wp": {
+        "119": 0.27734375,
+        "205": 0.23242187802679837
+      }
+    },
+    {
+      "game_id": 500093,
+      "ply": 18,
+      "bag": 11,
+      "stratum": 1,
+      "root_wp": 0.926548182964325,
+      "choices": {
+        "M2_frozen": 4799,
+        "M2_4buckets": 4799,
+        "M3_3reg_pl": 4799,
+        "M4_3reg_spline": 4799,
+        "M5_3reg_iso": 4799,
+        "M7_sqrtp0x_M2_4buckets": 4191,
+        "M7_sqrtp0x_M4_3reg_spline": 4191,
+        "M7_sqrtp0x_M5_3reg_iso": 4799
+      },
+      "ref_wp": {
+        "4191": 0.9531249995343387,
+        "4799": 0.9453124997671694
+      }
+    },
+    {
+      "game_id": 500133,
+      "ply": 4,
+      "bag": 66,
+      "stratum": 3,
+      "root_wp": 0.6655873656272888,
+      "choices": {
+        "M2_frozen": 8447,
+        "M2_4buckets": 8447,
+        "M3_3reg_pl": 8447,
+        "M4_3reg_spline": 8447,
+        "M5_3reg_iso": 8447,
+        "M7_sqrtp0x_M2_4buckets": 8447,
+        "M7_sqrtp0x_M4_3reg_spline": 8511,
+        "M7_sqrtp0x_M5_3reg_iso": 8447
+      },
+      "ref_wp": {
+        "8447": 0.6747715368691729,
+        "8511": 0.6734084453442222
+      }
+    },
+    {
+      "game_id": 500173,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5481588840484619,
+      "choices": {
+        "M2_frozen": 294,
+        "M2_4buckets": 294,
+        "M3_3reg_pl": 193,
+        "M4_3reg_spline": 294,
+        "M5_3reg_iso": 193,
+        "M7_sqrtp0x_M2_4buckets": 294,
+        "M7_sqrtp0x_M4_3reg_spline": 294,
+        "M7_sqrtp0x_M5_3reg_iso": 193
+      },
+      "ref_wp": {
+        "193": 0.5645060314526518,
+        "294": 0.5487362557050801
+      }
+    },
+    {
+      "game_id": 500014,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5401137471199036,
+      "choices": {
+        "M2_frozen": 125,
+        "M2_4buckets": 125,
+        "M3_3reg_pl": 125,
+        "M4_3reg_spline": 125,
+        "M5_3reg_iso": 87,
+        "M7_sqrtp0x_M2_4buckets": 125,
+        "M7_sqrtp0x_M4_3reg_spline": 125,
+        "M7_sqrtp0x_M5_3reg_iso": 125
+      },
+      "ref_wp": {
+        "87": 0.5349306091472386,
+        "125": 0.5370702168725074
+      }
+    },
+    {
+      "game_id": 500014,
+      "ply": 3,
+      "bag": 75,
+      "stratum": 3,
+      "root_wp": 0.4352303147315979,
+      "choices": {
+        "M2_frozen": 112,
+        "M2_4buckets": 124,
+        "M3_3reg_pl": 112,
+        "M4_3reg_spline": 124,
+        "M5_3reg_iso": 112,
+        "M7_sqrtp0x_M2_4buckets": 124,
+        "M7_sqrtp0x_M4_3reg_spline": 124,
+        "M7_sqrtp0x_M5_3reg_iso": 112
+      },
+      "ref_wp": {
+        "112": 0.4484089847035193,
+        "124": 0.4575607216260664
+      }
+    },
+    {
+      "game_id": 500014,
+      "ply": 8,
+      "bag": 52,
+      "stratum": 3,
+      "root_wp": 0.40467074513435364,
+      "choices": {
+        "M2_frozen": 771,
+        "M2_4buckets": 775,
+        "M3_3reg_pl": 771,
+        "M4_3reg_spline": 775,
+        "M5_3reg_iso": 771,
+        "M7_sqrtp0x_M2_4buckets": 775,
+        "M7_sqrtp0x_M4_3reg_spline": 775,
+        "M7_sqrtp0x_M5_3reg_iso": 775
+      },
+      "ref_wp": {
+        "771": 0.4126469404558293,
+        "775": 0.40123564217032026
+      }
+    },
+    {
+      "game_id": 500014,
+      "ply": 10,
+      "bag": 45,
+      "stratum": 3,
+      "root_wp": 0.5535418391227722,
+      "choices": {
+        "M2_frozen": 515,
+        "M2_4buckets": 515,
+        "M3_3reg_pl": 515,
+        "M4_3reg_spline": 511,
+        "M5_3reg_iso": 511,
+        "M7_sqrtp0x_M2_4buckets": 511,
+        "M7_sqrtp0x_M4_3reg_spline": 511,
+        "M7_sqrtp0x_M5_3reg_iso": 511
+      },
+      "ref_wp": {
+        "511": 0.5359475223647792,
+        "515": 0.5613673524980527
+      }
+    },
+    {
+      "game_id": 500054,
+      "ply": 4,
+      "bag": 68,
+      "stratum": 3,
+      "root_wp": 0.6790922284126282,
+      "choices": {
+        "M2_frozen": 3311,
+        "M2_4buckets": 3311,
+        "M3_3reg_pl": 3311,
+        "M4_3reg_spline": 3311,
+        "M5_3reg_iso": 3311,
+        "M7_sqrtp0x_M2_4buckets": 2623,
+        "M7_sqrtp0x_M4_3reg_spline": 2623,
+        "M7_sqrtp0x_M5_3reg_iso": 3311
+      },
+      "ref_wp": {
+        "2623": 0.7101540398260795,
+        "3311": 0.6886838335420293
+      }
+    },
+    {
+      "game_id": 500094,
+      "ply": 2,
+      "bag": 77,
+      "stratum": 3,
+      "root_wp": 0.5502406358718872,
+      "choices": {
+        "M2_frozen": 153,
+        "M2_4buckets": 153,
+        "M3_3reg_pl": 142,
+        "M4_3reg_spline": 153,
+        "M5_3reg_iso": 142,
+        "M7_sqrtp0x_M2_4buckets": 153,
+        "M7_sqrtp0x_M4_3reg_spline": 153,
+        "M7_sqrtp0x_M5_3reg_iso": 153
+      },
+      "ref_wp": {
+        "142": 0.535006348848583,
+        "153": 0.5316242700546354
+      }
+    },
+    {
+      "game_id": 500015,
+      "ply": 11,
+      "bag": 37,
+      "stratum": 3,
+      "root_wp": 0.2809383273124695,
+      "choices": {
+        "M2_frozen": 545,
+        "M2_4buckets": 545,
+        "M3_3reg_pl": 645,
+        "M4_3reg_spline": 645,
+        "M5_3reg_iso": 645,
+        "M7_sqrtp0x_M2_4buckets": 545,
+        "M7_sqrtp0x_M4_3reg_spline": 645,
+        "M7_sqrtp0x_M5_3reg_iso": 645
+      },
+      "ref_wp": {
+        "545": 0.28327479470874195,
+        "645": 0.2682342543325511
+      }
+    },
+    {
+      "game_id": 500055,
+      "ply": 10,
+      "bag": 43,
+      "stratum": 3,
+      "root_wp": 0.07083804160356522,
+      "choices": {
+        "M2_frozen": 602,
+        "M2_4buckets": 602,
+        "M3_3reg_pl": 602,
+        "M4_3reg_spline": 602,
+        "M5_3reg_iso": 602,
+        "M7_sqrtp0x_M2_4buckets": 589,
+        "M7_sqrtp0x_M4_3reg_spline": 602,
+        "M7_sqrtp0x_M5_3reg_iso": 602
+      },
+      "ref_wp": {
+        "589": 0.08674237118708339,
+        "602": 0.10588384577446774
+      }
+    },
+    {
+      "game_id": 500135,
+      "ply": 5,
+      "bag": 62,
+      "stratum": 3,
+      "root_wp": 0.8782631754875183,
+      "choices": {
+        "M2_frozen": 423,
+        "M2_4buckets": 423,
+        "M3_3reg_pl": 423,
+        "M4_3reg_spline": 423,
+        "M5_3reg_iso": 423,
+        "M7_sqrtp0x_M2_4buckets": 423,
+        "M7_sqrtp0x_M4_3reg_spline": 423,
+        "M7_sqrtp0x_M5_3reg_iso": 799
+      },
+      "ref_wp": {
+        "423": 0.868303900246179,
+        "799": 0.8655965483543042
+      }
+    },
+    {
+      "game_id": 500135,
+      "ply": 15,
+      "bag": 16,
+      "stratum": 2,
+      "root_wp": 0.7548732161521912,
+      "choices": {
+        "M2_frozen": 381,
+        "M2_4buckets": 511,
+        "M3_3reg_pl": 381,
+        "M4_3reg_spline": 381,
+        "M5_3reg_iso": 381,
+        "M7_sqrtp0x_M2_4buckets": 381,
+        "M7_sqrtp0x_M4_3reg_spline": 381,
+        "M7_sqrtp0x_M5_3reg_iso": 381
+      },
+      "ref_wp": {
+        "381": 0.7065684658121592,
+        "511": 0.7742504994489754
+      }
+    },
+    {
+      "game_id": 500056,
+      "ply": 19,
+      "bag": 19,
+      "stratum": 2,
+      "root_wp": 0.7264566421508789,
+      "choices": {
+        "M2_frozen": 548,
+        "M2_4buckets": 1211,
+        "M3_3reg_pl": 548,
+        "M4_3reg_spline": 548,
+        "M5_3reg_iso": 548,
+        "M7_sqrtp0x_M2_4buckets": 548,
+        "M7_sqrtp0x_M4_3reg_spline": 548,
+        "M7_sqrtp0x_M5_3reg_iso": 548
+      },
+      "ref_wp": {
+        "548": 0.7451037018970852,
+        "1211": 0.7446610991764083
+      }
+    },
+    {
+      "game_id": 500096,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5061594247817993,
+      "choices": {
+        "M2_frozen": 109,
+        "M2_4buckets": 109,
+        "M3_3reg_pl": 109,
+        "M4_3reg_spline": 109,
+        "M5_3reg_iso": 109,
+        "M7_sqrtp0x_M2_4buckets": 109,
+        "M7_sqrtp0x_M4_3reg_spline": 97,
+        "M7_sqrtp0x_M5_3reg_iso": 109
+      },
+      "ref_wp": {
+        "97": 0.4964862680060378,
+        "109": 0.5026737436542135
+      }
+    },
+    {
+      "game_id": 500136,
+      "ply": 18,
+      "bag": 9,
+      "stratum": 1,
+      "root_wp": 0.9592227339744568,
+      "choices": {
+        "M2_frozen": 211,
+        "M2_4buckets": 211,
+        "M3_3reg_pl": 211,
+        "M4_3reg_spline": 211,
+        "M5_3reg_iso": 211,
+        "M7_sqrtp0x_M2_4buckets": 307,
+        "M7_sqrtp0x_M4_3reg_spline": 211,
+        "M7_sqrtp0x_M5_3reg_iso": 211
+      },
+      "ref_wp": {
+        "211": 0.9609375,
+        "307": 0.953125
+      }
+    },
+    {
+      "game_id": 500097,
+      "ply": 16,
+      "bag": 19,
+      "stratum": 2,
+      "root_wp": 0.12658974528312683,
+      "choices": {
+        "M2_frozen": 451,
+        "M2_4buckets": 419,
+        "M3_3reg_pl": 451,
+        "M4_3reg_spline": 451,
+        "M5_3reg_iso": 451,
+        "M7_sqrtp0x_M2_4buckets": 419,
+        "M7_sqrtp0x_M4_3reg_spline": 419,
+        "M7_sqrtp0x_M5_3reg_iso": 451
+      },
+      "ref_wp": {
+        "419": 0.0768959826584113,
+        "451": 0.09207038918478849
+      }
+    },
+    {
+      "game_id": 500137,
+      "ply": 16,
+      "bag": 20,
+      "stratum": 2,
+      "root_wp": 0.013002789579331875,
+      "choices": {
+        "M2_frozen": 1039,
+        "M2_4buckets": 1039,
+        "M3_3reg_pl": 1039,
+        "M4_3reg_spline": 1039,
+        "M5_3reg_iso": 1039,
+        "M7_sqrtp0x_M2_4buckets": 1031,
+        "M7_sqrtp0x_M4_3reg_spline": 1031,
+        "M7_sqrtp0x_M5_3reg_iso": 1031
+      },
+      "ref_wp": {
+        "1031": 0.017650792377811364,
+        "1039": 0.015908790673794304
+      }
+    },
+    {
+      "game_id": 500177,
+      "ply": 11,
+      "bag": 41,
+      "stratum": 3,
+      "root_wp": 0.3606138825416565,
+      "choices": {
+        "M2_frozen": 555,
+        "M2_4buckets": 555,
+        "M3_3reg_pl": 555,
+        "M4_3reg_spline": 555,
+        "M5_3reg_iso": 555,
+        "M7_sqrtp0x_M2_4buckets": 555,
+        "M7_sqrtp0x_M4_3reg_spline": 615,
+        "M7_sqrtp0x_M5_3reg_iso": 615
+      },
+      "ref_wp": {
+        "555": 0.394141191723719,
+        "615": 0.3927162589865816
+      }
+    },
+    {
+      "game_id": 500058,
+      "ply": 4,
+      "bag": 70,
+      "stratum": 3,
+      "root_wp": 0.2667331397533417,
+      "choices": {
+        "M2_frozen": 427,
+        "M2_4buckets": 427,
+        "M3_3reg_pl": 427,
+        "M4_3reg_spline": 423,
+        "M5_3reg_iso": 427,
+        "M7_sqrtp0x_M2_4buckets": 423,
+        "M7_sqrtp0x_M4_3reg_spline": 423,
+        "M7_sqrtp0x_M5_3reg_iso": 427
+      },
+      "ref_wp": {
+        "423": 0.27188052737513146,
+        "427": 0.2819849711687681
+      }
+    },
+    {
+      "game_id": 500058,
+      "ply": 20,
+      "bag": 11,
+      "stratum": 1,
+      "root_wp": 0.9540107250213623,
+      "choices": {
+        "M2_frozen": 1052,
+        "M2_4buckets": 1052,
+        "M3_3reg_pl": 1052,
+        "M4_3reg_spline": 1052,
+        "M5_3reg_iso": 1052,
+        "M7_sqrtp0x_M2_4buckets": 563,
+        "M7_sqrtp0x_M4_3reg_spline": 563,
+        "M7_sqrtp0x_M5_3reg_iso": 563
+      },
+      "ref_wp": {
+        "563": 0.9843747080303729,
+        "1052": 0.9785155868157744
+      }
+    },
+    {
+      "game_id": 500098,
+      "ply": 2,
+      "bag": 75,
+      "stratum": 3,
+      "root_wp": 0.9548159837722778,
+      "choices": {
+        "M2_frozen": 6143,
+        "M2_4buckets": 6143,
+        "M3_3reg_pl": 6143,
+        "M4_3reg_spline": 6143,
+        "M5_3reg_iso": 6143,
+        "M7_sqrtp0x_M2_4buckets": 6143,
+        "M7_sqrtp0x_M4_3reg_spline": 6143,
+        "M7_sqrtp0x_M5_3reg_iso": 6207
+      },
+      "ref_wp": {
+        "6143": 0.9525176030791584,
+        "6207": 0.9541118970092484
+      }
+    },
+    {
+      "game_id": 500098,
+      "ply": 6,
+      "bag": 58,
+      "stratum": 3,
+      "root_wp": 0.9665841460227966,
+      "choices": {
+        "M2_frozen": 191,
+        "M2_4buckets": 191,
+        "M3_3reg_pl": 191,
+        "M4_3reg_spline": 191,
+        "M5_3reg_iso": 191,
+        "M7_sqrtp0x_M2_4buckets": 165,
+        "M7_sqrtp0x_M4_3reg_spline": 191,
+        "M7_sqrtp0x_M5_3reg_iso": 165
+      },
+      "ref_wp": {
+        "165": 0.9617910715072746,
+        "191": 0.9565090615755434
+      }
+    },
+    {
+      "game_id": 500098,
+      "ply": 7,
+      "bag": 54,
+      "stratum": 3,
+      "root_wp": 0.026356108486652374,
+      "choices": {
+        "M2_frozen": 599,
+        "M2_4buckets": 599,
+        "M3_3reg_pl": 599,
+        "M4_3reg_spline": 599,
+        "M5_3reg_iso": 599,
+        "M7_sqrtp0x_M2_4buckets": 594,
+        "M7_sqrtp0x_M4_3reg_spline": 599,
+        "M7_sqrtp0x_M5_3reg_iso": 594
+      },
+      "ref_wp": {
+        "594": 0.02056194684775825,
+        "599": 0.01803947200336431
+      }
+    },
+    {
+      "game_id": 500178,
+      "ply": 3,
+      "bag": 74,
+      "stratum": 3,
+      "root_wp": 0.2523631453514099,
+      "choices": {
+        "M2_frozen": 1,
+        "M2_4buckets": 1,
+        "M3_3reg_pl": 3,
+        "M4_3reg_spline": 1,
+        "M5_3reg_iso": 3,
+        "M7_sqrtp0x_M2_4buckets": 1,
+        "M7_sqrtp0x_M4_3reg_spline": 1,
+        "M7_sqrtp0x_M5_3reg_iso": 73
+      },
+      "ref_wp": {
+        "1": 0.25078106098544595,
+        "3": 0.2292832513103349,
+        "73": 0.23262292565448917
+      }
+    },
+    {
+      "game_id": 500179,
+      "ply": 1,
+      "bag": 83,
+      "stratum": 3,
+      "root_wp": 0.4779704511165619,
+      "choices": {
+        "M2_frozen": 168,
+        "M2_4buckets": 168,
+        "M3_3reg_pl": 168,
+        "M4_3reg_spline": 168,
+        "M5_3reg_iso": 168,
+        "M7_sqrtp0x_M2_4buckets": 168,
+        "M7_sqrtp0x_M4_3reg_spline": 269,
+        "M7_sqrtp0x_M5_3reg_iso": 168
+      },
+      "ref_wp": {
+        "168": 0.4307342989550307,
+        "269": 0.4238165486556227
+      }
+    },
+    {
+      "game_id": 500179,
+      "ply": 13,
+      "bag": 42,
+      "stratum": 3,
+      "root_wp": 0.36061933636665344,
+      "choices": {
+        "M2_frozen": 209,
+        "M2_4buckets": 209,
+        "M3_3reg_pl": 209,
+        "M4_3reg_spline": 209,
+        "M5_3reg_iso": 209,
+        "M7_sqrtp0x_M2_4buckets": 209,
+        "M7_sqrtp0x_M4_3reg_spline": 221,
+        "M7_sqrtp0x_M5_3reg_iso": 221
+      },
+      "ref_wp": {
+        "209": 0.3329375613672809,
+        "221": 0.32669853446782327
+      }
+    },
+    {
+      "game_id": 500020,
+      "ply": 3,
+      "bag": 71,
+      "stratum": 3,
+      "root_wp": 0.17083878815174103,
+      "choices": {
+        "M2_frozen": 692,
+        "M2_4buckets": 615,
+        "M3_3reg_pl": 692,
+        "M4_3reg_spline": 615,
+        "M5_3reg_iso": 692,
+        "M7_sqrtp0x_M2_4buckets": 692,
+        "M7_sqrtp0x_M4_3reg_spline": 615,
+        "M7_sqrtp0x_M5_3reg_iso": 692
+      },
+      "ref_wp": {
+        "615": 0.16736261573498723,
+        "692": 0.17100584161686072
+      }
+    },
+    {
+      "game_id": 500020,
+      "ply": 11,
+      "bag": 35,
+      "stratum": 3,
+      "root_wp": 0.12709197402000427,
+      "choices": {
+        "M2_frozen": 8319,
+        "M2_4buckets": 8319,
+        "M3_3reg_pl": 8319,
+        "M4_3reg_spline": 8383,
+        "M5_3reg_iso": 8319,
+        "M7_sqrtp0x_M2_4buckets": 8319,
+        "M7_sqrtp0x_M4_3reg_spline": 8319,
+        "M7_sqrtp0x_M5_3reg_iso": 8319
+      },
+      "ref_wp": {
+        "8319": 0.14313118071456188,
+        "8383": 0.13911230142444708
+      }
+    },
+    {
+      "game_id": 500100,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5788623094558716,
+      "choices": {
+        "M2_frozen": 53,
+        "M2_4buckets": 53,
+        "M3_3reg_pl": 53,
+        "M4_3reg_spline": 53,
+        "M5_3reg_iso": 59,
+        "M7_sqrtp0x_M2_4buckets": 53,
+        "M7_sqrtp0x_M4_3reg_spline": 53,
+        "M7_sqrtp0x_M5_3reg_iso": 59
+      },
+      "ref_wp": {
+        "53": 0.5719388411391719,
+        "59": 0.580559129427229
+      }
+    },
+    {
+      "game_id": 500100,
+      "ply": 8,
+      "bag": 61,
+      "stratum": 3,
+      "root_wp": 0.5974249839782715,
+      "choices": {
+        "M2_frozen": 71,
+        "M2_4buckets": 71,
+        "M3_3reg_pl": 71,
+        "M4_3reg_spline": 71,
+        "M5_3reg_iso": 71,
+        "M7_sqrtp0x_M2_4buckets": 72,
+        "M7_sqrtp0x_M4_3reg_spline": 72,
+        "M7_sqrtp0x_M5_3reg_iso": 71
+      },
+      "ref_wp": {
+        "71": 0.5986009082980672,
+        "72": 0.6012165221815167
+      }
+    },
+    {
+      "game_id": 500140,
+      "ply": 3,
+      "bag": 70,
+      "stratum": 3,
+      "root_wp": 0.6553235650062561,
+      "choices": {
+        "M2_frozen": 6439,
+        "M2_4buckets": 6439,
+        "M3_3reg_pl": 5772,
+        "M4_3reg_spline": 6439,
+        "M5_3reg_iso": 5772,
+        "M7_sqrtp0x_M2_4buckets": 6439,
+        "M7_sqrtp0x_M4_3reg_spline": 6439,
+        "M7_sqrtp0x_M5_3reg_iso": 5772
+      },
+      "ref_wp": {
+        "5772": 0.6766482400635709,
+        "6439": 0.6655936275421936
+      }
+    },
+    {
+      "game_id": 500140,
+      "ply": 13,
+      "bag": 37,
+      "stratum": 3,
+      "root_wp": 0.6536338329315186,
+      "choices": {
+        "M2_frozen": 487,
+        "M2_4buckets": 487,
+        "M3_3reg_pl": 487,
+        "M4_3reg_spline": 487,
+        "M5_3reg_iso": 487,
+        "M7_sqrtp0x_M2_4buckets": 487,
+        "M7_sqrtp0x_M4_3reg_spline": 263,
+        "M7_sqrtp0x_M5_3reg_iso": 487
+      },
+      "ref_wp": {
+        "263": 0.6035572519015417,
+        "487": 0.5951448780460531
+      }
+    },
+    {
+      "game_id": 500140,
+      "ply": 14,
+      "bag": 35,
+      "stratum": 3,
+      "root_wp": 0.3595387935638428,
+      "choices": {
+        "M2_frozen": 383,
+        "M2_4buckets": 383,
+        "M3_3reg_pl": 383,
+        "M4_3reg_spline": 383,
+        "M5_3reg_iso": 383,
+        "M7_sqrtp0x_M2_4buckets": 383,
+        "M7_sqrtp0x_M4_3reg_spline": 435,
+        "M7_sqrtp0x_M5_3reg_iso": 383
+      },
+      "ref_wp": {
+        "383": 0.3395011542032442,
+        "435": 0.3372733198425202
+      }
+    },
+    {
+      "game_id": 500180,
+      "ply": 19,
+      "bag": 17,
+      "stratum": 2,
+      "root_wp": 0.19455251097679138,
+      "choices": {
+        "M2_frozen": 177,
+        "M2_4buckets": 177,
+        "M3_3reg_pl": 98,
+        "M4_3reg_spline": 98,
+        "M5_3reg_iso": 98,
+        "M7_sqrtp0x_M2_4buckets": 177,
+        "M7_sqrtp0x_M4_3reg_spline": 98,
+        "M7_sqrtp0x_M5_3reg_iso": 98
+      },
+      "ref_wp": {
+        "98": 0.14802177278495965,
+        "177": 0.1671905550494116
+      }
+    },
+    {
+      "game_id": 500021,
+      "ply": 7,
+      "bag": 62,
+      "stratum": 3,
+      "root_wp": 0.7517783045768738,
+      "choices": {
+        "M2_frozen": 283,
+        "M2_4buckets": 283,
+        "M3_3reg_pl": 283,
+        "M4_3reg_spline": 283,
+        "M5_3reg_iso": 283,
+        "M7_sqrtp0x_M2_4buckets": 283,
+        "M7_sqrtp0x_M4_3reg_spline": 144,
+        "M7_sqrtp0x_M5_3reg_iso": 283
+      },
+      "ref_wp": {
+        "144": 0.7522135497733018,
+        "283": 0.7563830228666859
+      }
+    },
+    {
+      "game_id": 500021,
+      "ply": 9,
+      "bag": 58,
+      "stratum": 3,
+      "root_wp": 0.8054018616676331,
+      "choices": {
+        "M2_frozen": 409,
+        "M2_4buckets": 409,
+        "M3_3reg_pl": 409,
+        "M4_3reg_spline": 409,
+        "M5_3reg_iso": 409,
+        "M7_sqrtp0x_M2_4buckets": 409,
+        "M7_sqrtp0x_M4_3reg_spline": 617,
+        "M7_sqrtp0x_M5_3reg_iso": 409
+      },
+      "ref_wp": {
+        "409": 0.7814898403589616,
+        "617": 0.7960696797619846
+      }
+    },
+    {
+      "game_id": 500021,
+      "ply": 13,
+      "bag": 38,
+      "stratum": 3,
+      "root_wp": 0.19689297676086426,
+      "choices": {
+        "M2_frozen": 427,
+        "M2_4buckets": 387,
+        "M3_3reg_pl": 387,
+        "M4_3reg_spline": 387,
+        "M5_3reg_iso": 387,
+        "M7_sqrtp0x_M2_4buckets": 427,
+        "M7_sqrtp0x_M4_3reg_spline": 387,
+        "M7_sqrtp0x_M5_3reg_iso": 387
+      },
+      "ref_wp": {
+        "387": 0.19223952423489266,
+        "427": 0.19330019913778074
+      }
+    },
+    {
+      "game_id": 500021,
+      "ply": 15,
+      "bag": 31,
+      "stratum": 2,
+      "root_wp": 0.2273525595664978,
+      "choices": {
+        "M2_frozen": 423,
+        "M2_4buckets": 423,
+        "M3_3reg_pl": 651,
+        "M4_3reg_spline": 423,
+        "M5_3reg_iso": 651,
+        "M7_sqrtp0x_M2_4buckets": 423,
+        "M7_sqrtp0x_M4_3reg_spline": 423,
+        "M7_sqrtp0x_M5_3reg_iso": 423
+      },
+      "ref_wp": {
+        "423": 0.19940414449478183,
+        "651": 0.19922891257044384
+      }
+    },
+    {
+      "game_id": 500061,
+      "ply": 1,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5252630710601807,
+      "choices": {
+        "M2_frozen": 87,
+        "M2_4buckets": 87,
+        "M3_3reg_pl": 87,
+        "M4_3reg_spline": 87,
+        "M5_3reg_iso": 87,
+        "M7_sqrtp0x_M2_4buckets": 5,
+        "M7_sqrtp0x_M4_3reg_spline": 5,
+        "M7_sqrtp0x_M5_3reg_iso": 87
+      },
+      "ref_wp": {
+        "5": 0.4976186375577072,
+        "87": 0.4874378223738205
+      }
+    },
+    {
+      "game_id": 500101,
+      "ply": 9,
+      "bag": 46,
+      "stratum": 3,
+      "root_wp": 0.15524782240390778,
+      "choices": {
+        "M2_frozen": 159,
+        "M2_4buckets": 159,
+        "M3_3reg_pl": 159,
+        "M4_3reg_spline": 159,
+        "M5_3reg_iso": 159,
+        "M7_sqrtp0x_M2_4buckets": 163,
+        "M7_sqrtp0x_M4_3reg_spline": 159,
+        "M7_sqrtp0x_M5_3reg_iso": 159
+      },
+      "ref_wp": {
+        "159": 0.15900832373690577,
+        "163": 0.14704081681308878
+      }
+    },
+    {
+      "game_id": 500141,
+      "ply": 2,
+      "bag": 77,
+      "stratum": 3,
+      "root_wp": 0.5001621246337891,
+      "choices": {
+        "M2_frozen": 767,
+        "M2_4buckets": 767,
+        "M3_3reg_pl": 767,
+        "M4_3reg_spline": 767,
+        "M5_3reg_iso": 767,
+        "M7_sqrtp0x_M2_4buckets": 775,
+        "M7_sqrtp0x_M4_3reg_spline": 775,
+        "M7_sqrtp0x_M5_3reg_iso": 767
+      },
+      "ref_wp": {
+        "767": 0.49534922538464343,
+        "775": 0.5008714674875137
+      }
+    },
+    {
+      "game_id": 500102,
+      "ply": 17,
+      "bag": 19,
+      "stratum": 2,
+      "root_wp": 0.3764026165008545,
+      "choices": {
+        "M2_frozen": 44,
+        "M2_4buckets": 44,
+        "M3_3reg_pl": 487,
+        "M4_3reg_spline": 487,
+        "M5_3reg_iso": 487,
+        "M7_sqrtp0x_M2_4buckets": 487,
+        "M7_sqrtp0x_M4_3reg_spline": 487,
+        "M7_sqrtp0x_M5_3reg_iso": 487
+      },
+      "ref_wp": {
+        "44": 0.3659393302054721,
+        "487": 0.3916364347695811
+      }
+    },
+    {
+      "game_id": 500182,
+      "ply": 14,
+      "bag": 12,
+      "stratum": 1,
+      "root_wp": 0.017116863280534744,
+      "choices": {
+        "M2_frozen": 271,
+        "M2_4buckets": 271,
+        "M3_3reg_pl": 271,
+        "M4_3reg_spline": 271,
+        "M5_3reg_iso": 271,
+        "M7_sqrtp0x_M2_4buckets": 271,
+        "M7_sqrtp0x_M4_3reg_spline": 271,
+        "M7_sqrtp0x_M5_3reg_iso": 299
+      },
+      "ref_wp": {
+        "271": 0.0078125,
+        "299": 0.021484375
+      }
+    },
+    {
+      "game_id": 500023,
+      "ply": 9,
+      "bag": 47,
+      "stratum": 3,
+      "root_wp": 0.5609813332557678,
+      "choices": {
+        "M2_frozen": 431,
+        "M2_4buckets": 383,
+        "M3_3reg_pl": 383,
+        "M4_3reg_spline": 383,
+        "M5_3reg_iso": 383,
+        "M7_sqrtp0x_M2_4buckets": 383,
+        "M7_sqrtp0x_M4_3reg_spline": 383,
+        "M7_sqrtp0x_M5_3reg_iso": 383
+      },
+      "ref_wp": {
+        "383": 0.5706089753249728,
+        "431": 0.5936665150361335
+      }
+    },
+    {
+      "game_id": 500023,
+      "ply": 18,
+      "bag": 13,
+      "stratum": 1,
+      "root_wp": 0.7065088152885437,
+      "choices": {
+        "M2_frozen": 497,
+        "M2_4buckets": 497,
+        "M3_3reg_pl": 497,
+        "M4_3reg_spline": 497,
+        "M5_3reg_iso": 497,
+        "M7_sqrtp0x_M2_4buckets": 557,
+        "M7_sqrtp0x_M4_3reg_spline": 557,
+        "M7_sqrtp0x_M5_3reg_iso": 497
+      },
+      "ref_wp": {
+        "497": 0.7499999885912985,
+        "557": 0.6894507508259267
+      }
+    },
+    {
+      "game_id": 500183,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5539236664772034,
+      "choices": {
+        "M2_frozen": 252,
+        "M2_4buckets": 252,
+        "M3_3reg_pl": 251,
+        "M4_3reg_spline": 252,
+        "M5_3reg_iso": 251,
+        "M7_sqrtp0x_M2_4buckets": 252,
+        "M7_sqrtp0x_M4_3reg_spline": 252,
+        "M7_sqrtp0x_M5_3reg_iso": 251
+      },
+      "ref_wp": {
+        "251": 0.5628181654960827,
+        "252": 0.5507706698736001
+      }
+    },
+    {
+      "game_id": 500183,
+      "ply": 14,
+      "bag": 25,
+      "stratum": 2,
+      "root_wp": 0.7057814002037048,
+      "choices": {
+        "M2_frozen": 316,
+        "M2_4buckets": 316,
+        "M3_3reg_pl": 316,
+        "M4_3reg_spline": 316,
+        "M5_3reg_iso": 291,
+        "M7_sqrtp0x_M2_4buckets": 316,
+        "M7_sqrtp0x_M4_3reg_spline": 316,
+        "M7_sqrtp0x_M5_3reg_iso": 316
+      },
+      "ref_wp": {
+        "291": 0.7077411010578079,
+        "316": 0.6897746720766702
+      }
+    },
+    {
+      "game_id": 500024,
+      "ply": 2,
+      "bag": 77,
+      "stratum": 3,
+      "root_wp": 0.8174625039100647,
+      "choices": {
+        "M2_frozen": 395,
+        "M2_4buckets": 395,
+        "M3_3reg_pl": 395,
+        "M4_3reg_spline": 395,
+        "M5_3reg_iso": 395,
+        "M7_sqrtp0x_M2_4buckets": 395,
+        "M7_sqrtp0x_M4_3reg_spline": 395,
+        "M7_sqrtp0x_M5_3reg_iso": 407
+      },
+      "ref_wp": {
+        "395": 0.7875428707062611,
+        "407": 0.7841810928557749
+      }
+    },
+    {
+      "game_id": 500104,
+      "ply": 1,
+      "bag": 81,
+      "stratum": 3,
+      "root_wp": 0.4571545124053955,
+      "choices": {
+        "M2_frozen": 475,
+        "M2_4buckets": 475,
+        "M3_3reg_pl": 475,
+        "M4_3reg_spline": 475,
+        "M5_3reg_iso": 475,
+        "M7_sqrtp0x_M2_4buckets": 475,
+        "M7_sqrtp0x_M4_3reg_spline": 303,
+        "M7_sqrtp0x_M5_3reg_iso": 475
+      },
+      "ref_wp": {
+        "303": 0.461597985209778,
+        "475": 0.4574357596322898
+      }
+    },
+    {
+      "game_id": 500104,
+      "ply": 5,
+      "bag": 70,
+      "stratum": 3,
+      "root_wp": 0.5022680163383484,
+      "choices": {
+        "M2_frozen": 275,
+        "M2_4buckets": 365,
+        "M3_3reg_pl": 275,
+        "M4_3reg_spline": 365,
+        "M5_3reg_iso": 275,
+        "M7_sqrtp0x_M2_4buckets": 365,
+        "M7_sqrtp0x_M4_3reg_spline": 365,
+        "M7_sqrtp0x_M5_3reg_iso": 275
+      },
+      "ref_wp": {
+        "275": 0.5014399193771624,
+        "365": 0.5169082881509297
+      }
+    },
+    {
+      "game_id": 500184,
+      "ply": 4,
+      "bag": 65,
+      "stratum": 3,
+      "root_wp": 0.6395441293716431,
+      "choices": {
+        "M2_frozen": 390,
+        "M2_4buckets": 390,
+        "M3_3reg_pl": 390,
+        "M4_3reg_spline": 390,
+        "M5_3reg_iso": 390,
+        "M7_sqrtp0x_M2_4buckets": 390,
+        "M7_sqrtp0x_M4_3reg_spline": 559,
+        "M7_sqrtp0x_M5_3reg_iso": 390
+      },
+      "ref_wp": {
+        "390": 0.6284375785348857,
+        "559": 0.6239754430649782
+      }
+    },
+    {
+      "game_id": 500184,
+      "ply": 13,
+      "bag": 36,
+      "stratum": 3,
+      "root_wp": 0.8691601753234863,
+      "choices": {
+        "M2_frozen": 1488,
+        "M2_4buckets": 1488,
+        "M3_3reg_pl": 1773,
+        "M4_3reg_spline": 1773,
+        "M5_3reg_iso": 1773,
+        "M7_sqrtp0x_M2_4buckets": 1488,
+        "M7_sqrtp0x_M4_3reg_spline": 1773,
+        "M7_sqrtp0x_M5_3reg_iso": 1773
+      },
+      "ref_wp": {
+        "1488": 0.8623731871382185,
+        "1773": 0.8650372036133405
+      }
+    },
+    {
+      "game_id": 500065,
+      "ply": 10,
+      "bag": 46,
+      "stratum": 3,
+      "root_wp": 0.3490055203437805,
+      "choices": {
+        "M2_frozen": 317,
+        "M2_4buckets": 317,
+        "M3_3reg_pl": 363,
+        "M4_3reg_spline": 363,
+        "M5_3reg_iso": 363,
+        "M7_sqrtp0x_M2_4buckets": 363,
+        "M7_sqrtp0x_M4_3reg_spline": 363,
+        "M7_sqrtp0x_M5_3reg_iso": 363
+      },
+      "ref_wp": {
+        "317": 0.36036400300855576,
+        "363": 0.3579235217103829
+      }
+    },
+    {
+      "game_id": 500105,
+      "ply": 4,
+      "bag": 66,
+      "stratum": 3,
+      "root_wp": 0.39066311717033386,
+      "choices": {
+        "M2_frozen": 227,
+        "M2_4buckets": 227,
+        "M3_3reg_pl": 227,
+        "M4_3reg_spline": 227,
+        "M5_3reg_iso": 227,
+        "M7_sqrtp0x_M2_4buckets": 297,
+        "M7_sqrtp0x_M4_3reg_spline": 297,
+        "M7_sqrtp0x_M5_3reg_iso": 227
+      },
+      "ref_wp": {
+        "227": 0.39926736645350047,
+        "297": 0.4043485391030117
+      }
+    },
+    {
+      "game_id": 500105,
+      "ply": 16,
+      "bag": 14,
+      "stratum": 1,
+      "root_wp": 0.3581600487232208,
+      "choices": {
+        "M2_frozen": 2751,
+        "M2_4buckets": 2751,
+        "M3_3reg_pl": 2751,
+        "M4_3reg_spline": 2751,
+        "M5_3reg_iso": 2751,
+        "M7_sqrtp0x_M2_4buckets": 2335,
+        "M7_sqrtp0x_M4_3reg_spline": 2751,
+        "M7_sqrtp0x_M5_3reg_iso": 2751
+      },
+      "ref_wp": {
+        "2335": 0.3437500805594027,
+        "2751": 0.29687502630986273
+      }
+    },
+    {
+      "game_id": 500105,
+      "ply": 17,
+      "bag": 11,
+      "stratum": 1,
+      "root_wp": 0.8403382301330566,
+      "choices": {
+        "M2_frozen": 1479,
+        "M2_4buckets": 1479,
+        "M3_3reg_pl": 1479,
+        "M4_3reg_spline": 1479,
+        "M5_3reg_iso": 1479,
+        "M7_sqrtp0x_M2_4buckets": 1479,
+        "M7_sqrtp0x_M4_3reg_spline": 1583,
+        "M7_sqrtp0x_M5_3reg_iso": 1583
+      },
+      "ref_wp": {
+        "1479": 0.8124999997671694,
+        "1583": 0.7693486430216581
+      }
+    },
+    {
+      "game_id": 500185,
+      "ply": 4,
+      "bag": 66,
+      "stratum": 3,
+      "root_wp": 0.46055367588996887,
+      "choices": {
+        "M2_frozen": 527,
+        "M2_4buckets": 527,
+        "M3_3reg_pl": 527,
+        "M4_3reg_spline": 527,
+        "M5_3reg_iso": 523,
+        "M7_sqrtp0x_M2_4buckets": 527,
+        "M7_sqrtp0x_M4_3reg_spline": 527,
+        "M7_sqrtp0x_M5_3reg_iso": 527
+      },
+      "ref_wp": {
+        "523": 0.46715616864628373,
+        "527": 0.4770598660181804
+      }
+    },
+    {
+      "game_id": 500185,
+      "ply": 7,
+      "bag": 56,
+      "stratum": 3,
+      "root_wp": 0.5305783748626709,
+      "choices": {
+        "M2_frozen": 259,
+        "M2_4buckets": 259,
+        "M3_3reg_pl": 259,
+        "M4_3reg_spline": 259,
+        "M5_3reg_iso": 255,
+        "M7_sqrtp0x_M2_4buckets": 259,
+        "M7_sqrtp0x_M4_3reg_spline": 259,
+        "M7_sqrtp0x_M5_3reg_iso": 259
+      },
+      "ref_wp": {
+        "255": 0.5385015848360695,
+        "259": 0.531115687546162
+      }
+    },
+    {
+      "game_id": 500185,
+      "ply": 12,
+      "bag": 39,
+      "stratum": 3,
+      "root_wp": 0.37340885400772095,
+      "choices": {
+        "M2_frozen": 587,
+        "M2_4buckets": 587,
+        "M3_3reg_pl": 587,
+        "M4_3reg_spline": 587,
+        "M5_3reg_iso": 587,
+        "M7_sqrtp0x_M2_4buckets": 587,
+        "M7_sqrtp0x_M4_3reg_spline": 519,
+        "M7_sqrtp0x_M5_3reg_iso": 519
+      },
+      "ref_wp": {
+        "519": 0.34847641837802,
+        "587": 0.3636038698434305
+      }
+    },
+    {
+      "game_id": 500066,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5572922825813293,
+      "choices": {
+        "M2_frozen": 247,
+        "M2_4buckets": 247,
+        "M3_3reg_pl": 247,
+        "M4_3reg_spline": 247,
+        "M5_3reg_iso": 247,
+        "M7_sqrtp0x_M2_4buckets": 247,
+        "M7_sqrtp0x_M4_3reg_spline": 246,
+        "M7_sqrtp0x_M5_3reg_iso": 247
+      },
+      "ref_wp": {
+        "246": 0.5467775751487807,
+        "247": 0.5444658991841607
+      }
+    },
+    {
+      "game_id": 500027,
+      "ply": 14,
+      "bag": 27,
+      "stratum": 2,
+      "root_wp": 0.10449676960706711,
+      "choices": {
+        "M2_frozen": 521,
+        "M2_4buckets": 521,
+        "M3_3reg_pl": 521,
+        "M4_3reg_spline": 521,
+        "M5_3reg_iso": 521,
+        "M7_sqrtp0x_M2_4buckets": 521,
+        "M7_sqrtp0x_M4_3reg_spline": 521,
+        "M7_sqrtp0x_M5_3reg_iso": 635
+      },
+      "ref_wp": {
+        "521": 0.09233414686470054,
+        "635": 0.09115516298389403
+      }
+    },
+    {
+      "game_id": 500067,
+      "ply": 3,
+      "bag": 71,
+      "stratum": 3,
+      "root_wp": 0.6662415266036987,
+      "choices": {
+        "M2_frozen": 8767,
+        "M2_4buckets": 8767,
+        "M3_3reg_pl": 9407,
+        "M4_3reg_spline": 8767,
+        "M5_3reg_iso": 9407,
+        "M7_sqrtp0x_M2_4buckets": 8767,
+        "M7_sqrtp0x_M4_3reg_spline": 8767,
+        "M7_sqrtp0x_M5_3reg_iso": 9407
+      },
+      "ref_wp": {
+        "8767": 0.6946847925215707,
+        "9407": 0.6725751020282473
+      }
+    },
+    {
+      "game_id": 500147,
+      "ply": 19,
+      "bag": 12,
+      "stratum": 1,
+      "root_wp": 0.6777366399765015,
+      "choices": {
+        "M2_frozen": 255,
+        "M2_4buckets": 255,
+        "M3_3reg_pl": 255,
+        "M4_3reg_spline": 255,
+        "M5_3reg_iso": 255,
+        "M7_sqrtp0x_M2_4buckets": 3,
+        "M7_sqrtp0x_M4_3reg_spline": 3,
+        "M7_sqrtp0x_M5_3reg_iso": 3
+      },
+      "ref_wp": {
+        "3": 0.5787155779544264,
+        "255": 0.5855060762260109
+      }
+    },
+    {
+      "game_id": 500147,
+      "ply": 20,
+      "bag": 10,
+      "stratum": 1,
+      "root_wp": 0.1821916699409485,
+      "choices": {
+        "M2_frozen": 191,
+        "M2_4buckets": 191,
+        "M3_3reg_pl": 191,
+        "M4_3reg_spline": 191,
+        "M5_3reg_iso": 191,
+        "M7_sqrtp0x_M2_4buckets": 191,
+        "M7_sqrtp0x_M4_3reg_spline": 45,
+        "M7_sqrtp0x_M5_3reg_iso": 45
+      },
+      "ref_wp": {
+        "45": 0.1621101365890354,
+        "191": 0.16796875
+      }
+    },
+    {
+      "game_id": 500147,
+      "ply": 23,
+      "bag": 6,
+      "stratum": 0,
+      "root_wp": 0.6381284594535828,
+      "choices": {
+        "M2_frozen": 208,
+        "M2_4buckets": 208,
+        "M3_3reg_pl": 208,
+        "M4_3reg_spline": 208,
+        "M5_3reg_iso": 208,
+        "M7_sqrtp0x_M2_4buckets": 64,
+        "M7_sqrtp0x_M4_3reg_spline": 64,
+        "M7_sqrtp0x_M5_3reg_iso": 64
+      },
+      "ref_wp": {
+        "64": 0.521484375,
+        "208": 0.53515625
+      }
+    },
+    {
+      "game_id": 500187,
+      "ply": 6,
+      "bag": 55,
+      "stratum": 3,
+      "root_wp": 0.6339396834373474,
+      "choices": {
+        "M2_frozen": 553,
+        "M2_4buckets": 553,
+        "M3_3reg_pl": 553,
+        "M4_3reg_spline": 553,
+        "M5_3reg_iso": 553,
+        "M7_sqrtp0x_M2_4buckets": 553,
+        "M7_sqrtp0x_M4_3reg_spline": 435,
+        "M7_sqrtp0x_M5_3reg_iso": 553
+      },
+      "ref_wp": {
+        "435": 0.6267830397949865,
+        "553": 0.6293967509953973
+      }
+    },
+    {
+      "game_id": 500068,
+      "ply": 5,
+      "bag": 68,
+      "stratum": 3,
+      "root_wp": 0.3291223645210266,
+      "choices": {
+        "M2_frozen": 255,
+        "M2_4buckets": 255,
+        "M3_3reg_pl": 255,
+        "M4_3reg_spline": 255,
+        "M5_3reg_iso": 255,
+        "M7_sqrtp0x_M2_4buckets": 255,
+        "M7_sqrtp0x_M4_3reg_spline": 279,
+        "M7_sqrtp0x_M5_3reg_iso": 255
+      },
+      "ref_wp": {
+        "255": 0.3537207750282505,
+        "279": 0.32779956906625785
+      }
+    },
+    {
+      "game_id": 500148,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5858651995658875,
+      "choices": {
+        "M2_frozen": 506,
+        "M2_4buckets": 506,
+        "M3_3reg_pl": 506,
+        "M4_3reg_spline": 506,
+        "M5_3reg_iso": 472,
+        "M7_sqrtp0x_M2_4buckets": 506,
+        "M7_sqrtp0x_M4_3reg_spline": 506,
+        "M7_sqrtp0x_M5_3reg_iso": 472
+      },
+      "ref_wp": {
+        "472": 0.6018289254761839,
+        "506": 0.5961697865777751
+      }
+    },
+    {
+      "game_id": 500148,
+      "ply": 2,
+      "bag": 76,
+      "stratum": 3,
+      "root_wp": 0.29462510347366333,
+      "choices": {
+        "M2_frozen": 577,
+        "M2_4buckets": 577,
+        "M3_3reg_pl": 575,
+        "M4_3reg_spline": 577,
+        "M5_3reg_iso": 575,
+        "M7_sqrtp0x_M2_4buckets": 577,
+        "M7_sqrtp0x_M4_3reg_spline": 577,
+        "M7_sqrtp0x_M5_3reg_iso": 575
+      },
+      "ref_wp": {
+        "575": 0.32744227490820776,
+        "577": 0.32410074070810424
+      }
+    },
+    {
+      "game_id": 500148,
+      "ply": 12,
+      "bag": 44,
+      "stratum": 3,
+      "root_wp": 0.5030726194381714,
+      "choices": {
+        "M2_frozen": 237,
+        "M2_4buckets": 237,
+        "M3_3reg_pl": 237,
+        "M4_3reg_spline": 237,
+        "M5_3reg_iso": 237,
+        "M7_sqrtp0x_M2_4buckets": 237,
+        "M7_sqrtp0x_M4_3reg_spline": 217,
+        "M7_sqrtp0x_M5_3reg_iso": 217
+      },
+      "ref_wp": {
+        "217": 0.4835311823136408,
+        "237": 0.4682768281965082
+      }
+    },
+    {
+      "game_id": 500148,
+      "ply": 13,
+      "bag": 41,
+      "stratum": 3,
+      "root_wp": 0.5761858224868774,
+      "choices": {
+        "M2_frozen": 116,
+        "M2_4buckets": 116,
+        "M3_3reg_pl": 130,
+        "M4_3reg_spline": 130,
+        "M5_3reg_iso": 130,
+        "M7_sqrtp0x_M2_4buckets": 130,
+        "M7_sqrtp0x_M4_3reg_spline": 130,
+        "M7_sqrtp0x_M5_3reg_iso": 130
+      },
+      "ref_wp": {
+        "116": 0.5934660185654757,
+        "130": 0.5644700705724972
+      }
+    },
+    {
+      "game_id": 500069,
+      "ply": 16,
+      "bag": 14,
+      "stratum": 1,
+      "root_wp": 0.9852052330970764,
+      "choices": {
+        "M2_frozen": 333,
+        "M2_4buckets": 333,
+        "M3_3reg_pl": 333,
+        "M4_3reg_spline": 333,
+        "M5_3reg_iso": 333,
+        "M7_sqrtp0x_M2_4buckets": 365,
+        "M7_sqrtp0x_M4_3reg_spline": 365,
+        "M7_sqrtp0x_M5_3reg_iso": 365
+      },
+      "ref_wp": {
+        "333": 1.0,
+        "365": 0.9921875
+      }
+    },
+    {
+      "game_id": 500030,
+      "ply": 8,
+      "bag": 54,
+      "stratum": 3,
+      "root_wp": 0.8103906512260437,
+      "choices": {
+        "M2_frozen": 791,
+        "M2_4buckets": 791,
+        "M3_3reg_pl": 791,
+        "M4_3reg_spline": 791,
+        "M5_3reg_iso": 767,
+        "M7_sqrtp0x_M2_4buckets": 791,
+        "M7_sqrtp0x_M4_3reg_spline": 791,
+        "M7_sqrtp0x_M5_3reg_iso": 767
+      },
+      "ref_wp": {
+        "767": 0.8191495777153843,
+        "791": 0.8119311532416162
+      }
+    },
+    {
+      "game_id": 500030,
+      "ply": 12,
+      "bag": 35,
+      "stratum": 3,
+      "root_wp": 0.6716442704200745,
+      "choices": {
+        "M2_frozen": 253,
+        "M2_4buckets": 253,
+        "M3_3reg_pl": 253,
+        "M4_3reg_spline": 253,
+        "M5_3reg_iso": 253,
+        "M7_sqrtp0x_M2_4buckets": 253,
+        "M7_sqrtp0x_M4_3reg_spline": 255,
+        "M7_sqrtp0x_M5_3reg_iso": 255
+      },
+      "ref_wp": {
+        "253": 0.665733838196175,
+        "255": 0.6769022635758777
+      }
+    },
+    {
+      "game_id": 500030,
+      "ply": 14,
+      "bag": 27,
+      "stratum": 2,
+      "root_wp": 0.9385185837745667,
+      "choices": {
+        "M2_frozen": 4255,
+        "M2_4buckets": 4255,
+        "M3_3reg_pl": 4255,
+        "M4_3reg_spline": 4255,
+        "M5_3reg_iso": 4255,
+        "M7_sqrtp0x_M2_4buckets": 4255,
+        "M7_sqrtp0x_M4_3reg_spline": 4255,
+        "M7_sqrtp0x_M5_3reg_iso": 4223
+      },
+      "ref_wp": {
+        "4223": 0.9421311163519377,
+        "4255": 0.9486665020552941
+      }
+    },
+    {
+      "game_id": 500110,
+      "ply": 16,
+      "bag": 29,
+      "stratum": 2,
+      "root_wp": 0.7483200430870056,
+      "choices": {
+        "M2_frozen": 2,
+        "M2_4buckets": 2,
+        "M3_3reg_pl": 3,
+        "M4_3reg_spline": 2,
+        "M5_3reg_iso": 3,
+        "M7_sqrtp0x_M2_4buckets": 2,
+        "M7_sqrtp0x_M4_3reg_spline": 2,
+        "M7_sqrtp0x_M5_3reg_iso": 2
+      },
+      "ref_wp": {
+        "2": 0.7460575526012789,
+        "3": 0.7585158267055538
+      }
+    },
+    {
+      "game_id": 500031,
+      "ply": 2,
+      "bag": 78,
+      "stratum": 3,
+      "root_wp": 0.4611864686012268,
+      "choices": {
+        "M2_frozen": 130,
+        "M2_4buckets": 130,
+        "M3_3reg_pl": 126,
+        "M4_3reg_spline": 130,
+        "M5_3reg_iso": 126,
+        "M7_sqrtp0x_M2_4buckets": 130,
+        "M7_sqrtp0x_M4_3reg_spline": 130,
+        "M7_sqrtp0x_M5_3reg_iso": 130
+      },
+      "ref_wp": {
+        "126": 0.47475797821539345,
+        "130": 0.47283869779653287
+      }
+    },
+    {
+      "game_id": 500031,
+      "ply": 12,
+      "bag": 31,
+      "stratum": 2,
+      "root_wp": 0.9715443849563599,
+      "choices": {
+        "M2_frozen": 265,
+        "M2_4buckets": 265,
+        "M3_3reg_pl": 265,
+        "M4_3reg_spline": 265,
+        "M5_3reg_iso": 265,
+        "M7_sqrtp0x_M2_4buckets": 261,
+        "M7_sqrtp0x_M4_3reg_spline": 261,
+        "M7_sqrtp0x_M5_3reg_iso": 261
+      },
+      "ref_wp": {
+        "261": 0.9824957492644497,
+        "265": 0.9848973908745724
+      }
+    },
+    {
+      "game_id": 500111,
+      "ply": 10,
+      "bag": 47,
+      "stratum": 3,
+      "root_wp": 0.4938497245311737,
+      "choices": {
+        "M2_frozen": 149,
+        "M2_4buckets": 149,
+        "M3_3reg_pl": 149,
+        "M4_3reg_spline": 149,
+        "M5_3reg_iso": 149,
+        "M7_sqrtp0x_M2_4buckets": 147,
+        "M7_sqrtp0x_M4_3reg_spline": 147,
+        "M7_sqrtp0x_M5_3reg_iso": 147
+      },
+      "ref_wp": {
+        "147": 0.5256951919016188,
+        "149": 0.5318958181407254
+      }
+    },
+    {
+      "game_id": 500151,
+      "ply": 7,
+      "bag": 58,
+      "stratum": 3,
+      "root_wp": 0.13275352120399475,
+      "choices": {
+        "M2_frozen": 163,
+        "M2_4buckets": 163,
+        "M3_3reg_pl": 163,
+        "M4_3reg_spline": 163,
+        "M5_3reg_iso": 163,
+        "M7_sqrtp0x_M2_4buckets": 163,
+        "M7_sqrtp0x_M4_3reg_spline": 163,
+        "M7_sqrtp0x_M5_3reg_iso": 145
+      },
+      "ref_wp": {
+        "145": 0.13098243662420295,
+        "163": 0.1314275215462768
+      }
+    },
+    {
+      "game_id": 500151,
+      "ply": 9,
+      "bag": 51,
+      "stratum": 3,
+      "root_wp": 0.0937483161687851,
+      "choices": {
+        "M2_frozen": 143,
+        "M2_4buckets": 98,
+        "M3_3reg_pl": 98,
+        "M4_3reg_spline": 98,
+        "M5_3reg_iso": 98,
+        "M7_sqrtp0x_M2_4buckets": 143,
+        "M7_sqrtp0x_M4_3reg_spline": 143,
+        "M7_sqrtp0x_M5_3reg_iso": 143
+      },
+      "ref_wp": {
+        "98": 0.09347461736340179,
+        "143": 0.0963125650939638
+      }
+    },
+    {
+      "game_id": 500151,
+      "ply": 11,
+      "bag": 44,
+      "stratum": 3,
+      "root_wp": 0.062221188098192215,
+      "choices": {
+        "M2_frozen": 4,
+        "M2_4buckets": 4,
+        "M3_3reg_pl": 4,
+        "M4_3reg_spline": 4,
+        "M5_3reg_iso": 4,
+        "M7_sqrtp0x_M2_4buckets": 145,
+        "M7_sqrtp0x_M4_3reg_spline": 4,
+        "M7_sqrtp0x_M5_3reg_iso": 4
+      },
+      "ref_wp": {
+        "4": 0.0473767701075154,
+        "145": 0.05080792720806371
+      }
+    },
+    {
+      "game_id": 500151,
+      "ply": 14,
+      "bag": 33,
+      "stratum": 2,
+      "root_wp": 0.9550877213478088,
+      "choices": {
+        "M2_frozen": 319,
+        "M2_4buckets": 325,
+        "M3_3reg_pl": 325,
+        "M4_3reg_spline": 325,
+        "M5_3reg_iso": 325,
+        "M7_sqrtp0x_M2_4buckets": 325,
+        "M7_sqrtp0x_M4_3reg_spline": 319,
+        "M7_sqrtp0x_M5_3reg_iso": 319
+      },
+      "ref_wp": {
+        "319": 0.9590844143034554,
+        "325": 0.9644735090554208
+      }
+    },
+    {
+      "game_id": 500151,
+      "ply": 15,
+      "bag": 31,
+      "stratum": 2,
+      "root_wp": 0.12451811879873276,
+      "choices": {
+        "M2_frozen": 959,
+        "M2_4buckets": 959,
+        "M3_3reg_pl": 1031,
+        "M4_3reg_spline": 959,
+        "M5_3reg_iso": 1031,
+        "M7_sqrtp0x_M2_4buckets": 959,
+        "M7_sqrtp0x_M4_3reg_spline": 1031,
+        "M7_sqrtp0x_M5_3reg_iso": 1031
+      },
+      "ref_wp": {
+        "959": 0.13680636688972803,
+        "1031": 0.09222503815719163
+      }
+    },
+    {
+      "game_id": 500191,
+      "ply": 12,
+      "bag": 27,
+      "stratum": 2,
+      "root_wp": 0.5805198550224304,
+      "choices": {
+        "M2_frozen": 559,
+        "M2_4buckets": 591,
+        "M3_3reg_pl": 591,
+        "M4_3reg_spline": 591,
+        "M5_3reg_iso": 591,
+        "M7_sqrtp0x_M2_4buckets": 559,
+        "M7_sqrtp0x_M4_3reg_spline": 559,
+        "M7_sqrtp0x_M5_3reg_iso": 591
+      },
+      "ref_wp": {
+        "559": 0.5913457200193228,
+        "591": 0.5834248687576045
+      }
+    },
+    {
+      "game_id": 500032,
+      "ply": 10,
+      "bag": 46,
+      "stratum": 3,
+      "root_wp": 0.9864009618759155,
+      "choices": {
+        "M2_frozen": 1281,
+        "M2_4buckets": 1281,
+        "M3_3reg_pl": 1281,
+        "M4_3reg_spline": 1281,
+        "M5_3reg_iso": 1281,
+        "M7_sqrtp0x_M2_4buckets": 870,
+        "M7_sqrtp0x_M4_3reg_spline": 1281,
+        "M7_sqrtp0x_M5_3reg_iso": 1281
+      },
+      "ref_wp": {
+        "870": 0.9870860430727566,
+        "1281": 0.9874962220175618
+      }
+    },
+    {
+      "game_id": 500032,
+      "ply": 12,
+      "bag": 37,
+      "stratum": 3,
+      "root_wp": 0.9653418064117432,
+      "choices": {
+        "M2_frozen": 2873,
+        "M2_4buckets": 2873,
+        "M3_3reg_pl": 2873,
+        "M4_3reg_spline": 2873,
+        "M5_3reg_iso": 2873,
+        "M7_sqrtp0x_M2_4buckets": 4159,
+        "M7_sqrtp0x_M4_3reg_spline": 2873,
+        "M7_sqrtp0x_M5_3reg_iso": 2873
+      },
+      "ref_wp": {
+        "2873": 0.9721394828688894,
+        "4159": 0.9717446438912221
+      }
+    },
+    {
+      "game_id": 500072,
+      "ply": 13,
+      "bag": 39,
+      "stratum": 3,
+      "root_wp": 0.9833513498306274,
+      "choices": {
+        "M2_frozen": 287,
+        "M2_4buckets": 287,
+        "M3_3reg_pl": 287,
+        "M4_3reg_spline": 287,
+        "M5_3reg_iso": 287,
+        "M7_sqrtp0x_M2_4buckets": 291,
+        "M7_sqrtp0x_M4_3reg_spline": 299,
+        "M7_sqrtp0x_M5_3reg_iso": 299
+      },
+      "ref_wp": {
+        "287": 0.976530440491693,
+        "291": 0.9761363341228817,
+        "299": 0.9726886504481922
+      }
+    },
+    {
+      "game_id": 500073,
+      "ply": 20,
+      "bag": 8,
+      "stratum": 1,
+      "root_wp": 0.8705397844314575,
+      "choices": {
+        "M2_frozen": 549,
+        "M2_4buckets": 387,
+        "M3_3reg_pl": 549,
+        "M4_3reg_spline": 549,
+        "M5_3reg_iso": 549,
+        "M7_sqrtp0x_M2_4buckets": 549,
+        "M7_sqrtp0x_M4_3reg_spline": 549,
+        "M7_sqrtp0x_M5_3reg_iso": 549
+      },
+      "ref_wp": {
+        "387": 0.865234375,
+        "549": 0.912109375
+      }
+    },
+    {
+      "game_id": 500113,
+      "ply": 13,
+      "bag": 30,
+      "stratum": 2,
+      "root_wp": 0.7814435362815857,
+      "choices": {
+        "M2_frozen": 519,
+        "M2_4buckets": 531,
+        "M3_3reg_pl": 531,
+        "M4_3reg_spline": 531,
+        "M5_3reg_iso": 531,
+        "M7_sqrtp0x_M2_4buckets": 519,
+        "M7_sqrtp0x_M4_3reg_spline": 531,
+        "M7_sqrtp0x_M5_3reg_iso": 531
+      },
+      "ref_wp": {
+        "519": 0.7126092872635352,
+        "531": 0.7116456229454974
+      }
+    },
+    {
+      "game_id": 500113,
+      "ply": 16,
+      "bag": 19,
+      "stratum": 2,
+      "root_wp": 0.41132238507270813,
+      "choices": {
+        "M2_frozen": 2703,
+        "M2_4buckets": 2703,
+        "M3_3reg_pl": 2703,
+        "M4_3reg_spline": 2703,
+        "M5_3reg_iso": 1663,
+        "M7_sqrtp0x_M2_4buckets": 1663,
+        "M7_sqrtp0x_M4_3reg_spline": 1663,
+        "M7_sqrtp0x_M5_3reg_iso": 1663
+      },
+      "ref_wp": {
+        "1663": 0.36582542379162497,
+        "2703": 0.38207083573691275
+      }
+    },
+    {
+      "game_id": 500113,
+      "ply": 17,
+      "bag": 16,
+      "stratum": 2,
+      "root_wp": 0.805250346660614,
+      "choices": {
+        "M2_frozen": 211,
+        "M2_4buckets": 211,
+        "M3_3reg_pl": 211,
+        "M4_3reg_spline": 211,
+        "M5_3reg_iso": 211,
+        "M7_sqrtp0x_M2_4buckets": 211,
+        "M7_sqrtp0x_M4_3reg_spline": 211,
+        "M7_sqrtp0x_M5_3reg_iso": 195
+      },
+      "ref_wp": {
+        "195": 0.7146235846436128,
+        "211": 0.7260909153367152
+      }
+    },
+    {
+      "game_id": 500114,
+      "ply": 16,
+      "bag": 11,
+      "stratum": 1,
+      "root_wp": 0.2348920702934265,
+      "choices": {
+        "M2_frozen": 145,
+        "M2_4buckets": 145,
+        "M3_3reg_pl": 145,
+        "M4_3reg_spline": 145,
+        "M5_3reg_iso": 143,
+        "M7_sqrtp0x_M2_4buckets": 143,
+        "M7_sqrtp0x_M4_3reg_spline": 143,
+        "M7_sqrtp0x_M5_3reg_iso": 143
+      },
+      "ref_wp": {
+        "143": 0.3046875,
+        "145": 0.265625
+      }
+    },
+    {
+      "game_id": 500154,
+      "ply": 3,
+      "bag": 76,
+      "stratum": 3,
+      "root_wp": 0.37448248267173767,
+      "choices": {
+        "M2_frozen": 145,
+        "M2_4buckets": 145,
+        "M3_3reg_pl": 145,
+        "M4_3reg_spline": 145,
+        "M5_3reg_iso": 145,
+        "M7_sqrtp0x_M2_4buckets": 145,
+        "M7_sqrtp0x_M4_3reg_spline": 81,
+        "M7_sqrtp0x_M5_3reg_iso": 145
+      },
+      "ref_wp": {
+        "81": 0.34112329241310135,
+        "145": 0.35492908752905805
+      }
+    },
+    {
+      "game_id": 500035,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5111821889877319,
+      "choices": {
+        "M2_frozen": 201,
+        "M2_4buckets": 201,
+        "M3_3reg_pl": 201,
+        "M4_3reg_spline": 201,
+        "M5_3reg_iso": 62,
+        "M7_sqrtp0x_M2_4buckets": 201,
+        "M7_sqrtp0x_M4_3reg_spline": 201,
+        "M7_sqrtp0x_M5_3reg_iso": 62
+      },
+      "ref_wp": {
+        "62": 0.512572942299812,
+        "201": 0.4991842113408893
+      }
+    },
+    {
+      "game_id": 500035,
+      "ply": 21,
+      "bag": 7,
+      "stratum": 0,
+      "root_wp": 0.04426216706633568,
+      "choices": {
+        "M2_frozen": 439,
+        "M2_4buckets": 439,
+        "M3_3reg_pl": 439,
+        "M4_3reg_spline": 439,
+        "M5_3reg_iso": 439,
+        "M7_sqrtp0x_M2_4buckets": 383,
+        "M7_sqrtp0x_M4_3reg_spline": 383,
+        "M7_sqrtp0x_M5_3reg_iso": 383
+      },
+      "ref_wp": {
+        "383": 0.041015625,
+        "439": 0.0234375
+      }
+    },
+    {
+      "game_id": 500115,
+      "ply": 15,
+      "bag": 24,
+      "stratum": 2,
+      "root_wp": 0.9474160075187683,
+      "choices": {
+        "M2_frozen": 3071,
+        "M2_4buckets": 3071,
+        "M3_3reg_pl": 3071,
+        "M4_3reg_spline": 3071,
+        "M5_3reg_iso": 3071,
+        "M7_sqrtp0x_M2_4buckets": 3167,
+        "M7_sqrtp0x_M4_3reg_spline": 3167,
+        "M7_sqrtp0x_M5_3reg_iso": 3167
+      },
+      "ref_wp": {
+        "3071": 0.937888903610899,
+        "3167": 0.9233435747902272
+      }
+    },
+    {
+      "game_id": 500155,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5263952016830444,
+      "choices": {
+        "M2_frozen": 314,
+        "M2_4buckets": 314,
+        "M3_3reg_pl": 314,
+        "M4_3reg_spline": 314,
+        "M5_3reg_iso": 275,
+        "M7_sqrtp0x_M2_4buckets": 314,
+        "M7_sqrtp0x_M4_3reg_spline": 275,
+        "M7_sqrtp0x_M5_3reg_iso": 275
+      },
+      "ref_wp": {
+        "275": 0.5269383698200727,
+        "314": 0.5152580323946268
+      }
+    },
+    {
+      "game_id": 500036,
+      "ply": 16,
+      "bag": 13,
+      "stratum": 1,
+      "root_wp": 0.033395130187273026,
+      "choices": {
+        "M2_frozen": 275,
+        "M2_4buckets": 275,
+        "M3_3reg_pl": 275,
+        "M4_3reg_spline": 275,
+        "M5_3reg_iso": 275,
+        "M7_sqrtp0x_M2_4buckets": 405,
+        "M7_sqrtp0x_M4_3reg_spline": 405,
+        "M7_sqrtp0x_M5_3reg_iso": 405
+      },
+      "ref_wp": {
+        "275": 0.005859375,
+        "405": 0.0078125
+      }
+    },
+    {
+      "game_id": 500076,
+      "ply": 14,
+      "bag": 31,
+      "stratum": 2,
+      "root_wp": 0.8886269330978394,
+      "choices": {
+        "M2_frozen": 439,
+        "M2_4buckets": 395,
+        "M3_3reg_pl": 395,
+        "M4_3reg_spline": 395,
+        "M5_3reg_iso": 395,
+        "M7_sqrtp0x_M2_4buckets": 395,
+        "M7_sqrtp0x_M4_3reg_spline": 395,
+        "M7_sqrtp0x_M5_3reg_iso": 395
+      },
+      "ref_wp": {
+        "395": 0.8541271568283726,
+        "439": 0.8667364867440588
+      }
+    },
+    {
+      "game_id": 500116,
+      "ply": 17,
+      "bag": 14,
+      "stratum": 1,
+      "root_wp": 0.06724237650632858,
+      "choices": {
+        "M2_frozen": 516,
+        "M2_4buckets": 516,
+        "M3_3reg_pl": 516,
+        "M4_3reg_spline": 501,
+        "M5_3reg_iso": 501,
+        "M7_sqrtp0x_M2_4buckets": 501,
+        "M7_sqrtp0x_M4_3reg_spline": 501,
+        "M7_sqrtp0x_M5_3reg_iso": 501
+      },
+      "ref_wp": {
+        "501": 0.048828125,
+        "516": 0.029296875
+      }
+    },
+    {
+      "game_id": 500156,
+      "ply": 9,
+      "bag": 42,
+      "stratum": 3,
+      "root_wp": 0.3618934452533722,
+      "choices": {
+        "M2_frozen": 1339,
+        "M2_4buckets": 1339,
+        "M3_3reg_pl": 1339,
+        "M4_3reg_spline": 1339,
+        "M5_3reg_iso": 1339,
+        "M7_sqrtp0x_M2_4buckets": 1339,
+        "M7_sqrtp0x_M4_3reg_spline": 1515,
+        "M7_sqrtp0x_M5_3reg_iso": 1515
+      },
+      "ref_wp": {
+        "1339": 0.3677987817672541,
+        "1515": 0.38216500738367776
+      }
+    },
+    {
+      "game_id": 500196,
+      "ply": 6,
+      "bag": 57,
+      "stratum": 3,
+      "root_wp": 0.9093104600906372,
+      "choices": {
+        "M2_frozen": 1631,
+        "M2_4buckets": 1631,
+        "M3_3reg_pl": 1631,
+        "M4_3reg_spline": 1631,
+        "M5_3reg_iso": 1631,
+        "M7_sqrtp0x_M2_4buckets": 1631,
+        "M7_sqrtp0x_M4_3reg_spline": 1631,
+        "M7_sqrtp0x_M5_3reg_iso": 1615
+      },
+      "ref_wp": {
+        "1615": 0.9039296156768479,
+        "1631": 0.8967454231717849
+      }
+    },
+    {
+      "game_id": 500037,
+      "ply": 18,
+      "bag": 16,
+      "stratum": 2,
+      "root_wp": 0.9888256788253784,
+      "choices": {
+        "M2_frozen": 217,
+        "M2_4buckets": 217,
+        "M3_3reg_pl": 291,
+        "M4_3reg_spline": 291,
+        "M5_3reg_iso": 291,
+        "M7_sqrtp0x_M2_4buckets": 217,
+        "M7_sqrtp0x_M4_3reg_spline": 217,
+        "M7_sqrtp0x_M5_3reg_iso": 217
+      },
+      "ref_wp": {
+        "217": 0.9932268753531748,
+        "291": 0.9943052825569672
+      }
+    },
+    {
+      "game_id": 500077,
+      "ply": 2,
+      "bag": 81,
+      "stratum": 3,
+      "root_wp": 0.4451034367084503,
+      "choices": {
+        "M2_frozen": 129,
+        "M2_4buckets": 129,
+        "M3_3reg_pl": 129,
+        "M4_3reg_spline": 129,
+        "M5_3reg_iso": 106,
+        "M7_sqrtp0x_M2_4buckets": 129,
+        "M7_sqrtp0x_M4_3reg_spline": 129,
+        "M7_sqrtp0x_M5_3reg_iso": 129
+      },
+      "ref_wp": {
+        "106": 0.4366962369410885,
+        "129": 0.41052587106594274
+      }
+    },
+    {
+      "game_id": 500117,
+      "ply": 6,
+      "bag": 61,
+      "stratum": 3,
+      "root_wp": 0.48333030939102173,
+      "choices": {
+        "M2_frozen": 165,
+        "M2_4buckets": 165,
+        "M3_3reg_pl": 165,
+        "M4_3reg_spline": 165,
+        "M5_3reg_iso": 165,
+        "M7_sqrtp0x_M2_4buckets": 159,
+        "M7_sqrtp0x_M4_3reg_spline": 159,
+        "M7_sqrtp0x_M5_3reg_iso": 165
+      },
+      "ref_wp": {
+        "159": 0.47190790148817996,
+        "165": 0.47285852221648383
+      }
+    },
+    {
+      "game_id": 500038,
+      "ply": 6,
+      "bag": 63,
+      "stratum": 3,
+      "root_wp": 0.8093848824501038,
+      "choices": {
+        "M2_frozen": 103,
+        "M2_4buckets": 103,
+        "M3_3reg_pl": 103,
+        "M4_3reg_spline": 103,
+        "M5_3reg_iso": 103,
+        "M7_sqrtp0x_M2_4buckets": 103,
+        "M7_sqrtp0x_M4_3reg_spline": 103,
+        "M7_sqrtp0x_M5_3reg_iso": 94
+      },
+      "ref_wp": {
+        "94": 0.8057697252964076,
+        "103": 0.807133978930608
+      }
+    },
+    {
+      "game_id": 500198,
+      "ply": 3,
+      "bag": 68,
+      "stratum": 3,
+      "root_wp": 0.09453389793634415,
+      "choices": {
+        "M2_frozen": 423,
+        "M2_4buckets": 423,
+        "M3_3reg_pl": 423,
+        "M4_3reg_spline": 423,
+        "M5_3reg_iso": 423,
+        "M7_sqrtp0x_M2_4buckets": 415,
+        "M7_sqrtp0x_M4_3reg_spline": 423,
+        "M7_sqrtp0x_M5_3reg_iso": 415
+      },
+      "ref_wp": {
+        "415": 0.114985683965946,
+        "423": 0.10974049454878099
+      }
+    },
+    {
+      "game_id": 500198,
+      "ply": 9,
+      "bag": 39,
+      "stratum": 3,
+      "root_wp": 0.06816284358501434,
+      "choices": {
+        "M2_frozen": 479,
+        "M2_4buckets": 479,
+        "M3_3reg_pl": 479,
+        "M4_3reg_spline": 479,
+        "M5_3reg_iso": 479,
+        "M7_sqrtp0x_M2_4buckets": 723,
+        "M7_sqrtp0x_M4_3reg_spline": 479,
+        "M7_sqrtp0x_M5_3reg_iso": 479
+      },
+      "ref_wp": {
+        "479": 0.07556946023447231,
+        "723": 0.07077350889749845
+      }
+    },
+    {
+      "game_id": 500198,
+      "ply": 12,
+      "bag": 29,
+      "stratum": 2,
+      "root_wp": 0.988826334476471,
+      "choices": {
+        "M2_frozen": 383,
+        "M2_4buckets": 383,
+        "M3_3reg_pl": 383,
+        "M4_3reg_spline": 383,
+        "M5_3reg_iso": 383,
+        "M7_sqrtp0x_M2_4buckets": 445,
+        "M7_sqrtp0x_M4_3reg_spline": 445,
+        "M7_sqrtp0x_M5_3reg_iso": 445
+      },
+      "ref_wp": {
+        "383": 0.9884274663043549,
+        "445": 0.9883578791618182
+      }
+    },
+    {
+      "game_id": 500079,
+      "ply": 0,
+      "bag": 86,
+      "stratum": 3,
+      "root_wp": 0.5234889984130859,
+      "choices": {
+        "M2_frozen": 191,
+        "M2_4buckets": 191,
+        "M3_3reg_pl": 191,
+        "M4_3reg_spline": 191,
+        "M5_3reg_iso": 191,
+        "M7_sqrtp0x_M2_4buckets": 191,
+        "M7_sqrtp0x_M4_3reg_spline": 219,
+        "M7_sqrtp0x_M5_3reg_iso": 191
+      },
+      "ref_wp": {
+        "191": 0.5179777867817847,
+        "219": 0.5227099424314474
+      }
+    },
+    {
+      "game_id": 500079,
+      "ply": 8,
+      "bag": 49,
+      "stratum": 3,
+      "root_wp": 0.15248000621795654,
+      "choices": {
+        "M2_frozen": 12,
+        "M2_4buckets": 12,
+        "M3_3reg_pl": 12,
+        "M4_3reg_spline": 12,
+        "M5_3reg_iso": 12,
+        "M7_sqrtp0x_M2_4buckets": 303,
+        "M7_sqrtp0x_M4_3reg_spline": 12,
+        "M7_sqrtp0x_M5_3reg_iso": 12
+      },
+      "ref_wp": {
+        "12": 0.13253841209423323,
+        "303": 0.11720736260080145
+      }
+    },
+    {
+      "game_id": 500079,
+      "ply": 10,
+      "bag": 39,
+      "stratum": 3,
+      "root_wp": 0.045769184827804565,
+      "choices": {
+        "M2_frozen": 2731,
+        "M2_4buckets": 2731,
+        "M3_3reg_pl": 2731,
+        "M4_3reg_spline": 3268,
+        "M5_3reg_iso": 3268,
+        "M7_sqrtp0x_M2_4buckets": 3015,
+        "M7_sqrtp0x_M4_3reg_spline": 2731,
+        "M7_sqrtp0x_M5_3reg_iso": 2731
+      },
+      "ref_wp": {
+        "2731": 0.038496362570923814,
+        "3015": 0.028500410553332856,
+        "3268": 0.03378768659665643
+      }
+    },
+    {
+      "game_id": 500119,
+      "ply": 5,
+      "bag": 68,
+      "stratum": 3,
+      "root_wp": 0.6085706353187561,
+      "choices": {
+        "M2_frozen": 299,
+        "M2_4buckets": 299,
+        "M3_3reg_pl": 299,
+        "M4_3reg_spline": 299,
+        "M5_3reg_iso": 299,
+        "M7_sqrtp0x_M2_4buckets": 299,
+        "M7_sqrtp0x_M4_3reg_spline": 237,
+        "M7_sqrtp0x_M5_3reg_iso": 299
+      },
+      "ref_wp": {
+        "237": 0.5748434802292195,
+        "299": 0.5850713739714024
+      }
+    },
+    {
+      "game_id": 500119,
+      "ply": 14,
+      "bag": 27,
+      "stratum": 2,
+      "root_wp": 0.030906392261385918,
+      "choices": {
+        "M2_frozen": 399,
+        "M2_4buckets": 395,
+        "M3_3reg_pl": 395,
+        "M4_3reg_spline": 395,
+        "M5_3reg_iso": 395,
+        "M7_sqrtp0x_M2_4buckets": 395,
+        "M7_sqrtp0x_M4_3reg_spline": 395,
+        "M7_sqrtp0x_M5_3reg_iso": 395
+      },
+      "ref_wp": {
+        "395": 0.034203409855634526,
+        "399": 0.033434169590525364
+      }
+    },
+    {
+      "game_id": 500119,
+      "ply": 16,
+      "bag": 18,
+      "stratum": 2,
+      "root_wp": 0.030961062759160995,
+      "choices": {
+        "M2_frozen": 591,
+        "M2_4buckets": 591,
+        "M3_3reg_pl": 591,
+        "M4_3reg_spline": 591,
+        "M5_3reg_iso": 591,
+        "M7_sqrtp0x_M2_4buckets": 607,
+        "M7_sqrtp0x_M4_3reg_spline": 607,
+        "M7_sqrtp0x_M5_3reg_iso": 591
+      },
+      "ref_wp": {
+        "591": 0.020800557341635148,
+        "607": 0.009660576341152978
+      }
+    },
+    {
+      "game_id": 500159,
+      "ply": 20,
+      "bag": 9,
+      "stratum": 1,
+      "root_wp": 0.9368694424629211,
+      "choices": {
+        "M2_frozen": 684,
+        "M2_4buckets": 684,
+        "M3_3reg_pl": 684,
+        "M4_3reg_spline": 684,
+        "M5_3reg_iso": 684,
+        "M7_sqrtp0x_M2_4buckets": 767,
+        "M7_sqrtp0x_M4_3reg_spline": 767,
+        "M7_sqrtp0x_M5_3reg_iso": 684
+      },
+      "ref_wp": {
+        "684": 0.876953125,
+        "767": 0.845703125
+      }
+    },
+    {
+      "game_id": 500199,
+      "ply": 14,
+      "bag": 28,
+      "stratum": 2,
+      "root_wp": 0.911547064781189,
+      "choices": {
+        "M2_frozen": 4127,
+        "M2_4buckets": 4127,
+        "M3_3reg_pl": 4127,
+        "M4_3reg_spline": 4127,
+        "M5_3reg_iso": 4127,
+        "M7_sqrtp0x_M2_4buckets": 4127,
+        "M7_sqrtp0x_M4_3reg_spline": 4127,
+        "M7_sqrtp0x_M5_3reg_iso": 4095
+      },
+      "ref_wp": {
+        "4095": 0.9117681553228074,
+        "4127": 0.910011366984309
+      }
+    }
+  ]
+}

@@ -74,6 +74,7 @@ class CRN2PlyEvaluator:
         late_eg_solve: bool = True,
         late_eg_soft_sec: float = 0.010,
         late_eg_hard_sec: float = 0.025,
+        late_eg_movegen_budget: int = 0,
         peg_diverse_bag_thresh: int = -1,
         rollout_as_k: int = 0,
         preserve_opp_leave: bool = False,
@@ -118,6 +119,7 @@ class CRN2PlyEvaluator:
         self.late_eg_solve = bool(late_eg_solve)
         self.late_eg_soft_sec = float(late_eg_soft_sec)
         self.late_eg_hard_sec = float(late_eg_hard_sec)
+        self.late_eg_movegen_budget = int(late_eg_movegen_budget)
         self.peg_diverse_bag_thresh = int(peg_diverse_bag_thresh)
         self.rollout_as_k = int(rollout_as_k)
         self.preserve_opp_leave = bool(preserve_opp_leave)
@@ -558,21 +560,26 @@ class CRN2PlyEvaluator:
                         eg_m = live_cur & slot_want_late & (obs_cur.bag_size == 0) & (~tried_eg)
                         if np.any(eg_m):
                             tried_eg[eg_m] = True
-                            eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
-                                env_mask=eg_m.astype(np.uint8),
-                                soft_time_limit=self.late_eg_soft_sec,
-                                hard_time_limit=self.late_eg_hard_sec,
-                                first_win=False,
-                            )
+                            if self.late_eg_movegen_budget > 0:
+                                eb_i, eb_sp, eb_d, eb_st = self._sim_vec.solve_endgame(
+                                    env_mask=eg_m.astype(np.uint8),
+                                    movegen_budget=self.late_eg_movegen_budget,
+                                    first_win=False,
+                                    return_stats=True,
+                                )
+                            else:
+                                eb_i, eb_sp, eb_d, eb_st = self._sim_vec.solve_endgame(
+                                    env_mask=eg_m.astype(np.uint8),
+                                    soft_time_limit=self.late_eg_soft_sec,
+                                    hard_time_limit=self.late_eg_hard_sec,
+                                    first_win=False,
+                                    return_stats=True,
+                                )
                             for b_i in np.flatnonzero(eg_m):
                                 bi = int(b_i)
                                 if int(eb_i[bi]) < 0:
                                     continue
-                                eff_pl = min(
-                                    24,
-                                    int(obs_cur.my_rack[bi].sum()) + int(obs_cur.opp_rack_size[bi]) + 5,
-                                )
-                                if int(eb_d[bi]) >= eff_pl:
+                                if bool(eb_st["is_exact"][bi]):
                                     if ply == 1:
                                         flat_op = int(csr_cur.move_offsets[bi]) + int(eb_i[bi])
                                         opp_sc[bi] = float(csr_cur.score[flat_op])

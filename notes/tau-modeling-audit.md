@@ -66,3 +66,17 @@ Fit on signed split-half products (or per-bag binned means) using **regularized 
 2. **Bias-diagnostic scalar sweep (priority experiment):** Hold pruning gaps fixed, use native-unit $\tau_{\text{sp}}$ at `bag > 21`, and sweep a single multiplier $\kappa \in \{0.25, 0.5, 1.0, 2.0\}$ on $\tau_{\text{sp}}^2$ on the VAL screen (note $\kappa \approx 0.25$ approximates `v1.0`'s legacy WP-in-spread precision).
    - If offline CV prefers $\kappa \approx 1$ while VAL H2H prefers $\kappa < 1$, that directly measures reproducible 2-ply rollout bias $\beta$.
 3. **Final promotion:** Direct paired H2H of the winning curve/calibration vs. buckets at high pair count (never infer causality from two noisy indirect H2Hs against `v1.0`). Optimize **decision quality**, not calibration purity.
+
+---
+
+## 4. Rung 10 Resolution (2026-12-21 — Closed)
+
+We executed the full protocol above on top of deterministic `MovegenBudget` (`8k / 32k / 32k / 256k`), pure WP (`search_hybrid_bag=0`), and independent `Belief v2` draws (`16,363` split-half rows across `632` `TRAIN` games; `runs/r10-continuous-tau/cv_report.json`), followed by an independent `200`-game (`3,396`-turn) `VAL` disagreement-only decision-regret bank (`R_ref=256`; `runs/r10-continuous-tau/decision_bank.json`). Full details live in [notes/rung10-report.md](rung10-report.md).
+
+**Definitive conclusions:**
+1. **Keep the frozen 4 self-play buckets (`M2_frozen`: `[0.0098, 0.0176, 0.0341, 0.0861]`).** Two of the three jumps (`bag 7|8`: `0.0835 → 0.0383`, `4.8×` in $\tau^2$ from `late_peg_all_legal`; `bag 14|15`: `0.0299 → 0.0202` from `terminal+EG` to 2-ply neural leaves) are true discrete search-regime switches, and `34|35` already captures ~99% of the smooth midgame decay to the `~0.009` floor (`bag 51..86`).
+2. **No pure-1D continuous model beats 4 buckets** in 5-fold game-grouped CV (`M3_3reg_pl +0.017`, `M5_3reg_iso +0.074`, `M4_3reg_spline +0.083 × 1e-4`) or on the `3,396`-turn `VAL` decision bank (`M2_4buckets -0.35`, `M3_3reg_pl -0.38`, `M4_3reg_spline -0.55*`, `M5_3reg_iso +0.03 bps/turn`).
+3. **Bernoulli $p_0$-scaling ($\tau(b,p_0) = c(b)\sqrt{4p_0(1-p_0)}$) illustrates the exact estimand gap predicted in §2.4:** It won squared split-half CV (`-0.370 [-0.643, -0.110]* × 1e-4`, confirmed by nested-CV $\gamma \in [0.75, 1.0]$), **yet trended negative on real move decisions (`-0.78` to `-1.02 bps/turn`)** because inflating $\tau$ at `p0 ≈ 0.50` under-shrank reproducible 2-ply rollout bias (`-0.58%/flip`) while shrinking $\tau$ at extreme `p0` over-shrank rescue moves against the `0.01/R` variance floor (`-0.26%/flip`).
+4. **Stage 2 vs. Stage 3 parity confirmed:** `tau_S3 = 0.0175 vs tau_S2 = 0.0175` (`bag 15..34`) and `0.0089 vs 0.0089` (`bag 35..86`).
+5. **Variance floor `0.01/R` validated:** Removing `0.01/R` significantly hurts held-out predictive loss (`+0.004 [+0.002, +0.007] × 1e-4`); `se_floor_wp = 0.005` is inert at `R < 400`.
+

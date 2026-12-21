@@ -1,0 +1,23 @@
+{
+  "elapsed_sec": 1517.5,
+  "args": {
+    "weights_dir": "artifacts/weights/v1.1/nwl23",
+    "games": 640,
+    "seed_start": 1500000,
+    "r_half": 128,
+    "m2_k": 6,
+    "m3_k": 3,
+    "eg_movegen_budget": 256000,
+    "late_eg_movegen_budget": 8000,
+    "bag1_eg_movegen_budget": 32000,
+    "bag2_eg_movegen_budget": 32000,
+    "workers": 40,
+    "gpus": "0,1,2,3,4,5,6,7",
+    "out": "runs/r10-continuous-tau/calibration_corpus.npz"
+  },
+  "n_rows": 16363,
+  "n_unique_games": 632,
+  "n_stage2_bel_on": 6609,
+  "n_stage2_bel_off": 8101,
+  "n_stage3_bel_on": 1653
+}

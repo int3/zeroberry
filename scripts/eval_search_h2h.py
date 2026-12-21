@@ -148,6 +148,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             eg_plies=int(spec.get("eg_plies", 0)),
             eg_soft_sec=float(spec.get("eg_soft_ms", 100.0)) / 1000.0,
             eg_hard_sec=float(spec.get("eg_hard_ms", 300.0)) / 1000.0,
+            eg_movegen_budget=int(spec.get("eg_movegen_budget", 0)),
             eg_first_win=bool(spec.get("eg_first_win", False)),
             eg_close_fw_margin=int(spec.get("eg_close_fw_margin", 35)),
             eg_margin=int(spec.get("eg_margin", 150)),
@@ -155,14 +156,20 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             late_eg_max_bag=int(spec.get("search_late_eg_max_bag", 14)),
             late_eg_soft_sec=float(spec.get("search_late_eg_soft_ms", 25.0)) / 1000.0,
             late_eg_hard_sec=float(spec.get("search_late_eg_hard_ms", 80.0)) / 1000.0,
+            late_eg_movegen_budget=int(spec.get("search_late_eg_movegen_budget", 0)),
             use_exact_bag1=bool(spec.get("search_exact_bag1", True)),
             bag1_m=int(spec.get("search_bag1_m", 12)),
             bag1_eg_soft_sec=float(spec.get("search_bag1_eg_soft_ms", 80.0)) / 1000.0,
             bag1_eg_hard_sec=float(spec.get("search_bag1_eg_hard_ms", 250.0)) / 1000.0,
+            bag1_eg_movegen_budget=int(spec.get("search_bag1_eg_movegen_budget", 0)),
             use_exact_bag2=bool(spec.get("search_exact_bag2", False)),
             bag2_m=int(spec.get("search_bag2_m", 14)),
             bag2_eg_soft_sec=float(spec.get("search_bag2_eg_soft_ms", 50.0)) / 1000.0,
             bag2_eg_hard_sec=float(spec.get("search_bag2_eg_hard_ms", 150.0)) / 1000.0,
+            bag2_eg_movegen_budget=int(spec.get("search_bag2_eg_movegen_budget", 0)),
+            bag12_branch_and_bound=bool(
+                spec.get("search_bag12_bnb", spec.get("search_bag12_branch_and_bound", True))
+            ),
             infer_importance_weight=(
                 False if spec.get("belief_checkpoint") else bool(spec.get("search_infer_iw", False))
             ),

@@ -18,10 +18,14 @@ Living queue for `zeroberry`. Keep this file short (<100 lines); full chronologi
   - [x] Ran 5-arm single-seed neutral ablation of `CachedVLeaf-10L` (`V001-opp1` `0.38404` vs R8 `0.38562`, `V001h` `0.38388`) and updated `scripts/train_cached_vleaf.py` defaults to `(0.0, 0.0, 1.0)`.
   - [x] Added `as_ply2_vleaf` / `late_terminal` / `late_terminal_q` modes + strict guards, `eval_explicit_racks`, brute-force `bag 1/2` combinatorics tests (`94/94` green), and removed legacy `(b+2)^4` weighting from `scripts/calibrate_search_tau.py`.
 
-## Next — Rung 10 Queue
+## Completed — Rung 10
 
 - [x] **Fresh Pre-Registered `TEST_SEED=42` (`offset 50000`) vs. `bestbot-infer (inferbudget=1000)`:** **`51.32% ± 0.83% (+3.11σ, p=0.001875, +9.2 Elo), +1.59 ± 1.39 pts (+2.24σ)`** (`4,096p = 8,192g`, `trunc=0/68,526`, `mean_sims=660.8`, `mean_bits=1.509`; `runs/r9-test-z4a-vs-bestbot-infer1000/`).
-- [x] **`v1.1` Release (Rung 8 Native M4 Verification & HF Upload):** Verified `R8-Champ-Z4a` natively on Apple M4 (`13.74 s` mean / `10.02 s` p50 / `23.94 s` p95 across 8g/97mv + `2.50×` `ZeroBerry-Q` MPS speedup, `6.0×` faster than `v1.0` on the reference game; [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)) and published `v1.1` on `int3/zeroberry` (`9f1f070`).
-- [ ] **Rung 10 — Pillar 1 (Deterministic Endgame `MovegenBudget`):** Measure how often `late_eg_solve` (`10 ms / 30 ms`) and `bag 0/1/2` timers cap out vs. solve exact on H100 + `movegen_budget_get_spent` distribution; wire MAGPIE's `MovegenBudget` into `csrc/magpie_rl.c` and switch endgame solving to deterministic `movebudget`.
-- [ ] **Rung 10 — Pillar 2 (Definitive Continuous $\tau(b)$ Study):** Run game-clustered split-half calibration + game-grouped K-fold CV + paired VAL H2H comparing 4-bucket vs. continuous $\tau(b)$ on top of deterministic `movebudget` ([notes/tau-modeling-audit.md](notes/tau-modeling-audit.md)).
-- [ ] **Rung 10 — Pillar 3 (Strength / Speed / Loose Ends):** Close out highest-EV loose ends guided by Fable + Astra (e.g., H2H of neutral `r9-vleaf-V001-opp1` vs. `r8-cached-vleaf-10L`, plus clean improvements).
+- [x] **`v1.1` Release + Apple Silicon ANE+MPS (`76277e9`):** Published `v1.1` on `int3/zeroberry` (`9f1f070`); hybrid CoreML ANE+MPS + pipelined `Q` + CPU/GPU overlap cut native Apple M4 Mini latency to **`7.66 s` mean / `5.74 s` p50** (`10.8×` faster than `v1.0`; [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)).
+- [x] **Rung 10 Pillar 1 (Deterministic Endgame `MovegenBudget`):** Audited all 4 legacy timers (`late_eg_solve` `10/30ms` capped `49.9%` on H100), fixed upstream MAGPIE `endgame_solve_inline` `movegen_budget` bug + exposed true `is_exact` + Opus `first_win` proven-loss guard, and switched defaults to hardware-invariant `MovegenBudget` (`8k / 32k / 32k / 256k`, `4t == 1t` bit-identical, root `bag == 0` `2.1×` faster).
+- [x] **Rung 10 Pillar 2 (Definitive Continuous $\tau(b)$ Study):** `16,363`-row (`632`-game) 5-fold game-grouped CV + `200`-game (`3,396`-turn) independent `VAL` decision-regret bank proved **keep frozen 4 buckets (`M2_frozen`)** ([notes/rung10-report.md](notes/rung10-report.md), [notes/tau-modeling-audit.md](notes/tau-modeling-audit.md)).
+- [x] **Rung 10 Pillar 3 (Adaptive-`k_min` `bag 1/2` BnB + Combined `VAL` Proof):** Merged `76277e9` Anchor Wave 0 + CPU/GPU overlap with zero-magic-constant adaptive-`k_min` Phase-2 BnB (`2.00×` faster on `bag == 1`) and verified exact neutrality on `1,024` paired `VAL` games (`WR = 49.88% ± 0.44%`, `Spread = -0.04 ± 0.48 pts`; `runs/r10-val-h2h-det-bnb/`).
+
+## Optional Future Work (Post-Writeup)
+
+- [ ] **New Neural Generation / Deeper Search (Rung 11+):** Any further Elo jump beyond `v1.1` (`+9.2 Elo` vs. uncapped `bestbot-infer inferbudget=1000`) requires a new neural training generation (e.g., larger/deeper AS or multi-turn sequence belief) rather than search micro-tuning.

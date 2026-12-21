@@ -89,6 +89,7 @@ class SearchConfig:
     eg_plies: int = 0
     eg_soft_sec: float = 0.05
     eg_hard_sec: float = 0.15
+    eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget (overrides eg_soft_sec/eg_hard_sec)
     eg_first_win: bool = False
     eg_close_fw_margin: int = 0  # if >0 and not eg_first_win, fallback to first_win only when |lead|<=margin & unsolved!
     eg_margin: int = 100
@@ -97,14 +98,18 @@ class SearchConfig:
     late_eg_max_bag: int = 14  # only invoke late_eg_solve when root bag_size <= late_eg_max_bag
     late_eg_soft_sec: float = 0.008
     late_eg_hard_sec: float = 0.025
+    late_eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget for late_eg_solve
     use_exact_bag1: bool = False  # exact pure-rules hypergeometric enumeration over all <=8 bag tiles when bag==1!
     bag1_m: int = 10
     bag1_eg_soft_sec: float = 0.030
     bag1_eg_hard_sec: float = 0.100
+    bag1_eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget for bag==1 exact solves
     use_exact_bag2: bool = False  # exact pure-rules hypergeometric/Bayesian enumeration over all <=36 bag pairs when bag==2!
     bag2_m: int = 14
     bag2_eg_soft_sec: float = 0.050
     bag2_eg_hard_sec: float = 0.150
+    bag2_eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget for bag==2 exact solves
+    bag12_branch_and_bound: bool = True  # exact candidate-level B&B pruning in bag==1/2 (zero heuristics)
     infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
     infer_max_bag: int = 86  # only apply rack inference when 1 <= bag <= infer_max_bag
     use_draw_cv: bool = False  # exact zero-mean 2-fold cross-fitted ply-0 draw-luck control variate (bag>14, uniform worlds)
@@ -280,11 +285,13 @@ class OnlineASSearchPolicy:
         self.bag1_exact_worlds = 0
         self.bag1_fallback_worlds = 0
         self.bag1_pruned_worlds = 0
+        self.bag1_bnb_total_worlds = 0
         self.bag2_solved_moves = 0
         self.bag2_exact_worlds = 0
         self.bag2_fallback_worlds = 0
         self.bag2_pruned_worlds = 0
-        self._exact_bnb_pruning = True
+        self.bag2_bnb_total_worlds = 0
+        self._exact_bnb_pruning = bool(cfg.bag12_branch_and_bound)
         self._overlap_eg_gpu = (self.as_policy.device.type == "mps")
         self.early_exit_moves = 0
         self.searched_moves = 0
@@ -576,6 +583,7 @@ class OnlineASSearchPolicy:
                         run_eg=run_eg_here,
                         eg_soft_sec=self.cfg.late_eg_soft_sec,
                         eg_hard_sec=self.cfg.late_eg_hard_sec,
+                        eg_movegen_budget=self.cfg.late_eg_movegen_budget,
                         allow_late_as=allow_late_as,
                         eff_leaf_mode=eff_leaf_mode,
                         term_wp_fn=_terminal_wp_for_mask,
@@ -1040,6 +1048,36 @@ class OnlineASSearchPolicy:
             q_acts = late_q(obs_cur, csr_cur, mask)
             acts_cur[mask] = q_acts[mask]
 
+    @staticmethod
+    def _solve_eg(
+        vec: VecGameEnv,
+        *,
+        env_mask: np.ndarray | None = None,
+        plies: int = 0,
+        soft_sec: float = 0.05,
+        hard_sec: float = 0.15,
+        movegen_budget: int = 0,
+        first_win: bool = False,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+        """Dispatch `solve_endgame` with deterministic `MovegenBudget` (when >0) or legacy timers."""
+        b = int(movegen_budget)
+        if b > 0:
+            return vec.solve_endgame(
+                env_mask=env_mask,
+                plies=plies,
+                movegen_budget=b,
+                first_win=first_win,
+                return_stats=True,
+            )
+        return vec.solve_endgame(
+            env_mask=env_mask,
+            plies=plies,
+            soft_time_limit=soft_sec,
+            hard_time_limit=hard_sec,
+            first_win=first_win,
+            return_stats=True,
+        )
+
     def _run_late_playout_loop(
         self,
         *,
@@ -1052,6 +1090,7 @@ class OnlineASSearchPolicy:
         run_eg: bool,
         eg_soft_sec: float,
         eg_hard_sec: float,
+        eg_movegen_budget: int = 0,
         allow_late_as: bool,
         eff_leaf_mode: str,
         term_wp_fn: Any,
@@ -1069,23 +1108,26 @@ class OnlineASSearchPolicy:
             gpu_m = (live_cur & (~eg_m)) if has_eg else live_cur
             has_gpu = bool(np.any(gpu_m))
 
-            eb_res: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+            eb_res: tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]] | None = None
             if has_eg and has_gpu and self._overlap_eg_gpu:
                 # Overlap C endgame solver threads on `eg_m` with GPU/ANE neural rollout on `gpu_m`!
                 # `solve_endgame` releases the GIL and only touches `self._sim_vec.games[eg_m]`,
                 # while `_eval_late_policy_into` only reads `obs_cur`/`csr_cur` for `gpu_m`.
                 tried_eg |= eg_m
                 eg_mask_u8 = eg_m.astype(np.uint8)
-                eg_box: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+                eg_box: list[tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]] = []
                 eg_err: list[BaseException] = []
 
                 def _eg_worker() -> None:
                     try:
                         eg_box.append(
-                            self._sim_vec.solve_endgame(
+                            self._solve_eg(
+                                self._sim_vec,
                                 env_mask=eg_mask_u8,
-                                soft_time_limit=eg_soft_sec,
-                                hard_time_limit=eg_hard_sec,
+                                plies=0,
+                                soft_sec=eg_soft_sec,
+                                hard_sec=eg_hard_sec,
+                                movegen_budget=eg_movegen_budget,
                                 first_win=True,
                             )
                         )
@@ -1111,16 +1153,19 @@ class OnlineASSearchPolicy:
                 eb_res = eg_box[0]
             elif has_eg:
                 tried_eg |= eg_m
-                eb_res = self._sim_vec.solve_endgame(
+                eb_res = self._solve_eg(
+                    self._sim_vec,
                     env_mask=eg_m.astype(np.uint8),
-                    soft_time_limit=eg_soft_sec,
-                    hard_time_limit=eg_hard_sec,
+                    plies=0,
+                    soft_sec=eg_soft_sec,
+                    hard_sec=eg_hard_sec,
+                    movegen_budget=eg_movegen_budget,
                     first_win=True,
                 )
 
             fb_m = np.zeros((S,), dtype=bool)
             if eb_res is not None:
-                eb_i, eb_sp, eb_d = eb_res
+                eb_i, eb_sp, eb_d, eb_st = eb_res
                 for b_i in np.flatnonzero(eg_m):
                     bi = int(b_i)
                     if int(eb_i[bi]) < 0:
@@ -1130,8 +1175,7 @@ class OnlineASSearchPolicy:
                             self.bag2_fallback_worlds += 1
                         fb_m[bi] = True
                         continue
-                    eff_pl = min(24, int(obs_cur.my_rack[bi].sum()) + int(obs_cur.opp_rack_size[bi]) + 5)
-                    if int(eb_d[bi]) >= eff_pl:
+                    if bool(eb_st["is_exact"][bi]):
                         fin_mover_sp = (
                             int(obs_cur.my_score[bi])
                             - int(obs_cur.opp_score[bi])
@@ -1200,7 +1244,7 @@ class OnlineASSearchPolicy:
             rem_idx = np.flatnonzero(live_cur)
             wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
             same_side = obs_cur.player_on_turn[rem_idx] == root_mover
-            wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
+            wp_chunk[rem_idx] = np.clip(np.where(same_side, wp_mover, 1.0 - wp_mover), 0.0, 1.0)
 
     def _solve_bag1_exact(
         self,
@@ -1273,12 +1317,13 @@ class OnlineASSearchPolicy:
                     run_eg=True,
                     eg_soft_sec=self.cfg.bag1_eg_soft_sec,
                     eg_hard_sec=self.cfg.bag1_eg_hard_sec,
+                    eg_movegen_budget=self.cfg.bag1_eg_movegen_budget,
                     allow_late_as=True,
                     eff_leaf_mode="",
                     term_wp_fn=_term_wp,
                     stats_bag=1,
                 )
-            return wp_chunk
+            return np.clip(wp_chunk, 0.0, 1.0)
 
         total_w = float(u_probs.sum())
         win_so_far = np.zeros((M,), dtype=np.float64)
@@ -1300,7 +1345,10 @@ class OnlineASSearchPolicy:
                 np.add.at(win_so_far, bm, u_probs[bu] * wp_c)
             exact_wp = win_so_far
         else:
-            # Phase 1 (Anchor): solve top prior candidates completely in 1 parallel batch
+            cum_p = np.concatenate(([0.0], np.cumsum(u_probs)))
+            total_w = float(cum_p[-1])
+            self.bag1_bnb_total_worlds += M * U
+            # Phase 1 (Anchor): solve top prior candidates completely in 1 parallel batch (chunked if U > S)
             anchor_cap = min(S, max(U, min(48, max(24, int(self.cfg.num_threads) * 6))))
             bm_list: list[np.ndarray] = []
             bu_list: list[np.ndarray] = []
@@ -1317,40 +1365,74 @@ class OnlineASSearchPolicy:
                 bu = np.concatenate(bu_list)
                 wp_c = _eval_batch(bm, bu)
                 np.add.at(win_so_far, bm, u_probs[bu] * wp_c)
-                for mi in range(M):
-                    if cursor[mi] >= U and not done[mi]:
-                        done[mi] = True
-                        rem_weight[mi] = 0.0
-                        if win_so_far[mi] > best_done_wp:
-                            best_done_wp = float(win_so_far[mi])
+            else:
+                # Fallback when U > S: evaluate candidate 0 in chunks of S
+                for st0 in range(0, U, S):
+                    en0 = min(st0 + S, U)
+                    bm0 = np.zeros((en0 - st0,), dtype=np.int32)
+                    bu0 = np.arange(st0, en0, dtype=np.int32)
+                    wp_c = _eval_batch(bm0, bu0)
+                    win_so_far[0] += float(np.dot(u_probs[bu0], wp_c))
+                cursor[0] = U
+            for mi in range(M):
+                if cursor[mi] >= U and not done[mi]:
+                    done[mi] = True
+                    rem_weight[mi] = 0.0
 
-            # Phase 2 (World-sliced exact B&B across remaining active candidates)
-            target_batch = min(S, max(32, int(self.cfg.num_threads) * 8))
+            # Phase 2: exact adaptive-k_min full-width batching (zero magic k_per constants)
             while True:
-                if best_done_wp >= 0.0:
-                    for mi in range(M):
-                        if (not done[mi]) and (not pruned[mi]) and (win_so_far[mi] + rem_weight[mi] < best_done_wp - prune_eps):
-                            pruned[mi] = True
-                            self.bag1_pruned_worlds += int(U - cursor[mi])
-                active_ms = [mi for mi in range(M) if (not done[mi]) and (not pruned[mi])]
+                inc_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(win_so_far, 12)))[0])
+                inc_lb = float(win_so_far[inc_m])
+                inc_perfect = inc_lb >= total_w - 1e-12
+                inc_key = (float(prior_wp[inc_m]), float(prior_sp[inc_m]))
+
+                active_ms: list[int] = []
+                for mi in range(M):
+                    if done[mi] or pruned[mi]:
+                        continue
+                    ub = float(win_so_far[mi] + rem_weight[mi])
+                    if ub < inc_lb - prune_eps or (
+                        inc_perfect
+                        and mi != inc_m
+                        and ub <= inc_lb + 1e-13
+                        and inc_key > (float(prior_wp[mi]), float(prior_sp[mi]))
+                    ):
+                        pruned[mi] = True
+                        self.bag1_pruned_worlds += int(U - cursor[mi])
+                        continue
+                    active_ms.append(mi)
                 if not active_ms:
                     break
-                k_per = max(2, min(U, target_batch // len(active_ms)))
+                active_ms.sort(
+                    key=lambda mi: (
+                        0 if mi == inc_m else 1,
+                        -(win_so_far[mi] + rem_weight[mi]),
+                        -float(prior_wp[mi]),
+                        -float(prior_sp[mi]),
+                    )
+                )
                 bm_list = []
                 bu_list = []
                 used = 0
                 for mi in active_ms:
-                    rem_i = int(U - cursor[mi])
-                    take = min(rem_i, k_per)
-                    if used + take > S:
-                        if used > 0:
-                            break
-                        take = min(rem_i, S)
                     c0 = int(cursor[mi])
+                    rem_i = U - c0
+                    if mi == inc_m:
+                        k_need = rem_i
+                    else:
+                        ub = float(win_so_far[mi] + rem_weight[mi])
+                        target = float(cum_p[c0]) + max(0.0, ub - inc_lb) + 2e-9
+                        end_j = min(U, max(c0 + 1, int(np.searchsorted(cum_p, target, side="right"))))
+                        k_need = end_j - c0
+                    take = min(rem_i, k_need, S - used)
+                    if take <= 0:
+                        break
                     bm_list.append(np.full((take,), mi, dtype=np.int32))
                     bu_list.append(np.arange(c0, c0 + take, dtype=np.int32))
                     cursor[mi] = c0 + take
                     used += take
+                    if used >= S:
+                        break
                 bm = np.concatenate(bm_list)
                 bu = np.concatenate(bu_list)
                 wp_c = _eval_batch(bm, bu)
@@ -1360,10 +1442,8 @@ class OnlineASSearchPolicy:
                     if c_now >= U:
                         done[mi] = True
                         rem_weight[mi] = 0.0
-                        if win_so_far[mi] > best_done_wp:
-                            best_done_wp = float(win_so_far[mi])
                     else:
-                        rem_weight[mi] = float(u_probs[c_now:].sum())
+                        rem_weight[mi] = float(total_w - cum_p[c_now])
 
             exact_wp = np.where(done, win_so_far, -1.0)
 
@@ -1496,12 +1576,13 @@ class OnlineASSearchPolicy:
                     run_eg=True,
                     eg_soft_sec=self.cfg.bag2_eg_soft_sec,
                     eg_hard_sec=self.cfg.bag2_eg_hard_sec,
+                    eg_movegen_budget=self.cfg.bag2_eg_movegen_budget,
                     allow_late_as=True,
                     eff_leaf_mode="",
                     term_wp_fn=_term_wp,
                     stats_bag=2,
                 )
-            return wp_chunk
+            return np.clip(wp_chunk, 0.0, 1.0)
 
         win_so_far = np.zeros((M,), dtype=np.float64)
         rem_weight = np.where(is_empty_bag, unord_total_w, ord_total_w).astype(np.float64)
@@ -1537,7 +1618,11 @@ class OnlineASSearchPolicy:
                 np.add.at(win_so_far, all_m[start:end], all_w[start:end] * wp_c)
             exact_wp = win_so_far
         else:
-            # Phase 1 (Anchor): solve top prior candidates completely to establish tight `best_done_wp`
+            unord_cum_p = np.concatenate(([0.0], np.cumsum(unord_p_arr)))
+            ord_cum_p = np.concatenate(([0.0], np.cumsum(ord_p_arr)))
+            total_mass = np.where(is_empty_bag, float(unord_cum_p[-1]), float(ord_cum_p[-1]))
+            self.bag2_bnb_total_worlds += int(n_worlds.sum())
+            # Phase 1 (Anchor): solve top prior candidates completely to establish tight incumbent lower bound
             anchor_cap = min(S, max(int(n_worlds[0]), min(128, max(64, int(self.cfg.num_threads) * 12))))
             bm_list: list[np.ndarray] = []
             bt0_list: list[np.ndarray] = []
@@ -1566,25 +1651,54 @@ class OnlineASSearchPolicy:
                 bw = np.concatenate(bw_list)
                 wp_c = _eval_batch(bm, bt0, bt1)
                 np.add.at(win_so_far, bm, bw * wp_c)
-                for mi in range(M):
-                    if cursor[mi] >= n_worlds[mi] and not done[mi]:
-                        done[mi] = True
-                        rem_weight[mi] = 0.0
-                        if win_so_far[mi] > best_done_wp:
-                            best_done_wp = float(win_so_far[mi])
+            else:
+                # Fallback when n_worlds[0] > S: evaluate candidate 0 in chunks of S
+                nw0 = int(n_worlds[0])
+                t0_0 = unord_t0_arr if is_empty_bag[0] else ord_t0_arr
+                t1_0 = unord_t1_arr if is_empty_bag[0] else ord_t1_arr
+                p_0 = unord_p_arr if is_empty_bag[0] else ord_p_arr
+                for st0 in range(0, nw0, S):
+                    en0 = min(st0 + S, nw0)
+                    wp_c = _eval_batch(np.zeros((en0 - st0,), dtype=np.int32), t0_0[st0:en0], t1_0[st0:en0])
+                    win_so_far[0] += float(np.dot(p_0[st0:en0], wp_c))
+                cursor[0] = nw0
+            for mi in range(M):
+                if cursor[mi] >= n_worlds[mi] and not done[mi]:
+                    done[mi] = True
+                    rem_weight[mi] = 0.0
 
-            # Phase 2 (World-sliced exact B&B across remaining active candidates)
-            target_batch = min(S, max(64, int(self.cfg.num_threads) * 16))
+            # Phase 2: exact adaptive-k_min full-width batching (zero magic k_per constants)
             while True:
-                if best_done_wp >= 0.0:
-                    for mi in range(M):
-                        if (not done[mi]) and (not pruned[mi]) and (win_so_far[mi] + rem_weight[mi] < best_done_wp - prune_eps):
-                            pruned[mi] = True
-                            self.bag2_pruned_worlds += int(n_worlds[mi] - cursor[mi])
-                active_ms = [mi for mi in range(M) if (not done[mi]) and (not pruned[mi])]
+                inc_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(win_so_far, 12)))[0])
+                inc_lb = float(win_so_far[inc_m])
+                inc_perfect = inc_lb >= float(total_mass[inc_m]) - 1e-12
+                inc_key = (float(prior_wp[inc_m]), float(prior_sp[inc_m]))
+
+                active_ms: list[int] = []
+                for mi in range(M):
+                    if done[mi] or pruned[mi]:
+                        continue
+                    ub = float(win_so_far[mi] + rem_weight[mi])
+                    if ub < inc_lb - prune_eps or (
+                        inc_perfect
+                        and mi != inc_m
+                        and ub <= inc_lb + 1e-13
+                        and inc_key > (float(prior_wp[mi]), float(prior_sp[mi]))
+                    ):
+                        pruned[mi] = True
+                        self.bag2_pruned_worlds += int(n_worlds[mi] - cursor[mi])
+                        continue
+                    active_ms.append(mi)
                 if not active_ms:
                     break
-                k_per = max(4, target_batch // len(active_ms))
+                active_ms.sort(
+                    key=lambda mi: (
+                        0 if mi == inc_m else 1,
+                        -(win_so_far[mi] + rem_weight[mi]),
+                        -float(prior_wp[mi]),
+                        -float(prior_sp[mi]),
+                    )
+                )
                 bm_list = []
                 bt0_list = []
                 bt1_list = []
@@ -1593,11 +1707,18 @@ class OnlineASSearchPolicy:
                 for mi in active_ms:
                     nw = int(n_worlds[mi])
                     c0 = int(cursor[mi])
-                    take = min(nw - c0, k_per)
-                    if used + take > S:
-                        if used > 0:
-                            break
-                        take = min(nw - c0, S)
+                    rem_i = nw - c0
+                    cum_a = unord_cum_p if is_empty_bag[mi] else ord_cum_p
+                    if mi == inc_m:
+                        k_need = rem_i
+                    else:
+                        ub = float(win_so_far[mi] + rem_weight[mi])
+                        target = float(cum_a[c0]) + max(0.0, ub - inc_lb) + 2e-9
+                        end_j = min(nw, max(c0 + 1, int(np.searchsorted(cum_a, target, side="right"))))
+                        k_need = end_j - c0
+                    take = min(rem_i, k_need, S - used)
+                    if take <= 0:
+                        break
                     c1 = c0 + take
                     bm_list.append(np.full((take,), mi, dtype=np.int32))
                     if is_empty_bag[mi]:
@@ -1610,6 +1731,8 @@ class OnlineASSearchPolicy:
                         bw_list.append(ord_p_arr[c0:c1])
                     cursor[mi] = c1
                     used += take
+                    if used >= S:
+                        break
                 bm = np.concatenate(bm_list)
                 bt0 = np.concatenate(bt0_list)
                 bt1 = np.concatenate(bt1_list)
@@ -1622,11 +1745,9 @@ class OnlineASSearchPolicy:
                     if c_now >= nw:
                         done[mi] = True
                         rem_weight[mi] = 0.0
-                        if win_so_far[mi] > best_done_wp:
-                            best_done_wp = float(win_so_far[mi])
                     else:
-                        p_arr = unord_p_arr if is_empty_bag[mi] else ord_p_arr
-                        rem_weight[mi] = float(p_arr[c_now:].sum())
+                        cum_a = unord_cum_p if is_empty_bag[mi] else ord_cum_p
+                        rem_weight[mi] = float(total_mass[mi] - cum_a[c_now])
 
             exact_wp = np.where(done, win_so_far, -1.0)
 
@@ -1734,26 +1855,36 @@ class OnlineASSearchPolicy:
             and bag_sz == 0
             and (self.cfg.eg_margin <= 0 or abs(lead_now) <= self.cfg.eg_margin)
         ):
-            b_idx, _, b_dep = parent_vec.solve_endgame(
+            b_idx, _, b_dep, b_st = self._solve_eg(
+                parent_vec,
                 plies=self.cfg.eg_plies,
-                soft_time_limit=self.cfg.eg_soft_sec,
-                hard_time_limit=self.cfg.eg_hard_sec,
+                soft_sec=self.cfg.eg_soft_sec,
+                hard_sec=self.cfg.eg_hard_sec,
+                movegen_budget=self.cfg.eg_movegen_budget,
                 first_win=self.cfg.eg_first_win,
             )
-            eff_pl0 = min(24, int(obs.my_rack[0].sum()) + int(obs.opp_rack_size[0]) + 5)
             if (
                 (not self.cfg.eg_first_win)
                 and self.cfg.eg_close_fw_margin > 0
                 and abs(lead_now) <= self.cfg.eg_close_fw_margin
-                and (int(b_idx[0]) < 0 or int(b_dep[0]) < eff_pl0)
+                and (int(b_idx[0]) < 0 or not bool(b_st["is_exact"][0]))
             ):
-                fw_idx, _, fw_dep = parent_vec.solve_endgame(
+                fw_idx, fw_sp, fw_dep, fw_st = self._solve_eg(
+                    parent_vec,
                     plies=self.cfg.eg_plies,
-                    soft_time_limit=self.cfg.eg_soft_sec,
-                    hard_time_limit=self.cfg.eg_hard_sec,
+                    soft_sec=self.cfg.eg_soft_sec,
+                    hard_sec=self.cfg.eg_hard_sec,
+                    movegen_budget=self.cfg.eg_movegen_budget,
                     first_win=True,
                 )
-                if int(fw_idx[0]) >= 0 and int(fw_dep[0]) > int(b_dep[0]):
+                fw_exact = bool(fw_st["is_exact"][0])
+                fw_not_loss = (lead_now + int(fw_sp[0])) >= 0
+                # Adopt an exact first_win move only if it proves a win/draw (never overwrite a deeper
+                # spread-maximizing move with an arbitrary proven-loss fail-low move!).
+                if int(fw_idx[0]) >= 0 and (
+                    (fw_exact and fw_not_loss)
+                    or ((not fw_exact) and int(fw_dep[0]) > int(b_dep[0]))
+                ):
                     b_idx, b_dep = fw_idx, fw_dep
             if int(b_idx[0]) >= 0 and int(b_dep[0]) >= self.cfg.eg_min_depth:
                 self.eg_solved_moves += 1
