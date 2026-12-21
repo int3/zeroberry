@@ -141,16 +141,22 @@ Because GPU forward is **96.4%** of full move time, we implemented exact `ZeroBe
 - **Single-pass vs. `macondo-tf` (CoreML):**
   ```bash
   .venv/bin/python scripts/eval_vs_macondo.py \
-    --weights-dir artifacts/weights/v1.0/nwl23 --preset single-pass \
+    --weights-dir artifacts/weights/v1.1/nwl23 --preset single-pass \
     --macondo-bot macondo-tf --device mps --triton-provider coreml \
     --workers 1 --search-threads 4 --pairs 24
   ```
-- **Full `v1.0` search vs. `bestbot-infer`:**
+- **Full `v1.1` (`R8-Champ-Z4a`) search vs. `bestbot-infer`:**
   ```bash
   .venv/bin/python scripts/eval_vs_macondo.py \
-    --weights-dir artifacts/weights/v1.0/nwl23 \
+    --weights-dir artifacts/weights/v1.1/nwl23 \
     --macondo-bot bestbot-infer --macondo-threads 4 \
-    --device mps --workers 1 --search-threads 4 --pairs 2
+    --device mps --workers 1 --search-threads 4 --pairs 4
+  ```
+- **Macondo `CUSTOM_BOT` HTTP server on Apple Silicon:**
+  ```bash
+  .venv/bin/python scripts/serve_zeroberry_custom_bot.py \
+    --weights-dir artifacts/weights/v1.1/nwl23 \
+    --device mps --workers 1 --search-threads 4
   ```
 - Pass `--amp-dtype fp32` to force full FP32 inference (`< 7e-6` parity vs CPU FP32) instead of the default native FP16 trunk + FP32 heads.
 
@@ -215,19 +221,12 @@ Combined, `ZeroBerry-Q` sped up **`2.50×`** on the 256-env microbenchmark (`651
 | **`CachedVLeaf-10L` Stage-1 (`8` turns)** | — | `0.48 s` | **`0.33 s`** (`41 ms/turn`) | **`0.3%`** |
 | **Total game agent wall time (12 turns)** | **`745.18 s`** (`62.1 s` mean) | **`185.23 s`** (`15.44 s` mean) | **`124.55 s`** (**`10.38 s` mean / `8.93 s` p50**) | **`100.0%` (`5.98×` vs `v1.0`)** |
 
-### 7.4 Exact `R8-Champ-Z4a` Apple Silicon Command
+### 7.4 Exact `v1.1` (`R8-Champ-Z4a`) Apple Silicon Command
+Now that `R8-Champ-Z4a` is packaged as `v1.1` on Hugging Face (identical SHA256 checkpoints to the `v1.0` + `r8-*` runs above), all search flags load automatically from `manifest.json`:
 ```bash
+.venv/bin/python scripts/download_weights.py --revision v1.1
 .venv/bin/python scripts/eval_vs_macondo.py \
-  --weights-dir artifacts/weights/v1.0/nwl23 \
-  --search-m 18 --search-r1 256 --search-halve-m2 6 --search-r2 384 \
-  --search-halve-m3 3 --search-r3 384 \
-  --search-stage1-leaf-mode cached_vleaf \
-  --search-leaf-mode as_ply2_k1 \
-  --search-stage3-leaf-mode as_sym_de_ply2 \
-  --cached-vleaf-checkpoint artifacts/checkpoints/r8-cached-vleaf-10L/ckpt_best.pt \
-  --rollout-as-checkpoint artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt \
-  --search-leaf-fast-single --search-adaptive-halve-z 2.0 \
-  --search-opp-as-k 4 --search-rollout-as-min-bag 3 --search-late-rollout-as-k 8 \
+  --weights-dir artifacts/weights/v1.1/nwl23 \
   --macondo-bot bestbot-infer --macondo-threads 4 \
   --device mps --workers 1 --search-threads 4 --split val --pairs 4
 ```

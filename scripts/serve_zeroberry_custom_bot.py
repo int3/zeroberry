@@ -37,9 +37,24 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
     torch.set_num_threads(1)
 
     gpu_id = int(cfg["gpu_id"])
-    device = f"cuda:{gpu_id}" if gpu_id >= 0 else "cpu"
+    explicit_device = cfg.get("device")
+    if explicit_device:
+        device = str(explicit_device)
+    else:
+        device = f"cuda:{gpu_id}" if gpu_id >= 0 else "cpu"
     if device.startswith("cuda"):
-        torch.cuda.set_device(gpu_id)
+        cuda_idx = int(device.split(":", 1)[1]) if ":" in device else max(0, gpu_id)
+        torch.cuda.set_device(cuda_idx)
+
+    amp_map = {
+        "auto": None,
+        "fp16": torch.float16,
+        "bf16": torch.bfloat16,
+        "fp32": torch.float32,
+    }
+    amp_dtype = amp_map[str(cfg.get("amp_dtype", "auto"))]
+    use_amp_flag = (amp_dtype != torch.float32) and (device.startswith("cuda") or device.startswith("mps"))
+    pool_threads = max(2, int(cfg.get("search_threads", 2))) if device.startswith("mps") else 2
 
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
         as_pol = AfterStateRerankerPolicy.from_checkpoints(
@@ -49,12 +64,13 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
             extra_as_ckpts=list(cfg.get("as_extra_checkpoints") or []) or None,
             top_k=int(cfg["as_top_k"]),
             device=device,
-            use_bf16=device.startswith("cuda"),
+            use_bf16=use_amp_flag,
+            amp_dtype=amp_dtype,
             rank_mode=str(cfg["rank_mode"]),
             hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
             tta_transpose=bool(cfg["tta_transpose"]),
             compile_models=bool(cfg["compile"]),
-            num_threads=2,
+            num_threads=pool_threads,
         )
         leaf_as_pol = None
         if cfg.get("leaf_as_checkpoint"):
@@ -65,12 +81,13 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 extra_as_ckpts=list(cfg.get("leaf_as_extra_checkpoints") or []) or None,
                 top_k=int(cfg["as_top_k"]),
                 device=device,
-                use_bf16=device.startswith("cuda"),
+                use_bf16=use_amp_flag,
+                amp_dtype=amp_dtype,
                 rank_mode=str(cfg["rank_mode"]),
                 hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
                 tta_transpose=bool(cfg["tta_transpose"]),
                 compile_models=bool(cfg["compile"]),
-                num_threads=2,
+                num_threads=pool_threads,
             )
 
         rollout_as_pol = None
@@ -88,12 +105,13 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                     extra_as_ckpts=list(cfg.get("rollout_as_extra_checkpoints") or []) or None,
                     top_k=int(cfg["as_top_k"]),
                     device=device,
-                    use_bf16=device.startswith("cuda"),
+                    use_bf16=use_amp_flag,
+                    amp_dtype=amp_dtype,
                     rank_mode=str(cfg["rank_mode"]),
                     hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
                     tta_transpose=False,
                     compile_models=bool(cfg["compile"]),
-                    num_threads=2,
+                    num_threads=pool_threads,
                 )
             if cfg.get("cached_vleaf_checkpoint"):
                 from zeroberry.models.vleaf import CachedVLeafEvaluator
@@ -103,8 +121,9 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                     ctx=ctx,
                     base_as_ckpt=cfg.get("cached_vleaf_base_as_checkpoint"),
                     device=device,
-                    use_bf16=device.startswith("cuda"),
-                    num_threads=2,
+                    use_bf16=use_amp_flag,
+                    amp_dtype=amp_dtype,
+                    num_threads=pool_threads,
                 )
             s_cfg = SearchConfig(
                 prop_k=int(cfg["as_top_k"]),
@@ -180,7 +199,9 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                     observer_q_ckpt=cfg.get("belief_observer_q"),
                     compile_observer=bool(cfg["compile"]),
                     rerank_scale=float(cfg["belief_rerank_scale"]),
-                    use_bf16=device.startswith("cuda"),
+                    # Keep Belief v2 in FP32 on MPS (faster & 1000x tighter than FP16).
+                    use_bf16=device.startswith("cuda") if (amp_dtype is None or device.startswith("mps")) else use_amp_flag,
+                    amp_dtype=None if device.startswith("mps") else amp_dtype,
                     num_samples=int(cfg["belief_samples"]),
                     defensive_eps=float(cfg["belief_eps"]),
                     logit_scale=float(cfg["belief_scale"]),
@@ -268,6 +289,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--workers", type=int, default=16)
     p.add_argument("--gpus", default="0,1,2,3,4,5,6,7")
+    p.add_argument("--device", default=None, help="Explicit PyTorch device override (e.g. 'mps', 'cpu', 'cuda:0'). Overrides --gpus.")
+    p.add_argument("--amp-dtype", choices=["auto", "fp16", "bf16", "fp32"], default="auto", help="Inference precision override (default: auto = bf16 on CUDA, fp16 on MPS, fp32 on CPU).")
+    p.add_argument("--search-threads", type=int, default=None, help="Optional override for per-worker C search threads (e.g. 4 on Apple Silicon).")
     src_grp = p.add_mutually_exclusive_group(required=True)
     src_grp.add_argument("--weights-dir", default=None, help="Path to downloaded Zeroberry weights directory (or manifest.json).")
     src_grp.add_argument("--spec-json", default=None, help="Path to JSON config matching eval_search_h2h spec.")
@@ -347,6 +371,10 @@ def main(argv: list[str] | None = None) -> int:
         "belief_rerank_scale": 1.0,
     }
     base_cfg.update(spec)
+    base_cfg["device"] = args.device
+    base_cfg["amp_dtype"] = args.amp_dtype
+    if args.search_threads is not None:
+        base_cfg["search_threads"] = int(args.search_threads)
 
     ctx_mp = mp.get_context("spawn")
     req_q: mp.Queue = ctx_mp.Queue()
@@ -355,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     for w in range(int(args.workers)):
         w_cfg = dict(base_cfg)
         w_cfg["worker_id"] = w
-        w_cfg["gpu_id"] = gpu_ids[w % len(gpu_ids)]
+        w_cfg["gpu_id"] = -1 if args.device else gpu_ids[w % len(gpu_ids)]
         pr = ctx_mp.Process(target=_gpu_worker, args=(w_cfg, req_q, resp_q))
         pr.start()
         procs.append(pr)
@@ -375,7 +403,8 @@ def main(argv: list[str] | None = None) -> int:
             continue
         if msg[0] == "ready":
             ready_cnt += 1
-    print(f"[zb-server] {ready_cnt} workers ready on GPUs {gpu_ids}; listening on http://{args.host}:{args.port}", flush=True)
+    dev_desc = f"device={args.device}" if args.device else f"GPUs {gpu_ids}"
+    print(f"[zb-server] {ready_cnt} workers ready on {dev_desc}; listening on http://{args.host}:{args.port}", flush=True)
 
     pending: dict[int, tuple[threading.Event, list]] = {}
     pending_lock = threading.Lock()
