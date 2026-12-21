@@ -145,10 +145,6 @@ def render_index_html(published: list[dict]) -> str:
   <header class="article-header" id="top">
     <p class="article-kicker">Zeroberry</p>
     <h1 class="article-title">Technical Reports</h1>
-    <p class="article-subtitle">
-      Architecture, reinforcement learning, and systems engineering notes from building a
-      zero-prior neural crossword engine
-    </p>
   </header>
 
   <main class="reports-index-main">
