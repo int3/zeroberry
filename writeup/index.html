@@ -1307,9 +1307,9 @@
           exact empty-bag solver to generate exact late-game training labels—and co-trained on
           those finished-game outcomes alongside CRN distillation, placing extra emphasis on
           late-game positions. That lifted single-pass <code>Zeroberry-Q</code> to
-          <strong>55.9%</strong> and pushed <code>Zeroberry-AS</code> from <strong>48.9%</strong>
-          to <strong>51.5%</strong> against <code>macondo-tf</code>—trading a slight, within-noise
-          dip against HastyBot in Figure&nbsp;3 for sharper close-game play.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-12">12</button><span class="sidenote" id="sn-12"><span class="sidenote-num">12.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on test, and lifted top-12 <code>Zeroberry-AS</code> to <code>51.46% &plusmn; 0.86%</code> (+3.32&sigma;; <code>+4.80</code> pts) over 8,000 test games vs. <code>macondo-tf</code>—while trading a small amount of raw HastyBot margin (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise).</span></span>
+          <strong>55.9%</strong> against HastyBot while trading a slight, within-noise dip for
+          <code>Zeroberry-AS</code> in Figure&nbsp;3 as it stopped chasing blowout
+          margins.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-12">12</button><span class="sidenote" id="sn-12"><span class="sidenote-num">12.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on test vs. HastyBot while trading raw AS margin (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise). An intermediate <code>51.46% &plusmn; 0.86%</code> (<code>+4.80</code> pts) test win over <code>macondo-tf</code> bundled this calibration with pure win-probability ranking and MAGPIE&rsquo;s empty-bag solver at move time (<code>48.9% &rarr; 50.9%</code> on validation before calibration, <code>+0.34</code> pp after).</span></span>
         </p>
 
         <!-- Subsection 4.3 -->
