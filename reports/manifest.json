@@ -9,6 +9,16 @@
       "date": "December 2026",
       "topics": "Architecture, Self-Play & Search",
       "published": true
+    },
+    {
+      "slug": "fast-search",
+      "number": "02",
+      "title": "Making Neural Search Fast on Consumer Hardware",
+      "subtitle": "Cutting Zeroberry's median move time from 87 seconds to 5.7 seconds on a $599 Mac Mini",
+      "summary": "Board-cached late fusion, asymmetric rollout distillation, Apple Silicon GPU and Neural Engine co-scheduling, exact branch-and-bound pruning, and hardware-deterministic endgame budgets.",
+      "date": "December 2026",
+      "topics": "Systems, Inference & Profiling",
+      "published": false
     }
   ]
 }

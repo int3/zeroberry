@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Making Neural Search Fast on Consumer Hardware — Zeroberry</title>
+  <link rel="icon" type="image/svg+xml" href="../shared/zeroberry-logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
+    rel="stylesheet"
+  />
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+    crossorigin="anonymous"
+  />
+  <script
+    defer
+    src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
+    crossorigin="anonymous"
+  ></script>
+  <script
+    defer
+    src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+    crossorigin="anonymous"
+    onload="renderMathInElement(document.body, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });"
+  ></script>
+  <link rel="stylesheet" href="../shared/styles.css?v=9" />
+</head>
+<body>
+  <nav class="site-nav" aria-label="Site navigation">
+    <a class="site-brand" href="../">
+      <img class="brand-logo" src="../shared/zeroberry-logo.svg" alt="" width="24" height="24" />
+      Zeroberry
+    </a>
+    <div class="site-nav-right">
+      <a class="site-meta-pill" href="../">All Reports</a>
+      <a
+        class="site-repo-link"
+        href="https://github.com/int3/zeroberry"
+        target="_blank"
+        rel="noopener"
+        aria-label="Zeroberry repository on GitHub"
+      >
+        <svg class="github-icon" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+        </svg>
+        <span>GitHub</span>
+      </a>
+    </div>
+  </nav>
+
+  <header class="article-header" id="top">
+    <p class="article-kicker">Technical Report · Draft</p>
+    <h1 class="article-title">Making Neural Search Fast on Consumer Hardware</h1>
+    <p class="article-subtitle">
+      Cutting Zeroberry&rsquo;s median move time from 87 seconds to 5.7 seconds on a $599 Apple M4 Mac Mini—without giving up playing strength
+    </p>
+    <div class="article-byline">
+      <span>December 2026</span>
+      <span class="byline-sep">·</span>
+      <span>Systems, Inference &amp; Profiling</span>
+    </div>
+  </header>
+
+  <div class="page-shell">
+    <aside class="left-toc" aria-label="Table of contents">
+      <p class="toc-heading">Contents</p>
+      <ul class="toc-list">
+        <li><a href="#intro" class="is-active">Introduction</a></li>
+        <li><a href="#profile-first">Profile First</a></li>
+        <li>
+          <a href="#algorithmic-cuts">Eliminating 70% of FLOPs</a>
+          <ul class="toc-sublist">
+            <li><a href="#cached-vleaf">Board-Cached Late Fusion</a></li>
+            <li><a href="#asymmetric-distill">Asymmetric Distillation</a></li>
+          </ul>
+        </li>
+        <li><a href="#mps-bottlenecks">Apple Silicon GPU Cliffs</a></li>
+        <li>
+          <a href="#heterogeneous-ane">Putting the Whole SoC to Work</a>
+          <ul class="toc-sublist">
+            <li><a href="#ane-layout">ANE-Native Transformers</a></li>
+            <li><a href="#gil-overlap">Escaping the GIL &amp; Pipelining</a></li>
+          </ul>
+        </li>
+        <li>
+          <a href="#exact-and-discipline">Exact Solvers &amp; Proxy Traps</a>
+          <ul class="toc-sublist">
+            <li><a href="#bnb-det">Branch-and-Bound &amp; Determinism</a></li>
+            <li><a href="#proxy-traps">When Proxy Wins Invert</a></li>
+          </ul>
+        </li>
+        <hr class="toc-divider" />
+        <li><a href="#next">What Comes Next</a></li>
+      </ul>
+    </aside>
+
+    <main class="article-body">
+      <section id="intro">
+        <p>
+          In <a href="../v1-self-play/">Report&nbsp;01</a>, Zeroberry <code>v1.0</code> beat
+          Macondo&rsquo;s <code>BestBot + infer</code> over an 8,192-game test match—with one
+          glaring caveat. Those games ran on an 8&times;H100 GPU cluster. When we benchmarked the
+          exact same engine on a <strong>$599 base Apple M4 Mac Mini</strong> (10-core CPU,
+          10-core GPU, 16-core Neural Engine, 16&nbsp;GB unified memory), full search took
+          <strong>65.5&nbsp;seconds mean / 87.3&nbsp;seconds median</strong> per move—roughly
+          30&times; slower than multi-threaded CPU <code>BestBot + infer</code> at 2&ndash;3&nbsp;seconds.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-1">1</button><span class="sidenote" id="sn-1"><span class="sidenote-num">1.</span><strong>Baseline M4 timings:</strong> Measured single-stream on an uncontended base Apple M4 Mac Mini: <code>v1.0</code> full search took <code>65.5&nbsp;s</code> mean / <code>87.3&nbsp;s</code> median across 45 moves (vs. <code>10.7&nbsp;s</code> for 1-thread, <code>2.7&nbsp;s</code> for 4-thread, and <code>2.0&nbsp;s</code> for 8-thread CPU <code>BestBot + infer</code>). Without search, our 3-model neural ensemble already ran in <code>221&nbsp;ms</code>—slightly faster than <code>macondo-tf</code> on CoreML (<code>236&nbsp;ms</code>).</span></span>
+        </p>
+
+        <p>
+          You might expect the fix to be easy: just dial down the search budget—fewer candidate
+          moves, fewer simulated worlds. We tried that first, and it quietly <strong>cost a full
+          percentage point of win rate</strong>, erasing most of our margin over Macondo. Getting
+          fast without giving back strength required working all the way down the stack: cutting
+          redundant Transformer FLOPs algorithmically, distilling smaller models only where
+          capacity doesn&rsquo;t hurt, fixing GPU memory cliffs, co-scheduling the GPU and Neural
+          Engine concurrently, and pruning exact endgame search.
+        </p>
+
+        <p>
+          Together, those changes brought full-strength Zeroberry on the base M4 Mac Mini down to
+          <strong>7.66&nbsp;seconds mean / 5.74&nbsp;seconds median</strong> per move—<strong>8.6&times;
+          faster mean and 15.2&times; faster median</strong>—while holding our full test edge
+          against <code>BestBot + infer</code> at both <code>inferbudget=200</code>
+          (<strong>51.6%</strong>) and <code>inferbudget=1000</code> (<strong>51.3%</strong>).
+          Figure&nbsp;1 shows how each layer collapsed wall time across the same 12-turn profiled
+          game—and how Amdahl&rsquo;s Law kept handing the bottleneck to a brand-new component at
+          every step.
+        </p>
+
+        <!-- Centerpiece Wide Figure 1: Two-Panel M4 Speedup Waterfall & Shifting Bottleneck Share -->
+        <figure class="wide-figure" id="fig-waterfall">
+          <div class="figure-box">
+            <div class="diagram-scroll">
+              <svg
+                class="model-diagram-svg"
+                viewBox="0 0 960 340"
+                role="img"
+                aria-label="Two-panel Apple M4 Mac Mini speedup waterfall across a 12-turn profiled game: total wall time drops 10.8x from 745.2s on v1.0 to 185.2s after Board-Cached Late Fusion and 4L160 distillation, 124.6s after MPS Zeroberry-Q optimizations, 84.0s after Hybrid ANE+MPS, and 68.9s after 10-core endgame work-stealing and pipelined Q. Right panel shows the shifting bottleneck breakdown across those five steps."
+              >
+                <rect x="12" y="12" width="936" height="316" rx="6" fill="#FAFAF8" stroke="#E0E0DC" stroke-width="1" />
+
+                <!-- Left Panel Header -->
+                <text x="28" y="36" font-size="10.8" font-weight="700" letter-spacing="0.03em" fill="#282828">TOTAL AGENT WALL TIME (12-TURN M4 GAME)</text>
+                <text x="28" y="52" font-size="9.2" fill="#676767">Exact same game, base Apple M4 Mac Mini (10.8&times; speedup)</text>
+
+                <!-- Right Panel Header -->
+                <text x="540" y="36" font-size="10.8" font-weight="700" letter-spacing="0.03em" fill="#282828">WHERE THE TIME GOES (AMDAHL&rsquo;S LAW IN ACTION)</text>
+                <text x="540" y="52" font-size="9.2" fill="#676767">Share of stage compute time as each bottleneck falls</text>
+
+                <!-- Divider -->
+                <line x1="520" y1="24" x2="520" y2="276" stroke="#E5E5E0" stroke-width="1" />
+
+                <!-- Left Panel Plot Grid: x=190..440 (250px = 750s) -->
+                <g stroke="#EAEAE5" stroke-width="0.9">
+                  <line x1="190" y1="70" x2="190" y2="262" stroke="#C8C8C0" />
+                  <line x1="273.3" y1="70" x2="273.3" y2="262" stroke-dasharray="3 3" />
+                  <line x1="356.7" y1="70" x2="356.7" y2="262" stroke-dasharray="3 3" />
+                  <line x1="440" y1="70" x2="440" y2="262" stroke-dasharray="3 3" />
+                </g>
+                <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.5" fill="#7D7D78" text-anchor="middle">
+                  <text x="190" y="275">0s</text>
+                  <text x="273.3" y="275">250s</text>
+                  <text x="356.7" y="275">500s</text>
+                  <text x="440" y="275">750s</text>
+                </g>
+
+                <!-- Right Panel Axis Guides: x=540..896 (356px = 100%) -->
+                <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.5" fill="#7D7D78" text-anchor="middle">
+                  <text x="540" y="275">0%</text>
+                  <text x="629" y="275">25%</text>
+                  <text x="718" y="275">50%</text>
+                  <text x="807" y="275">75%</text>
+                  <text x="896" y="275">100%</text>
+                </g>
+
+                <!-- Row labels (left-aligned / right-anchored at x=182) -->
+                <g font-size="9.4" font-weight="600" fill="#282828" text-anchor="end">
+                  <text x="182" y="96">v1.0 Baseline (MPS)</text>
+                  <text x="182" y="134">+ CachedVLeaf &amp; 4L</text>
+                  <text x="182" y="172">+ MPS Q Optimizations</text>
+                  <text x="182" y="210">+ Hybrid ANE+MPS</text>
+                  <text x="182" y="248">+ 10-Core EG &amp; Pipe Q</text>
+                </g>
+
+                <!-- Row 1: 745.2s (w=248.4) | Right: AS10L 258.8, Q 84.6, EG 11.4, Oth 1.3 -->
+                <rect x="190" y="81" width="248.4" height="22" rx="3" fill="#0155BF" />
+                <text x="444" y="96" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="700" fill="#282828">745 s <tspan font-weight="400" fill="#676767">(1.0&times;)</tspan></text>
+                <g>
+                  <rect x="540" y="81" width="258.8" height="22" rx="2" fill="#0155BF" />
+                  <rect x="798.8" y="81" width="84.6" height="22" fill="#C4780A" />
+                  <rect x="883.4" y="81" width="11.4" height="22" fill="#0E9972" />
+                  <rect x="894.8" y="81" width="1.2" height="22" fill="#A8A6A0" />
+                  <text x="669" y="95.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="#FFFFFF">AS 10L · 73%</text>
+                  <text x="841" y="95.5" text-anchor="middle" font-size="8.4" font-weight="700" fill="#FFFFFF">Q 24%</text>
+                </g>
+
+                <!-- Row 2: 185.2s (w=61.7) | Right: AS10L 62.9, AS4L 52.3, Q 194.5, EG 42.1, Oth 4.2 -->
+                <rect x="190" y="119" width="61.7" height="22" rx="3" fill="#0155BF" />
+                <text x="258" y="134" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="700" fill="#282828">185 s <tspan font-weight="600" fill="#0E9972">(4.0&times;)</tspan></text>
+                <g>
+                  <rect x="540" y="119" width="62.9" height="22" rx="2" fill="#0155BF" />
+                  <rect x="602.9" y="119" width="52.3" height="22" fill="#5B8BD6" />
+                  <rect x="655.2" y="119" width="194.5" height="22" fill="#C4780A" />
+                  <rect x="849.7" y="119" width="42.1" height="22" fill="#0E9972" />
+                  <rect x="891.8" y="119" width="4.2" height="22" fill="#A8A6A0" />
+                  <text x="571" y="133.5" text-anchor="middle" font-size="8.1" font-weight="700" fill="#FFFFFF">18%</text>
+                  <text x="629" y="133.5" text-anchor="middle" font-size="8.1" font-weight="700" fill="#FFFFFF">15%</text>
+                  <text x="752" y="133.5" text-anchor="middle" font-size="8.6" font-weight="700" fill="#FFFFFF">Zeroberry-Q · 55%</text>
+                  <text x="871" y="133.5" text-anchor="middle" font-size="8.1" font-weight="700" fill="#FFFFFF">12%</text>
+                </g>
+
+                <!-- Row 3: 124.6s (w=41.5) | Right: AS10L 93.2, AS4L 75.9, Q 118.9, EG 62.6, Oth 5.3 -->
+                <rect x="190" y="157" width="41.5" height="22" rx="3" fill="#0155BF" />
+                <text x="238" y="172" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="700" fill="#282828">125 s <tspan font-weight="600" fill="#0E9972">(6.0&times;)</tspan></text>
+                <g>
+                  <rect x="540" y="157" width="93.2" height="22" rx="2" fill="#0155BF" />
+                  <rect x="633.2" y="157" width="75.9" height="22" fill="#5B8BD6" />
+                  <rect x="709.1" y="157" width="118.9" height="22" fill="#C4780A" />
+                  <rect x="828.0" y="157" width="62.6" height="22" fill="#0E9972" />
+                  <rect x="890.6" y="157" width="5.4" height="22" fill="#A8A6A0" />
+                  <text x="586" y="171.5" text-anchor="middle" font-size="8.2" font-weight="700" fill="#FFFFFF">26%</text>
+                  <text x="671" y="171.5" text-anchor="middle" font-size="8.2" font-weight="700" fill="#FFFFFF">21%</text>
+                  <text x="768" y="171.5" text-anchor="middle" font-size="8.3" font-weight="700" fill="#FFFFFF">Q · 33%</text>
+                  <text x="859" y="171.5" text-anchor="middle" font-size="8.2" font-weight="700" fill="#FFFFFF">18%</text>
+                </g>
+
+                <!-- Row 4: 84.0s (w=28.0) | Right: AS10L 66.7, AS4L 59.6, Q 136.0, EG 90.5, Oth 3.3 -->
+                <rect x="190" y="195" width="28.0" height="22" rx="3" fill="#0155BF" />
+                <text x="225" y="210" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="700" fill="#282828">84 s <tspan font-weight="600" fill="#0E9972">(8.9&times;)</tspan></text>
+                <g>
+                  <rect x="540" y="195" width="66.7" height="22" rx="2" fill="#0155BF" />
+                  <rect x="606.7" y="195" width="59.6" height="22" fill="#5B8BD6" />
+                  <rect x="666.3" y="195" width="136.0" height="22" fill="#C4780A" />
+                  <rect x="802.3" y="195" width="90.5" height="22" fill="#0E9972" />
+                  <rect x="892.8" y="195" width="3.2" height="22" fill="#A8A6A0" />
+                  <text x="573" y="209.5" text-anchor="middle" font-size="8.1" font-weight="700" fill="#FFFFFF">19%</text>
+                  <text x="636" y="209.5" text-anchor="middle" font-size="8.1" font-weight="700" fill="#FFFFFF">17%</text>
+                  <text x="734" y="209.5" text-anchor="middle" font-size="8.3" font-weight="700" fill="#FFFFFF">Q · 38%</text>
+                  <text x="847" y="209.5" text-anchor="middle" font-size="8.3" font-weight="700" fill="#FFFFFF">EG · 25%</text>
+                </g>
+
+                <!-- Row 5: 68.9s (w=23.0) | Right: AS10L 80.7, AS4L 76.8, Q 141.0, EG 53.6, Oth 4.0 -->
+                <rect x="190" y="233" width="23.0" height="22" rx="3" fill="#0E9972" />
+                <text x="220" y="248" font-family="JetBrains Mono, ui-monospace, monospace" font-size="9.2" font-weight="700" fill="#0E9972">69 s <tspan fill="#0E9972">(10.8&times;)</tspan></text>
+                <g>
+                  <rect x="540" y="233" width="80.7" height="22" rx="2" fill="#0155BF" />
+                  <rect x="620.7" y="233" width="76.8" height="22" fill="#5B8BD6" />
+                  <rect x="697.5" y="233" width="141.0" height="22" fill="#C4780A" />
+                  <rect x="838.5" y="233" width="53.6" height="22" fill="#0E9972" />
+                  <rect x="892.1" y="233" width="3.9" height="22" fill="#A8A6A0" />
+                  <text x="580" y="247.5" text-anchor="middle" font-size="8.2" font-weight="700" fill="#FFFFFF">23%</text>
+                  <text x="659" y="247.5" text-anchor="middle" font-size="8.2" font-weight="700" fill="#FFFFFF">22%</text>
+                  <text x="768" y="247.5" text-anchor="middle" font-size="8.3" font-weight="700" fill="#FFFFFF">Q · 40%</text>
+                  <text x="865" y="247.5" text-anchor="middle" font-size="8.1" font-weight="700" fill="#FFFFFF">15%</text>
+                </g>
+
+                <!-- Legend -->
+                <g font-size="8.8" fill="#504945">
+                  <rect x="28" y="298" width="11" height="11" rx="2" fill="#0155BF" />
+                  <text x="44" y="307">Zeroberry-AS 10L (root + leaves)</text>
+
+                  <rect x="218" y="298" width="11" height="11" rx="2" fill="#5B8BD6" />
+                  <text x="234" y="307">Zeroberry-AS 4L (inner rollouts)</text>
+
+                  <rect x="404" y="298" width="11" height="11" rx="2" fill="#C4780A" />
+                  <text x="420" y="307">Zeroberry-Q (proposer)</text>
+
+                  <rect x="556" y="298" width="11" height="11" rx="2" fill="#0E9972" />
+                  <text x="572" y="307">CPU C exact endgame + movegen</text>
+
+                  <rect x="752" y="298" width="11" height="11" rx="2" fill="#A8A6A0" />
+                  <text x="768" y="307">Belief + CachedVLeaf + glue</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Figure 1:</strong> End-to-end speedup across the same 12-turn profiled game on a
+            base Apple M4 Mac Mini (total agent wall time drops <strong>10.8&times;</strong>, from
+            <code>745.2&nbsp;s</code> to <code>68.9&nbsp;s</code>; across an 8-game benchmark vs.
+            <code>BestBot + infer</code>, move latency drops from <code>65.5&nbsp;s</code> mean /
+            <code>87.3&nbsp;s</code> median to <code>7.66&nbsp;s</code> mean /
+            <code>5.74&nbsp;s</code> median). Right: each fix exposes the next bottleneck—<code>Zeroberry-AS 10L</code>
+            falls from 73% to 18%, handing the lead to <code>Zeroberry-Q</code> (55%), and later to
+            CPU exact endgame solving (25%) before 10-core work-stealing cuts it in half.
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- =================================================================
+           SECTION 1: PROFILE FIRST
+           ================================================================= -->
+      <section id="profile-first">
+        <h2>Profile First—And Why You Can&rsquo;t Just Cut Search Budget</h2>
+
+        <p>
+          When an engine is 30&times; too slow, the first instinct is to shrink the search tree:
+          evaluate fewer candidate moves and fewer simulated worlds. We tested that right away—trimming
+          our 3-round Sequential Halving ladder from <code>18 &rarr; 6 &rarr; 3</code> candidates
+          and <code>128 / 256 / 384</code> worlds down to <code>10 &rarr; 4 &rarr; 2</code> and
+          <code>64 / 128 / 256</code>. On a fast 1,024-game validation screen, it looked tied with
+          <code>v1.0</code> (<code>50.0%</code>). Extending the match to 4,096 games exposed the
+          truth: the smaller search budget lost <strong>1.05 percentage points</strong> against
+          <code>v1.0</code>—wiping out most of our margin over <code>BestBot + infer</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-2">2</button><span class="sidenote" id="sn-2"><span class="sidenote-num">2.</span><strong>Falsified budget cut:</strong> Halving <code>M/R</code> hit <code>49.95% &plusmn; 2.14%</code> on 512 validation pairs, then dropped to <code>48.95% &plusmn; 1.06%</code> (<code>-1.64 &plusmn; 1.75</code> pts, <code>z = -1.94</code>) over 2,048 pairs (4,096 games) due to irreversible candidate elimination and late-game truncation.</span></span>
+        </p>
+
+        <p>
+          That failure forced us to look at the profiler instead of guessing. On <code>v1.0</code>,
+          <strong>96.4%</strong> of Apple M4 wall time sat inside neural forward passes—roughly
+          <strong>200 TFLOPs per midgame move</strong>, dominated by ~46,000 calls to our 10-layer
+          <code>Zeroberry-AS</code> Transformer (<strong>73%</strong> of the entire game). More
+          importantly, breaking down <em>why</em> we were making 46,000 10-layer calls revealed two
+          massive sources of wasted compute:
+        </p>
+
+        <ul>
+          <li>
+            <strong>Brute-force first-round screening:</strong> To narrow 18 root candidates down
+            to 6 finalists, <code>v1.0</code> ran <code>18 &times; 128 = 2,304</code> full 2-ply
+            rollouts—burning ~14 seconds per turn on M4 just to discard a dozen weak moves.
+          </li>
+          <li>
+            <strong>Overkill inside the rollout tree:</strong> In the final shootout,
+            <strong>92.3%</strong> of all 10-layer <code>Zeroberry-AS</code> evaluations were spent
+            solely on picking the opponent&rsquo;s inner rollout reply, not scoring the leaf
+            position.
+          </li>
+        </ul>
+
+        <p>
+          The lesson applies well beyond board games: before touching low-level kernels or
+          shrinking search depth, separate the decisions that actually need full model capacity
+          (root ranking and leaf evaluation) from the inner plumbing burning 10-layer Transformers
+          on throwaway work.
+        </p>
+      </section>
+
+      <!-- =================================================================
+           SECTION 2: ALGORITHMIC FLOP ELIMINATION
+           ================================================================= -->
+      <section id="algorithmic-cuts">
+        <h2>Eliminating 70% of FLOPs Without Losing Strength</h2>
+
+        <p>
+          Armed with that profile, we added just <strong>8.7&nbsp;MB</strong> of lightweight helper
+          weights on top of our frozen <code>v1.0</code> checkpoints—replacing brute-force
+          screening and oversized inner rollout policies while keeping every root ranking, Round 2/3
+          world budget, and leaf evaluation on the original 10-layer model.
+        </p>
+
+        <h3 id="cached-vleaf">1. Board-Cached Late Fusion for First-Round Screening</h3>
+
+        <p>
+          Look closely at what happens during first-round screening. For a given candidate move,
+          every one of the 128 simulated worlds starts from the <strong>exact same post-move
+          board</strong>; only the sampled opponent rack and our replacement tiles change from world
+          to world. Running the 10-layer Transformer from scratch on all <code>18 &times; 128</code>
+          rollouts meant re-encoding essentially the same board geometry thousands of times.
+        </p>
+
+        <p>
+          We borrowed the exact same insight that powers KV caching in LLM serving: <strong>prefill
+          the board once, then decode across all worlds cheaply</strong>. Our
+          <code>ZeroBerryCachedVLeaf</code> module (<code>0.88M</code> parameters, 3.5&nbsp;MB) runs
+          the frozen 10-layer <code>Zeroberry-AS</code> trunk <strong>once per root
+          candidate</strong> (18 times total), caches its 253 contextual board and tile tokens, and
+          evaluates <strong>256</strong> belief-sampled worlds in parallel using a tiny 2-layer
+          cross-attention residual head zero-initialized on top of the static win probability.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>Board-cached leaf accuracy:</strong> Trained on 1.28M self-play positions (with exact empty-bag rollouts) to predict world-conditioned terminal win probability given the cached 10L board tokens plus sampled racks, <code>ZeroBerryCachedVLeaf</code> cut validation cross-entropy by <code>0.030&nbsp;nats</code> (<code>0.4155 &rarr; 0.3856</code>) over the blind static evaluation while running in ~3&nbsp;ms for 256 worlds on M4.</span></span>
+        </p>
+
+        <!-- Wide Figure 2: Board-Cached Late Fusion -->
+        <figure class="wide-figure" id="fig-cached-vleaf">
+          <div class="figure-box">
+            <div class="diagram-scroll">
+              <svg
+                class="model-diagram-svg"
+                viewBox="0 0 960 286"
+                role="img"
+                aria-label="Comparison of v1.0 brute-force first-round screening versus Board-Cached Late Fusion. On the left, v1.0 runs 18 candidates times 128 worlds equals 2,304 full 2-ply rollouts through Zeroberry-Q and 10-layer Zeroberry-AS, taking about 14 seconds on M4. On the right, Board-Cached Late Fusion runs the frozen 10-layer trunk once per candidate (18 times), caches the 253 board tokens, and scores 256 belief-sampled worlds in parallel via a tiny 0.88M 2-layer cross-attention head in about 40 milliseconds."
+              >
+                <defs>
+                  <marker id="cv-arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#BF2A1A" />
+                  </marker>
+                  <marker id="cv-arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0E9972" />
+                  </marker>
+                </defs>
+
+                <!-- Left Panel: v1.0 Brute-Force Screening -->
+                <rect x="14" y="12" width="446" height="262" rx="6" fill="#FAF7F6" stroke="#E5D8D5" stroke-width="1" />
+                <text x="30" y="36" font-size="10.6" font-weight="700" letter-spacing="0.03em" fill="#BF2A1A">BEFORE (v1.0): FULL 2-PLY SCREENING</text>
+                <text x="30" y="52" font-size="9.2" fill="#676767">Re-runs full 10-layer Transformer on every simulated world</text>
+
+                <rect x="30" y="72" width="114" height="54" rx="5" fill="#FFFFFF" stroke="#E5D8D5" stroke-width="1.1" />
+                <text x="87" y="95" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">18 Candidates</text>
+                <text x="87" y="111" text-anchor="middle" font-size="8.6" fill="#676767">&times; 128 CRN worlds</text>
+
+                <line x1="144" y1="99" x2="168" y2="99" stroke="#BF2A1A" stroke-width="1.4" marker-end="url(#cv-arrow-red)" />
+
+                <rect x="172" y="72" width="154" height="54" rx="5" fill="#FDF0EE" stroke="#F0BBB3" stroke-width="1.1" />
+                <text x="249" y="94" text-anchor="middle" font-size="9.8" font-weight="700" fill="#BF2A1A">2,304 Full Rollouts</text>
+                <text x="249" y="110" text-anchor="middle" font-size="8.5" fill="#504945">Q reply + 10L AS leaf</text>
+
+                <line x1="326" y1="99" x2="350" y2="99" stroke="#BF2A1A" stroke-width="1.4" marker-end="url(#cv-arrow-red)" />
+
+                <rect x="354" y="72" width="90" height="54" rx="5" fill="#FFFFFF" stroke="#E5D8D5" stroke-width="1.1" />
+                <text x="399" y="95" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">Top 6</text>
+                <text x="399" y="111" text-anchor="middle" font-size="8.5" fill="#676767">pooled worlds</text>
+
+                <rect x="30" y="148" width="414" height="108" rx="5" fill="#FFFFFF" stroke="#E5D8D5" stroke-width="1" />
+                <rect x="30" y="148" width="4" height="108" rx="2" fill="#BF2A1A" />
+                <text x="46" y="172" font-size="10.2" font-weight="700" fill="#BF2A1A">~14 seconds / turn on M4 just to drop 12 moves</text>
+                <text x="46" y="192" font-size="9.2" fill="#504945">&bull; Re-encodes 253 tokens from scratch 2,304 times per turn</text>
+                <text x="46" y="210" font-size="9.2" fill="#504945">&bull; Pooling Round-1 worlds into Round 2 leaks winner&rsquo;s-curse</text>
+                <text x="46" y="225" font-size="9.2" fill="#504945">  selection bias into the finalists&rsquo; estimates</text>
+                <text x="46" y="244" font-size="9.2" fill="#676767">&bull; Limited to R = 128 screening worlds by GPU cost</text>
+
+                <!-- Right Panel: Board-Cached Late Fusion -->
+                <rect x="484" y="12" width="462" height="262" rx="6" fill="#ECF7F3" stroke="#B2DFD2" stroke-width="1" />
+                <text x="500" y="36" font-size="10.6" font-weight="700" letter-spacing="0.03em" fill="#0E9972">AFTER: BOARD-CACHED LATE FUSION</text>
+                <text x="500" y="52" font-size="9.2" fill="#504945">Encode each post-move board once; cross-attend 256 worlds in parallel</text>
+
+                <rect x="500" y="72" width="122" height="54" rx="5" fill="#FFFFFF" stroke="#9AC2F0" stroke-width="1.2" />
+                <text x="561" y="94" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0155BF">18 Board Prefills</text>
+                <text x="561" y="110" text-anchor="middle" font-size="8.4" fill="#504945">Frozen 10L trunk (1&times;)</text>
+
+                <line x1="622" y1="99" x2="644" y2="99" stroke="#0E9972" stroke-width="1.4" marker-end="url(#cv-arrow-green)" />
+
+                <rect x="648" y="72" width="174" height="54" rx="5" fill="#FFFFFF" stroke="#0E9972" stroke-width="1.3" />
+                <text x="735" y="94" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0E9972">2-Layer Cross-Attn</text>
+                <text x="735" y="110" text-anchor="middle" font-size="8.4" fill="#504945">0.88M · 256 worlds in parallel</text>
+
+                <line x1="822" y1="99" x2="844" y2="99" stroke="#0E9972" stroke-width="1.4" marker-end="url(#cv-arrow-green)" />
+
+                <rect x="848" y="72" width="82" height="54" rx="5" fill="#0E9972" />
+                <text x="889" y="95" text-anchor="middle" font-size="10" font-weight="700" fill="#FFFFFF">Top 6</text>
+                <text x="889" y="111" text-anchor="middle" font-size="8.4" fill="#E3F7F0">fresh R2!</text>
+
+                <rect x="500" y="148" width="430" height="108" rx="5" fill="#FFFFFF" stroke="#B2DFD2" stroke-width="1" />
+                <rect x="500" y="148" width="4" height="108" rx="2" fill="#0E9972" />
+                <text x="516" y="172" font-size="10.2" font-weight="700" fill="#0E9972">~40 milliseconds / turn (&gt;300&times; faster screening)</text>
+                <text x="516" y="192" font-size="9.2" fill="#504945">&bull; Reuses the 253 cached K/V board tokens across all 256 worlds</text>
+                <text x="516" y="210" font-size="9.2" fill="#504945">&bull; Doubles first-round worlds (128 &rarr; 256) at 1/300th the cost</text>
+                <text x="516" y="228" font-size="9.2" fill="#504945">&bull; Round 2 evaluates the 6 finalists on 384 completely fresh worlds,</text>
+                <text x="516" y="243" font-size="9.2" fill="#504945">  eliminating Round-1 winner&rsquo;s-curse pooling bias</text>
+              </svg>
+            </div>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Figure 2:</strong> Applying KV-cache-style prefill/decode splitting to game-tree
+            screening. Caching each candidate&rsquo;s 10-layer board tokens collapses first-round
+            screening from ~14&nbsp;s to ~40&nbsp;ms while doubling the world count and keeping
+            Round&nbsp;2 completely free of selection bias.
+          </figcaption>
+        </figure>
+
+        <p>
+          There is a nice statistical side benefit too: because screening now costs 40&nbsp;ms
+          instead of 14&nbsp;seconds, we can afford to throw away the screening scores once the top
+          6 finalists are picked and evaluate all 6 on <strong>384 completely fresh worlds</strong>
+          in Round&nbsp;2—eliminating the selection bias (&ldquo;winner&rsquo;s curse&rdquo;) you
+          normally incur when pooling screening worlds into the next round.
+        </p>
+
+        <h3 id="asymmetric-distill">2. Asymmetric Distillation: Decoupling Move Selection from Leaf Evaluation</h3>
+
+        <p>
+          Next we attacked the 92.3% inner-rollout bottleneck. Inside a 2-ply rollout (and in late
+          pre-endgame playouts down to an empty bag), we use an after-state evaluator for two very
+          different jobs:
+        </p>
+
+        <ol>
+          <li>
+            <strong>Inner move selection:</strong> picking which reply the opponent plays inside a
+            simulated world (92% of calls).
+          </li>
+          <li>
+            <strong>Leaf evaluation:</strong> estimating the final win probability at the bottom of
+            the rollout (8% of calls).
+          </li>
+        </ol>
+
+        <p>
+          Those two roles have completely different accuracy sensitivities. Picking a slightly
+          suboptimal simulated reply inside one world rarely flips which root move wins overall—but
+          systematic bias in leaf win probabilities corrupts the whole search. So we distilled a
+          compact 4-layer, <code>1.30M</code>-parameter after-state student (5.2&nbsp;MB, ~4&times;
+          fewer FLOPs than our 10-layer model) strictly for <strong>inner rollout move
+          selection</strong>, while keeping <strong>every leaf evaluation</strong> on a single
+          frozen 10-layer <code>v1.0</code> model (dropping the 3-model ensemble and mirror
+          averaging on inner leaves, which averaged out across 384 worlds anyway). We also added a
+          2&sigma; early-stop check to skip the final shootout whenever Round&nbsp;2 already had a
+          statistically clear leader.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-4">4</button><span class="sidenote" id="sn-4"><span class="sidenote-num">4.</span><strong>Why we kept <code>Zeroberry-Q</code> at 1.78M:</strong> We also tried distilling the Stage&nbsp;1 proposer down to 2 layers (<code>0.45M</code> params), but it lost <code>-1.9</code> pp vs. HastyBot and hurt late-game play (<code>48.7% &plusmn; 1.6%</code> head-to-head on <code>bag &le; 14</code>). Meanwhile, the compact 4-layer <code>1.30M</code> after-state student still reached <code>57.0%</code> vs. HastyBot on its own—strong enough for inner rollout move selection.</span></span>
+        </p>
+
+        <p>
+          Across the profiled M4 game, those two algorithmic changes cut 10-layer
+          <code>Zeroberry-AS</code> time by <strong>16.6&times;</strong> (<code>541.7&nbsp;s &rarr; 32.7&nbsp;s</code>)
+          and dropped total move time by <strong>4&times;</strong>. Most importantly, we ran
+          <strong>16,384 held-out test games</strong> against uncapped Macondo
+          <code>BestBot + infer</code> to verify we hadn&rsquo;t silently traded away strength:
+          Zeroberry won <strong>51.6%</strong> at <code>inferbudget=200</code> (matching
+          <code>v1.0</code>&rsquo;s 51.61%) and <strong>51.3%</strong> when we raised
+          Macondo&rsquo;s rack-inference budget 5&times; to <code>inferbudget=1000</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-5">5</button><span class="sidenote" id="sn-5"><span class="sidenote-num">5.</span><strong>Full strength verification (16,384 test games):</strong> Released as Zeroberry <code>v1.1</code> (<code>+8.7&nbsp;MB</code> over <code>v1.0</code>). On 8,192 test games at <code>inferbudget=200</code>: <code>51.57% &plusmn; 0.81%</code> (+3.78&sigma;, <code>+1.66 &plusmn; 1.42</code> pts, 0 truncations). On 8,192 fresh test games at <code>inferbudget=1000</code> (raising Macondo&rsquo;s inference by +0.21 bits at 2.7&times; higher Macondo latency): <code>51.32% &plusmn; 0.83%</code> (+3.11&sigma;, <code>p = 0.0019</code>, <code>+1.59 &plusmn; 1.39</code> pts, 0 truncations).</span></span>
+        </p>
+      </section>
+
+      <!-- =================================================================
+           SECTION 3: APPLE SILICON GPU CLIFFS
+           ================================================================= -->
+      <section id="mps-bottlenecks">
+        <h2>Chasing the Next Bottleneck: Apple Silicon GPU Cliffs</h2>
+
+        <p>
+          Then Amdahl&rsquo;s Law struck right on cue. Once 10-layer <code>Zeroberry-AS</code>
+          shrank 16&times;, our tiny 4-layer <code>Zeroberry-Q</code> proposer—previously a quiet
+          24% of runtime—suddenly jumped to <strong>55% of the entire game</strong> (101&nbsp;s out
+          of 185&nbsp;s in Figure&nbsp;1). Profiling PyTorch on Apple&rsquo;s Metal backend (MPS)
+          turned up three sharp hardware lessons that CUDA habits hide completely:
+        </p>
+
+        <ol>
+          <li>
+            <strong>Unified memory has brutal batch-size cliffs.</strong> On an 80&nbsp;GB H100, we
+            scored up to 262,144 candidate moves per chunk without thinking. On a 16&nbsp;GB M4, a
+            blank-rack turn with &gt;200,000 moves triggered a <strong>60&times; Metal
+            swap-thrashing cliff</strong>; capping chunk size to 16,384 eliminated it immediately.
+            Even for normal Transformer encoding, pushing batch size past 128 hit a
+            <strong>+26&ndash;29% cache-spill cliff</strong> on the M4&rsquo;s 10-core GPU.
+            Chunking encoders to <code>bs=128</code> sped up inference and cut peak Metal driver
+            memory <strong>3.2&times;</strong> (4.4&nbsp;GB &rarr; 1.4&nbsp;GB).
+          </li>
+          <li>
+            <strong>Pre-cast FP16 beats <code>autocast</code>—and PyTorch MPS beat MLX.</strong>
+            Pre-casting Transformer trunks with <code>.half()</code> while keeping output heads in
+            FP32 ran <code>1.15&ndash;1.20&times;</code> faster than <code>torch.amp.autocast</code>
+            <em>and</em> tightened numerical parity against CPU FP32. We also benchmarked Apple&rsquo;s
+            <strong>MLX</strong> runtime expecting an easy win—and were surprised to find PyTorch
+            2.16 MPS was <strong>1.23&times; faster</strong> on <code>Zeroberry-AS</code> and
+            <strong>2.1&times; faster</strong> on <code>Zeroberry-Q</code>, so we stayed on PyTorch.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-6">6</button><span class="sidenote" id="sn-6"><span class="sidenote-num">6.</span><strong>PyTorch MPS vs. MLX:</strong> Benchmarked on the same M4 Mac Mini in FP16 with <code>mx.compile</code> (MLX <code>0.32.5</code>) vs. PyTorch <code>2.16.0</code> MPS: <code>Zeroberry-AS</code> at <code>bs=128</code> ran <code>1.445&nbsp;ms/item</code> on MPS vs. <code>1.782&nbsp;ms/item</code> on MLX; single-board <code>Zeroberry-Q</code> was <code>2.1&times;</code> faster on MPS.</span></span>
+          </li>
+          <li>
+            <strong>Dense ops over padded move tensors wasted 73% of work.</strong> Inside
+            <code>Zeroberry-Q</code>&rsquo;s move scorer, every legal move was padded to the full
+            15-square board width even though an average play places only ~4 tiles—meaning
+            <strong>73% of slots were empty padding</strong>. Precomputing board and tile lookup
+            tables once per encode, slicing each chunk to its true maximum word length, and running
+            gather/interaction ops solely on the ~27% non-empty slots cut <code>Zeroberry-Q</code>
+            wall time by <strong>2.43&times;</strong> (<code>101.2&nbsp;s &rarr; 41.6&nbsp;s</code>)
+            with 100% top-1 move agreement against CPU FP32.
+          </li>
+        </ol>
+
+        <p>
+          That brought native Apple M4 search down to <strong>13.7&nbsp;s mean / 10.0&nbsp;s
+          median</strong> across our 8-game benchmark—already <strong>8.7&times; faster
+          median</strong> than <code>v1.0</code>, using pure PyTorch MPS.
+        </p>
+      </section>
+
+      <!-- =================================================================
+           SECTION 4: HETEROGENEOUS SOC (ANE + MPS + 10-CORE CPU)
+           ================================================================= -->
+      <section id="heterogeneous-ane">
+        <h2>Putting the Entire SoC to Work: GPU + Neural Engine + 10-Core CPU</h2>
+
+        <p>
+          At 10&nbsp;seconds median, the M4&rsquo;s 10-core GPU was now genuinely compute-bound
+          (~2.8&nbsp;TFLOPS sustained FP16). Meanwhile, sitting millimeters away on the exact same
+          silicon die—sharing the exact same 16&nbsp;GB unified memory—the <strong>16-core Apple
+          Neural Engine (ANE)</strong> was completely idle.
+        </p>
+
+        <h3 id="ane-layout">1. Making Transformers Fast on the Apple Neural Engine</h3>
+
+        <p>
+          Exporting a Transformer to CoreML naively doesn&rsquo;t unlock ANE speed. Standard
+          <code>[B, seq, D]</code> scaled-dot-product attention ran at <code>1.76&nbsp;ms/item</code>
+          on our 10-layer model. Rewriting our Transformer trunks into Apple&rsquo;s ANE-native
+          channels-first <code>[B, C, 1, S]</code> layout—replacing linear projections with
+          <code>1&times;1</code> convolutions, splitting attention heads explicitly, and using a
+          channels-first LayerNorm—pushed <strong>100% of operations onto the Neural Engine</strong>
+          and cut latency to <code>1.15&nbsp;ms/item</code> (<strong>1.53&times; faster</strong>).<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-7">7</button><span class="sidenote" id="sn-7"><span class="sidenote-num">7.</span><strong>ANE layout details:</strong> Following Apple&rsquo;s ML-ANE-Transformers recipe, we exported FP16 CoreML <code>MLProgram</code> models (<code>CPU_AND_NE</code>, <code>bs=8</code>) and cached compiled <code>.mlmodelc</code> bundles on disk (~90&nbsp;ms warm load). Spatial-batch packing (<code>[1, C, B, S]</code>) turned out slower (<code>1.29</code> vs. <code>1.15&nbsp;ms/item</code>) because of extra transposes around attention.</span></span>
+        </p>
+
+        <h3 id="gil-overlap">2. Escaping the Python GIL, Pipelining Q &amp; Overlapping Endgames</h3>
+
+        <p>
+          Getting the ANE and GPU to run <em>at the same time</em> hit an immediate wall: calling
+          <code>coremltools</code>&rsquo;s Python <code>ml.predict()</code> from a worker thread
+          yielded exactly <strong>1.00&times;</strong> overlap because it holds Python&rsquo;s GIL,
+          serializing the Neural Engine and the GPU.
+        </p>
+
+        <p>
+          The fix was a thin ~350-line Objective-C wrapper around CoreML&rsquo;s native
+          <code>MLModel predictionFromFeatures:</code> called via <code>ctypes</code>—which
+          releases the GIL automatically. With true concurrency unlocked, we put all three compute
+          engines on the M4 die to work simultaneously (Figure&nbsp;3):
+        </p>
+
+        <!-- Wide Figure 3: Concurrent Apple M4 SoC Pipeline -->
+        <figure class="wide-figure" id="fig-soc-pipeline">
+          <div class="figure-box">
+            <div class="diagram-scroll">
+              <svg
+                class="model-diagram-svg"
+                viewBox="0 0 960 276"
+                role="img"
+                aria-label="Apple M4 concurrent SoC execution diagram across three engines: 16-core Neural Engine handles 56% of Zeroberry-AS batches and pre-encodes board group g+1 for Zeroberry-Q via a GIL-free Objective-C CoreML shim; 10-core GPU handles 44% of Zeroberry-AS batches (staying under its bs=128 cache cliff) and scores CSR moves for group g simultaneously; 10-core CPU runs the exact alpha-beta endgame solver via atomic work-stealing across 4 P-cores and 6 E-cores concurrently with late-game neural rollouts."
+              >
+                <rect x="12" y="12" width="936" height="252" rx="6" fill="#FAFAF8" stroke="#E0E0DC" stroke-width="1" />
+                <text x="28" y="36" font-size="10.8" font-weight="700" letter-spacing="0.03em" fill="#282828">CONCURRENT EXECUTION ACROSS ALL THREE APPLE M4 ENGINES</text>
+                <text x="28" y="52" font-size="9.2" fill="#676767">GIL-free Objective-C CoreML shim + PyTorch MPS + atomic C thread pool sharing unified memory</text>
+
+                <!-- Column headers -->
+                <text x="206" y="74" font-size="9" font-weight="700" letter-spacing="0.04em" fill="#504945">AFTER-STATE BATCHES (AS 10L &amp; 4L)</text>
+                <text x="516" y="74" font-size="9" font-weight="700" letter-spacing="0.04em" fill="#504945">PIPELINED ZEROBERRY-Q</text>
+                <text x="772" y="74" font-size="9" font-weight="700" letter-spacing="0.04em" fill="#504945">LATE-GAME MIXED PLY</text>
+
+                <line x1="498" y1="64" x2="498" y2="246" stroke="#E5E5E0" stroke-width="1" stroke-dasharray="3 3" />
+                <line x1="752" y1="64" x2="752" y2="246" stroke="#E5E5E0" stroke-width="1" stroke-dasharray="3 3" />
+
+                <!-- Lane 1: 16-Core ANE -->
+                <rect x="28" y="86" width="160" height="44" rx="5" fill="#EBF2FB" stroke="#9AC2F0" stroke-width="1.1" />
+                <text x="108" y="105" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0155BF">16-Core Neural Engine</text>
+                <text x="108" y="120" text-anchor="middle" font-size="8.3" fill="#504945">CoreML FP16 (GIL-free)</text>
+
+                <rect x="206" y="86" width="274" height="44" rx="5" fill="#0155BF" />
+                <text x="343" y="105" text-anchor="middle" font-size="9.4" font-weight="700" fill="#FFFFFF">56% of batch (144 items)</text>
+                <text x="343" y="120" text-anchor="middle" font-size="8.3" fill="#DDEAFF">[B, C, 1, S] 1&times;1 Conv2d · 100% ANE</text>
+
+                <rect x="516" y="86" width="102" height="44" rx="5" fill="#0155BF" />
+                <text x="567" y="105" text-anchor="middle" font-size="8.8" font-weight="700" fill="#FFFFFF">Encode g</text>
+                <text x="567" y="119" text-anchor="middle" font-size="7.9" fill="#DDEAFF">32–64 boards</text>
+
+                <rect x="626" y="86" width="108" height="44" rx="5" fill="#5B8BD6" />
+                <text x="680" y="105" text-anchor="middle" font-size="8.8" font-weight="700" fill="#FFFFFF">Encode g+1</text>
+                <text x="680" y="119" text-anchor="middle" font-size="7.9" fill="#EEF5FF">hidden under GPU!</text>
+
+                <rect x="772" y="86" width="158" height="44" rx="5" fill="#5B8BD6" />
+                <text x="851" y="105" text-anchor="middle" font-size="8.8" font-weight="700" fill="#FFFFFF">Rollout worlds</text>
+                <text x="851" y="119" text-anchor="middle" font-size="7.9" fill="#EEF5FF">(bag &gt; 0 sub-batch)</text>
+
+                <!-- Lane 2: 10-Core GPU -->
+                <rect x="28" y="142" width="160" height="44" rx="5" fill="#FDF6EC" stroke="#E8C996" stroke-width="1.1" />
+                <text x="108" y="161" text-anchor="middle" font-size="9.8" font-weight="700" fill="#A66200">10-Core GPU (MPS)</text>
+                <text x="108" y="176" text-anchor="middle" font-size="8.3" fill="#504945">PyTorch FP16 trunks</text>
+
+                <rect x="206" y="142" width="274" height="44" rx="5" fill="#C4780A" />
+                <text x="343" y="161" text-anchor="middle" font-size="9.4" font-weight="700" fill="#FFFFFF">44% of batch (112 items &lt; bs=128 cliff)</text>
+                <text x="343" y="176" text-anchor="middle" font-size="8.3" fill="#FFF3E0">2.1–2.2&times; combined AS throughput</text>
+
+                <rect x="516" y="142" width="102" height="44" rx="5" fill="#F4F3EF" stroke="#DCDCD6" stroke-width="1" stroke-dasharray="3 2" />
+                <text x="567" y="167" text-anchor="middle" font-size="8.4" fill="#8C8680">wait g</text>
+
+                <rect x="626" y="142" width="108" height="44" rx="5" fill="#C4780A" />
+                <text x="680" y="161" text-anchor="middle" font-size="8.8" font-weight="700" fill="#FFFFFF">Score moves g</text>
+                <text x="680" y="175" text-anchor="middle" font-size="7.9" fill="#FFF3E0">27% sparse gather</text>
+
+                <rect x="772" y="142" width="158" height="44" rx="5" fill="#C4780A" />
+                <text x="851" y="161" text-anchor="middle" font-size="8.8" font-weight="700" fill="#FFFFFF">Rollout worlds</text>
+                <text x="851" y="175" text-anchor="middle" font-size="7.9" fill="#FFF3E0">concurrent w/ CPU EG</text>
+
+                <!-- Lane 3: 10-Core CPU -->
+                <rect x="28" y="198" width="160" height="44" rx="5" fill="#ECF7F3" stroke="#A6DAC9" stroke-width="1.1" />
+                <text x="108" y="217" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0E9972">10-Core CPU (4P + 6E)</text>
+                <text x="108" y="232" text-anchor="middle" font-size="8.3" fill="#504945">C MAGPIE + atomic pool</text>
+
+                <rect x="206" y="198" width="274" height="44" rx="5" fill="#F4F3EF" stroke="#DCDCD6" stroke-width="1" />
+                <text x="343" y="223" text-anchor="middle" font-size="8.7" fill="#676767">C move generation, board forking &amp; CSR packing</text>
+
+                <rect x="516" y="198" width="218" height="44" rx="5" fill="#F4F3EF" stroke="#DCDCD6" stroke-width="1" />
+                <text x="625" y="223" text-anchor="middle" font-size="8.7" fill="#676767">1.72&times; faster Q (235 &rarr; 137 ms / 189k moves)</text>
+
+                <rect x="772" y="198" width="158" height="44" rx="5" fill="#0E9972" />
+                <text x="851" y="217" text-anchor="middle" font-size="8.8" font-weight="700" fill="#FFFFFF">Exact bag=0 solver</text>
+                <text x="851" y="231" text-anchor="middle" font-size="7.9" fill="#E3F7F0">9.3&times; scaling (4P+6E)</text>
+              </svg>
+            </div>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Figure 3:</strong> Full-SoC concurrency on Apple M4. Splitting after-state
+            batches 56/44 across ANE and GPU keeps the GPU below its <code>bs=128</code> cache
+            cliff while more than doubling throughput; pipelining <code>Zeroberry-Q</code> hides
+            board encoding completely behind GPU move scoring; and late-game C exact endgame
+            solving overlaps with neural rollouts across all 10 CPU cores.
+          </figcaption>
+        </figure>
+
+        <ul>
+          <li>
+            <strong>56/44 ANE + GPU batch splitting:</strong> Every 256-board
+            <code>Zeroberry-AS</code> batch splits 144 items to the ANE and 112 items to the
+            GPU—keeping the GPU sub-batch safely below its <code>bs=128</code> cache cliff while
+            delivering <strong>2.11&ndash;2.22&times;</strong> combined throughput.
+          </li>
+          <li>
+            <strong>Pipelined <code>Zeroberry-Q</code>:</strong> Rather than waiting for board
+            encoding to finish before scoring moves (leaving the ANE idle during move scoring),
+            the ANE encodes board group <code>g+1</code> while the GPU scores the CSR moves of
+            group <code>g</code>—hiding virtually all trunk latency and cutting 256-board
+            (189k-move) <code>Zeroberry-Q</code> latency from 235&nbsp;ms to <strong>136.5&nbsp;ms</strong>.
+          </li>
+          <li>
+            <strong>Overlapped 10-core exact endgames:</strong> On mixed late-game plies where
+            some worlds hit an empty bag while others still have tiles, a GIL-releasing C thread
+            solves the empty-bag worlds concurrently with GPU/ANE rollouts. Because our C thread
+            pool dispatches worlds via an atomic work-stealing counter, Apple Silicon&rsquo;s 6
+            efficiency cores never stall the 4 performance cores—scaling <strong>9.3&times;</strong>
+            on 10 cores (<code>18.3&nbsp;s &rarr; 1.96&nbsp;s</code> on 128 endgame worlds).
+          </li>
+        </ul>
+
+        <p>
+          Across an 8-game native M4 match against 4-thread <code>BestBot + infer</code>, this
+          hybrid ANE + GPU + 10-core engine produced <strong>zero bytes of diff</strong>—playing
+          all 8 games score-for-score identically to the MPS-only build—while dropping full search
+          to <strong>7.66&nbsp;seconds mean / 5.74&nbsp;seconds median</strong> per move (and
+          cutting our zero-search 3-model ensemble from <code>221&nbsp;ms</code> to
+          <strong>162&nbsp;ms</strong>).<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-8">8</button><span class="sidenote" id="sn-8"><span class="sidenote-num">8.</span><strong>Native M4 parity &amp; latency:</strong> Across 4 paired seeds (8 games, 97 Zeroberry moves vs. 4-thread <code>BestBot + infer</code> at <code>3.67&nbsp;s</code> mean / <code>3.13&nbsp;s</code> median), full search dropped from <code>13.74&nbsp;s</code> mean / <code>10.02&nbsp;s</code> median / <code>23.94&nbsp;s</code> p95 to <code>7.66&nbsp;s</code> / <code>5.74&nbsp;s</code> / <code>13.62&nbsp;s</code> with 8/8 identical final scores. Peak memory stayed modest: <code>3.75&nbsp;GB</code> host RSS and <code>2.39&nbsp;GB</code> Metal driver.</span></span>
+        </p>
+      </section>
+
+      <!-- =================================================================
+           SECTION 5: EXACT SOLVERS, DETERMINISM & PROXY TRAPS
+           ================================================================= -->
+      <section id="exact-and-discipline">
+        <h2>Exact Solver Pruning, Hardware Determinism &amp; Proxy-Metric Traps</h2>
+
+        <p>
+          Two final threads rounded out this optimization pass: making our exact late-game solvers
+          faster and reproducible across machines, and auditing a few tempting statistical upgrades
+          that turned out to be traps.
+        </p>
+
+        <h3 id="bnb-det">1. Adaptive Branch-and-Bound &amp; Killing Wall-Clock Timers</h3>
+
+        <p>
+          When 1 or 2 tiles remain in the bag, Zeroberry enumerates every possible unseen tile draw
+          weighted by posterior probability and solves each resulting empty-bag position exactly.
+          Rather than solving every candidate across every draw, we added <strong>exact
+          branch-and-bound pruning</strong>: solve the top prior anchor moves first to establish an
+          incumbent win probability \(W^*\), sort remaining draws in descending probability order,
+          and prune any challenger the instant its optimistic upper bound drops below the incumbent:
+        </p>
+
+        <div class="math-display">
+          $$W_{\mathrm{so\_far}}(a) + P_{\mathrm{remaining}} &lt; W^*$$
+        </div>
+
+        <p>
+          To keep the C thread pool full without inventing arbitrary batch-size constants, we
+          compute the exact minimum number of draws needed to refute each live candidate via binary
+          search on the cumulative draw-probability array and pack them in bulk. On 1-tile
+          pre-endgames, that pruned <strong>38.6%</strong> of worlds for a <strong>2.00&times;
+          exact speedup</strong> with 15/15 bit-identical moves.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>2-tile pruning:</strong> On <code>bag == 2</code>, the same adaptive branch-and-bound pruned <code>24.2%</code> of worlds (15/15 exact move agreement, <code>1.04&times;</code> wall speedup, smaller because 2-tile draws have flatter probability tails and larger multi-candidate batches).</span></span>
+        </p>
+
+        <p>
+          While profiling those late-game solvers, we also caught a classic systems bug hiding in
+          plain sight: our legacy endgame timeouts were specified in <strong>wall-clock
+          milliseconds</strong> (10/30&nbsp;ms inside rollouts, 1,000/3,000&nbsp;ms at root).
+          Auditing 542,527 rollout endgame calls on real games revealed that the 10/30&nbsp;ms
+          timer hit its cap <strong>49.9%</strong> of the time—meaning the same game seed played
+          differently on an M4 vs. an H100, or even on 1 thread vs. 4 threads under CPU load!
+          Replacing wall-clock timers with MAGPIE&rsquo;s hardware-invariant
+          <strong>move-generation budgets</strong> (<code>8k</code> rollout / <code>32k</code>
+          bag-1&amp;2 / <code>256k</code> root—after patching an upstream MAGPIE bug that dropped
+          the inline budget) made root endgame solving <strong>2.1&times; faster</strong> with 0%
+          move disagreement, guaranteed <strong>bit-identical 1-thread == 4-thread
+          determinism</strong>, and tested strength-neutral over 2,048 paired games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-10">10</button><span class="sidenote" id="sn-10"><span class="sidenote-num">10.</span><strong>Determinism verification:</strong> Over 1,024 paired validation games (2,048 games total), deterministic <code>MovegenBudget</code> + adaptive branch-and-bound finished <code>49.88% &plusmn; 0.44%</code> (<code>z = -0.55</code>; spread <code>-0.04 &plusmn; 0.48</code> pts) against the legacy wall-clock timers—confirming complete strength neutrality.</span></span>
+        </p>
+
+        <h3 id="proxy-traps">2. Two Ideas That Won Offline—And Failed at the Decision Boundary</h3>
+
+        <p>
+          Not every clean-looking idea survived real testing, and two negative results stood out
+          as general ML lessons worth sharing:
+        </p>
+
+        <ul>
+          <li>
+            <strong>Better offline belief likelihood didn&rsquo;t move move-decision quality.</strong>
+            By evaluating full hypothetical racks with counterfactual move generation (closer to
+            Macondo&rsquo;s online Bayesian inversion), we boosted held-out rack-belief
+            log-likelihood by a massive <strong>+0.55 to +0.82 bits</strong> over
+            <code>Zeroberry-Belief</code>. Yet on a 512-game non-circular terminal referee bank,
+            that offline leap produced no statistically detectable decision gain—once our 1&nbsp;ms
+            belief network captured the high-leverage tiles (blanks, <code>S</code>, <code>Q</code>,
+            and rough vowel/consonant balance), extra likelihood bits hit steep diminishing returns.
+          </li>
+          <li>
+            <strong>Better cross-validated shrinkage MSE actually <em>hurt</em> move choices.</strong>
+            In <a href="../v1-self-play/#search-calibration">Report&nbsp;01</a>, we calibrated
+            Empirical-Bayes shrinkage \(\tau\) across four simple bag-size buckets. Surely a smooth
+            function—especially one scaling \(\tau\) by the Bernoulli factor
+            \(\sqrt{4p_0(1 - p_0)}\) to account for win-probability compression near 0% and 100%—would
+            beat four step functions? Across 16,363 split-half observations in 5-fold game-grouped
+            cross-validation, \(p_0\)-scaled \(\tau\) won decisively. Yet on an independent
+            3,396-turn decision-regret bank, it <strong>lost on both close games and lopsided
+            games</strong>!<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-11">11</button><span class="sidenote" id="sn-11"><span class="sidenote-num">11.</span><strong>Why CV inverted on decisions:</strong> Split-half squared error \(\mathbb{E}[(\hat{d}_A - d_B)^2]\) rewards matching reproducible 2-ply rollout bias shared by both halves—which peaks at \(p_0 \approx 0.50\). Inflating \(\tau\) in close games under-shrank biased 2-ply rollouts against our stronger 10-layer prior (<code>-0.58%</code> per flip), while shrinking \(\tau\) in lopsided games over-shrank rescue plays (<code>-0.26%</code> per flip). Meanwhile, the four discrete buckets align with real search-regime jumps at <code>bag 7|8</code> and <code>14|15</code>.</span></span>
+            Because rollout sampling variance \(s_k^2\) already scales naturally with
+            \(p_0(1 - p_0)\), keeping our four simple buckets sat right on the true decision
+            optimum.
+          </li>
+        </ul>
+
+        <p>
+          The takeaway is painfully practical: proxy metrics (offline log-likelihood,
+          cross-validated MSE) are great for proposing candidates, but they can invert right at the
+          downstream decision boundary. Always test on actual move choices before shipping complexity.
+        </p>
+      </section>
+
+      <!-- =================================================================
+           WHAT COMES NEXT
+           ================================================================= -->
+      <section class="future-section" id="next">
+        <h2>What Comes Next</h2>
+
+        <p>
+          Going from <strong>87.3&nbsp;s &rarr; 5.74&nbsp;s median</strong> on a $599 Mac Mini
+          brings full-strength Zeroberry within ~2&times; of multi-threaded CPU
+          <code>BestBot + infer</code> (2&ndash;3&nbsp;s) without giving up any playing strength or
+          even quantizing below FP16. Looking at the bottom bar of Figure&nbsp;1, the remaining
+          time is now cleanly balanced across the whole system: <strong>40%</strong> in
+          <code>Zeroberry-Q</code>, <strong>23%</strong> in 10-layer <code>Zeroberry-AS</code>,
+          <strong>22%</strong> in 4-layer rollout selection, and <strong>15%</strong> in exact CPU
+          endgame solving.
+        </p>
+
+        <p>
+          Closing that last 2&times; gap—exploring low-precision quantization, leaner search
+          architectures, and further end-to-end compression while keeping our edge over
+          <code>BestBot + infer</code>—is work in progress.
+        </p>
+      </section>
+
+      <footer class="article-footer">
+        <span>Zeroberry · Technical Report (Draft)</span>
+        <span>Strictly zero-prior self-play</span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="app.js?v=2"></script>
+  <script>
+    window.goatcounter = {
+      path: function (p) {
+        return location.host + p;
+      },
+    };
+  </script>
+  <script
+    data-goatcounter="https://jezng.goatcounter.com/count"
+    async
+    src="//gc.zgo.at/count.js"
+  ></script>
+</body>
+</html>
