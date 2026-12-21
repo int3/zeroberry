@@ -86,6 +86,8 @@ export interface WebManifest {
     q_model: string;
     as_model: string;
     extra_as_models?: string[];
+    rollout_as_model?: string;
+    cached_vleaf_model?: string;
     belief_model?: string;
     belief_observer_q_model?: string;
   };
@@ -106,6 +108,7 @@ export interface WebManifest {
       n_layers?: number;
       d_model?: number;
       use_playable_cs?: boolean;
+      has_vleaf_outputs?: boolean;
       size_bytes: number;
       precision: string;
     };
@@ -121,6 +124,27 @@ export interface WebManifest {
       size_bytes: number;
       precision: string;
     }[];
+    rollout_as?: {
+      filename: string;
+      run_id: string;
+      step: number;
+      num_parameters: number;
+      n_layers?: number;
+      d_model?: number;
+      use_playable_cs?: boolean;
+      size_bytes: number;
+      precision: string;
+    };
+    cached_vleaf?: {
+      filename: string;
+      run_id: string;
+      step: number;
+      num_parameters: number;
+      n_layers?: number;
+      d_leaf?: number;
+      size_bytes: number;
+      precision: string;
+    };
     belief?: {
       run_id: string;
       step: number;
@@ -156,6 +180,8 @@ export interface WebManifest {
     tile_attention: boolean;
     playable_cs: boolean;
     as_ensemble?: boolean;
+    rollout_as?: boolean;
+    cached_vleaf?: boolean;
     rack_belief: boolean;
     batched_q?: boolean;
   };
@@ -164,6 +190,14 @@ export interface WebManifest {
     hybrid_bag_threshold: number;
     late_bag_thresh: number;
     prior_tau_wp: number;
+    stage1_leaf_mode?: string;
+    adaptive_halve_z?: number;
+    leaf_fast_single?: boolean;
+    opp_as_k?: number;
+    rollout_as_min_bag?: number;
+    worlds_r1?: number;
+    worlds_r2?: number;
+    worlds_r3?: number;
   };
 }
 
@@ -260,6 +294,10 @@ export interface SearchSummary {
   ensembleSize?: number;
   scoredAllLegal?: boolean;
   stagesRun?: number;
+  usedCachedVLeaf?: boolean;
+  usedRolloutAs?: boolean;
+  adaptiveHalved?: boolean;
+  stageTimingsMs?: Record<string, number>;
   flippedFromAs: boolean;
   asTop1MoveStr: string;
   latencyMs: number;

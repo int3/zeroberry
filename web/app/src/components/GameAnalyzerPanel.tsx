@@ -7,12 +7,31 @@ import {
   ChevronsRight,
   FileText,
   Link2,
+  Square,
   Trophy,
   Upload,
+  Zap,
 } from "lucide-react";
 import { annotationMeta } from "../analyzer/classify";
 import { CURATED_GAMES, type CuratedGame } from "../data/games";
 import type { AnalyzedTurn, GameAnalysisReport } from "../engine/types";
+
+export interface FullGameSearchProgress {
+  donePlies: number;
+  totalPlies: number;
+  currentPly: number;
+  startedAtMs: number;
+  turnStage?: string;
+  turnDetail?: string;
+}
+
+function formatDurationShort(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}m${rem.toString().padStart(2, "0")}s`;
+}
 
 interface GameAnalyzerPanelProps {
   selectedCuratedId: string | null;
@@ -29,6 +48,13 @@ interface GameAnalyzerPanelProps {
   onCopyLink: () => Promise<boolean>;
   canShareLink: boolean;
   error: string | null;
+  fullGameSearchBusy?: boolean;
+  fullGameProgress?: FullGameSearchProgress | null;
+  fullSearchedCount?: number;
+  fullSearchTotal?: number;
+  searchBusy?: boolean;
+  onRunFullGameSearch?: () => void;
+  onCancelFullGameSearch?: () => void;
 }
 
 export const GameAnalyzerPanel: React.FC<GameAnalyzerPanelProps> = ({
@@ -46,6 +72,13 @@ export const GameAnalyzerPanel: React.FC<GameAnalyzerPanelProps> = ({
   onCopyLink,
   canShareLink,
   error,
+  fullGameSearchBusy = false,
+  fullGameProgress = null,
+  fullSearchedCount = 0,
+  fullSearchTotal,
+  searchBusy = false,
+  onRunFullGameSearch,
+  onCancelFullGameSearch,
 }) => {
   const [showPaste, setShowPaste] = useState(false);
   const [pasteText, setPasteText] = useState("");
@@ -206,6 +239,87 @@ export const GameAnalyzerPanel: React.FC<GameAnalyzerPanelProps> = ({
               />
             </div>
           </div>
+        )}
+
+        {/* Full-Game Full Search (v1.1) opt-in control & progress */}
+        {!analyzing && report && onRunFullGameSearch && (
+          fullGameSearchBusy && fullGameProgress ? (
+            <div className="rounded-lg bg-[#0e9972]/8 dark:bg-emerald-500/10 border border-[#0e9972]/30 dark:border-emerald-400/30 px-2.5 py-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#0b7a5a] dark:text-emerald-200">
+                <span className="truncate font-semibold">
+                  Full-Game v1.1 · Ply {fullGameProgress.currentPly}/{report.turns.length} ({fullGameProgress.donePlies}/{fullGameProgress.totalPlies} done)
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {(() => {
+                    const elapsedSec = (Date.now() - fullGameProgress.startedAtMs) / 1000;
+                    const etaStr =
+                      fullGameProgress.donePlies > 0 && fullGameProgress.donePlies < fullGameProgress.totalPlies
+                        ? ` · ~${formatDurationShort(
+                            (elapsedSec / fullGameProgress.donePlies) *
+                              (fullGameProgress.totalPlies - fullGameProgress.donePlies)
+                          )} left`
+                        : "";
+                    return (
+                      <span className="text-[10px]">
+                        {formatDurationShort(elapsedSec)}
+                        {etaStr}
+                      </span>
+                    );
+                  })()}
+                  {onCancelFullGameSearch && (
+                    <button
+                      type="button"
+                      onClick={onCancelFullGameSearch}
+                      className="px-1.5 py-0.5 rounded bg-[#ef402c]/12 text-[#bf2a1a] border border-[#ef402c]/35 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-400/40 text-[10px] font-sans font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Square className="w-2.5 h-2.5 fill-current" />
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+              {fullGameProgress.turnStage && (
+                <div className="text-[10px] font-mono text-[#504945] dark:text-slate-300 truncate">
+                  {fullGameProgress.turnStage}
+                  {fullGameProgress.turnDetail ? ` · ${fullGameProgress.turnDetail}` : ""}
+                </div>
+              )}
+              <div className="w-full h-1.5 bg-[#dededb] dark:bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-[#0155bf] to-[#0e9972] dark:from-indigo-400 dark:to-emerald-400 transition-all duration-200"
+                  style={{
+                    width: `${
+                      fullGameProgress.totalPlies > 0
+                        ? Math.max(3, (fullGameProgress.donePlies / fullGameProgress.totalPlies) * 100)
+                        : 3
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+              <span className="text-[11px] text-[#676767] dark:text-slate-400 font-mono">
+                {fullSearchedCount > 0
+                  ? `Full v1.1 searched: ${fullSearchedCount}/${fullSearchTotal ?? report.turns.length} turns`
+                  : `${report.turns.length} turns analyzed`}
+              </span>
+              <button
+                type="button"
+                disabled={searchBusy || fullSearchedCount >= (fullSearchTotal ?? report.turns.length)}
+                onClick={onRunFullGameSearch}
+                title="Run literal Full Zeroberry v1.1 search on every turn in this game (streams ply-by-ply; can take ~20–35 min in WebGPU, cancellable anytime)"
+                className="px-2.5 py-1 rounded-md bg-[#0e9972]/10 hover:bg-[#0e9972]/20 text-[#0b7a5a] border border-[#0e9972]/35 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-400/35 disabled:opacity-40 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Zap className="w-3 h-3" />
+                {fullSearchedCount >= (fullSearchTotal ?? report.turns.length)
+                  ? "Full-Game v1.1 Complete"
+                  : fullSearchedCount > 0
+                    ? "Resume Full-Game Search (v1.1)"
+                    : "Analyze Full Game (v1.1)"}
+              </button>
+            </div>
+          )
         )}
 
         {error && (

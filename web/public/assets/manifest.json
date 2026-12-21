@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "v1.0",
+  "version": "v1.1",
   "lexicon": "NWL23",
   "as_top_k": 16,
   "rank_mode": "wp",
@@ -15,6 +15,8 @@
       "zeroberry_as_b.onnx",
       "zeroberry_as_c.onnx"
     ],
+    "rollout_as_model": "zeroberry_as_4l160.onnx",
+    "cached_vleaf_model": "zeroberry_cached_vleaf.onnx",
     "belief_model": "zeroberry_belief.onnx",
     "belief_observer_q_model": "zeroberry_belief_observer_q.onnx"
   },
@@ -37,7 +39,8 @@
       "n_layers": 10,
       "d_model": 256,
       "use_playable_cs": true,
-      "size_bytes": 14814599,
+      "has_vleaf_outputs": true,
+      "size_bytes": 14814914,
       "precision": "fp16_weights_fp32_compute"
     },
     "extra_as": [
@@ -68,6 +71,28 @@
         "precision": "fp16_weights_fp32_compute"
       }
     ],
+    "rollout_as": {
+      "filename": "zeroberry_as_4l160.onnx",
+      "run_id": "r8-as-4L160-leaf-distill",
+      "step": 24000,
+      "git_sha": "605fcc9",
+      "num_parameters": 1298917,
+      "n_layers": 4,
+      "d_model": 160,
+      "use_playable_cs": true,
+      "size_bytes": 2900557,
+      "precision": "fp16_weights_fp32_compute"
+    },
+    "cached_vleaf": {
+      "filename": "zeroberry_cached_vleaf.onnx",
+      "run_id": "zeroberry-cached-vleaf-0.9m",
+      "step": 2500,
+      "num_parameters": 880133,
+      "n_layers": 2,
+      "d_leaf": 128,
+      "size_bytes": 1822874,
+      "precision": "fp16_weights_fp32_compute"
+    },
     "belief": {
       "run_id": "zeroberry-belief-3.8m",
       "step": 6342,
@@ -94,6 +119,8 @@
     "tile_attention": true,
     "playable_cs": true,
     "as_ensemble": true,
+    "rollout_as": true,
+    "cached_vleaf": true,
     "rack_belief": true,
     "batched_q": true
   },
@@ -106,7 +133,15 @@
     ],
     "hybrid_bag_threshold": 0,
     "late_bag_thresh": 14,
-    "prior_tau_wp": 0.045
+    "prior_tau_wp": 0.045,
+    "stage1_leaf_mode": "cached_vleaf",
+    "adaptive_halve_z": 2.0,
+    "leaf_fast_single": true,
+    "opp_as_k": 4,
+    "rollout_as_min_bag": 3,
+    "worlds_r1": 256,
+    "worlds_r2": 384,
+    "worlds_r3": 384
   },
   "belief_config": {
     "hist_len": 12,

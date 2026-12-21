@@ -157,6 +157,7 @@ export class ZeroberryEngineClient {
     tier: "fast" | "full";
     eventIndex?: number | null;
     forceIncludeMoveIdx?: number | null;
+    skipEarlyGapExit?: boolean;
     onProgress?: (p: SearchProgress) => void;
   }): Promise<{
     obs: GameObservation;
@@ -169,6 +170,7 @@ export class ZeroberryEngineClient {
       tier: opts.tier,
       eventIndex: opts.eventIndex ?? null,
       forceIncludeMoveIdx: opts.forceIncludeMoveIdx ?? null,
+      skipEarlyGapExit: opts.skipEarlyGapExit ?? true,
       clientSearchId,
     });
   }

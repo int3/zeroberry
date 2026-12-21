@@ -258,7 +258,7 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                       ? (evalData.searchSummary.ensembleSize ?? 1) >= 3 ||
                         evalData.searchSummary.mode === "exact_bag0" ||
                         evalData.searchSummary.mode === "depth_bag0"
-                        ? "Full Search · v1.0"
+                        ? `Full Search · ${manifest?.version ?? "v1.1"}`
                         : "Full Search (AS-a)"
                       : "Quick Search"}
                   </span>
@@ -518,7 +518,7 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                     type="button"
                     onClick={() => onRunSearch("full")}
                     className="px-2 py-0.5 text-[10px] font-semibold border-l border-[#d6d5d0] dark:border-slate-700 bg-[#0e9972]/10 text-[#0b7a5a] hover:bg-[#0e9972]/20 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25 inline-flex items-center gap-1 cursor-pointer transition-colors"
-                    title="Run literal Full Zeroberry v1.0: 3-model AS-a/b/c ensemble + 2× TTA + Belief v2 (1,024 particles) + CRN + Late PEG v2 (all-legal bag ≤ 7) + exact bag ≤ 2"
+                    title="Run literal Full Zeroberry v1.1 (R8-Champ-Z4a): AS-a/b/c ensemble + 2× TTA + CachedVLeaf-10L + 4L160 rollout AS + Belief v2 (1,024 particles) + adaptive halving + Late PEG v2 (all-legal bag ≤ 7) + exact bag ≤ 2"
                   >
                     <Zap className="w-3 h-3" />
                     {evalData.searchSummary?.tier === "full" ? "Re-run Full" : "Full Search"}
@@ -587,14 +587,14 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                         : evalData.searchSummary.mode === "late_peg"
                           ? evalData.searchSummary.tier === "full"
                             ? (evalData.searchSummary.ensembleSize ?? 1) >= 3
-                              ? "Late PEG v2 (Full v1.0)"
+                              ? "Late PEG v2 (Full v1.1)"
                               : "Late PEG v2 (AS-a)"
                             : "Late PEG (Quick)"
                           : evalData.searchSummary.mode === "early_exit"
                             ? "Early Exit"
                             : evalData.searchSummary.tier === "full"
                               ? (evalData.searchSummary.ensembleSize ?? 1) >= 3
-                                ? "CRN Search (Full v1.0)"
+                                ? "CRN Search (Full v1.1)"
                                 : "CRN Search (AS-a)"
                               : "CRN Search (Quick)"}
               </span>
@@ -602,7 +602,10 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                 <span>ens{evalData.searchSummary.ensembleSize}</span>
               )}
               {evalData.searchSummary.usedTta && <span>· 2×TTA</span>}
+              {evalData.searchSummary.usedCachedVLeaf && <span>· CachedVLeaf</span>}
+              {evalData.searchSummary.usedRolloutAs && <span>· 4L160</span>}
               {evalData.searchSummary.scoredAllLegal && <span>· all-legal</span>}
+              {evalData.searchSummary.adaptiveHalved && <span>· adaptive</span>}
               {evalData.searchSummary.finalistWorlds > 0 && (
                 <span>
                   · {evalData.searchSummary.finalistWorlds}w

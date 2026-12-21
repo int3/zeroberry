@@ -42,6 +42,7 @@ from zeroberry.models.belief import (
     ZeroBerryBeliefNet,
 )
 from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, default_bonus_types
+from zeroberry.models.vleaf import CachedVLeafConfig, ZeroBerryCachedVLeaf
 
 
 def _unpack_cross_sets_int32(cs: torch.Tensor, pow2: torch.Tensor) -> torch.Tensor:
@@ -370,9 +371,10 @@ class ZeroberryQWebWrapper(nn.Module):
 class ZeroberryASWebWrapper(nn.Module):
     """ONNX-exportable wrapper around ZeroBerryASNet for batched K after-states."""
 
-    def __init__(self, model: ZeroBerryASNet) -> None:
+    def __init__(self, model: ZeroBerryASNet, include_vleaf_outputs: bool = False) -> None:
         super().__init__()
         self.model = model
+        self.include_vleaf_outputs = bool(include_vleaf_outputs)
         self.register_buffer(
             "pow2",
             torch.tensor([1 << i for i in range(ALPHABET_SIZE)], dtype=torch.int32),
@@ -394,7 +396,7 @@ class ZeroberryASWebWrapper(nn.Module):
         move_score: torch.Tensor,       # [K] int32
         tiles_played: torch.Tensor,     # [K] int32
         is_bingo: torch.Tensor,         # [K] int32
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, ...]:
         m = self.model
         n = board_tiles.shape[0]
 
@@ -494,9 +496,12 @@ class ZeroberryASWebWrapper(nn.Module):
         )
 
         # Future-proof: support Rung 6 playable_cs_proj automatically if enabled in checkpoint
-        if m.playable_cs_proj is not None:
+        cs_letters: torch.Tensor | None = None
+        if m.playable_cs_proj is not None or self.include_vleaf_outputs:
             empty_sq = (bt == 0).to(torch.float32).reshape(n, BOARD_SQUARES, 1, 1)
             cs_letters = cs_bits[:, :, :, 1:] * empty_sq
+        if m.playable_cs_proj is not None:
+            assert cs_letters is not None
             cs_any = (cs_letters.sum(dim=-1) > 0.5).to(torch.float32)
             tile_sc_26 = m.tile_scores_norm[1:].reshape(1, 1, 1, 26)
 
@@ -595,7 +600,179 @@ class ZeroberryASWebWrapper(nn.Module):
             opp_reply_score = torch.zeros_like(spread_pred)
 
         assert tile_to_board_attn is not None
+        if self.include_vleaf_outputs:
+            assert cs_letters is not None
+            cs_any_hv = (cs_letters.sum(dim=-1) > 0.5).to(torch.float32).amax(dim=-1, keepdim=True)
+            cs_let_hv = cs_letters.amax(dim=-2)
+            sq_tile_fit = torch.cat([cs_any_hv, cs_let_hv], dim=-1)  # [K, 225, 27]
+            return (
+                wdl_probs,
+                spread_pred,
+                delta_spread,
+                opp_reply_score,
+                tile_to_board_attn,
+                x,
+                sq_tile_fit,
+                wdl_logits,
+                bag_after,
+            )
         return wdl_probs, spread_pred, delta_spread, opp_reply_score, tile_to_board_attn
+
+
+def _vleaf_cross_attn_block_forward(
+    blk: nn.Module,
+    q_tok: torch.Tensor,  # [M, R, 4, d_leaf]
+    k_mem: torch.Tensor,  # [M, H, 253, Dh]
+    v_mem: torch.Tensor,  # [M, H, 253, Dh]
+) -> torch.Tensor:
+    """Explicit 4D matmul+softmax cross-attention block (WebGPU-safe, zero fused SDPA)."""
+    m = q_tok.shape[0]
+    r = q_tok.shape[1]
+    q_len = 4
+    d = blk.d_leaf
+    n_heads = blk.n_heads
+    head_dim = blk.head_dim
+    scale = 1.0 / math.sqrt(head_dim)
+
+    # 1. Self-attention over the Q=4 world query tokens [M*R, H, 4, Dh]
+    h = blk.ln_self(q_tok).reshape(-1, q_len, d)
+    sqkv = blk.self_qkv(h).reshape(-1, q_len, 3, n_heads, head_dim)
+    sq = sqkv[:, :, 0, :, :].permute(0, 2, 1, 3)  # [M*R, H, 4, Dh]
+    sk = sqkv[:, :, 1, :, :].permute(0, 2, 3, 1)  # [M*R, H, Dh, 4]
+    sv = sqkv[:, :, 2, :, :].permute(0, 2, 1, 3)  # [M*R, H, 4, Dh]
+    s_attn = F.softmax(torch.matmul(sq, sk) * scale, dim=-1)
+    s_out = torch.matmul(s_attn, sv).permute(0, 2, 1, 3).reshape(m, r, q_len, d)
+    q_tok = q_tok + blk.self_proj(s_out)
+
+    # 2. Cross-attention: pack all R worlds' Q tokens along sequence dim [M, H, R*4, Dh]
+    qh = blk.q_proj(blk.ln_q(q_tok)).reshape(m, r * q_len, n_heads, head_dim).permute(0, 2, 1, 3)
+    k_mem_t = k_mem.permute(0, 1, 3, 2)  # [M, H, Dh, 253]
+    c_attn = F.softmax(torch.matmul(qh, k_mem_t) * scale, dim=-1)  # [M, H, R*4, 253]
+    c_out = torch.matmul(c_attn, v_mem).permute(0, 2, 1, 3).reshape(m, r, q_len, d)
+    q_tok = q_tok + blk.cross_proj(c_out)
+
+    # 3. FFN
+    q_tok = q_tok + blk.fc2(F.gelu(blk.fc1(blk.ln_ff(q_tok))))
+    return q_tok
+
+
+class ZeroberryCachedVLeafWebWrapper(nn.Module):
+    """ONNX-exportable wrapper combining ZeroBerryCachedVLeaf.encode_cache + score_worlds.
+
+    Consumes AS-a trunk outputs (`tokens`, `sq_tile_fit`, `base_wdl_logits`, `base_spread_pred` in points,
+    `bag_after`) plus `[M, R, 27]` world racks, keeping the projected KV cache tensors on-GPU inside one graph.
+    """
+
+    def __init__(self, model: ZeroBerryCachedVLeaf) -> None:
+        super().__init__()
+        self.model = model
+
+    def _encode_rack_feats(
+        self,
+        rc: torch.Tensor,         # [M, R, 27] float32
+        tile_leaf: torch.Tensor,  # [M, 27, dl] float32
+        hook_leaf: torch.Tensor,  # [M, 27, dl] float32
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        sz = rc.sum(dim=-1, keepdim=True)  # [M, R, 1]
+        denom = sz.clamp(min=1.0)
+        t_pool = torch.bmm(rc, tile_leaf) / denom  # [M, R, dl]
+        h_pool = torch.bmm(rc, hook_leaf) / denom  # [M, R, dl]
+        pts = (rc * self.model.tile_scores_norm.reshape(1, 1, ALPHABET_SIZE)).sum(dim=-1, keepdim=True) / 3.0
+        feats = torch.cat(
+            [
+                rc / 7.0,
+                (rc > 0.5).to(torch.float32),
+                (rc >= 1.5).to(torch.float32),
+                t_pool,
+                h_pool,
+                pts,
+                sz / 7.0,
+            ],
+            dim=-1,
+        )
+        return feats, pts
+
+    def forward(
+        self,
+        tokens: torch.Tensor,            # [M, 253, d_trunk] float32
+        sq_tile_fit: torch.Tensor,       # [M, 225, 27] float32
+        base_wdl_logits: torch.Tensor,   # [M, 3] float32
+        base_spread_pred: torch.Tensor,  # [M] float32 (points; delta_sp * 100 added directly)
+        bag_after: torch.Tensor,         # [M] float32
+        unseen_after: torch.Tensor,      # [M, 27] int32
+        leave_counts: torch.Tensor,      # [M, 27] int32
+        opp_rack: torch.Tensor,          # [M, R, 27] int32
+        my_rack_after: torch.Tensor,     # [M, R, 27] int32
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        vm = self.model
+        m = tokens.shape[0]
+        r = opp_rack.shape[1]
+
+        # 1. Candidate-level cache projections (computed ONCE per M candidate)
+        cls_out = tokens[:, 0, :]                                # [M, d_trunk]
+        sq_out = tokens[:, 1 : 1 + BOARD_SQUARES, :]             # [M, 225, d_trunk]
+        tile_out = tokens[:, 1 + BOARD_SQUARES :, :]             # [M, 27, d_trunk]
+
+        mem_leaf = vm.mem_ln(vm.mem_proj(tokens))                # [M, 253, dl]
+        kv_k: list[torch.Tensor] = []
+        kv_v: list[torch.Tensor] = []
+        for blk in vm.blocks:
+            kv = blk.kv_proj(mem_leaf).reshape(m, 253, 2, blk.n_heads, blk.head_dim)
+            k_m = kv[:, :, 0, :, :].permute(0, 2, 1, 3)          # [M, H, 253, Dh]
+            v_m = kv[:, :, 1, :, :].permute(0, 2, 1, 3)          # [M, H, 253, Dh]
+            kv_k.append(k_m)
+            kv_v.append(v_m)
+
+        cls_leaf = vm.cls_proj(cls_out)                          # [M, dl]
+        tile_leaf = vm.tile_proj(tile_out)                       # [M, 27, dl]
+        sq_hook = vm.sq_hook_proj(sq_out)                        # [M, 225, dl]
+        fit_denom = sq_tile_fit.sum(dim=1).clamp(min=1.0).unsqueeze(-1)  # [M, 27, 1]
+        hook_leaf = torch.bmm(sq_tile_fit.transpose(1, 2), sq_hook) / fit_denom  # [M, 27, dl]
+
+        # 2. World-level scoring across [M, R] CRN worlds
+        or_f = opp_rack.to(torch.float32)                        # [M, R, 27]
+        mr_f = my_rack_after.to(torch.float32)                   # [M, R, 27]
+        lv_f = leave_counts.to(torch.float32).unsqueeze(1)       # [M, 1, 27]
+        un_f = unseen_after.to(torch.float32).unsqueeze(1)       # [M, 1, 27]
+
+        drawn_f = (mr_f - lv_f).clamp(min=0.0)
+        has_my = (mr_f.sum(dim=-1, keepdim=True) > 0.5).to(torch.float32)
+        has_opp = (or_f.sum(dim=-1, keepdim=True) > 0.5).to(torch.float32)
+
+        opp_feats, opp_pts = self._encode_rack_feats(or_f, tile_leaf, hook_leaf)
+        my_feats, my_pts = self._encode_rack_feats(mr_f, tile_leaf, hook_leaf)
+        dr_feats, dr_pts = self._encode_rack_feats(drawn_f, tile_leaf, hook_leaf)
+
+        q_opp = vm.opp_rack_enc(opp_feats)                       # [M, R, dl]
+        q_my = vm.my_rack_enc(my_feats)                          # [M, R, dl]
+        q_dr = vm.my_drawn_enc(dr_feats)                         # [M, R, dl]
+
+        bag_rem = (un_f - or_f - drawn_f).clamp(min=0.0)         # [M, R, 27]
+        init_c = vm.tile_init_counts.reshape(1, 1, ALPHABET_SIZE).clamp(min=1.0)
+        zeros_mr1 = torch.zeros_like(has_opp)                    # [M, R, 1]
+        bag_after_f = (bag_after / 86.0).reshape(m, 1, 1) + zeros_mr1  # [M, R, 1]
+        cls_exp = cls_leaf.unsqueeze(1) + torch.zeros_like(q_opp)      # [M, R, dl]
+        ctx_in = torch.cat(
+            [cls_exp, bag_rem / init_c, bag_after_f, opp_pts, my_pts, dr_pts, has_opp, has_my],
+            dim=-1,
+        )
+        q_ctx = vm.world_ctx_enc(ctx_in)                         # [M, R, dl]
+
+        q_tok = torch.stack([q_ctx, q_opp, q_my, q_dr], dim=2)   # [M, R, 4, dl]
+        for blk, k_m, v_m in zip(vm.blocks, kv_k, kv_v):
+            q_tok = _vleaf_cross_attn_block_forward(blk, q_tok, k_m, v_m)
+        q_tok = vm.out_ln(q_tok)
+
+        flat_q = q_tok.reshape(m, r, 4 * vm.config.d_leaf)
+        h = F.gelu(vm.head_ln(vm.head_fc(flat_q)))
+
+        delta_wdl = vm.delta_wdl_head(h)                         # [M, R, 3]
+        delta_sp = vm.delta_spread_head(h).squeeze(-1)           # [M, R] (norm /100)
+
+        wdl_logits = base_wdl_logits.unsqueeze(1) + delta_wdl
+        wdl_probs = F.softmax(wdl_logits, dim=-1)                # [M, R, 3]
+        spread_pred = base_spread_pred.unsqueeze(1) + delta_sp * 100.0  # [M, R] (points)
+        return wdl_probs, spread_pred
 
 
 def _group_norm_explicit(gn: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
@@ -1304,14 +1481,19 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
     }
 
 
-def export_as_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -> dict[str, Any]:
+def export_as_model(
+    ckpt_path: Path,
+    out_path: Path,
+    fp16_weights: bool = True,
+    include_vleaf_outputs: bool = False,
+) -> dict[str, Any]:
     ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     cfg = AfterstateModelConfig.from_dict(ckpt["model_config"])
     model = ZeroBerryASNet(config=cfg)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
 
-    wrapper = ZeroberryASWebWrapper(model).eval()
+    wrapper = ZeroberryASWebWrapper(model, include_vleaf_outputs=include_vleaf_outputs).eval()
     sample = _make_sample_as_inputs(K=8, seed=404)
     input_names = list(sample.keys())
     output_names = [
@@ -1321,6 +1503,8 @@ def export_as_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) 
         "opp_reply_score",
         "tile_to_board_attn",
     ]
+    if include_vleaf_outputs:
+        output_names.extend(["tokens", "sq_tile_fit", "wdl_logits", "bag_after"])
     sample_tensors = tuple(torch.from_numpy(sample[k]) for k in input_names)
 
     dynamic_axes = {name: {0: "batch_k"} for name in input_names + output_names}
@@ -1380,9 +1564,33 @@ def export_as_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) 
             )
             w_out = wrapper(*(t_inp[k] for k in input_names))
             ref_attn = w_out[4].numpy()
+            refs = [ref_wdl, ref_sp, ref_dsp, ref_opp, ref_attn]
+            if include_vleaf_outputs:
+                tout = model.forward_with_tokens(
+                    t_inp["board_tiles"],
+                    t_inp["board_is_blank"],
+                    t_inp["cross_sets"],
+                    t_inp["cross_scores"],
+                    t_inp["anchors"],
+                    t_inp["newly_placed"],
+                    t_inp["leave_counts"],
+                    t_inp["unseen_counts"],
+                    t_inp["pre_scalars"],
+                    t_inp["move_type"],
+                    t_inp["move_score"],
+                    t_inp["tiles_played"],
+                    t_inp["is_bingo"],
+                )
+                refs.extend(
+                    [
+                        tout["tokens"].numpy(),
+                        tout["sq_tile_fit"].numpy(),
+                        tout["base_wdl_logits"].numpy(),
+                        tout["bag_after"].numpy(),
+                    ]
+                )
 
         ort_outs = sess.run(output_names, inp)
-        refs = [ref_wdl, ref_sp, ref_dsp, ref_opp, ref_attn]
         for name, ref_arr, got_arr in zip(output_names, refs, ort_outs):
             diff = float(np.max(np.abs(ref_arr - got_arr)))
             max_diffs[name] = max(max_diffs[name], diff)
@@ -1393,6 +1601,190 @@ def export_as_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) 
         "git_sha": ckpt.get("git_sha", ""),
         "num_parameters": int(model.num_parameters),
         "model_config": cfg.to_dict(),
+        "size_bytes": out_path.stat().st_size,
+        "max_abs_diff": max_diffs,
+        "has_vleaf_outputs": include_vleaf_outputs,
+    }
+
+
+def _make_sample_vleaf_world_racks(
+    leave_counts: np.ndarray,
+    unseen_after: np.ndarray,
+    R: int,
+    seed: int = 909,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Generate valid random `[M, R, 27]` int32 `(opp_rack, my_rack_after)` worlds for CachedVLeaf export/parity."""
+    rng = np.random.default_rng(seed)
+    M = int(leave_counts.shape[0])
+    opp_rack = np.zeros((M, R, ALPHABET_SIZE), dtype=np.int32)
+    my_rack_after = np.zeros((M, R, ALPHABET_SIZE), dtype=np.int32)
+    for m in range(M):
+        u = np.maximum(unseen_after[m].astype(np.int32), 0)
+        pool = np.repeat(np.arange(ALPHABET_SIZE, dtype=np.int32), u)
+        lv = np.maximum(leave_counts[m].astype(np.int32), 0)
+        n_draw = max(0, min(7 - int(lv.sum()), max(0, int(pool.size) - 7)))
+        for r in range(R):
+            perm = pool.copy()
+            rng.shuffle(perm)
+            n_opp = min(7, perm.size)
+            if n_opp > 0:
+                np.add.at(opp_rack[m, r], perm[:n_opp], 1)
+            my_rack_after[m, r] = lv
+            if n_draw > 0 and n_opp < perm.size:
+                drawn = perm[n_opp : min(perm.size, n_opp + n_draw)]
+                np.add.at(my_rack_after[m, r], drawn, 1)
+    return opp_rack, my_rack_after
+
+
+def export_cached_vleaf_model(
+    vleaf_ckpt: Path,
+    base_as_ckpt: Path,
+    as_onnx_path: Path,
+    out_path: Path,
+    fp16_weights: bool = True,
+) -> dict[str, Any]:
+    v_ckpt = torch.load(str(vleaf_ckpt), map_location="cpu", weights_only=False)
+    v_cfg = CachedVLeafConfig.from_dict(v_ckpt["vleaf_config"])
+    v_model = ZeroBerryCachedVLeaf(config=v_cfg)
+    v_model.load_state_dict(v_ckpt["vleaf_state_dict"], strict=True)
+    v_model.eval()
+
+    as_ckpt_pl = torch.load(str(base_as_ckpt), map_location="cpu", weights_only=False)
+    as_cfg = AfterstateModelConfig.from_dict(as_ckpt_pl["model_config"])
+    as_model = ZeroBerryASNet(config=as_cfg)
+    as_model.load_state_dict(as_ckpt_pl["model_state_dict"], strict=True)
+    as_model.eval()
+
+    wrapper = ZeroberryCachedVLeafWebWrapper(v_model).eval()
+
+    # Trace with representative (M=4, R=8) and dynamic axes for both M and R
+    as_sample = _make_sample_as_inputs(K=4, seed=911)
+    t_as = {k: torch.from_numpy(v) for k, v in as_sample.items()}
+    with torch.inference_mode():
+        tout = as_model.forward_with_tokens(
+            t_as["board_tiles"],
+            t_as["board_is_blank"],
+            t_as["cross_sets"],
+            t_as["cross_scores"],
+            t_as["anchors"],
+            t_as["newly_placed"],
+            t_as["leave_counts"],
+            t_as["unseen_counts"],
+            t_as["pre_scalars"],
+            t_as["move_type"],
+            t_as["move_score"],
+            t_as["tiles_played"],
+            t_as["is_bingo"],
+        )
+    opp_s, my_s = _make_sample_vleaf_world_racks(
+        as_sample["leave_counts"], as_sample["unseen_counts"], R=8, seed=911
+    )
+    sample_inputs = {
+        "tokens": tout["tokens"].numpy().astype(np.float32),
+        "sq_tile_fit": tout["sq_tile_fit"].numpy().astype(np.float32),
+        "base_wdl_logits": tout["base_wdl_logits"].numpy().astype(np.float32),
+        "base_spread_pred": (tout["base_spread_pred"].numpy() * 100.0).astype(np.float32),
+        "bag_after": tout["bag_after"].numpy().astype(np.float32),
+        "unseen_after": as_sample["unseen_counts"].astype(np.int32),
+        "leave_counts": as_sample["leave_counts"].astype(np.int32),
+        "opp_rack": opp_s,
+        "my_rack_after": my_s,
+    }
+    input_names = list(sample_inputs.keys())
+    output_names = ["wdl_probs", "spread_pred"]
+    sample_tensors = tuple(torch.from_numpy(sample_inputs[k]) for k in input_names)
+    dynamic_axes = {
+        "tokens": {0: "batch_m"},
+        "sq_tile_fit": {0: "batch_m"},
+        "base_wdl_logits": {0: "batch_m"},
+        "base_spread_pred": {0: "batch_m"},
+        "bag_after": {0: "batch_m"},
+        "unseen_after": {0: "batch_m"},
+        "leave_counts": {0: "batch_m"},
+        "opp_rack": {0: "batch_m", 1: "num_worlds"},
+        "my_rack_after": {0: "batch_m", 1: "num_worlds"},
+        "wdl_probs": {0: "batch_m", 1: "num_worlds"},
+        "spread_pred": {0: "batch_m", 1: "num_worlds"},
+    }
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    torch.onnx.export(
+        wrapper,
+        sample_tensors,
+        str(out_path),
+        input_names=input_names,
+        output_names=output_names,
+        dynamic_axes=dynamic_axes,
+        opset_version=17,
+        do_constant_folding=True,
+        dynamo=False,
+    )
+
+    proto = onnx.load(str(out_path))
+    onnx.checker.check_model(proto)
+    if fp16_weights:
+        proto = compress_weights_fp16(proto)
+        onnx.save(proto, str(out_path))
+
+    # End-to-end parity: AS-a ONNX -> CachedVLeaf ONNX vs native PyTorch AS-a -> CachedVLeaf
+    as_sess = ort.InferenceSession(str(as_onnx_path), providers=["CPUExecutionProvider"])
+    vl_sess = ort.InferenceSession(str(out_path), providers=["CPUExecutionProvider"])
+    max_diffs: dict[str, float] = {k: 0.0 for k in output_names}
+
+    for M_sz, R_sz, seed in [(1, 1, 901), (3, 16, 902), (9, 64, 903), (18, 256, 904)]:
+        as_inp = _make_sample_as_inputs(K=M_sz, seed=seed)
+        opp_mr, my_mr = _make_sample_vleaf_world_racks(
+            as_inp["leave_counts"], as_inp["unseen_counts"], R=R_sz, seed=seed + 100
+        )
+        t_inp = {k: torch.from_numpy(v) for k, v in as_inp.items()}
+        with torch.inference_mode():
+            ref_tout = as_model.forward_with_tokens(
+                t_inp["board_tiles"],
+                t_inp["board_is_blank"],
+                t_inp["cross_sets"],
+                t_inp["cross_scores"],
+                t_inp["anchors"],
+                t_inp["newly_placed"],
+                t_inp["leave_counts"],
+                t_inp["unseen_counts"],
+                t_inp["pre_scalars"],
+                t_inp["move_type"],
+                t_inp["move_score"],
+                t_inp["tiles_played"],
+                t_inp["is_bingo"],
+            )
+            ref_cache = v_model.encode_cache(ref_tout)
+            ref_wlog, ref_sp_norm, _ = v_model.score_worlds(
+                ref_cache, torch.from_numpy(opp_mr), torch.from_numpy(my_mr)
+            )
+            ref_wdl = F.softmax(ref_wlog, dim=-1).numpy()
+            ref_sp = (ref_sp_norm * 100.0).numpy()
+
+        as_outs = as_sess.run(
+            ["tokens", "sq_tile_fit", "wdl_logits", "spread_pred", "bag_after"], as_inp
+        )
+        vl_inp = {
+            "tokens": as_outs[0],
+            "sq_tile_fit": as_outs[1],
+            "base_wdl_logits": as_outs[2],
+            "base_spread_pred": as_outs[3],
+            "bag_after": as_outs[4],
+            "unseen_after": as_inp["unseen_counts"].astype(np.int32),
+            "leave_counts": as_inp["leave_counts"].astype(np.int32),
+            "opp_rack": opp_mr,
+            "my_rack_after": my_mr,
+        }
+        got_wdl, got_sp = vl_sess.run(output_names, vl_inp)
+        max_diffs["wdl_probs"] = max(max_diffs["wdl_probs"], float(np.max(np.abs(ref_wdl - got_wdl))))
+        max_diffs["spread_pred"] = max(
+            max_diffs["spread_pred"], float(np.max(np.abs(ref_sp - got_sp)))
+        )
+
+    return {
+        "run_id": v_ckpt.get("run_id", vleaf_ckpt.stem),
+        "step": int(v_ckpt.get("step", 0)),
+        "num_parameters": int(v_model.num_parameters),
+        "vleaf_config": v_cfg.to_dict(),
         "size_bytes": out_path.stat().st_size,
         "max_abs_diff": max_diffs,
     }
@@ -1661,8 +2053,17 @@ def export_belief_observer_q_model(
 
 def _resolve_weights_dir(
     weights_dir: Path,
-) -> tuple[Path, Path, list[tuple[str, Path]], Path | None, Path | None, dict[str, Any]]:
-    """Resolve primary Q, AS, optional extra AS ensemble members, and Belief + Observer Q checkpoints from HF manifest."""
+) -> tuple[
+    Path,
+    Path,
+    list[tuple[str, Path]],
+    Path | None,
+    Path | None,
+    Path | None,
+    Path | None,
+    dict[str, Any],
+]:
+    """Resolve Q, AS, extra AS ensemble, Belief + Observer Q, rollout_as (4L160), and cached_vleaf from HF manifest."""
     manifest_path = weights_dir / "manifest.json"
     if not manifest_path.is_file():
         raise SystemExit(f"Weights manifest not found: {manifest_path}")
@@ -1692,7 +2093,17 @@ def _resolve_weights_dir(
         if "belief_observer_q" in by_role
         else None
     )
-    return q_path, as_path, extra_as_specs, belief_path, obs_q_path, wm
+    rollout_as_path = (
+        weights_dir / by_role["rollout_as"]["filename"]
+        if "rollout_as" in by_role
+        else None
+    )
+    vleaf_path = (
+        weights_dir / by_role["cached_vleaf"]["filename"]
+        if "cached_vleaf" in by_role
+        else None
+    )
+    return q_path, as_path, extra_as_specs, belief_path, obs_q_path, rollout_as_path, vleaf_path, wm
 
 
 def main() -> None:
@@ -1721,8 +2132,21 @@ def main() -> None:
         default=None,
         help="Override paired Belief v2 observer Q checkpoint",
     )
+    parser.add_argument(
+        "--rollout-as-ckpt",
+        type=Path,
+        default=None,
+        help="Override compact inner rollout AS checkpoint (4L160)",
+    )
+    parser.add_argument(
+        "--cached-vleaf-ckpt",
+        type=Path,
+        default=None,
+        help="Override board-cached Stage-1 VLeaf checkpoint",
+    )
     parser.add_argument("--skip-belief", action="store_true", help="Skip exporting Belief v2 models")
     parser.add_argument("--skip-extra-as", action="store_true", help="Skip exporting extra AS ensemble models (AS-b, AS-c)")
+    parser.add_argument("--skip-v11-search", action="store_true", help="Skip exporting v1.1 rollout_as (4L160) & cached_vleaf models")
     parser.add_argument(
         "--out-dir",
         type=Path,
@@ -1750,6 +2174,8 @@ def main() -> None:
     default_extra_as: list[tuple[str, Path]] = []
     default_belief: Path | None = None
     default_obs_q: Path | None = None
+    default_rollout_as: Path | None = None
+    default_vleaf: Path | None = None
     if args.weights_dir is not None:
         (
             default_q,
@@ -1757,6 +2183,8 @@ def main() -> None:
             default_extra_as,
             default_belief,
             default_obs_q,
+            default_rollout_as,
+            default_vleaf,
             weights_meta,
         ) = _resolve_weights_dir(args.weights_dir)
     else:
@@ -1775,6 +2203,8 @@ def main() -> None:
                 default_extra_as,
                 default_belief,
                 default_obs_q,
+                default_rollout_as,
+                default_vleaf,
                 weights_meta,
             ) = _resolve_weights_dir(default_q.parent)
 
@@ -1796,12 +2226,26 @@ def main() -> None:
             )
     belief_ckpt = None if args.skip_belief else (args.belief_ckpt or default_belief)
     obs_q_ckpt = None if args.skip_belief else (args.belief_observer_q_ckpt or default_obs_q)
+    rollout_as_ckpt = None if args.skip_v11_search else (args.rollout_as_ckpt or default_rollout_as)
+    vleaf_ckpt = None if args.skip_v11_search else (args.cached_vleaf_ckpt or default_vleaf)
+    if args.as_ckpt is not None and args.cached_vleaf_ckpt is None:
+        # CachedVLeaf is bound to the exact frozen AS-a trunk it was trained on
+        vleaf_ckpt = None
+    if rollout_as_ckpt is not None and not rollout_as_ckpt.is_file():
+        raise SystemExit(
+            f"Expected rollout_as checkpoint not found: {rollout_as_ckpt} (pass --skip-v11-search to omit)"
+        )
+    if vleaf_ckpt is not None and not vleaf_ckpt.is_file():
+        raise SystemExit(
+            f"Expected cached_vleaf checkpoint not found: {vleaf_ckpt} (pass --skip-v11-search to omit)"
+        )
     version_str = args.version or weights_meta.get("release") or "v1.1"
     lexicon_str = weights_meta.get("lexicon") or "NWL23"
 
     fp16 = not args.no_fp16
     q_path = args.out_dir / "zeroberry_q.onnx"
     as_path = args.out_dir / "zeroberry_as.onnx"
+    want_vleaf = vleaf_ckpt is not None and vleaf_ckpt.is_file()
 
     print(f"Exporting Zeroberry-Q from {q_ckpt} -> {q_path} (fp16_weights={fp16})...")
     q_info = export_q_model(q_ckpt, q_path, fp16_weights=fp16)
@@ -1812,8 +2256,13 @@ def main() -> None:
     for k, v in q_info["max_abs_diff"].items():
         print(f"    max_abs_diff[{k}] = {v:.6f}")
 
-    print(f"Exporting Zeroberry-AS from {as_ckpt} -> {as_path} (fp16_weights={fp16})...")
-    as_info = export_as_model(as_ckpt, as_path, fp16_weights=fp16)
+    print(
+        f"Exporting Zeroberry-AS from {as_ckpt} -> {as_path} "
+        f"(fp16_weights={fp16}, vleaf_outputs={want_vleaf})..."
+    )
+    as_info = export_as_model(
+        as_ckpt, as_path, fp16_weights=fp16, include_vleaf_outputs=want_vleaf
+    )
     print(
         f"  AS exported: {as_info['size_bytes'] / (1024 * 1024):.2f} MB, "
         f"params={as_info['num_parameters']:,}, "
@@ -1840,6 +2289,43 @@ def main() -> None:
         for k, v in extra_info["max_abs_diff"].items():
             print(f"    max_abs_diff[{k}] = {v:.6f}")
         extra_as_exports.append((suffix, extra_filename, extra_info))
+
+    rollout_as_info: dict[str, Any] | None = None
+    if rollout_as_ckpt is not None and rollout_as_ckpt.is_file():
+        rollout_as_path = args.out_dir / "zeroberry_as_4l160.onnx"
+        print(
+            f"Exporting Zeroberry-AS-4L160 (rollout_as) from {rollout_as_ckpt} -> "
+            f"{rollout_as_path} (fp16_weights={fp16})..."
+        )
+        rollout_as_info = export_as_model(rollout_as_ckpt, rollout_as_path, fp16_weights=fp16)
+        print(
+            f"  AS-4L160 exported: {rollout_as_info['size_bytes'] / (1024 * 1024):.2f} MB, "
+            f"params={rollout_as_info['num_parameters']:,}, "
+            f"layers={rollout_as_info['model_config'].get('n_layers')}L "
+            f"d={rollout_as_info['model_config'].get('d_model')}, "
+            f"playable_cs={rollout_as_info['model_config'].get('use_playable_cs', False)}"
+        )
+        for k, v in rollout_as_info["max_abs_diff"].items():
+            print(f"    max_abs_diff[{k}] = {v:.6f}")
+
+    vleaf_info: dict[str, Any] | None = None
+    if want_vleaf and vleaf_ckpt is not None:
+        vleaf_out_path = args.out_dir / "zeroberry_cached_vleaf.onnx"
+        print(
+            f"Exporting Zeroberry-CachedVLeaf from {vleaf_ckpt} -> "
+            f"{vleaf_out_path} (fp16_weights={fp16})..."
+        )
+        vleaf_info = export_cached_vleaf_model(
+            vleaf_ckpt, as_ckpt, as_path, vleaf_out_path, fp16_weights=fp16
+        )
+        print(
+            f"  CachedVLeaf exported: {vleaf_info['size_bytes'] / (1024 * 1024):.2f} MB, "
+            f"params={vleaf_info['num_parameters']:,}, "
+            f"layers={vleaf_info['vleaf_config'].get('n_layers')}L "
+            f"d={vleaf_info['vleaf_config'].get('d_leaf')}"
+        )
+        for k, v in vleaf_info["max_abs_diff"].items():
+            print(f"    max_abs_diff[{k}] = {v:.6f}")
 
     belief_info: dict[str, Any] | None = None
     obs_q_info: dict[str, Any] | None = None
@@ -1872,6 +2358,10 @@ def main() -> None:
     checks: list[tuple[str, dict[str, Any]]] = [("Q", q_info), ("AS", as_info)]
     for suffix, _, extra_info in extra_as_exports:
         checks.append((f"AS-{suffix}", extra_info))
+    if rollout_as_info is not None:
+        checks.append(("AS-4L160", rollout_as_info))
+    if vleaf_info is not None:
+        checks.append(("CachedVLeaf", vleaf_info))
     if belief_info is not None:
         checks.append(("Belief", belief_info))
     if obs_q_info is not None:
@@ -1880,8 +2370,9 @@ def main() -> None:
         for k, v in info["max_abs_diff"].items():
             if k in ("spread_pred", "delta_spread", "opp_reply_score"):
                 limit = args.tol_pts
-            elif k in ("pi_logits", "f_keep", "f_exch"):
-                # Log-potentials are on logit scale (typically [-6, +6]); require < 5e-3 (strict < 1e-2)
+            elif k in ("pi_logits", "f_keep", "f_exch", "wdl_logits", "tokens"):
+                # Log-potentials, logits & post-LN hidden states (typically [-6, +6]): require < 5e-3
+                # (end-to-end CachedVLeaf wdl_probs still strictly gated at < tol_prob = 1e-3).
                 limit = max(args.tol_prob, 5e-3)
             else:
                 limit = args.tol_prob
@@ -1901,6 +2392,10 @@ def main() -> None:
     }
     if extra_as_exports:
         assets_dict["extra_as_models"] = [fname for _, fname, _ in extra_as_exports]
+    if rollout_as_info is not None:
+        assets_dict["rollout_as_model"] = "zeroberry_as_4l160.onnx"
+    if vleaf_info is not None:
+        assets_dict["cached_vleaf_model"] = "zeroberry_cached_vleaf.onnx"
     models_dict: dict[str, Any] = {
         "q": {
             "run_id": q_info["run_id"],
@@ -1920,6 +2415,7 @@ def main() -> None:
             "n_layers": as_info["model_config"].get("n_layers"),
             "d_model": as_info["model_config"].get("d_model"),
             "use_playable_cs": bool(as_info["model_config"].get("use_playable_cs", False)),
+            "has_vleaf_outputs": bool(as_info.get("has_vleaf_outputs", False)),
             "size_bytes": as_info["size_bytes"],
             "precision": "fp16_weights_fp32_compute" if fp16 else "fp32",
         },
@@ -1941,6 +2437,30 @@ def main() -> None:
             }
             for suffix, fname, info in extra_as_exports
         ]
+    if rollout_as_info is not None:
+        models_dict["rollout_as"] = {
+            "filename": "zeroberry_as_4l160.onnx",
+            "run_id": rollout_as_info["run_id"],
+            "step": rollout_as_info["step"],
+            "git_sha": rollout_as_info["git_sha"],
+            "num_parameters": rollout_as_info["num_parameters"],
+            "n_layers": rollout_as_info["model_config"].get("n_layers"),
+            "d_model": rollout_as_info["model_config"].get("d_model"),
+            "use_playable_cs": bool(rollout_as_info["model_config"].get("use_playable_cs", False)),
+            "size_bytes": rollout_as_info["size_bytes"],
+            "precision": "fp16_weights_fp32_compute" if fp16 else "fp32",
+        }
+    if vleaf_info is not None:
+        models_dict["cached_vleaf"] = {
+            "filename": "zeroberry_cached_vleaf.onnx",
+            "run_id": vleaf_info["run_id"],
+            "step": vleaf_info["step"],
+            "num_parameters": vleaf_info["num_parameters"],
+            "n_layers": vleaf_info["vleaf_config"].get("n_layers"),
+            "d_leaf": vleaf_info["vleaf_config"].get("d_leaf"),
+            "size_bytes": vleaf_info["size_bytes"],
+            "precision": "fp16_weights_fp32_compute" if fp16 else "fp32",
+        }
     if belief_info is not None:
         assets_dict["belief_model"] = "zeroberry_belief.onnx"
         models_dict["belief"] = {
@@ -1983,6 +2503,8 @@ def main() -> None:
             "tile_attention": True,
             "playable_cs": bool(as_info["model_config"].get("use_playable_cs", False)),
             "as_ensemble": len(extra_as_exports) > 0,
+            "rollout_as": rollout_as_info is not None,
+            "cached_vleaf": vleaf_info is not None,
             "rack_belief": has_belief,
             "batched_q": True,
         },
@@ -1999,6 +2521,14 @@ def main() -> None:
             "hybrid_bag_threshold": int(search_cfg.get("search_hybrid_bag", 0)),
             "late_bag_thresh": int(search_cfg.get("search_late_bag", 14)),
             "prior_tau_wp": float(search_cfg.get("search_tau_wp", 0.045)),
+            "stage1_leaf_mode": str(search_cfg.get("search_stage1_leaf_mode", "")),
+            "adaptive_halve_z": float(search_cfg.get("search_adaptive_halve_z", 0.0)),
+            "leaf_fast_single": bool(search_cfg.get("search_leaf_fast_single", False)),
+            "opp_as_k": int(search_cfg.get("search_opp_as_k", 4)),
+            "rollout_as_min_bag": int(search_cfg.get("search_rollout_as_min_bag", 0)),
+            "worlds_r1": int(search_cfg.get("search_r1", 128)),
+            "worlds_r2": int(search_cfg.get("search_r2", 256)),
+            "worlds_r3": int(search_cfg.get("search_r3", 384)),
         },
     }
     if belief_info is not None:

@@ -54,8 +54,9 @@ export function classifyMove(params: {
   exactSolve?: ExactSolveInfo | null;
   isPhony?: boolean;
   isUnrated?: boolean;
+  useSearchWp?: boolean;
 }): { annotation: MoveAnnotation; wpLoss: number; spreadLoss: number } {
-  const { bestMove, playedMove, greedyMove, candidates, exactSolve, isPhony, isUnrated } = params;
+  const { bestMove, playedMove, greedyMove, candidates, exactSolve, isPhony, isUnrated, useSearchWp } = params;
   if (isPhony) {
     return { annotation: "phony", wpLoss: 0, spreadLoss: 0 };
   }
@@ -63,13 +64,15 @@ export function classifyMove(params: {
     return { annotation: "unrated", wpLoss: 0, spreadLoss: 0 };
   }
 
-  // Sort top-K candidates strictly by AS modelWp descending (never mixing solver 1/0 with model WP,
-  // and ignoring any extra appended playedMove outside top-K).
+  const getWp = (c: CandidateMoveEval): number => (useSearchWp ? c.wp : c.modelWp);
+  const getSpread = (c: CandidateMoveEval): number => (useSearchWp ? c.spread : c.modelSpread);
+
+  // Sort top-K candidates on a consistent scale (either searched WP or AS modelWp).
   const topModelWps = candidates
     .slice(0, Math.min(8, candidates.length))
-    .map((c) => c.modelWp)
+    .map(getWp)
     .sort((a, b) => b - a);
-  const topModelWp = topModelWps[0] ?? bestMove.modelWp;
+  const topModelWp = topModelWps[0] ?? getWp(bestMove);
   const secondModelWp = topModelWps.length > 1 ? topModelWps[1] : topModelWp;
   const fourthModelWp =
     topModelWps.length > 3
@@ -96,14 +99,14 @@ export function classifyMove(params: {
     wpLoss = Math.max(0, bestExactWp - playedExactWp);
     spreadLoss = Math.max(0, exactSolve.finalSpread - exactSolve.actualFinalSpread);
   } else {
-    // Apples-to-apples Zeroberry-AS model comparison
-    wpLoss = Math.max(0, bestMove.modelWp - playedMove.modelWp);
-    spreadLoss = Math.max(0, bestMove.modelSpread - playedMove.modelSpread);
+    // Apples-to-apples comparison (searched WP when searched, otherwise AS modelWp)
+    wpLoss = Math.max(0, getWp(bestMove) - getWp(playedMove));
+    spreadLoss = Math.max(0, getSpread(bestMove) - getSpread(playedMove));
   }
 
   if (wpLoss <= 0.005) {
-    const greedyModelWp = greedyMove ? greedyMove.modelWp : playedMove.modelWp;
-    const beatsGreedyBy = playedMove.modelWp - greedyModelWp;
+    const greedyModelWp = greedyMove ? getWp(greedyMove) : getWp(playedMove);
+    const beatsGreedyBy = getWp(playedMove) - greedyModelWp;
     if (beatsGreedyBy >= 0.04 && playedMove.moveIdx !== greedyMove?.moveIdx) {
       return { annotation: "!!", wpLoss, spreadLoss };
     }

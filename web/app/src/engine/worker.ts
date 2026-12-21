@@ -12,6 +12,8 @@ import {
   generateWorldSeeds,
   getCalibratedTau,
   getSearchPreset,
+  sampleCrnWorldRacks,
+  shouldAdaptiveHalve,
   shrinkagePosteriorDeltas,
   TRANSPOSE_SQ_PERM,
   transposeAfterstateSpatial,
@@ -314,9 +316,27 @@ let qSession: ort.InferenceSession | null = null;
 let asSession: ort.InferenceSession | null = null;
 let extraAsSessions: ort.InferenceSession[] = [];
 let extraAsFetchPromise: Promise<ArrayBuffer[]> | null = null;
+let rolloutAsSession: ort.InferenceSession | null = null;
+let rolloutAsFetchPromise: Promise<ArrayBuffer> | null = null;
+let cachedVLeafSession: ort.InferenceSession | null = null;
+let cachedVLeafFetchPromise: Promise<ArrayBuffer> | null = null;
 let beliefSession: ort.InferenceSession | null = null;
 let beliefObserverQSession: ort.InferenceSession | null = null;
 let beliefLoadPromise: Promise<boolean> | null = null;
+
+// Explicit ORT fetch lists so extra CachedVLeaf trunk outputs on zeroberry_as.onnx are NEVER
+// copied back to CPU during normal single-pass, ensemble, or rollout calls.
+const AS_FULL_FETCHES = [
+  "wdl_probs",
+  "spread_pred",
+  "delta_spread",
+  "opp_reply_score",
+  "tile_to_board_attn",
+];
+const AS_POOL_FETCHES = ["wdl_probs", "spread_pred"];
+const AS_ATTRIB_FETCHES = ["delta_spread"];
+const AS_VLEAF_FETCHES = ["tokens", "sq_tile_fit", "wdl_logits", "spread_pred", "bag_after"];
+const Q_POOL_FETCHES = ["wdl_probs", "spread_pred"];
 let activeBackend: "webgpu" | "wasm" = "wasm";
 let currentAnalysisToken = 0;
 let currentSearchToken = 0;
@@ -582,11 +602,15 @@ function assetUrl(filename: string): string {
 }
 
 function selectAsSessions(opts?: {
+  sessionOverride?: ort.InferenceSession | null;
   useTta?: boolean;
   useEnsemble?: boolean;
   modelIdx?: number;
   excludeModelIdx?: number;
 }): { sessions: ort.InferenceSession[]; effTta: boolean } {
+  if (opts?.sessionOverride) {
+    return { sessions: [opts.sessionOverride], effTta: false };
+  }
   if (!asSession) throw new Error("AS session not initialized");
   const all = [asSession, ...extraAsSessions];
   if (opts?.modelIdx != null && opts.modelIdx >= 0 && opts.modelIdx < all.length) {
@@ -609,51 +633,91 @@ function selectAsSessions(opts?: {
   return { sessions: all, effTta: Boolean(opts?.useTta) };
 }
 
-async function ensureExtraAsSessions(searchToken: number, tStart?: number): Promise<boolean> {
-  const extraFiles = manifest?.assets.extra_as_models;
-  if (!extraFiles || extraFiles.length === 0) {
-    return false;
-  }
-  if (extraAsSessions.length === extraFiles.length) {
-    return true;
+async function ensureFullSearchSessions(
+  searchToken: number,
+  tStart?: number
+): Promise<{ hasEnsemble: boolean; hasRolloutAs: boolean; hasCachedVLeaf: boolean }> {
+  const extraFiles = manifest?.assets.extra_as_models ?? [];
+  const rolloutFile = manifest?.assets.rollout_as_model ?? null;
+  const vleafFile = manifest?.assets.cached_vleaf_model ?? null;
+
+  const needExtra = extraFiles.length > 0 && extraAsSessions.length < extraFiles.length;
+  const needRollout = rolloutFile != null && rolloutAsSession == null;
+  const needVLeaf = vleafFile != null && cachedVLeafSession == null;
+
+  if (!needExtra && !needRollout && !needVLeaf) {
+    return {
+      hasEnsemble: extraFiles.length > 0 && extraAsSessions.length === extraFiles.length,
+      hasRolloutAs: rolloutAsSession != null,
+      hasCachedVLeaf: cachedVLeafSession != null,
+    };
   }
   if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
 
-  const totalBytes =
+  const extraBytes =
     manifest?.models.extra_as?.reduce((acc, m) => acc + (m.size_bytes ?? 0), 0) ?? 0;
-  const mbStr = totalBytes > 0 ? `~${Math.round(totalBytes / (1024 * 1024))} MB` : "~28 MB";
+  const rolloutBytes = manifest?.models.rollout_as?.size_bytes ?? 0;
+  const vleafBytes = manifest?.models.cached_vleaf?.size_bytes ?? 0;
+  const totalBytes =
+    (needExtra ? extraBytes : 0) + (needRollout ? rolloutBytes : 0) + (needVLeaf ? vleafBytes : 0);
+  const mbStr = totalBytes > 0 ? `~${Math.round(totalBytes / (1024 * 1024))} MB` : "~33 MB";
 
-  if (!extraAsFetchPromise) {
-    extraAsFetchPromise = Promise.all(
-      extraFiles.map((fname) => {
-        const url = assetUrl(fname);
-        return fetch(url).then((r) => {
-          if (!r.ok) throw new Error(`Failed to fetch ${url} (${r.status})`);
-          return r.arrayBuffer();
-        });
-      })
-    ).catch((err) => {
+  const fetchBuf = (fname: string): Promise<ArrayBuffer> => {
+    const url = assetUrl(fname);
+    return fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`Failed to fetch ${url} (${r.status})`);
+      return r.arrayBuffer();
+    });
+  };
+
+  if (needExtra && !extraAsFetchPromise) {
+    extraAsFetchPromise = Promise.all(extraFiles.map(fetchBuf)).catch((err) => {
       extraAsFetchPromise = null;
       throw err;
     });
   }
+  if (needRollout && !rolloutAsFetchPromise && rolloutFile) {
+    rolloutAsFetchPromise = fetchBuf(rolloutFile).catch((err) => {
+      rolloutAsFetchPromise = null;
+      throw err;
+    });
+  }
+  if (needVLeaf && !cachedVLeafFetchPromise && vleafFile) {
+    cachedVLeafFetchPromise = fetchBuf(vleafFile).catch((err) => {
+      cachedVLeafFetchPromise = null;
+      throw err;
+    });
+  }
+
+  const compileSteps =
+    (needExtra ? extraFiles.length - extraAsSessions.length : 0) +
+    (needRollout ? 1 : 0) +
+    (needVLeaf ? 1 : 0);
+  const totalSteps = compileSteps + 1;
 
   if (tStart != null) {
     postSearchProgress(
-      `Loading ensemble models (AS-b, AS-c, ${mbStr})…`,
+      `Loading v1.1 Full Search models (${mbStr})…`,
       0,
-      extraFiles.length + 1,
+      totalSteps,
       tStart,
-      "Downloading weights (cached after first Full Search)"
+      "Downloading AS-b/c, 4L160 & CachedVLeaf (cached after first run)"
     );
   }
 
-  // Race fetch against cancel so Cancel unblocks rpcQueue immediately while fetch caches in background
-  const bufs = await raceWithSearchCancel(extraAsFetchPromise, searchToken);
+  // Download all missing assets in parallel, cancellable without stalling rpcQueue
+  const [extraBufs, rolloutBuf, vleafBuf] = await raceWithSearchCancel(
+    Promise.all([
+      needExtra && extraAsFetchPromise ? extraAsFetchPromise : Promise.resolve(null),
+      needRollout && rolloutAsFetchPromise ? rolloutAsFetchPromise : Promise.resolve(null),
+      needVLeaf && cachedVLeafFetchPromise ? cachedVLeafFetchPromise : Promise.resolve(null),
+    ]),
+    searchToken
+  );
   if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
 
   const eps = activeBackend === "webgpu" ? (["webgpu", "wasm"] as const) : (["wasm"] as const);
-  const createWithFallback = async (buf: Uint8Array) => {
+  const createWithFallback = async (buf: Uint8Array, label: string) => {
     for (const ep of eps) {
       try {
         return await ort.InferenceSession.create(buf, {
@@ -662,38 +726,81 @@ async function ensureExtraAsSessions(searchToken: number, tStart?: number): Prom
         });
       } catch (err) {
         if (ep === "wasm") throw err;
+        console.warn(`${label} WebGPU session creation failed, falling back to WASM:`, err);
       }
     }
-    throw new Error("No ONNX backend available for extra AS session");
+    throw new Error(`No ONNX backend available for ${label}`);
   };
 
-  for (let i = extraAsSessions.length; i < bufs.length; i++) {
+  let stepDone = 0;
+  if (extraBufs) {
+    for (let i = extraAsSessions.length; i < extraBufs.length; i++) {
+      if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+      stepDone++;
+      const label = `AS-${String.fromCharCode(98 + i)}`;
+      if (tStart != null) {
+        postSearchProgress(
+          `Loading v1.1 Full Search models (${mbStr})…`,
+          stepDone,
+          totalSteps,
+          tStart,
+          `Compiling ${label} on ${activeBackend.toUpperCase()}…`
+        );
+      }
+      await yieldToEventLoop();
+      if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+      extraAsSessions.push(await createWithFallback(new Uint8Array(extraBufs[i]), label));
+    }
+  }
+
+  if (rolloutBuf && !rolloutAsSession) {
     if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
-    const label = `AS-${String.fromCharCode(98 + i)}`;
+    stepDone++;
     if (tStart != null) {
       postSearchProgress(
-        `Loading ensemble models (AS-b, AS-c, ${mbStr})…`,
-        i + 1,
-        extraFiles.length + 1,
+        `Loading v1.1 Full Search models (${mbStr})…`,
+        stepDone,
+        totalSteps,
         tStart,
-        `Compiling ${label} on ${activeBackend.toUpperCase()}…`
+        `Compiling AS-4L160 on ${activeBackend.toUpperCase()}…`
       );
     }
     await yieldToEventLoop();
     if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
-    const sess = await createWithFallback(new Uint8Array(bufs[i]));
-    extraAsSessions.push(sess);
+    rolloutAsSession = await createWithFallback(new Uint8Array(rolloutBuf), "AS-4L160");
+  }
+
+  if (vleafBuf && !cachedVLeafSession) {
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    stepDone++;
+    if (tStart != null) {
+      postSearchProgress(
+        `Loading v1.1 Full Search models (${mbStr})…`,
+        stepDone,
+        totalSteps,
+        tStart,
+        `Compiling CachedVLeaf-10L on ${activeBackend.toUpperCase()}…`
+      );
+    }
+    await yieldToEventLoop();
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    cachedVLeafSession = await createWithFallback(new Uint8Array(vleafBuf), "CachedVLeaf-10L");
   }
 
   if (tStart != null && searchToken === currentSearchToken) {
     postSearchProgress(
-      `Ensemble ready (AS-a + AS-b + AS-c)`,
-      extraFiles.length + 1,
-      extraFiles.length + 1,
+      `v1.1 models ready (AS ens3 + 4L160 + CachedVLeaf)`,
+      totalSteps,
+      totalSteps,
       tStart
     );
   }
-  return true;
+
+  return {
+    hasEnsemble: extraFiles.length > 0 && extraAsSessions.length === extraFiles.length,
+    hasRolloutAs: rolloutAsSession != null,
+    hasCachedVLeaf: cachedVLeafSession != null,
+  };
 }
 
 async function ensureBeliefSessions(): Promise<boolean> {
@@ -1945,7 +2052,7 @@ async function evaluateCurrentPosition(opts?: {
         throw new Error("Search cancelled");
       }
       const sess = asSessions[mi];
-      const out = await sess.run(asFeeds);
+      const out = await sess.run(asFeeds, AS_FULL_FETCHES);
       const oWdl = out.wdl_probs.data as Float32Array;
       const oSp = out.spread_pred.data as Float32Array;
       const oDsp = out.delta_spread.data as Float32Array;
@@ -1965,7 +2072,7 @@ async function evaluateCurrentPosition(opts?: {
         if (opts?.searchToken != null && opts.searchToken !== currentSearchToken) {
           throw new Error("Search cancelled");
         }
-        const outT = await sess.run(asFeedsT);
+        const outT = await sess.run(asFeedsT, AS_FULL_FETCHES);
         const oWdlT = outT.wdl_probs.data as Float32Array;
         const oSpT = outT.spread_pred.data as Float32Array;
         const oDspT = outT.delta_spread.data as Float32Array;
@@ -2196,8 +2303,9 @@ async function evaluateCurrentPosition(opts?: {
 
 /* ---------------- Online CRN + Belief v2 + PEG + Exact Bag 0/1/2 Search ---------------- */
 
-const SEARCH_CHUNK_SLOTS = 64;
-const MAX_Q_CHUNK_ENVS = 64;
+const SEARCH_CHUNK_SLOTS = 32;
+const SEARCH_CHUNK_SLOTS_TWO_BLANKS = 16;
+const MAX_Q_CHUNK_ENVS = 32;
 const MAX_Q_CHUNK_MOVES = 16384;
 const MAX_AS_CHUNK = 128;
 
@@ -2269,19 +2377,23 @@ async function runBatchedQOnPool(
     return { bestLocalIdx, bestWp, topKLocalIdx, playerOnTurn, bagSize };
   }
 
-  const mEnv = allocI32(totalMovesInStore);
-  const mLoc = allocI32(totalMovesInStore);
-  const mMt = allocI32(totalMovesInStore);
-  const mRow = allocI32(totalMovesInStore);
-  const mCol = allocI32(totalMovesInStore);
-  const mDir = allocI32(totalMovesInStore);
-  const mTl = allocI32(totalMovesInStore);
-  const mTp = allocI32(totalMovesInStore);
-  const mTiles = allocI32(totalMovesInStore * 15);
-  const mTib = allocI32(totalMovesInStore * 15);
-  const mSc = allocI32(totalMovesInStore);
-  const mLv = allocI32(totalMovesInStore * ALPHABET_SIZE);
-  const mBg = allocI32(totalMovesInStore);
+  // Copy CSR move arrays out of WASM in sequential passes so large blank-rack batches
+  // never allocate all 67*N int32s simultaneously inside the 512 MB WASM linear heap.
+  const copyField = (
+    len: number,
+    invoke: (ptr: number) => number
+  ): Int32Array => {
+    const buf = allocI32(len);
+    try {
+      const copied = invoke(buf.ptr);
+      if (copied !== totalMovesInStore) {
+        throw new Error(`zb_search_copy_moves mismatch: ${copied} vs ${totalMovesInStore}`);
+      }
+      return buf.copy();
+    } finally {
+      buf.free();
+    }
+  };
 
   let rawEnv: Int32Array;
   let rawLoc: Int32Array;
@@ -2291,36 +2403,51 @@ async function runBatchedQOnPool(
   let rawDir: Int32Array;
   let rawTl: Int32Array;
   let rawTp: Int32Array;
-  let rawTiles: Int32Array;
-  let rawTib: Int32Array;
   let rawSc: Int32Array;
-  let rawLv: Int32Array;
   let rawBg: Int32Array;
-  try {
-    const copied = M._zb_search_copy_moves(
-      mEnv.ptr, mLoc.ptr, mMt.ptr, mRow.ptr, mCol.ptr, mDir.ptr,
-      mTl.ptr, mTp.ptr, mTiles.ptr, mTib.ptr, mSc.ptr, mLv.ptr, mBg.ptr
-    );
-    if (copied !== totalMovesInStore) {
-      throw new Error(`zb_search_copy_moves mismatch: ${copied} vs ${totalMovesInStore}`);
+  {
+    const mEnv = allocI32(totalMovesInStore);
+    const mLoc = allocI32(totalMovesInStore);
+    const mMt = allocI32(totalMovesInStore);
+    const mRow = allocI32(totalMovesInStore);
+    const mCol = allocI32(totalMovesInStore);
+    const mDir = allocI32(totalMovesInStore);
+    const mTl = allocI32(totalMovesInStore);
+    const mTp = allocI32(totalMovesInStore);
+    const mSc = allocI32(totalMovesInStore);
+    const mBg = allocI32(totalMovesInStore);
+    try {
+      const copied = M._zb_search_copy_moves(
+        mEnv.ptr, mLoc.ptr, mMt.ptr, mRow.ptr, mCol.ptr, mDir.ptr,
+        mTl.ptr, mTp.ptr, 0, 0, mSc.ptr, 0, mBg.ptr
+      );
+      if (copied !== totalMovesInStore) {
+        throw new Error(`zb_search_copy_moves mismatch: ${copied} vs ${totalMovesInStore}`);
+      }
+      rawEnv = mEnv.copy();
+      rawLoc = mLoc.copy();
+      rawMt = mMt.copy();
+      rawRow = mRow.copy();
+      rawCol = mCol.copy();
+      rawDir = mDir.copy();
+      rawTl = mTl.copy();
+      rawTp = mTp.copy();
+      rawSc = mSc.copy();
+      rawBg = mBg.copy();
+    } finally {
+      mEnv.free(); mLoc.free(); mMt.free(); mRow.free(); mCol.free(); mDir.free();
+      mTl.free(); mTp.free(); mSc.free(); mBg.free();
     }
-    rawEnv = mEnv.copy();
-    rawLoc = mLoc.copy();
-    rawMt = mMt.copy();
-    rawRow = mRow.copy();
-    rawCol = mCol.copy();
-    rawDir = mDir.copy();
-    rawTl = mTl.copy();
-    rawTp = mTp.copy();
-    rawTiles = mTiles.copy();
-    rawTib = mTib.copy();
-    rawSc = mSc.copy();
-    rawLv = mLv.copy();
-    rawBg = mBg.copy();
-  } finally {
-    mEnv.free(); mLoc.free(); mMt.free(); mRow.free(); mCol.free(); mDir.free();
-    mTl.free(); mTp.free(); mTiles.free(); mTib.free(); mSc.free(); mLv.free(); mBg.free();
   }
+  const rawTiles = copyField(totalMovesInStore * 15, (p) =>
+    M!._zb_search_copy_moves(0, 0, 0, 0, 0, 0, 0, 0, p, 0, 0, 0, 0)
+  );
+  const rawTib = copyField(totalMovesInStore * 15, (p) =>
+    M!._zb_search_copy_moves(0, 0, 0, 0, 0, 0, 0, 0, 0, p, 0, 0, 0)
+  );
+  const rawLv = copyField(totalMovesInStore * ALPHABET_SIZE, (p) =>
+    M!._zb_search_copy_moves(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, p, 0)
+  );
 
   // Group CSR moves by liveSlots batch index (slot order is monotonically increasing in store)
   const slotToLb = new Int32Array(64);
@@ -2418,7 +2545,7 @@ async function runBatchedQOnPool(
         is_bingo: new ort.Tensor("int32", fBg.slice(mvLo, mvHi), [chunkT]),
       };
 
-      const qOut = await qSession.run(qFeeds);
+      const qOut = await qSession.run(qFeeds, Q_POOL_FETCHES);
       const qWdl = qOut.wdl_probs.data as Float32Array;
       const qSp = qOut.spread_pred.data as Float32Array;
 
@@ -2488,6 +2615,7 @@ async function runBatchedASOnPool(
   slotIndices: number[],
   moveIndices: number[],
   opts?: {
+    sessionOverride?: ort.InferenceSession | null;
     useTta?: boolean;
     useEnsemble?: boolean;
     modelIdx?: number;
@@ -2619,7 +2747,7 @@ async function runBatchedASOnPool(
         throw new Error("Search cancelled");
       }
       const sess = sessions[mi];
-      const out = await sess.run(asFeeds);
+      const out = await sess.run(asFeeds, AS_POOL_FETCHES);
       const wdl = out.wdl_probs.data as Float32Array;
       const sp = out.spread_pred.data as Float32Array;
       for (let j = 0; j < K; j++) {
@@ -2630,7 +2758,7 @@ async function runBatchedASOnPool(
         if (opts?.searchToken != null && opts.searchToken !== currentSearchToken) {
           throw new Error("Search cancelled");
         }
-        const outT = await sess.run(asFeedsT);
+        const outT = await sess.run(asFeedsT, AS_POOL_FETCHES);
         const wdlT = outT.wdl_probs.data as Float32Array;
         const spT = outT.spread_pred.data as Float32Array;
         for (let j = 0; j < K; j++) {
@@ -2649,6 +2777,184 @@ async function runBatchedASOnPool(
     }
   }
   return { wp: wpOut, spread: spOut };
+}
+
+const MAX_VLEAF_M_CHUNK = 9;
+
+/**
+ * Board-cached Stage 2.1 world evaluator matching `zeroberry/models/vleaf.py::CachedVLeafEvaluator`:
+ *   1. Extracts deterministic post-move afterstates for the `M` root candidates via WASM.
+ *   2. Runs a single blind `AS-a` trunk pass (`AS_VLEAF_FETCHES`, no TTA) per candidate.
+ *   3. Samples exact CRN-coupled `[M, R, 27]` `(opp_rack, my_rack_after)` worlds from public unseen + Belief v2.
+ *   4. Runs `zeroberry_cached_vleaf.onnx` (encode_cache + score_worlds on-GPU) across all `M * R` worlds.
+ */
+async function evalCachedVLeafStage1(params: {
+  candMoveIndices: number[];
+  rootRaw: RawObs;
+  worldSeeds: { lo: Uint32Array; hi: Uint32Array };
+  oppLeaves?: Uint8Array | null;
+  oppExch?: Uint8Array | null;
+  useSpread: boolean;
+  stageLabel: string;
+  progressOffset: number;
+  progressTotal: number;
+  tStart: number;
+  searchToken: number;
+}): Promise<{ worldVal: Float64Array; worldWp: Float64Array; worldSpread: Float64Array }> {
+  const {
+    candMoveIndices,
+    rootRaw,
+    worldSeeds,
+    oppLeaves = null,
+    oppExch = null,
+    useSpread,
+    stageLabel,
+    progressOffset,
+    progressTotal,
+    tStart,
+    searchToken,
+  } = params;
+  if (!M || !asSession || !cachedVLeafSession) {
+    throw new Error("CachedVLeaf sessions not initialized");
+  }
+  const M_c = candMoveIndices.length;
+  const R = worldSeeds.lo.length;
+  const worldVal = new Float64Array(M_c * R);
+  const worldWp = new Float64Array(M_c * R);
+  const worldSpread = new Float64Array(M_c * R);
+
+  for (let mStart = 0; mStart < M_c; mStart += MAX_VLEAF_M_CHUNK) {
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    const mEnd = Math.min(mStart + MAX_VLEAF_M_CHUNK, M_c);
+    const chunkM = mEnd - mStart;
+
+    const idxBuf = allocI32(chunkM);
+    const asBt = allocI32(chunkM * BOARD_SQUARES);
+    const asBb = allocI32(chunkM * BOARD_SQUARES);
+    const asCs = allocI32(chunkM * BOARD_SQUARES * 2);
+    const asCsc = allocI32(chunkM * BOARD_SQUARES * 2);
+    const asAnc = allocI32(chunkM * BOARD_SQUARES * 2);
+    const asNp = allocI32(chunkM * BOARD_SQUARES);
+    const asLv = allocI32(chunkM * ALPHABET_SIZE);
+    const asUn = allocI32(chunkM * ALPHABET_SIZE);
+    const asSc = allocI32(chunkM * 6);
+    const asMt = allocI32(chunkM);
+    const asMs = allocI32(chunkM);
+    const asTp = allocI32(chunkM);
+    const asBg = allocI32(chunkM);
+
+    let btArr: Int32Array;
+    let bbArr: Int32Array;
+    let csArr: Int32Array;
+    let cscArr: Int32Array;
+    let ancArr: Int32Array;
+    let npArr: Int32Array;
+    let lvArr: Int32Array;
+    let unArr: Int32Array;
+    let scArr: Int32Array;
+    let mtArr: Int32Array;
+    let msArr: Int32Array;
+    let tpArr: Int32Array;
+    let bgArr: Int32Array;
+    try {
+      idxBuf.set(candMoveIndices.slice(mStart, mEnd));
+      const rc = M._zb_extract_afterstates(
+        chunkM, idxBuf.ptr, asBt.ptr, asBb.ptr, asCs.ptr, asCsc.ptr, asAnc.ptr,
+        asNp.ptr, asLv.ptr, asUn.ptr, asSc.ptr, asMt.ptr, asMs.ptr, asTp.ptr, asBg.ptr
+      );
+      if (rc !== 0) throw new Error(`zb_extract_afterstates failed: ${lastWasmError()}`);
+      btArr = asBt.copy();
+      bbArr = asBb.copy();
+      csArr = asCs.copy();
+      cscArr = asCsc.copy();
+      ancArr = asAnc.copy();
+      npArr = asNp.copy();
+      lvArr = asLv.copy();
+      unArr = asUn.copy();
+      scArr = asSc.copy();
+      mtArr = asMt.copy();
+      msArr = asMs.copy();
+      tpArr = asTp.copy();
+      bgArr = asBg.copy();
+    } finally {
+      idxBuf.free(); asBt.free(); asBb.free(); asCs.free(); asCsc.free(); asAnc.free();
+      asNp.free(); asLv.free(); asUn.free(); asSc.free(); asMt.free(); asMs.free();
+      asTp.free(); asBg.free();
+    }
+
+    const lvTensor = new ort.Tensor("int32", lvArr, [chunkM, ALPHABET_SIZE]);
+    const unTensor = new ort.Tensor("int32", unArr, [chunkM, ALPHABET_SIZE]);
+    const asFeeds: Record<string, ort.Tensor> = {
+      board_tiles: new ort.Tensor("int32", btArr, [chunkM, BOARD_SQUARES]),
+      board_is_blank: new ort.Tensor("int32", bbArr, [chunkM, BOARD_SQUARES]),
+      cross_sets: new ort.Tensor("int32", csArr, [chunkM, BOARD_SQUARES, 2]),
+      cross_scores: new ort.Tensor("int32", cscArr, [chunkM, BOARD_SQUARES, 2]),
+      anchors: new ort.Tensor("int32", ancArr, [chunkM, BOARD_SQUARES, 2]),
+      newly_placed: new ort.Tensor("int32", npArr, [chunkM, BOARD_SQUARES]),
+      leave_counts: lvTensor,
+      unseen_counts: unTensor,
+      pre_scalars: new ort.Tensor("int32", scArr, [chunkM, 6]),
+      move_type: new ort.Tensor("int32", mtArr, [chunkM]),
+      move_score: new ort.Tensor("int32", msArr, [chunkM]),
+      tiles_played: new ort.Tensor("int32", tpArr, [chunkM]),
+      is_bingo: new ort.Tensor("int32", bgArr, [chunkM]),
+    };
+
+    const asOut = await asSession.run(asFeeds, AS_VLEAF_FETCHES);
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+
+    const { oppRack, myRackAfter } = sampleCrnWorldRacks({
+      unseenPre: rootRaw.unseenCounts,
+      bagSize: rootRaw.obs.bagSize,
+      oppRackSize: rootRaw.obs.oppRackSize,
+      candMoveTypes: mtArr,
+      candTilesPlayed: tpArr,
+      candLeaves: lvArr,
+      worldSeeds,
+      worldOppLeaves: oppLeaves,
+      worldOppExch: oppExch,
+    });
+
+    const vleafFeeds: Record<string, ort.Tensor> = {
+      tokens: asOut.tokens,
+      sq_tile_fit: asOut.sq_tile_fit,
+      base_wdl_logits: asOut.wdl_logits,
+      base_spread_pred: asOut.spread_pred,
+      bag_after: asOut.bag_after,
+      unseen_after: unTensor,
+      leave_counts: lvTensor,
+      opp_rack: new ort.Tensor("int32", oppRack, [chunkM, R, ALPHABET_SIZE]),
+      my_rack_after: new ort.Tensor("int32", myRackAfter, [chunkM, R, ALPHABET_SIZE]),
+    };
+
+    const vlOut = await cachedVLeafSession.run(vleafFeeds);
+    const vlWdl = vlOut.wdl_probs.data as Float32Array;
+    const vlSp = vlOut.spread_pred.data as Float32Array;
+
+    for (let lm = 0; lm < chunkM; lm++) {
+      const m = mStart + lm;
+      for (let r = 0; r < R; r++) {
+        const srcIdx = lm * R + r;
+        const dstIdx = m * R + r;
+        const wp = vlWdl[srcIdx * 3 + 2] + 0.5 * vlWdl[srcIdx * 3 + 1];
+        const sp = vlSp[srcIdx];
+        worldWp[dstIdx] = wp;
+        worldSpread[dstIdx] = sp;
+        worldVal[dstIdx] = useSpread ? sp / 100.0 : wp;
+      }
+    }
+
+    postSearchProgress(
+      stageLabel,
+      progressOffset + mEnd * R,
+      progressTotal,
+      tStart,
+      `${mEnd}/${M_c} cands × ${R} worlds (CachedVLeaf-10L)`
+    );
+    await yieldToEventLoop();
+  }
+
+  return { worldVal, worldWp, worldSpread };
 }
 
 function solvePoolSlotEndgame(
@@ -2693,6 +2999,7 @@ async function rolloutLateChunkToTerminal(params: {
   egSoftSec: number;
   egHardSec: number;
   rolloutAsK: number;
+  useRolloutAsModel: boolean;
   searchToken: number;
 }): Promise<Float64Array> {
   const {
@@ -2707,6 +3014,7 @@ async function rolloutLateChunkToTerminal(params: {
     egSoftSec,
     egHardSec,
     rolloutAsK,
+    useRolloutAsModel,
     searchToken,
   } = params;
   if (!M || !manifest) throw new Error("Engine not initialized");
@@ -2805,8 +3113,9 @@ async function rolloutLateChunkToTerminal(params: {
             asMoves.push(topMoves[k]);
           }
         }
-        // Matches search.py fast_single=True: AS-a only, no TTA
+        // Matches search.py fast_single=True: rollout_as (4L160) on bag >= rollout_as_min_bag else AS-a, no TTA
         const asRes = await runBatchedASOnPool(asSlots, asMoves, {
+          sessionOverride: useRolloutAsModel && rolloutAsSession ? rolloutAsSession : null,
           modelIdx: 0,
           useTta: false,
           useEnsemble: false,
@@ -2909,11 +3218,13 @@ async function evalWorldsForCands(params: {
   progressTotal: number;
   tStart: number;
   searchToken: number;
+  chunkSlots?: number;
 }): Promise<{ worldVal: Float64Array; worldWp: Float64Array; worldSpread: Float64Array }> {
   const {
     candMoveIndices,
     worldSeeds,
     rootMover,
+    bagSize,
     useSpread,
     isLate,
     cfg,
@@ -2926,10 +3237,13 @@ async function evalWorldsForCands(params: {
     progressTotal,
     tStart,
     searchToken,
+    chunkSlots = SEARCH_CHUNK_SLOTS,
   } = params;
   if (!M || !manifest) throw new Error("Engine not initialized");
 
   const satThresh = manifest.blowout_saturation_threshold ?? 0.94;
+  const useRolloutAsHere =
+    cfg.useRolloutAs && rolloutAsSession != null && bagSize >= cfg.rolloutAsMinBag;
   const M_c = candMoveIndices.length;
   const R = worldSeeds.lo.length;
   const total = M_c * R;
@@ -2937,9 +3251,9 @@ async function evalWorldsForCands(params: {
   const worldWp = new Float64Array(total);
   const worldSpread = new Float64Array(total);
 
-  for (let start = 0; start < total; start += SEARCH_CHUNK_SLOTS) {
+  for (let start = 0; start < total; start += chunkSlots) {
     if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
-    const end = Math.min(start + SEARCH_CHUNK_SLOTS, total);
+    const end = Math.min(start + chunkSlots, total);
     const nUsed = end - start;
 
     const mIds = new Int32Array(nUsed);
@@ -3014,6 +3328,7 @@ async function evalWorldsForCands(params: {
         egSoftSec: cfg.lateEgSoftSec,
         egHardSec: cfg.lateEgHardSec,
         rolloutAsK: allowLateAs ? cfg.lateRolloutAsK : 0,
+        useRolloutAsModel: useRolloutAsHere,
         searchToken,
       });
       for (let k = 0; k < nUsed; k++) {
@@ -3022,11 +3337,11 @@ async function evalWorldsForCands(params: {
         worldVal[idx] = wpChunk[k];
       }
     } else {
-      // Midgame 2-ply CRN evaluation:
-      // - "as_ply2_k1": Q picks ply-1 & ply-2, full AS ensemble (+ 2x TTA) evaluates single ply-2 afterstate.
-      // - "as_sym_de_ply2" (exact cross-model double-estimator, search.py lines 528-577):
-      //   ply-1 opp picked by AS-a (top-oppAsK, no TTA), ply-2 mover picked by AS-b (top-oppAsK, no TTA),
-      //   leaf evaluated by disjoint models excluding AS-b (i.e. AS-a + AS-c averaged with 2x TTA)!
+      // Midgame 2-ply CRN evaluation matching zeroberry/search.py:
+      // - "as_ply2_k1": Q picks ply-1 & ply-2, single AS-a (no TTA) when leafFastSingle=true else full AS ensemble (+ TTA).
+      // - "as_sym_de_ply2" (cross-model double-estimator, search.py lines 739-821):
+      //   ply-1 opp & ply-2 mover picked by rollout_as (4L160 in v1.1, top-oppAsK), leaf evaluated by strictly
+      //   disjoint AS-a (no TTA) when leafFastSingle=true (else AS-c if no separate rollout_as, or disjoint ensemble + TTA).
       const live1: number[] = [];
       for (let s = 0; s < nUsed; s++) {
         if (go1[s] === 1) {
@@ -3060,8 +3375,9 @@ async function evalWorldsForCands(params: {
               oppMoves.push(topM[k]);
             }
           }
-          // Ply-1 opponent picked by primary AS-a (model 0, fast_single=True -> no TTA)
+          // Ply-1 opponent picked by rollout_as (4L160 in v1.1) else primary AS-a (no TTA)
           const oppAs = await runBatchedASOnPool(oppSlots, oppMoves, {
+            sessionOverride: useRolloutAsHere ? rolloutAsSession : null,
             modelIdx: 0,
             useTta: false,
             useEnsemble: false,
@@ -3145,10 +3461,11 @@ async function evalWorldsForCands(params: {
                 mv2Moves.push(topM[k]);
               }
             }
-            // Ply-2 mover picked by secondary AS-b (model 1 if ensemble else 0, fast_single=True -> no TTA)
+            // Ply-2 mover picked by rollout_as (4L160 in v1.1) else secondary AS-b (model 1 if ensemble else 0, no TTA)
             const hasExtra = cfg.useEnsemble && extraAsSessions.length >= 1;
-            const m2Idx = hasExtra ? 1 : 0;
+            const m2Idx = useRolloutAsHere ? 0 : hasExtra ? 1 : 0;
             const mv2As = await runBatchedASOnPool(mv2Slots, mv2Moves, {
+              sessionOverride: useRolloutAsHere ? rolloutAsSession : null,
               modelIdx: m2Idx,
               useTta: false,
               useEnsemble: false,
@@ -3173,13 +3490,27 @@ async function evalWorldsForCands(params: {
               }
               ply2Moves[i] = mv2Moves[st + bestK];
             }
-            // Cross-model double-estimator leaf: evaluate with disjoint models (excluding m2Idx -> AS-a + AS-c) + 2x TTA!
-            const asLeaf = await runBatchedASOnPool(live2, ply2Moves, {
-              useTta: cfg.useTta,
-              useEnsemble: cfg.useEnsemble,
-              excludeModelIdx: hasExtra ? m2Idx : undefined,
-              searchToken,
-            });
+            // Cross-model double-estimator leaf matching zeroberry/search.py lines 791-821:
+            // - leafFastSingle=true: single model, no TTA -> AS-a (0) when rollout_as (4L160) is disjoint,
+            //   else AS-c (2) when >=3 models exist!
+            // - leafFastSingle=false: ensemble + TTA excluding m2Idx (or full ensemble when disjoint).
+            const asLeaf = cfg.leafFastSingle
+              ? await runBatchedASOnPool(live2, ply2Moves, {
+                  modelIdx: useRolloutAsHere
+                    ? 0
+                    : cfg.useEnsemble && extraAsSessions.length >= 2
+                      ? 2
+                      : 0,
+                  useTta: false,
+                  useEnsemble: false,
+                  searchToken,
+                })
+              : await runBatchedASOnPool(live2, ply2Moves, {
+                  useTta: cfg.useTta,
+                  useEnsemble: cfg.useEnsemble,
+                  excludeModelIdx: useRolloutAsHere ? undefined : hasExtra ? m2Idx : undefined,
+                  searchToken,
+                });
             for (let i = 0; i < live2.length; i++) {
               const s = live2[i];
               const idx = mIds[s] * R + wIds[s];
@@ -3193,11 +3524,19 @@ async function evalWorldsForCands(params: {
           } else {
             const qPly2 = await runBatchedQOnPool(live2, totMoves2, 1);
             const ply2Moves = Array.from(qPly2.bestLocalIdx);
-            const asLeaf = await runBatchedASOnPool(live2, ply2Moves, {
-              useTta: cfg.useTta,
-              useEnsemble: cfg.useEnsemble,
-              searchToken,
-            });
+            // Matches search.py lines 940-943: leaf_fast_single=true -> single AS-a (no TTA)!
+            const asLeaf = cfg.leafFastSingle
+              ? await runBatchedASOnPool(live2, ply2Moves, {
+                  modelIdx: 0,
+                  useTta: false,
+                  useEnsemble: false,
+                  searchToken,
+                })
+              : await runBatchedASOnPool(live2, ply2Moves, {
+                  useTta: cfg.useTta,
+                  useEnsemble: cfg.useEnsemble,
+                  searchToken,
+                });
             for (let i = 0; i < live2.length; i++) {
               const s = live2[i];
               const idx = mIds[s] * R + wIds[s];
@@ -3296,6 +3635,7 @@ async function solveBag1Exact(params: {
       egSoftSec: cfg.bag1EgSoftSec,
       egHardSec: cfg.bag1EgHardSec,
       rolloutAsK: cfg.lateRolloutAsK,
+      useRolloutAsModel: cfg.useRolloutAs && rolloutAsSession != null && 1 >= cfg.rolloutAsMinBag,
       searchToken,
     });
     for (let k = 0; k < nUsed; k++) {
@@ -3390,6 +3730,7 @@ async function solveBag2Exact(params: {
       egSoftSec: cfg.bag2EgSoftSec,
       egHardSec: cfg.bag2EgHardSec,
       rolloutAsK: cfg.lateRolloutAsK,
+      useRolloutAsModel: cfg.useRolloutAs && rolloutAsSession != null && 2 >= cfg.rolloutAsMinBag,
       searchToken,
     });
     for (let k = 0; k < nUsed; k++) {
@@ -3417,12 +3758,14 @@ async function runOnlineSearch(opts: {
 }): Promise<{ obs: GameObservation; eval: PositionEval; belief: RackBeliefResult | null }> {
   if (!M || !manifest) throw new Error("Engine not initialized");
   const tStart = performance.now();
-  const cfg = getSearchPreset(opts.tier);
+  const cfg = getSearchPreset(opts.tier, manifest.search_config, manifest.capabilities);
   const { searchToken } = opts;
 
   if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+  const stageTimingsMs: Record<string, number> = {};
 
   // 1. Run Belief v2 + multiset backward-DP particle sampling BEFORE seeking root
+  const tBelief0 = performance.now();
   postSearchProgress(
     "Stage 0 · Zeroberry-Belief v2",
     0,
@@ -3437,6 +3780,7 @@ async function runOnlineSearch(opts: {
     console.warn("Belief v2 failed during search; continuing with uniform worlds:", err);
     beliefRes = null;
   }
+  stageTimingsMs.stage0_belief = performance.now() - tBelief0;
   // Restore root position cleanly (computeBeliefWithParticles may have sought to prev GCG event)
   if (opts.eventIndex != null) {
     if (M._zb_gcg_seek(opts.eventIndex) !== 0) {
@@ -3451,23 +3795,45 @@ async function runOnlineSearch(opts: {
   const curLead = rootObs.myScore - rootObs.oppScore;
   const rootMover = rootObs.playerOnTurn;
 
-  // Lazy-load AS-b & AS-c on first Full Search (cached in worker for subsequent searches)
+  // Lazy-load AS-b, AS-c, AS-4L160 & CachedVLeaf-10L on first Full Search (cached in worker)
   let useEnsemble = false;
-  if (cfg.useEnsemble && !rootObs.gameOver) {
-    const loadedExtra = await ensureExtraAsSessions(searchToken, tStart);
-    useEnsemble = loadedExtra && extraAsSessions.length > 0;
+  let useRolloutAs = false;
+  let hasCachedVLeaf = false;
+  if ((cfg.useEnsemble || cfg.useRolloutAs || cfg.stage1LeafMode === "cached_vleaf") && !rootObs.gameOver) {
+    const tLazy0 = performance.now();
+    const loaded = await ensureFullSearchSessions(searchToken, tStart);
+    stageTimingsMs.lazy_load = performance.now() - tLazy0;
+    useEnsemble = cfg.useEnsemble && loaded.hasEnsemble;
+    useRolloutAs = cfg.useRolloutAs && loaded.hasRolloutAs;
+    hasCachedVLeaf =
+      cfg.stage1LeafMode === "cached_vleaf" &&
+      loaded.hasCachedVLeaf &&
+      Boolean(manifest.models.as.has_vleaf_outputs);
+    if (cfg.stage1LeafMode === "cached_vleaf" && !hasCachedVLeaf) {
+      throw new Error(
+        "Full v1.1 search requires CachedVLeaf-10L and AS-a trunk outputs (manifest/assets incomplete)"
+      );
+    }
+    if (cfg.useRolloutAs && !useRolloutAs) {
+      throw new Error("Full v1.1 search requires rollout AS-4L160 model (manifest/assets incomplete)");
+    }
     await yieldToEventLoop();
     if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
   }
-  const effCfg: SearchPresetConfig = useEnsemble === cfg.useEnsemble ? cfg : { ...cfg, useEnsemble };
+  const effCfg: SearchPresetConfig = {
+    ...cfg,
+    useEnsemble,
+    useRolloutAs,
+    stage1LeafMode: cfg.stage1LeafMode,
+  };
   const ensembleSize = useEnsemble ? 1 + extraAsSessions.length : 1;
 
   const allLegalPeg =
     effCfg.latePegAllLegal && bagSz >= 1 && bagSz <= Math.min(7, effCfg.lateBagThresh);
 
   // Force-include moves for Stage 1 & Stage 2:
-  // - Full v1.0 (`allLegalPeg` on 1<=bag<=7): ALL legal moves are scored by AS ens3 + 2x TTA,
-  //   and PASS is force-included in Stage 2a (matching zeroberry/search.py lines 1259-1264!).
+  // - Full v1.1 (`allLegalPeg` on 1<=bag<=7): ALL legal moves are scored by AS ens3 + 2x TTA,
+  //   and PASS is force-included in Stage 2a (matching zeroberry/search.py lines 1665-1670!).
   // - Fast preview (no all-legal): force-include PASS + best empty/1-stick/2-stick/1-tile.
   const pegExtras: number[] = [];
   if (!rootObs.gameOver && bagSz >= 1 && bagSz <= effCfg.lateBagThresh) {
@@ -3505,6 +3871,7 @@ async function runOnlineSearch(opts: {
   }
 
   // 2. Root Stage 1: Q -> AS (full 3-model ensemble + 2x TTA for Full Search; all-legal on 1<=bag<=7) + exact bag==0
+  const tS1_0 = performance.now();
   const s1ModelLabel = ensembleSize > 1 ? `AS ens${ensembleSize}` : "AS-a";
   postSearchProgress(
     allLegalPeg
@@ -3531,6 +3898,7 @@ async function runOnlineSearch(opts: {
     searchToken,
     progressStartMs: tStart,
   });
+  stageTimingsMs.stage1_root = performance.now() - tS1_0;
   if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
 
   const belief = beliefRes?.belief ?? null;
@@ -3636,6 +4004,7 @@ async function runOnlineSearch(opts: {
       ensembleSize,
       scoredAllLegal: allLegalPeg,
       stagesRun: 1,
+      stageTimingsMs,
       flippedFromAs: Boolean(
         bag0SolverUsable && asTop1 && ordered[0] && ordered[0].moveIdx !== asTop1.moveIdx
       ),
@@ -3652,6 +4021,7 @@ async function runOnlineSearch(opts: {
     stage1Cands[0].modelWp < effCfg.decidedWpThresh &&
     stage1Cands[0].modelWp > 1 - effCfg.decidedWpThresh
   ) {
+    const tB1 = performance.now();
     const keep = stage1Cands.slice(0, Math.min(effCfg.exactBag1M, stage1Cands.length));
     const bag1Extras =
       effCfg.tier === "full"
@@ -3670,6 +4040,7 @@ async function runOnlineSearch(opts: {
       tStart,
       searchToken,
     });
+    stageTimingsMs.bag1_exact = performance.now() - tB1;
     const ranked = keep.map((c, i) => ({
       ...c,
       wp: exactWp[i],
@@ -3695,6 +4066,7 @@ async function runOnlineSearch(opts: {
       ensembleSize,
       scoredAllLegal: allLegalPeg,
       stagesRun: 2,
+      stageTimingsMs,
       flippedFromAs: Boolean(asTop1 && ranked[0] && ranked[0].moveIdx !== asTop1.moveIdx),
       asTop1MoveStr: asTop1Str,
       latencyMs: performance.now() - tStart,
@@ -3707,6 +4079,7 @@ async function runOnlineSearch(opts: {
     stage1Cands[0].modelWp < effCfg.decidedWpThresh &&
     stage1Cands[0].modelWp > 1 - effCfg.decidedWpThresh
   ) {
+    const tB2 = performance.now();
     const keep = stage1Cands.slice(0, Math.min(effCfg.exactBag2M, stage1Cands.length));
     const bag2Extras =
       effCfg.tier === "full"
@@ -3725,6 +4098,7 @@ async function runOnlineSearch(opts: {
       tStart,
       searchToken,
     });
+    stageTimingsMs.bag2_exact = performance.now() - tB2;
     const ranked = keep.map((c, i) => ({
       ...c,
       wp: exactWp[i],
@@ -3750,18 +4124,22 @@ async function runOnlineSearch(opts: {
       ensembleSize,
       scoredAllLegal: allLegalPeg,
       stagesRun: 2,
+      stageTimingsMs,
       flippedFromAs: Boolean(asTop1 && ranked[0] && ranked[0].moveIdx !== asTop1.moveIdx),
       asTop1MoveStr: asTop1Str,
       latencyMs: performance.now() - tStart,
     });
   }
 
-  // 4. Smart early exit (decided game, or clear Stage-1 winner in Play mode)
+  // 4. Smart early exit (decided game, or clear Stage-1 WP winner)
   const isDecided =
     stage1Cands[0].modelWp >= effCfg.decidedWpThresh ||
     stage1Cands[0].modelWp <= 1 - effCfg.decidedWpThresh;
   const skipGapExit = opts.skipEarlyGapExit || usePegV2Late;
-  const clearGap = !skipGapExit && cValAll[0] - cValAll[1] >= effCfg.earlyExitGap;
+  const clearGap =
+    !skipGapExit &&
+    stage1Cands.length >= 2 &&
+    stage1Cands[0].modelWp - stage1Cands[1].modelWp >= effCfg.earlyExitGap;
   if (isDecided || clearGap) {
     stage1Cands.forEach((c, idx) => {
       c.searchRank = idx + 1;
@@ -3779,13 +4157,14 @@ async function runOnlineSearch(opts: {
       ensembleSize,
       scoredAllLegal: allLegalPeg,
       stagesRun: 1,
+      stageTimingsMs,
       flippedFromAs: false,
       asTop1MoveStr: asTop1Str,
       latencyMs: performance.now() - tStart,
     });
   }
 
-  // 5. Prune Stage-1 contenders matching zeroberry/search.py lines 1368-1401 verbatim!
+  // 5. Prune Stage-1 contenders matching zeroberry/search.py lines 1774-1825 verbatim!
   const effSearchM = usePegV2Late
     ? Math.max(effCfg.lateSearchM, 32)
     : isLateRoot
@@ -3799,7 +4178,7 @@ async function runOnlineSearch(opts: {
   const keepIndices: number[] = [];
   const keepInitSet = new Set<number>();
   for (let i = 0; i < stage1Cands.length; i++) {
-    if (cValAll[0] - cValAll[i] <= effPruneGap) {
+    if (stage1Cands[0].modelWp - stage1Cands[i].modelWp <= effPruneGap) {
       keepIndices.push(i);
       keepInitSet.add(i);
     }
@@ -3840,7 +4219,7 @@ async function runOnlineSearch(opts: {
     manifest.search_config?.prior_tau_wp ?? 0.045
   );
 
-  // Exact v1.0 per-stage budgets matching zeroberry/search.py lines 1441-1650:
+  // Exact v1.1 per-stage budgets matching zeroberry/search.py lines 1849-2075:
   const R1 =
     bagSz === 0
       ? 1
@@ -3860,8 +4239,8 @@ async function runOnlineSearch(opts: {
         ? Math.min(effCfg.worldsR2, effCfg.lateWorldsCap)
         : effCfg.lateWorldsR2
       : effCfg.worldsR2;
-  const runStage2 = bagSz > 0 && M2 >= 2 && R2 > 0;
-  const runStage3 =
+  let runStage2 = bagSz > 0 && M2 >= 2 && R2 > 0;
+  let runStage3 =
     runStage2 && !usePegV2Late && effCfg.halveM3 >= 2 && effCfg.worldsR3 > 0 && M2 >= 2;
   const M3 = runStage3 ? Math.min(effCfg.halveM3, M2) : 0;
   const R3 = runStage3
@@ -3869,6 +4248,19 @@ async function runOnlineSearch(opts: {
       ? Math.min(effCfg.worldsR3, effCfg.lateWorldsCap)
       : effCfg.worldsR3
     : 0;
+
+  const s1ModeIsCachedVLeaf = effCfg.stage1LeafMode === "cached_vleaf";
+  const useCachedVLeafNow =
+    !isLateEval &&
+    s1ModeIsCachedVLeaf &&
+    cachedVLeafSession != null &&
+    Boolean(manifest.models.as.has_vleaf_outputs) &&
+    rootObs.consecZero < 5;
+  const usedRolloutAsEligible =
+    effCfg.useRolloutAs && rolloutAsSession != null && bagSz >= effCfg.rolloutAsMinBag;
+  let didUseRolloutAs = false;
+  const searchChunkSlots =
+    (rootRaw.myRack[0] ?? 0) >= 2 ? SEARCH_CHUNK_SLOTS_TWO_BLANKS : SEARCH_CHUNK_SLOTS;
   const totalWorldEvals = M_c * R1 + (runStage2 ? M2 * R2 : 0) + (runStage3 ? M3 * R3 : 0);
 
   const baseSeed =
@@ -3912,31 +4304,52 @@ async function runOnlineSearch(opts: {
     return { lv, ex };
   };
 
-  // Stage 2.1: wide CRN screen
+  // Stage 2.1: wide CRN screen (CachedVLeaf-10L on midgame in Full v1.1, else as_ply2_k1 / late terminal)
+  const tS21_0 = performance.now();
   const pR1 = takeParticles(R1);
   const s1AllowLateAs = !isLateRoot || M_c <= 8;
+  const rolloutModelTag = usedRolloutAsEligible ? "4L160" : "AS";
   const s1LateTag =
     s1AllowLateAs && effCfg.lateRolloutAsK > 0
-      ? ` (AS-${effCfg.lateRolloutAsK} + EG)`
+      ? ` (${rolloutModelTag}-${effCfg.lateRolloutAsK} + EG)`
       : " (Q + EG)";
-  const res1 = await evalWorldsForCands({
-    candMoveIndices: candsM.map((c) => c.moveIdx),
-    worldSeeds: seedsR1,
-    rootMover,
-    bagSize: bagSz,
-    useSpread,
-    isLate: isLateEval,
-    cfg: effCfg,
-    allowLateAs: s1AllowLateAs,
-    leafMode: "as_ply2_k1",
-    oppLeaves: pR1.lv,
-    oppExch: pR1.ex,
-    stageLabel: `Stage 2.1 · ${M_c}×${R1} worlds${isLateEval ? s1LateTag : " (as_ply2)"}`,
-    progressOffset: 0,
-    progressTotal: totalWorldEvals,
-    tStart,
-    searchToken,
-  });
+  if (isLateEval && s1AllowLateAs && effCfg.lateRolloutAsK > 0 && usedRolloutAsEligible) {
+    didUseRolloutAs = true;
+  }
+  const res1 = useCachedVLeafNow
+    ? await evalCachedVLeafStage1({
+        candMoveIndices: candsM.map((c) => c.moveIdx),
+        rootRaw,
+        worldSeeds: seedsR1,
+        oppLeaves: pR1.lv,
+        oppExch: pR1.ex,
+        useSpread,
+        stageLabel: `Stage 2.1 · ${M_c}×${R1} worlds (CachedVLeaf-10L)`,
+        progressOffset: 0,
+        progressTotal: totalWorldEvals,
+        tStart,
+        searchToken,
+      })
+    : await evalWorldsForCands({
+        candMoveIndices: candsM.map((c) => c.moveIdx),
+        worldSeeds: seedsR1,
+        rootMover,
+        bagSize: bagSz,
+        useSpread,
+        isLate: isLateEval,
+        cfg: effCfg,
+        allowLateAs: s1AllowLateAs,
+        leafMode: "as_ply2_k1",
+        oppLeaves: pR1.lv,
+        oppExch: pR1.ex,
+        stageLabel: `Stage 2.1 · ${M_c}×${R1} worlds${isLateEval ? s1LateTag : " (as_ply2)"}`,
+        progressOffset: 0,
+        progressTotal: totalWorldEvals,
+        tStart,
+        searchToken,
+        chunkSlots: searchChunkSlots,
+      });
+  stageTimingsMs.stage2_1 = performance.now() - tS21_0;
 
   const shrink1 = shrinkagePosteriorDeltas(
     priorValM,
@@ -3983,9 +4396,28 @@ async function runOnlineSearch(opts: {
   let finalistWorlds = R1;
   let actualWorldsEvaluated = M_c * R1;
   let stagesRun = 1;
+  let adaptiveHalved = false;
+
+  // Optional adaptive early stop before Stage 2.2 (search.py lines 1947-1974):
+  // skipped when s1ModeIsCachedVLeaf because s1_mode ("cached_vleaf") != leaf_mode ("as_ply2_k1")!
+  if (
+    runStage2 &&
+    !usePegV2Late &&
+    (!isLateRoot || s1AllowLateAs) &&
+    !s1ModeIsCachedVLeaf &&
+    effCfg.adaptiveHalveZ > 0 &&
+    R1 > 1 &&
+    M_c >= 2 &&
+    shouldAdaptiveHalve(shrink1.postDeltas, res1.worldVal, M_c, R1, effCfg.adaptiveHalveZ, effCfg.seFloor)
+  ) {
+    runStage2 = false;
+    runStage3 = false;
+    adaptiveHalved = true;
+  }
 
   // Stage 2.2: sequential halving on top M2 finalists
   if (runStage2) {
+    const tS22_0 = performance.now();
     stagesRun = 2;
     const order1 = Array.from({ length: M_c }, (_, i) => i);
     order1.sort((a, b) => {
@@ -3994,8 +4426,8 @@ async function runOnlineSearch(opts: {
       return priorValM[b] - priorValM[a];
     });
     const subIdx = order1.slice(0, M2);
-    // In late_peg_v2, ALWAYS retain Stage-1 #1 candidate (index 0) through fresh confirmation (search.py line 1574)!
-    if (usePegV2Late && !subIdx.includes(0)) {
+    // In late_peg_v2 or cached_vleaf Stage 1, ALWAYS retain incumbent AS #1 (index 0) into Stage 2 (search.py line 1983)!
+    if ((usePegV2Late || s1ModeIsCachedVLeaf) && !subIdx.includes(0)) {
       subIdx[subIdx.length - 1] = 0;
     }
 
@@ -4003,7 +4435,10 @@ async function runOnlineSearch(opts: {
     const seedsR2 = generateWorldSeeds((baseSeed ^ 0x4f505049) >>> 0, R2);
     const pR2 = takeParticles(R2);
     const s2LateTag =
-      effCfg.lateRolloutAsK > 0 ? ` (AS-${effCfg.lateRolloutAsK} + EG)` : " (Q + EG)";
+      effCfg.lateRolloutAsK > 0 ? ` (${rolloutModelTag}-${effCfg.lateRolloutAsK} + EG)` : " (Q + EG)";
+    if (isLateEval && effCfg.lateRolloutAsK > 0 && usedRolloutAsEligible) {
+      didUseRolloutAs = true;
+    }
     const res2 = await evalWorldsForCands({
       candMoveIndices: subIdx.map((i) => candsM[i].moveIdx),
       worldSeeds: seedsR2,
@@ -4016,19 +4451,23 @@ async function runOnlineSearch(opts: {
       leafMode: "as_ply2_k1",
       oppLeaves: pR2.lv,
       oppExch: pR2.ex,
-      stageLabel: `Stage 2.2 · ${M2Eff}×${R2} worlds${isLateEval ? s2LateTag : " (as_ply2)"}`,
+      stageLabel: `Stage 2.2 · ${M2Eff}×${R2} worlds${isLateEval ? s2LateTag : " (as_ply2_k1)"}`,
       progressOffset: M_c * R1,
       progressTotal: totalWorldEvals,
       tStart,
       searchToken,
+      chunkSlots: searchChunkSlots,
     });
+    stageTimingsMs.stage2_2 = performance.now() - tS22_0;
     actualWorldsEvaluated += M2Eff * R2;
 
-    // Exact pooling rule from zeroberry/search.py lines 1591-1599:
+    // Exact pooling rule from zeroberry/search.py lines 2000-2008:
     // - late_peg_v2 (bag 3..7): NEVER pool Stage 2.1 -> decide SOLELY on fresh R2=256 worlds!
+    // - midgame with cached_vleaf Stage 1: NEVER pool cached_vleaf into as_ply2_k1 -> fresh unpooled R2=384!
     // - bag 8..14: ONLY pool if Stage 2.1 also ran AS rollouts (s1AllowLateAs).
-    // - midgame (bag > 14): pool Stage 2.1 + Stage 2.2 (128 + 256 = 384 cumulative worlds).
-    const poolStages12 = !usePegV2Late && (!isLateRoot || s1AllowLateAs);
+    // - midgame without cached_vleaf (Fast preview): pool Stage 2.1 + Stage 2.2.
+    const poolStages12 =
+      !usePegV2Late && ((!isLateRoot && !s1ModeIsCachedVLeaf) || (isLateRoot && s1AllowLateAs));
     const RComb = poolStages12 ? R1 + R2 : R2;
     finalistWorlds = RComb;
 
@@ -4077,8 +4516,22 @@ async function runOnlineSearch(opts: {
       }
     }
 
-    // Stage 2.3: final shootout on top M3 finalists (bag >= 8 in Full Search; search.py lines 1605-1663)
+    // Adaptive halving before Stage 2.3 (search.py lines 2022-2041):
+    // skip Stage 2.3 when Stage 2.2 leader is separated from runner-up by >= adaptive_halve_z * SE!
+    if (
+      runStage3 &&
+      effCfg.adaptiveHalveZ > 0 &&
+      RComb > 1 &&
+      M2Eff >= 2 &&
+      shouldAdaptiveHalve(shrink2.postDeltas, valComb, M2Eff, RComb, effCfg.adaptiveHalveZ, effCfg.seFloor)
+    ) {
+      runStage3 = false;
+      adaptiveHalved = true;
+    }
+
+    // Stage 2.3: final shootout on top M3 finalists (bag >= 8 in Full Search; search.py lines 2043-2072)
     if (runStage3) {
+      const tS23_0 = performance.now();
       stagesRun = 3;
       const order2 = Array.from({ length: M2Eff }, (_, j) => j);
       order2.sort((a, b) => {
@@ -4094,7 +4547,10 @@ async function runOnlineSearch(opts: {
       const pR3 = takeParticles(R3);
       const s3LeafMode: "as_ply2_k1" | "as_sym_de_ply2" = isLateEval ? "as_ply2_k1" : "as_sym_de_ply2";
       const s3LateTag =
-        effCfg.lateRolloutAsK > 0 ? ` (AS-${effCfg.lateRolloutAsK} + EG)` : " (Q + EG)";
+        effCfg.lateRolloutAsK > 0 ? ` (${rolloutModelTag}-${effCfg.lateRolloutAsK} + EG)` : " (Q + EG)";
+      if (usedRolloutAsEligible && (!isLateEval || effCfg.lateRolloutAsK > 0)) {
+        didUseRolloutAs = true;
+      }
       const res3 = await evalWorldsForCands({
         candMoveIndices: finalIdx.map((i) => candsM[i].moveIdx),
         worldSeeds: seedsR3,
@@ -4107,15 +4563,17 @@ async function runOnlineSearch(opts: {
         leafMode: s3LeafMode,
         oppLeaves: pR3.lv,
         oppExch: pR3.ex,
-        stageLabel: `Stage 2.3 · ${M3Eff}×${R3} worlds${isLateEval ? s3LateTag : " (as_sym_de_ply2)"}`,
+        stageLabel: `Stage 2.3 · ${M3Eff}×${R3} worlds${isLateEval ? s3LateTag : ` (as_sym_de_ply2 · ${rolloutModelTag})`}`,
         progressOffset: M_c * R1 + M2Eff * R2,
         progressTotal: totalWorldEvals,
         tStart,
         searchToken,
+        chunkSlots: searchChunkSlots,
       });
+      stageTimingsMs.stage2_3 = performance.now() - tS23_0;
       actualWorldsEvaluated += M3Eff * R3;
 
-      // Exact Stage 2.3 pooling rule (search.py line 1653):
+      // Exact Stage 2.3 pooling rule (search.py line 2062):
       // Pool on late game (8..14); do NOT pool on midgame because as_sym_de_ply2 != as_ply2_k1!
       const poolStages23 = isLateRoot;
       const RComb3 = poolStages23 ? RComb + R3 : R3;
@@ -4215,6 +4673,10 @@ async function runOnlineSearch(opts: {
     ensembleSize,
     scoredAllLegal: allLegalPeg,
     stagesRun,
+    usedCachedVLeaf: useCachedVLeafNow,
+    usedRolloutAs: didUseRolloutAs,
+    adaptiveHalved,
+    stageTimingsMs,
     flippedFromAs: Boolean(asTop1 && cleanRanked[0] && cleanRanked[0].moveIdx !== asTop1.moveIdx),
     asTop1MoveStr: asTop1Str,
     latencyMs: performance.now() - tStart,
@@ -4546,13 +5008,14 @@ async function handleRpc(
         const tier = ((payload?.tier as "fast" | "full" | undefined) ?? "fast");
         const eventIndex = (payload?.eventIndex as number | null | undefined) ?? null;
         const forceIncludeMoveIdx = (payload?.forceIncludeMoveIdx as number | null | undefined) ?? null;
+        const skipEarlyGapExit = payload?.skipEarlyGapExit !== false;
         const token = ++currentSearchToken;
         activeClientSearchId = Number(payload?.clientSearchId ?? 0);
         const res = await runOnlineSearch({
           tier,
           eventIndex,
           forceIncludeMoveIdx,
-          skipEarlyGapExit: true,
+          skipEarlyGapExit,
           searchToken: token,
         });
         self.postMessage({ id, ok: true, data: res });
@@ -4839,7 +5302,7 @@ async function handleRpc(
           is_bingo: new ort.Tensor("int32", bg, [B]),
         };
 
-        const out = await asSession.run(feeds);
+        const out = await asSession.run(feeds, AS_ATTRIB_FETCHES);
         const cfDelta = out.delta_spread.data as Float32Array;
         const tempoBase = cfDelta[K];
 

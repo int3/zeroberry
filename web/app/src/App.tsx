@@ -16,12 +16,12 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { annotationMeta, classifyMove } from "./analyzer/classify";
+import { annotationMeta, classifyMove, computePlayerStats } from "./analyzer/classify";
 import { Board, type BoardOverlayMode } from "./components/Board";
 import { BrainPanel } from "./components/BrainPanel";
 import { EvalBar } from "./components/EvalBar";
 import { EvalChart } from "./components/EvalChart";
-import { GameAnalyzerPanel } from "./components/GameAnalyzerPanel";
+import { GameAnalyzerPanel, type FullGameSearchProgress } from "./components/GameAnalyzerPanel";
 import { RackAndControls } from "./components/RackAndControls";
 import { ZeroberryLogo } from "./components/ZeroberryLogo";
 import { CURATED_GAMES, type CuratedGame } from "./data/games";
@@ -123,6 +123,10 @@ export default function App() {
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchProgress, setSearchProgress] = useState<SearchProgress | null>(null);
   const activeSearchIdRef = useRef(0);
+  const [fullGameSearchBusy, setFullGameSearchBusy] = useState(false);
+  const [fullGameProgress, setFullGameProgress] = useState<FullGameSearchProgress | null>(null);
+  const fullGameSearchIdRef = useRef(0);
+  const instantTurnsRef = useRef<Record<number, AnalyzedTurn>>({});
   const [playSearchTier, setPlaySearchTier] = useState<SearchTier>("off");
   const playSearchTierRef = useRef<SearchTier>("off");
   playSearchTierRef.current = playSearchTier;
@@ -277,7 +281,11 @@ export default function App() {
       setAnalysisReport(null);
       setStreamingTurns([]);
       setSearchedEvalCache({});
+      fullGameSearchIdRef.current++;
+      activeSearchIdRef.current++;
       void client.cancelSearch();
+      setFullGameSearchBusy(false);
+      setFullGameProgress(null);
       setSearchBusy(false);
       setSearchProgress(null);
       setAnalysisProgress({ done: 0, total: 1 });
@@ -308,6 +316,11 @@ export default function App() {
             }
           },
         });
+        const instantMap: Record<number, AnalyzedTurn> = {};
+        for (const t of report.turns) {
+          instantMap[t.eventIndex] = t;
+        }
+        instantTurnsRef.current = instantMap;
         setAnalysisReport(report);
         if (pendingTargetPlyRef.current != null) {
           const clamped = Math.max(0, Math.min(report.turns.length, pendingTargetPlyRef.current));
@@ -832,9 +845,10 @@ export default function App() {
     return playEval;
   }, [mode, activeAttrKey, searchedEvalCache, playEval]);
 
-  // Cancel in-flight turn search when user navigates away to another ply or mode
+  // Cancel in-flight single-turn search when user navigates away to another ply or mode
+  // (Full-Game Search continues in background while browsing plies, cancelling only on mode change)
   useEffect(() => {
-    if (!searchBusy) return;
+    if (!searchBusy || fullGameSearchBusy) return;
     activeSearchIdRef.current++;
     const client = clientRef.current;
     if (client) void client.cancelSearch();
@@ -843,10 +857,76 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeAttrKey]);
 
+  useEffect(() => {
+    if (mode === "analyze" || !fullGameSearchBusy) return;
+    fullGameSearchIdRef.current++;
+    activeSearchIdRef.current++;
+    const client = clientRef.current;
+    if (client) void client.cancelSearch();
+    setFullGameSearchBusy(false);
+    setFullGameProgress(null);
+    setSearchBusy(false);
+    setSearchProgress(null);
+  }, [mode, fullGameSearchBusy]);
+
+  const applySearchedEvalToReport = useCallback((eventIndex: number, searchedEval: PositionEval) => {
+    setAnalysisReport((prev) => {
+      if (!prev) return prev;
+      let changed = false;
+      const nextTurns = prev.turns.map((turn) => {
+        if (turn.eventIndex !== eventIndex) return turn;
+        changed = true;
+        const bestMove = searchedEval.bestMove;
+        const playedMove = searchedEval.playedMove;
+        const greedyMove =
+          searchedEval.candidates.length > 0
+            ? searchedEval.candidates.reduce((best, c) => (c.score > best.score ? c : best), searchedEval.candidates[0])
+            : null;
+        const cls = classifyMove({
+          bestMove,
+          playedMove,
+          greedyMove,
+          candidates: searchedEval.candidates,
+          exactSolve: searchedEval.exactSolve,
+          isPhony: turn.annotation === "phony",
+          isUnrated: turn.annotation === "unrated",
+          useSearchWp: Boolean(searchedEval.searchSummary),
+        });
+        const moverWp = bestMove?.wp ?? turn.evalBefore.bestMove?.wp ?? 0.5;
+        const moverSp = bestMove?.spread ?? turn.evalBefore.bestMove?.spread ?? 0;
+        const player0WpBefore = turn.playerIndex === 0 ? moverWp : 1.0 - moverWp;
+        const player0SpreadBefore = turn.playerIndex === 0 ? moverSp : -moverSp;
+        return {
+          ...turn,
+          evalBefore: searchedEval,
+          annotation: cls.annotation,
+          wpLoss: cls.wpLoss,
+          spreadLoss: cls.spreadLoss,
+          player0WpBefore,
+          player0SpreadBefore,
+        };
+      });
+      if (!changed) return prev;
+      const p0Stats = computePlayerStats(
+        nextTurns,
+        0,
+        prev.meta.player0Name,
+        prev.playerStats[0]?.finalScore ?? 0
+      );
+      const p1Stats = computePlayerStats(
+        nextTurns,
+        1,
+        prev.meta.player1Name,
+        prev.playerStats[1]?.finalScore ?? 0
+      );
+      return { ...prev, turns: nextTurns, playerStats: [p0Stats, p1Stats] };
+    });
+  }, []);
+
   const handleRunSearch = useCallback(
     async (tier: "fast" | "full") => {
       const client = clientRef.current;
-      if (!client || !activeAttrKey || searchBusy) return;
+      if (!client || !activeAttrKey || searchBusy || fullGameSearchBusy) return;
       const mySearchId = ++activeSearchIdRef.current;
       const keyAtStart = activeAttrKey;
       const eventIdx = mode === "analyze" ? activeTurn?.eventIndex ?? null : null;
@@ -854,7 +934,7 @@ export default function App() {
 
       setSearchBusy(true);
       setSearchProgress({
-        stage: tier === "full" ? "Starting Full Zeroberry v1.0 search…" : "Starting quick search…",
+        stage: tier === "full" ? "Starting Full Zeroberry v1.1 search…" : "Starting quick search…",
         done: 0,
         total: 1,
         elapsedMs: 0,
@@ -875,6 +955,9 @@ export default function App() {
         if (res.belief) {
           setBeliefCache((prev) => ({ ...prev, [keyAtStart]: res.belief }));
         }
+        if (mode === "analyze" && eventIdx != null) {
+          applySearchedEvalToReport(eventIdx, res.eval);
+        }
       } catch (err) {
         if (activeSearchIdRef.current !== mySearchId) return;
         const msg = err instanceof Error ? err.message : String(err);
@@ -889,13 +972,128 @@ export default function App() {
         }
       }
     },
-    [activeAttrKey, searchBusy, mode, activeTurn]
+    [activeAttrKey, searchBusy, fullGameSearchBusy, mode, activeTurn, applySearchedEvalToReport]
   );
 
-  const handleCancelSearch = useCallback(() => {
+  const handleRunFullGameSearch = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client || !analysisReport || analyzing || searchBusy || fullGameSearchBusy) return;
+    const gKey = selectedCuratedId ?? (customGcgEncoded ? `c:${customGcgEncoded.slice(0, 16)}` : "custom");
+    const pendingTurns = analysisReport.turns.filter((t) => {
+      if (t.annotation === "phony" || t.annotation === "unrated") return false;
+      if (t.evalBefore.numLegalMoves <= 1) return false;
+      const k = `an:${gKey}:${t.eventIndex}`;
+      const existing = searchedEvalCache[k] ?? t.evalBefore;
+      return existing.searchSummary?.tier !== "full";
+    });
+    if (pendingTurns.length === 0) return;
+
+    const myFullId = ++fullGameSearchIdRef.current;
+    const mySearchId = ++activeSearchIdRef.current;
+    const startedAtMs = Date.now();
+    setFullGameSearchBusy(true);
+    setSearchBusy(true);
+    setAnalysisError(null);
+    setFullGameProgress({
+      donePlies: 0,
+      totalPlies: pendingTurns.length,
+      currentPly: pendingTurns[0].ply,
+      startedAtMs,
+      turnStage: "Starting Full Zeroberry v1.1…",
+    });
+
+    try {
+      for (let i = 0; i < pendingTurns.length; i++) {
+        if (fullGameSearchIdRef.current !== myFullId) break;
+        const turn = pendingTurns[i];
+        const attrKey = `an:${gKey}:${turn.eventIndex}`;
+        setFullGameProgress({
+          donePlies: i,
+          totalPlies: pendingTurns.length,
+          currentPly: turn.ply,
+          startedAtMs,
+          turnStage: `Ply ${turn.ply} (${turn.playerName})…`,
+        });
+        const res = await client.searchPosition({
+          tier: "full",
+          eventIndex: turn.eventIndex,
+          forceIncludeMoveIdx: turn.evalBefore.playedMove?.moveIdx ?? null,
+          skipEarlyGapExit: false,
+          onProgress: (p) => {
+            if (fullGameSearchIdRef.current !== myFullId) return;
+            setSearchProgress(p);
+            setFullGameProgress((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    currentPly: turn.ply,
+                    turnStage: p.stage,
+                    turnDetail: p.detail,
+                  }
+                : prev
+            );
+          },
+        });
+        if (fullGameSearchIdRef.current !== myFullId) break;
+        setSearchedEvalCache((prev) => ({ ...prev, [attrKey]: res.eval }));
+        if (res.belief) {
+          setBeliefCache((prev) => ({ ...prev, [attrKey]: res.belief }));
+        }
+        applySearchedEvalToReport(turn.eventIndex, res.eval);
+        setFullGameProgress({
+          donePlies: i + 1,
+          totalPlies: pendingTurns.length,
+          currentPly: turn.ply,
+          startedAtMs,
+          turnStage: `Completed Ply ${turn.ply}`,
+        });
+      }
+    } catch (err) {
+      if (fullGameSearchIdRef.current === myFullId) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg !== "Search cancelled") {
+          setAnalysisError(msg);
+        }
+      }
+    } finally {
+      if (fullGameSearchIdRef.current === myFullId) {
+        setFullGameSearchBusy(false);
+        setFullGameProgress(null);
+      }
+      if (activeSearchIdRef.current === mySearchId) {
+        setSearchBusy(false);
+        setSearchProgress(null);
+      }
+    }
+  }, [
+    analysisReport,
+    analyzing,
+    searchBusy,
+    fullGameSearchBusy,
+    selectedCuratedId,
+    customGcgEncoded,
+    searchedEvalCache,
+    applySearchedEvalToReport,
+  ]);
+
+  const handleCancelFullGameSearch = useCallback(() => {
+    fullGameSearchIdRef.current++;
     activeSearchIdRef.current++;
     const client = clientRef.current;
     if (client) void client.cancelSearch();
+    setFullGameSearchBusy(false);
+    setFullGameProgress(null);
+    setSearchBusy(false);
+    setSearchProgress(null);
+  }, []);
+
+  const handleCancelSearch = useCallback(() => {
+    fullGameSearchIdRef.current++;
+    activeSearchIdRef.current++;
+    const client = clientRef.current;
+    if (client) void client.cancelSearch();
+    setFullGameSearchBusy(false);
+    setFullGameProgress(null);
     setSearchBusy(false);
     setSearchProgress(null);
   }, []);
@@ -908,7 +1106,29 @@ export default function App() {
       delete next[activeAttrKey];
       return next;
     });
-  }, [activeAttrKey]);
+    if (mode === "analyze" && activeTurn) {
+      const orig = instantTurnsRef.current[activeTurn.eventIndex];
+      if (orig) {
+        setAnalysisReport((prev) => {
+          if (!prev) return prev;
+          const nextTurns = prev.turns.map((t) => (t.eventIndex === orig.eventIndex ? orig : t));
+          const p0Stats = computePlayerStats(
+            nextTurns,
+            0,
+            prev.meta.player0Name,
+            prev.playerStats[0]?.finalScore ?? 0
+          );
+          const p1Stats = computePlayerStats(
+            nextTurns,
+            1,
+            prev.meta.player1Name,
+            prev.playerStats[1]?.finalScore ?? 0
+          );
+          return { ...prev, turns: nextTurns, playerStats: [p0Stats, p1Stats] };
+        });
+      }
+    }
+  }, [activeAttrKey, mode, activeTurn]);
 
   useEffect(() => {
     if (!ready || !activeAttrKey) return;
@@ -1287,14 +1507,16 @@ export default function App() {
                 preview search on <code className="text-[#282828] dark:text-slate-200">AS-a</code>.{" "}
                 <strong className="text-[#282828] dark:text-slate-200">Full Search</strong> runs{" "}
                 <strong className="text-[#0b7a5a] dark:text-emerald-300">
-                  Full Zeroberry v1.0
+                  Full Zeroberry v1.1 (R8-Champ-Z4a)
                 </strong>{" "}
                 in your browser: 3-model{" "}
                 <code className="text-[#282828] dark:text-slate-200">AS-a/b/c</code> ensemble + 2×
-                TTA + <code className="text-[#282828] dark:text-slate-200">Belief v2</code> (1,024
-                particles) + 3-stage midgame CRN with cross-model double-estimator + Late PEG v2
-                (all-legal scoring on bag ≤ 7) + exact{" "}
-                <code className="text-[#282828] dark:text-slate-200">bag ≤ 2</code> solves (in
+                TTA + <code className="text-[#282828] dark:text-slate-200">CachedVLeaf-10L</code>{" "}
+                Stage-1 screening (R1=256) +{" "}
+                <code className="text-[#282828] dark:text-slate-200">4L160</code> inner rollout AS +{" "}
+                <code className="text-[#282828] dark:text-slate-200">Belief v2</code> (1,024
+                particles) + adaptive halving (z=2.0) + Late PEG v2 (all-legal scoring on bag ≤ 7) +
+                exact <code className="text-[#282828] dark:text-slate-200">bag ≤ 2</code> solves (in
                 Analyze mode, clicking Full Search always runs CRN rollouts even when Stage 1 leads
                 by ≥8% WP).
               </p>
@@ -1414,7 +1636,7 @@ export default function App() {
                       [
                         { id: "off", label: "1-Pass", tip: "Instant single-pass Q → AS-a + exact bag=0" },
                         { id: "fast", label: "Search", tip: "Quick preview CRN + Belief v2 + exact bag ≤ 2 (~2-6s/move)" },
-                        { id: "full", label: "Full", tip: "Full Zeroberry v1.0: 3-model AS ensemble + 2× TTA + Belief v2 + CRN + Late PEG v2 + exact bag ≤ 2" },
+                        { id: "full", label: "Full", tip: "Full Zeroberry v1.1 (R8-Champ-Z4a): AS-a/b/c + 2× TTA + CachedVLeaf-10L + 4L160 + Belief v2 + Late PEG v2 + exact bag ≤ 2" },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -1643,7 +1865,7 @@ export default function App() {
                     {playSearchTier === "off"
                       ? "single-pass Zeroberry (Q → AS-a + exact bag=0)"
                       : playSearchTier === "full"
-                        ? "Full Zeroberry v1.0 (AS-a/b/c + 2× TTA + Belief v2 + CRN + Late PEG v2 + exact bag ≤ 2)"
+                        ? "Full Zeroberry v1.1 (AS-a/b/c + 2× TTA + CachedVLeaf-10L + 4L160 + Belief v2 + Late PEG v2 + exact bag ≤ 2)"
                         : "Quick Search preview (AS-a + CRN + Belief v2 + exact bag ≤ 2)"}
                     . Toggle Brain On anytime to inspect heatmaps, danger meters, and candidates.
                   </p>
@@ -1875,6 +2097,28 @@ export default function App() {
                 onCopyLink={handleCopyShareLink}
                 canShareLink={Boolean(selectedCuratedId || customGcgEncoded)}
                 error={analysisError}
+                fullGameSearchBusy={fullGameSearchBusy}
+                fullGameProgress={fullGameProgress}
+                fullSearchedCount={
+                  analysisReport
+                    ? analysisReport.turns.filter(
+                        (t) => t.evalBefore.searchSummary?.tier === "full"
+                      ).length
+                    : 0
+                }
+                fullSearchTotal={
+                  analysisReport
+                    ? analysisReport.turns.filter(
+                        (t) =>
+                          t.annotation !== "phony" &&
+                          t.annotation !== "unrated" &&
+                          t.evalBefore.numLegalMoves > 1
+                      ).length
+                    : 0
+                }
+                searchBusy={searchBusy}
+                onRunFullGameSearch={() => void handleRunFullGameSearch()}
+                onCancelFullGameSearch={handleCancelFullGameSearch}
               />
 
               <BrainPanel

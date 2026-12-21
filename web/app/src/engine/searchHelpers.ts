@@ -1,4 +1,4 @@
-import { ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES } from "./types";
+import { ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES, type WebManifest } from "./types";
 import type { BeliefParticleSet } from "./beliefDp";
 
 /**
@@ -76,12 +76,17 @@ export interface SearchPresetConfig {
   useEnsemble: boolean;
   hybridBagThresh: number;
   searchM: number;
+  stage1LeafMode: "cached_vleaf" | "as_ply2_k1";
   worldsR1: number;
   halveM2: number;
   worldsR2: number;
   halveM3: number;
   worldsR3: number;
   oppAsK: number;
+  leafFastSingle: boolean;
+  useRolloutAs: boolean;
+  rolloutAsMinBag: number;
+  adaptiveHalveZ: number;
   lateBagThresh: number;
   lateSearchM: number;
   lateHalveM2: number;
@@ -113,26 +118,43 @@ export interface SearchPresetConfig {
   beliefMaxBag: number;
 }
 
-export function getSearchPreset(tier: "fast" | "full"): SearchPresetConfig {
+export function getSearchPreset(
+  tier: "fast" | "full",
+  manifestSearchCfg?: WebManifest["search_config"] | null,
+  capabilities?: WebManifest["capabilities"] | null
+): SearchPresetConfig {
   if (tier === "full") {
-    // Exact v1.0 search_config from artifacts/weights/v1.0/nwl23/manifest.json
-    // (full 3-model AS ensemble AS-a/b/c + 2x TTA + Belief v2 + CRN + Late PEG v2 + exact bag 0/1/2)
+    // Exact v1.1 (R8-Champ-Z4a) search_config driven by manifest.search_config when present
+    // (fallback defaults match artifacts/weights/v1.1/nwl23/manifest.json).
+    const s1Mode: "cached_vleaf" | "as_ply2_k1" =
+      manifestSearchCfg?.stage1_leaf_mode != null
+        ? manifestSearchCfg.stage1_leaf_mode === "cached_vleaf"
+          ? "cached_vleaf"
+          : "as_ply2_k1"
+        : capabilities?.cached_vleaf === false
+          ? "as_ply2_k1"
+          : "cached_vleaf";
     return {
       tier: "full",
       propK: 24,
       useTta: true,
       useEnsemble: true,
-      // Online search runs pure WP throughout (search_hybrid_bag = 0 in eval_vs_macondo.py)
+      // Online search runs pure WP throughout (search_hybrid_bag = 0)
       // so all posterior shrinkage uses WP units matching calibrated_tau!
-      hybridBagThresh: 0,
+      hybridBagThresh: manifestSearchCfg?.hybrid_bag_threshold ?? 0,
       searchM: 18,
-      worldsR1: 128,
+      stage1LeafMode: s1Mode,
+      worldsR1: manifestSearchCfg?.worlds_r1 ?? 256,
       halveM2: 6,
-      worldsR2: 256,
+      worldsR2: manifestSearchCfg?.worlds_r2 ?? 384,
       halveM3: 3,
-      worldsR3: 384,
-      oppAsK: 8,
-      lateBagThresh: 14,
+      worldsR3: manifestSearchCfg?.worlds_r3 ?? 384,
+      oppAsK: manifestSearchCfg?.opp_as_k ?? 4,
+      leafFastSingle: manifestSearchCfg?.leaf_fast_single ?? true,
+      useRolloutAs: capabilities?.rollout_as ?? true,
+      rolloutAsMinBag: manifestSearchCfg?.rollout_as_min_bag ?? 3,
+      adaptiveHalveZ: manifestSearchCfg?.adaptive_halve_z ?? 2.0,
+      lateBagThresh: manifestSearchCfg?.late_bag_thresh ?? 14,
       lateSearchM: 18,
       lateHalveM2: 6,
       lateWorldsCap: 160,
@@ -170,12 +192,17 @@ export function getSearchPreset(tier: "fast" | "full"): SearchPresetConfig {
     useEnsemble: false,
     hybridBagThresh: 0,
     searchM: 10,
+    stage1LeafMode: "as_ply2_k1",
     worldsR1: 24,
     halveM2: 4,
     worldsR2: 48,
     halveM3: 0,
     worldsR3: 0,
     oppAsK: 4,
+    leafFastSingle: true,
+    useRolloutAs: false,
+    rolloutAsMinBag: 3,
+    adaptiveHalveZ: 0.0,
     lateBagThresh: 14,
     lateSearchM: 12,
     lateHalveM2: 4,
@@ -320,6 +347,258 @@ export function shrinkagePosteriorDeltas(
   return { postDeltas, pairedSe, rawMeans };
 }
 
+/**
+ * Exact adaptive halving early-stop test matching zeroberry/search.py lines 1956-1974 & 2022-2041:
+ * returns true iff Stage leader `b0` is separated from runner-up `b1` by `>= zThresh * SE_01`
+ * in BOTH raw paired mean `m01` and Empirical Bayes posterior `postDeltas[b0] - postDeltas[b1]`.
+ */
+export function shouldAdaptiveHalve(
+  postDeltas: Float64Array,
+  worldVal: Float64Array,
+  M: number,
+  R: number,
+  zThresh: number,
+  seFloor = 0.005
+): boolean {
+  if (zThresh <= 0 || R <= 1 || M < 2) return false;
+  let b0 = 0;
+  let b1 = 1;
+  if (postDeltas[1] > postDeltas[0]) {
+    b0 = 1;
+    b1 = 0;
+  }
+  for (let i = 2; i < M; i++) {
+    if (postDeltas[i] > postDeltas[b0]) {
+      b1 = b0;
+      b0 = i;
+    } else if (postDeltas[i] > postDeltas[b1]) {
+      b1 = i;
+    }
+  }
+  const off0 = b0 * R;
+  const off1 = b1 * R;
+  let sum = 0;
+  for (let w = 0; w < R; w++) {
+    sum += worldVal[off0 + w] - worldVal[off1 + w];
+  }
+  const m01 = sum / R;
+  let sqSum = 0;
+  for (let w = 0; w < R; w++) {
+    const d = worldVal[off0 + w] - worldVal[off1 + w] - m01;
+    sqSum += d * d;
+  }
+  const var01 = sqSum / (R - 1);
+  const se01 = Math.sqrt(Math.max(var01 / R, 0.01 / R, seFloor * seFloor));
+  const thresh = zThresh * se01;
+  return m01 >= thresh && postDeltas[b0] - postDeltas[b1] >= thresh;
+}
+
+/**
+ * Sample exact CRN-coupled `(oppRack [M, R, 27], myRackAfter [M, R, 27])` strictly from
+ * public unseen counts + optional Belief v2 opponent leave/exchange particles,
+ * matching `zeroberry/models/vleaf.py::sample_crn_world_racks` verbatim.
+ */
+export function sampleCrnWorldRacks(params: {
+  unseenPre: ArrayLike<number>;
+  bagSize: number;
+  oppRackSize: number;
+  candMoveTypes: ArrayLike<number>;
+  candTilesPlayed: ArrayLike<number>;
+  candLeaves: Int32Array; // [M * 27]
+  worldSeeds: { lo: Uint32Array; hi: Uint32Array };
+  worldOppLeaves?: Uint8Array | null; // [R * 27]
+  worldOppExch?: Uint8Array | null;   // [R * 27]
+}): { oppRack: Int32Array; myRackAfter: Int32Array } {
+  const {
+    unseenPre,
+    bagSize,
+    oppRackSize,
+    candMoveTypes,
+    candTilesPlayed,
+    candLeaves,
+    worldSeeds,
+    worldOppLeaves = null,
+    worldOppExch = null,
+  } = params;
+  const M = candMoveTypes.length;
+  const R = worldSeeds.lo.length;
+  const uPre = new Int32Array(ALPHABET_SIZE);
+  let uTot = 0;
+  for (let t = 0; t < ALPHABET_SIZE; t++) {
+    const c = Math.max(0, Math.floor(unseenPre[t] ?? 0));
+    uPre[t] = c;
+    uTot += c;
+  }
+
+  const maxDraw = Math.min(7, Math.max(0, bagSize));
+  const baseTiles = new Uint8Array(uTot);
+  let bp = 0;
+  for (let t = 0; t < ALPHABET_SIZE; t++) {
+    for (let k = 0; k < uPre[t]; k++) baseTiles[bp++] = t;
+  }
+
+  const oppRacksR = new Uint8Array(R * ALPHABET_SIZE);
+  // drawnPrefix[(r * 8 + d) * 27 + t] for d in 0..7
+  const drawnPrefix = new Uint8Array(R * 8 * ALPHABET_SIZE);
+  const remBuf = new Int32Array(ALPHABET_SIZE);
+  const tileScratch = new Uint8Array(Math.max(1, uTot));
+  const bagScratch = new Uint8Array(Math.max(1, uTot));
+
+  // Unbiased Fisher-Yates shuffle on buf[0..len) backed by SplitMix32
+  const shufflePrefix = (buf: Uint8Array, len: number, rngState: { s: number }) => {
+    for (let i = len - 1; i > 0; i--) {
+      const bound = i + 1;
+      const threshold = (0x100000000 - bound) % bound;
+      let rVal = 0;
+      do {
+        rngState.s = (rngState.s + 0x9e3779b9) >>> 0;
+        let z = rngState.s;
+        z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0;
+        z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
+        rVal = (z ^ (z >>> 16)) >>> 0;
+      } while (rVal < threshold);
+      const j = rVal % bound;
+      const tmp = buf[i];
+      buf[i] = buf[j];
+      buf[j] = tmp;
+    }
+  };
+
+  const recordDrawnPrefix = (r: number, bagPool: Uint8Array, bagOffset: number, bagLen: number) => {
+    const drawLim = Math.min(maxDraw, bagLen);
+    const rBase = r * 8 * ALPHABET_SIZE;
+    for (let d = 1; d <= drawLim; d++) {
+      const prevOff = rBase + (d - 1) * ALPHABET_SIZE;
+      const curOff = rBase + d * ALPHABET_SIZE;
+      for (let t = 0; t < ALPHABET_SIZE; t++) {
+        drawnPrefix[curOff + t] = drawnPrefix[prevOff + t];
+      }
+      drawnPrefix[curOff + bagPool[bagOffset + d - 1]]++;
+    }
+    // If bagLen < maxDraw, carry forward final counts so indexing by nD <= maxDraw is always safe
+    for (let d = drawLim + 1; d <= maxDraw; d++) {
+      const prevOff = rBase + (d - 1) * ALPHABET_SIZE;
+      const curOff = rBase + d * ALPHABET_SIZE;
+      for (let t = 0; t < ALPHABET_SIZE; t++) {
+        drawnPrefix[curOff + t] = drawnPrefix[prevOff + t];
+      }
+    }
+  };
+
+  for (let r = 0; r < R; r++) {
+    const rngState = {
+      s: ((worldSeeds.lo[r] ^ Math.imul(worldSeeds.hi[r], 0x9e3779b1)) >>> 0) || 0x85ebca6b,
+    };
+    let usedBelief = false;
+
+    if (worldOppLeaves) {
+      const lvOff = r * ALPHABET_SIZE;
+      let kLv = 0;
+      let kEx = 0;
+      for (let t = 0; t < ALPHABET_SIZE; t++) {
+        kLv += worldOppLeaves[lvOff + t];
+        if (worldOppExch) kEx += worldOppExch[lvOff + t];
+      }
+      const nOppDraw = oppRackSize - kLv;
+      if (worldOppExch && kEx > 0) {
+        let remSum = 0;
+        let ok = nOppDraw >= 0;
+        for (let t = 0; t < ALPHABET_SIZE; t++) {
+          const v = uPre[t] - worldOppLeaves[lvOff + t] - worldOppExch[lvOff + t];
+          if (v < 0) {
+            ok = false;
+            break;
+          }
+          remBuf[t] = v;
+          remSum += v;
+        }
+        if (ok && remSum >= nOppDraw) {
+          let p = 0;
+          for (let t = 0; t < ALPHABET_SIZE; t++) {
+            for (let k = 0; k < remBuf[t]; k++) tileScratch[p++] = t;
+          }
+          shufflePrefix(tileScratch, remSum, rngState);
+          const oppOff = r * ALPHABET_SIZE;
+          for (let t = 0; t < ALPHABET_SIZE; t++) {
+            oppRacksR[oppOff + t] = worldOppLeaves[lvOff + t];
+          }
+          for (let i = 0; i < nOppDraw; i++) {
+            oppRacksR[oppOff + tileScratch[i]]++;
+          }
+          let bagLen = 0;
+          for (let i = nOppDraw; i < remSum; i++) bagScratch[bagLen++] = tileScratch[i];
+          for (let t = 0; t < ALPHABET_SIZE; t++) {
+            const exC = worldOppExch[lvOff + t];
+            for (let k = 0; k < exC; k++) bagScratch[bagLen++] = t;
+          }
+          shufflePrefix(bagScratch, bagLen, rngState);
+          recordDrawnPrefix(r, bagScratch, 0, bagLen);
+          usedBelief = true;
+        }
+      } else {
+        let remSum = 0;
+        let ok = nOppDraw >= 0;
+        for (let t = 0; t < ALPHABET_SIZE; t++) {
+          const v = uPre[t] - worldOppLeaves[lvOff + t];
+          if (v < 0) {
+            ok = false;
+            break;
+          }
+          remBuf[t] = v;
+          remSum += v;
+        }
+        if (ok && remSum >= nOppDraw) {
+          let p = 0;
+          for (let t = 0; t < ALPHABET_SIZE; t++) {
+            for (let k = 0; k < remBuf[t]; k++) tileScratch[p++] = t;
+          }
+          shufflePrefix(tileScratch, remSum, rngState);
+          const oppOff = r * ALPHABET_SIZE;
+          for (let t = 0; t < ALPHABET_SIZE; t++) {
+            oppRacksR[oppOff + t] = worldOppLeaves[lvOff + t];
+          }
+          for (let i = 0; i < nOppDraw; i++) {
+            oppRacksR[oppOff + tileScratch[i]]++;
+          }
+          recordDrawnPrefix(r, tileScratch, nOppDraw, remSum - nOppDraw);
+          usedBelief = true;
+        }
+      }
+    }
+
+    if (!usedBelief && uTot > 0) {
+      tileScratch.set(baseTiles);
+      shufflePrefix(tileScratch, uTot, rngState);
+      const nOpp = Math.min(oppRackSize, uTot);
+      const oppOff = r * ALPHABET_SIZE;
+      for (let i = 0; i < nOpp; i++) {
+        oppRacksR[oppOff + tileScratch[i]]++;
+      }
+      recordDrawnPrefix(r, tileScratch, nOpp, uTot - nOpp);
+    }
+  }
+
+  const oppRack = new Int32Array(M * R * ALPHABET_SIZE);
+  const myRackAfter = new Int32Array(M * R * ALPHABET_SIZE);
+  for (let m = 0; m < M; m++) {
+    const mt = candMoveTypes[m];
+    const tp = candTilesPlayed[m];
+    const nD = mt === 0 || mt === 1 ? Math.min(maxDraw, tp) : 0;
+    const lvBase = m * ALPHABET_SIZE;
+    for (let r = 0; r < R; r++) {
+      const dstBase = (m * R + r) * ALPHABET_SIZE;
+      const oppBase = r * ALPHABET_SIZE;
+      const drawBase = (r * 8 + nD) * ALPHABET_SIZE;
+      for (let t = 0; t < ALPHABET_SIZE; t++) {
+        oppRack[dstBase + t] = oppRacksR[oppBase + t];
+        myRackAfter[dstBase + t] = candLeaves[lvBase + t] + drawnPrefix[drawBase + t];
+      }
+    }
+  }
+
+  return { oppRack, myRackAfter };
+}
+
 /** Exact bag==1 tile probability distribution (hypergeometric or Belief v2 marginalized) */
 export function computeBag1Dist(
   unseen: ArrayLike<number>,
@@ -453,9 +732,18 @@ export function computeBag2Dist(
       }
     }
     if (validCount > 0) {
+      // Explicit ae34fb9 guard: zero impossible doubled diagonal pairs when unseen < 2 and clamp >= 0
+      for (let a = 0; a < U; a++) {
+        if ((unseen[letters[a]] ?? 0) < 2) {
+          post[a * U + a] = 0;
+        }
+      }
       let ps = 0;
-      for (let i = 0; i < U * U; i++) ps += post[i];
-      if (ps > 0) {
+      for (let i = 0; i < U * U; i++) {
+        if (post[i] < 0) post[i] = 0;
+        ps += post[i];
+      }
+      if (Number.isFinite(ps) && ps > 0) {
         for (let i = 0; i < U * U; i++) pOrd[i] = post[i] / ps;
       }
     }
