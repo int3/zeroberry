@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import {
   ALPHABET_SIZE,
+  formatBackendLabel,
+  isGpuBackend,
   LETTER_CHARS,
   TILE_SCORES,
   type CandidateAttribution,
@@ -281,13 +283,13 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
           <div className="flex items-center gap-1.5 text-[10px] font-mono">
             <span
               className={`px-1.5 py-0.5 rounded border inline-flex items-center gap-1 ${
-                evalData.backend === "webgpu"
+                isGpuBackend(evalData.backend)
                   ? "bg-[#0e9972]/10 text-[#0e9972] border-[#0e9972]/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/35"
                   : "bg-[#0155bf]/10 text-[#0155bf] border-[#0155bf]/25 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/35"
               }`}
             >
               <Cpu className="w-2.5 h-2.5" />
-              {evalData.backend === "webgpu" ? "WebGPU" : "WASM SIMD"}
+              {formatBackendLabel(evalData.backend)}
             </span>
             <span
               className="px-1.5 py-0.5 rounded bg-[#f3f3f2] text-[#504945] border border-[#dcdcd8] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"

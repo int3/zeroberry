@@ -1002,6 +1002,7 @@ class AfterStateRerankerPolicy:
         fast_single: bool = False,
         model_idx: int | None = None,
         proposal_policy: Any | None = None,
+        chunk_cb: Any | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
 
@@ -1187,6 +1188,8 @@ class AfterStateRerankerPolicy:
             return torch.from_numpy(a).to(self.device, non_blocking=True)
 
         for s in range(0, n_items, self.as_batch_size):
+            if chunk_cb is not None:
+                chunk_cb(s, n_items)
             e = min(s + self.as_batch_size, n_items)
             p_sub = parent_ci[s:e]
             bt_t = _t(as_view.board_tiles[s:e])
@@ -1210,6 +1213,8 @@ class AfterStateRerankerPolicy:
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
+            if chunk_cb is not None:
+                chunk_cb(e, n_items)
 
         wp_all = wdl_probs_all[:, 2] + 0.5 * wdl_probs_all[:, 1]
         rank_all = compute_rank_score_from_wp(

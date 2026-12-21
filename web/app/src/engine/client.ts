@@ -2,6 +2,7 @@ import type {
   AnalyzedTurn,
   CandidateAttribution,
   CandidateMoveEval,
+  EngineBackend,
   GameAnalysisReport,
   GameObservation,
   GcgMeta,
@@ -31,7 +32,9 @@ type PendingResolve = {
 };
 
 export class ZeroberryEngineClient {
-  private worker: Worker;
+  private worker: Worker | null = null;
+  private ws: WebSocket | null = null;
+  private disposed = false;
   private nextId = 1;
   private pending = new Map<number, PendingResolve>();
   private onInitProgress?: (p: InitProgress) => void;
@@ -40,82 +43,156 @@ export class ZeroberryEngineClient {
   private onSearchProgress?: (p: SearchProgress) => void;
   private activeSearchProgressId = 0;
 
-  constructor() {
-    this.worker = new Worker(new URL("./worker.ts", import.meta.url), {
+  private handleIncoming(msg: Record<string, unknown>) {
+    if (msg.type === "init-progress") {
+      this.onInitProgress?.({
+        phase: String(msg.phase ?? ""),
+        detail: String(msg.detail ?? ""),
+        progress: typeof msg.progress === "number" ? msg.progress : undefined,
+      });
+      return;
+    }
+    if (msg.type === "analysis-start") {
+      this.onAnalysisStart?.(msg.meta as GcgMeta, Number(msg.totalPlies ?? 0));
+      return;
+    }
+    if (msg.type === "analysis-progress") {
+      this.onAnalysisProgress?.({
+        done: Number(msg.done ?? 0),
+        total: Number(msg.total ?? 0),
+        turn: msg.turn as AnalyzedTurn,
+      });
+      return;
+    }
+    if (msg.type === "search-progress") {
+      if (
+        typeof msg.clientSearchId === "number" &&
+        msg.clientSearchId !== this.activeSearchProgressId
+      ) {
+        return;
+      }
+      this.onSearchProgress?.({
+        stage: String(msg.stage ?? ""),
+        detail: typeof msg.detail === "string" ? msg.detail : undefined,
+        done: Number(msg.done ?? 0),
+        total: Number(msg.total ?? 1),
+        elapsedMs: Number(msg.elapsedMs ?? 0),
+      });
+      return;
+    }
+    if (typeof msg.id === "number") {
+      const entry = this.pending.get(msg.id);
+      if (!entry) return;
+      this.pending.delete(msg.id);
+      if (msg.ok) {
+        entry.resolve(msg.data);
+      } else {
+        entry.reject(new Error(String(msg.error || "Engine error")));
+      }
+    }
+  }
+
+  private rejectAll(err: Error) {
+    for (const [, p] of this.pending) p.reject(err);
+    this.pending.clear();
+  }
+
+  private attachWorker(): Worker {
+    if (this.worker) return this.worker;
+    const w = new Worker(new URL("./worker.ts", import.meta.url), {
       type: "module",
     });
-    this.worker.onmessage = (ev: MessageEvent) => {
-      const msg = ev.data;
-      if (msg.type === "init-progress") {
-        this.onInitProgress?.({
-          phase: msg.phase,
-          detail: msg.detail,
-          progress: msg.progress,
-        });
-        return;
+    w.onmessage = (ev: MessageEvent) => this.handleIncoming(ev.data as Record<string, unknown>);
+    w.onerror = (err) => this.rejectAll(new Error(err.message || "Web Worker crashed"));
+    this.worker = w;
+    return w;
+  }
+
+  private async tryConnectLocalServer(): Promise<boolean> {
+    try {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 800);
+      let resp: Response;
+      try {
+        resp = await fetch("./api/health", { signal: ctrl.signal, cache: "no-store" });
+      } finally {
+        window.clearTimeout(timer);
       }
-      if (msg.type === "analysis-start") {
-        this.onAnalysisStart?.(msg.meta, msg.totalPlies);
-        return;
-      }
-      if (msg.type === "analysis-progress") {
-        this.onAnalysisProgress?.({
-          done: msg.done,
-          total: msg.total,
-          turn: msg.turn,
-        });
-        return;
-      }
-      if (msg.type === "search-progress") {
-        if (
-          typeof msg.clientSearchId === "number" &&
-          msg.clientSearchId !== this.activeSearchProgressId
-        ) {
-          return;
-        }
-        this.onSearchProgress?.({
-          stage: msg.stage,
-          detail: msg.detail,
-          done: msg.done,
-          total: msg.total,
-          elapsedMs: msg.elapsedMs,
-        });
-        return;
-      }
-      if (typeof msg.id === "number") {
-        const entry = this.pending.get(msg.id);
-        if (!entry) return;
-        this.pending.delete(msg.id);
-        if (msg.ok) {
-          entry.resolve(msg.data);
-        } else {
-          entry.reject(new Error(msg.error || "Worker error"));
-        }
-      }
-    };
-    this.worker.onerror = (err) => {
-      const e = new Error(err.message || "Web Worker crashed");
-      for (const [, p] of this.pending) p.reject(e);
-      this.pending.clear();
-    };
+      if (!resp.ok) return false;
+      const contentType = resp.headers.get("content-type") ?? "";
+      if (!contentType.includes("application/json")) return false;
+      const health = (await resp.json()) as { ok?: boolean; mode?: string; wsPath?: string };
+      if (!health.ok || health.mode !== "python-local" || !health.wsPath) return false;
+
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const wsPath = health.wsPath.startsWith("/") ? health.wsPath : `/${health.wsPath}`;
+      const wsUrl = `${proto}//${window.location.host}${wsPath}`;
+
+      await new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(wsUrl);
+        ws.onopen = () => {
+          if (this.disposed) {
+            ws.close();
+            reject(new Error("Client disposed"));
+            return;
+          }
+          this.ws = ws;
+          resolve();
+        };
+        ws.onmessage = (ev) => {
+          try {
+            this.handleIncoming(JSON.parse(String(ev.data)) as Record<string, unknown>);
+          } catch {
+            // ignore malformed frames
+          }
+        };
+        ws.onerror = () => {
+          if (!this.ws) reject(new Error("Local WebSocket connection failed"));
+        };
+        ws.onclose = () => {
+          if (this.ws === ws) {
+            this.ws = null;
+            this.rejectAll(new Error("Disconnected from local Python Zeroberry server"));
+          }
+        };
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private call<T>(cmd: string, payload?: Record<string, unknown>): Promise<T> {
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
+      if (this.disposed) {
+        reject(new Error("Client disposed"));
+        return;
+      }
       this.pending.set(id, {
         resolve: resolve as (v: unknown) => void,
         reject,
       });
-      this.worker.postMessage({ id, cmd, payload });
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify({ id, cmd, payload }));
+      } else {
+        this.attachWorker().postMessage({ id, cmd, payload });
+      }
     });
   }
 
-  init(onProgress?: (p: InitProgress) => void): Promise<{
+  async init(onProgress?: (p: InitProgress) => void): Promise<{
     manifest: WebManifest;
-    backend: "webgpu" | "wasm";
+    backend: EngineBackend;
   }> {
     this.onInitProgress = onProgress;
+    onProgress?.({ phase: "connect", detail: "Checking for local Python server…", progress: 0.05 });
+    const connectedLocal = await this.tryConnectLocalServer();
+    if (connectedLocal) {
+      onProgress?.({ phase: "ready", detail: "Connected to local Python Zeroberry server", progress: 0.95 });
+    } else {
+      this.attachWorker();
+    }
     return this.call("init");
   }
 
@@ -260,6 +337,15 @@ export class ZeroberryEngineClient {
   }
 
   dispose() {
-    this.worker.terminate();
+    this.disposed = true;
+    this.rejectAll(new Error("Client disposed"));
+    if (this.ws) {
+      this.ws.close();
+      this.ws = null;
+    }
+    if (this.worker) {
+      this.worker.terminate();
+      this.worker = null;
+    }
   }
 }

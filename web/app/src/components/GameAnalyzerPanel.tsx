@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { annotationMeta } from "../analyzer/classify";
 import { CURATED_GAMES, type CuratedGame } from "../data/games";
-import type { AnalyzedTurn, GameAnalysisReport } from "../engine/types";
+import { formatBackendLabel, type AnalyzedTurn, type GameAnalysisReport } from "../engine/types";
 
 export interface FullGameSearchProgress {
   donePlies: number;
@@ -525,7 +525,7 @@ export const GameAnalyzerPanel: React.FC<GameAnalyzerPanelProps> = ({
             <span>
               Analyzed {report.turns.length} turns in {(report.totalLatencyMs / 1000).toFixed(2)}s
             </span>
-            <span>Backend: {report.backend.toUpperCase()}</span>
+            <span>Backend: {formatBackendLabel(report.backend)}</span>
           </div>
         )}
       </div>

@@ -363,6 +363,27 @@ export interface RackBeliefResult {
   latencyMs: number;
 }
 
+export type EngineBackend = "webgpu" | "wasm" | "python-mps" | "python-cuda" | "python-cpu";
+
+export function formatBackendLabel(backend: EngineBackend): string {
+  switch (backend) {
+    case "webgpu":
+      return "WebGPU";
+    case "wasm":
+      return "WASM SIMD";
+    case "python-mps":
+      return "Python MPS";
+    case "python-cuda":
+      return "Python CUDA";
+    case "python-cpu":
+      return "Python CPU";
+  }
+}
+
+export function isGpuBackend(backend: EngineBackend): boolean {
+  return backend === "webgpu" || backend === "python-mps" || backend === "python-cuda";
+}
+
 export interface PositionEval {
   candidates: CandidateMoveEval[];
   bestMove: CandidateMoveEval | null;
@@ -374,7 +395,7 @@ export interface PositionEval {
   tileToBoardAttn: number[];
   exactSolve: ExactSolveInfo | null;
   qOverriddenByAs: boolean;
-  backend: "webgpu" | "wasm";
+  backend: EngineBackend;
   latencyMs: number;
   qLatencyMs: number;
   asLatencyMs: number;
@@ -463,7 +484,7 @@ export interface GameAnalysisReport {
   finalObs: GameObservation;
   playerStats: [PlayerReviewStats, PlayerReviewStats];
   totalLatencyMs: number;
-  backend: "webgpu" | "wasm";
+  backend: EngineBackend;
 }
 
 export interface HumanTilePlacement {

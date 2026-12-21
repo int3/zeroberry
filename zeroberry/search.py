@@ -29,7 +29,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import threading
-from typing import Any
+import time
+from typing import Any, Callable
 
 import numpy as np
 
@@ -39,6 +40,10 @@ from zeroberry.models.afterstate import AfterStateRerankerPolicy
 from zeroberry.models.qnet import compute_rank_score_from_wp
 from zeroberry.rack_infer import RackPosterior
 import torch
+
+
+class SearchCancelledError(Exception):
+    """Raised when an interactive online search is cancelled via `cancel_event`."""
 
 
 @dataclass
@@ -381,6 +386,10 @@ class OnlineASSearchPolicy:
         parent_csr: CSRMovesView | None = None,
         allow_late_as: bool = True,
         out_world_racks: dict[str, np.ndarray] | None = None,
+        cancel_event: threading.Event | None = None,
+        progress_cb: Callable[[str, str, int, int], None] | None = None,
+        progress_stage: str = "",
+        progress_detail: str = "",
     ) -> np.ndarray:
         """Evaluate `M` candidates across `R` shared worlds; returns `[M, R]` root WP (or spread/100 if use_spread)."""
         eff_leaf_mode = leaf_mode_override if leaf_mode_override else self.cfg.leaf_mode
@@ -492,6 +501,10 @@ class OnlineASSearchPolicy:
                 wp_arr[t_idx] = (sp > 0).astype(np.float64) + 0.5 * (sp == 0).astype(np.float64)
 
         for start in range(0, total, S):
+            if cancel_event is not None and cancel_event.is_set():
+                raise SearchCancelledError("Search cancelled")
+            if progress_cb is not None:
+                progress_cb(progress_stage, progress_detail, int(start), int(total))
             end = min(start + S, total)
             n_used = end - start
             src_buf[:n_used] = 0
@@ -1255,6 +1268,9 @@ class OnlineASSearchPolicy:
         prior_wp: np.ndarray,
         prior_sp: np.ndarray,
         opp_posterior: RackPosterior | None = None,
+        cancel_event: threading.Event | None = None,
+        progress_cb: Callable[[str, str, int, int], None] | None = None,
+        out_exact_wp: dict[str, Any] | None = None,
     ) -> int:
         """Exact pure-rules bag==1 pre-endgame solver: enumerates every distinct unseen tile
         in the 1-tile bag weighted by exact hypergeometric (or Bayesian rack-inferred)
@@ -1290,8 +1306,17 @@ class OnlineASSearchPolicy:
             sp = my_s - op_s
             out_arr[ti] = (sp > 0).astype(np.float64) + 0.5 * (sp == 0).astype(np.float64)
 
+        eval_done = 0
+        total_evals = int(M * U)
+
         def _eval_batch(b_m: np.ndarray, b_u: np.ndarray) -> np.ndarray:
+            nonlocal eval_done
+            if cancel_event is not None and cancel_event.is_set():
+                raise SearchCancelledError("Search cancelled")
             n_used = int(b_m.size)
+            if progress_cb is not None:
+                progress_cb("Exact Bag=1", f"{M} candidates × {U} tiles", eval_done, total_evals)
+            eval_done += n_used
             src_buf[:n_used] = 0
             if n_used < S:
                 src_buf[n_used:] = -1
@@ -1447,6 +1472,10 @@ class OnlineASSearchPolicy:
 
             exact_wp = np.where(done, win_so_far, -1.0)
 
+        if out_exact_wp is not None:
+            out_exact_wp["cand_locals"] = cand_locals.copy()
+            out_exact_wp["exact_wp"] = exact_wp.copy()
+            out_exact_wp["worlds"] = int(U)
         # Primary: exact hypergeometric win probability; tiny tie-breaker: AS prior WP & spread
         best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
         return int(cand_locals[best_m])
@@ -1461,6 +1490,9 @@ class OnlineASSearchPolicy:
         prior_wp: np.ndarray,
         prior_sp: np.ndarray,
         opp_posterior: RackPosterior | None = None,
+        cancel_event: threading.Event | None = None,
+        progress_cb: Callable[[str, str, int, int], None] | None = None,
+        out_exact_wp: dict[str, Any] | None = None,
     ) -> int:
         """Exact pure-rules bag==2 pre-endgame solver: enumerates every distinct tile pair
         in the 2-tile bag weighted by exact hypergeometric (or Bayesian rack-inferred)
@@ -1547,8 +1579,17 @@ class OnlineASSearchPolicy:
             sp = my_s - op_s
             out_arr[ti] = (sp > 0).astype(np.float64) + 0.5 * (sp == 0).astype(np.float64)
 
+        eval_done = 0
+        total_evals = int(n_worlds.sum())
+
         def _eval_batch(b_m: np.ndarray, b_t0: np.ndarray, b_t1: np.ndarray) -> np.ndarray:
+            nonlocal eval_done
+            if cancel_event is not None and cancel_event.is_set():
+                raise SearchCancelledError("Search cancelled")
             n_used = int(b_m.size)
+            if progress_cb is not None:
+                progress_cb("Exact Bag=2", f"{M} candidates ({total_evals} worlds)", eval_done, total_evals)
+            eval_done += n_used
             src_buf[:n_used] = 0
             if n_used < S:
                 src_buf[n_used:] = -1
@@ -1751,6 +1792,10 @@ class OnlineASSearchPolicy:
 
             exact_wp = np.where(done, win_so_far, -1.0)
 
+        if out_exact_wp is not None:
+            out_exact_wp["cand_locals"] = cand_locals.copy()
+            out_exact_wp["exact_wp"] = exact_wp.copy()
+            out_exact_wp["worlds"] = int(len(unord_t0))
         best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
         return int(cand_locals[best_m])
 
@@ -1778,6 +1823,7 @@ class OnlineASSearchPolicy:
         deterministic_world: bool = False,
         tau_override: float | None = None,
         world_weights: np.ndarray | None = None,
+        out_stats: dict[str, np.ndarray] | None = None,
     ) -> np.ndarray:
         """Precision-weighted Empirical Bayes posterior delta vs candidate 0 (`[M]`)."""
         M, R = world_wp.shape
@@ -1792,6 +1838,10 @@ class OnlineASSearchPolicy:
                 w_norm = world_weights.astype(np.float64) / ws
                 ess = float(1.0 / max(float(np.sum(w_norm * w_norm)), 1e-12))
         post = np.zeros((M,), dtype=np.float64)
+        paired_se = np.zeros((M,), dtype=np.float64)
+        raw_means = (
+            (world_wp @ w_norm) if w_norm is not None else world_wp.mean(axis=1)
+        )
         for k in range(1, M):
             diffs = world_wp[k] - world_wp[0]
             if w_norm is not None:
@@ -1800,6 +1850,8 @@ class OnlineASSearchPolicy:
                 d_bar = float(diffs.mean())
             if tau2 <= 0.0:
                 post[k] = d_bar
+                if R > 1:
+                    paired_se[k] = float(np.sqrt(max(float(diffs.var(ddof=1)) / R, se_floor2)))
                 continue
             if deterministic_world:
                 s2 = se_floor2
@@ -1815,9 +1867,13 @@ class OnlineASSearchPolicy:
                 s2 = max(float(diffs.var(ddof=1)) / R, 0.01 / R, se_floor2)
             else:
                 s2 = max(0.04, se_floor2)
+            paired_se[k] = float(np.sqrt(s2))
             w_emp = tau2 / (tau2 + s2)
             mu0 = float(prior_wp[k] - prior_wp[0])
             post[k] = w_emp * d_bar + (1.0 - w_emp) * mu0
+        if out_stats is not None:
+            out_stats["raw_means"] = raw_means
+            out_stats["paired_se"] = paired_se
         return post
 
     def choose_move(
@@ -1828,16 +1884,25 @@ class OnlineASSearchPolicy:
         *,
         det_seed: int | None = None,
         opp_posterior: RackPosterior | None = None,
+        cancel_event: threading.Event | None = None,
+        progress_cb: Callable[[str, str, int, int], None] | None = None,
+        skip_early_gap_exit: bool = False,
+        force_include_move_idx: int | None = None,
+        out_details: dict[str, Any] | None = None,
     ) -> int:
         """Select a local move index for env 0 of `parent_vec` (batch_size must be 1)."""
         if parent_vec.batch_size != 1:
             raise ValueError(f"OnlineASSearchPolicy requires batch_size==1, got {parent_vec.batch_size}")
+        if cancel_event is not None and cancel_event.is_set():
+            raise SearchCancelledError("Search cancelled")
         self.total_moves += 1
         lo = int(csr.move_offsets[0])
         hi = int(csr.move_offsets[1])
         n_moves = hi - lo
         if n_moves <= 1:
             self.early_exit_moves += 1
+            if out_details is not None:
+                out_details["mode"] = "early_exit"
             return 0
 
         bag_sz = int(obs.bag_size[0])
@@ -1855,7 +1920,9 @@ class OnlineASSearchPolicy:
             and bag_sz == 0
             and (self.cfg.eg_margin <= 0 or abs(lead_now) <= self.cfg.eg_margin)
         ):
-            b_idx, _, b_dep, b_st = self._solve_eg(
+            if progress_cb is not None:
+                progress_cb("Exact Bag=0 Endgame", "Running MAGPIE alpha-beta solver…", 0, 1)
+            b_idx, b_sp, b_dep, b_st = self._solve_eg(
                 parent_vec,
                 plies=self.cfg.eg_plies,
                 soft_sec=self.cfg.eg_soft_sec,
@@ -1885,9 +1952,19 @@ class OnlineASSearchPolicy:
                     (fw_exact and fw_not_loss)
                     or ((not fw_exact) and int(fw_dep[0]) > int(b_dep[0]))
                 ):
-                    b_idx, b_dep = fw_idx, fw_dep
+                    b_idx, b_sp, b_dep, b_st = fw_idx, fw_sp, fw_dep, fw_st
             if int(b_idx[0]) >= 0 and int(b_dep[0]) >= self.cfg.eg_min_depth:
                 self.eg_solved_moves += 1
+                is_exact0 = bool(b_st["is_exact"][0])
+                if out_details is not None:
+                    out_details["mode"] = "exact_bag0" if is_exact0 else "depth_bag0"
+                    out_details["exact_solve"] = {
+                        "move_idx": int(b_idx[0]),
+                        "spread_delta": int(b_sp[0]),
+                        "final_spread": int(lead_now + int(b_sp[0])),
+                        "depth": int(b_dep[0]),
+                        "is_exact": bool(is_exact0),
+                    }
                 return int(b_idx[0])
 
         # 2. Root Stage 1: Q proposals -> ZeroBerry-AS prior ranking (with optional fast Q early exit)
@@ -1946,6 +2023,25 @@ class OnlineASSearchPolicy:
         else:
             eff_prop_k = int(self.cfg.prop_k)
             eff_per_tp_k = 0
+        if force_include_move_idx is not None and 0 <= int(force_include_move_idx) < n_moves and not all_legal_peg:
+            fi_arr = np.array([int(force_include_move_idx)], dtype=np.int32)
+            force_inc = fi_arr if force_inc is None else np.unique(np.concatenate([force_inc, fi_arr]))
+        if cancel_event is not None and cancel_event.is_set():
+            raise SearchCancelledError("Search cancelled")
+        if progress_cb is not None:
+            s1_desc = f"Scoring all {n_moves} legal moves (AS ens3 + 2×TTA)" if all_legal_peg else f"Scoring top-{eff_prop_k} candidates (AS ens3 + 2×TTA)"
+            progress_cb("Stage 1: Root Prior", s1_desc, 0, 1)
+        s1_chunk_cb = None
+        if cancel_event is not None or progress_cb is not None:
+            s1_tag = "All-legal AS ens3 + 2×TTA" if all_legal_peg else f"Top-{eff_prop_k} AS ens3 + 2×TTA"
+            def _s1_cb(done_n: int, total_n: int) -> None:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise SearchCancelledError("Search cancelled")
+                if progress_cb is not None:
+                    progress_cb("Stage 1: Root Prior", f"{s1_tag} ({done_n}/{total_n})", done_n, total_n)
+            s1_chunk_cb = _s1_cb
+
+        t_s1_root = time.perf_counter()
         _, cand_local_2d, cand_wp_2d, cand_sp_2d, num_cands = self.as_policy.score_top_k(
             obs,
             csr,
@@ -1955,7 +2051,11 @@ class OnlineASSearchPolicy:
             q_decided_wp_thresh=self.cfg.decided_wp_thresh,
             force_include_local=force_inc,
             include_per_tp_k=eff_per_tp_k,
+            chunk_cb=s1_chunk_cb,
         )
+        s1_root_ms = (time.perf_counter() - t_s1_root) * 1000.0
+        if cancel_event is not None and cancel_event.is_set():
+            raise SearchCancelledError("Search cancelled")
         nc = int(num_cands[0])
         if nc <= 1:
             self.early_exit_moves += 1
@@ -1980,6 +2080,15 @@ class OnlineASSearchPolicy:
         c_val = (c_sp / 100.0) if use_spread else c_wp
 
         best_as_local = int(c_loc[0])
+        stage_timings_ms: dict[str, float] = {"stage1_root": s1_root_ms}
+        if out_details is not None:
+            out_details["stage1_locs"] = c_loc.copy()
+            out_details["stage1_wp"] = c_wp.copy()
+            out_details["stage1_sp"] = c_sp.copy()
+            out_details["all_legal_peg"] = bool(all_legal_peg)
+            out_details["use_spread"] = bool(use_spread)
+            out_details["used_belief"] = bool(eff_opp_post is not None)
+            out_details["stage_timings_ms"] = stage_timings_ms
 
         # 2b. Exact pure-rules bag==1 hypergeometric enumeration (zero-prior PEG!)
         if (
@@ -1998,11 +2107,21 @@ class OnlineASSearchPolicy:
                 if f_pos:
                     keep_b1 = np.concatenate([keep_b1, np.asarray(f_pos, dtype=np.int64)])
             self.bag1_solved_moves += 1
+            b1_out: dict[str, Any] = {}
+            t_b1 = time.perf_counter()
             chosen = self._solve_bag1_exact(
                 parent_vec, obs, int(obs.player_on_turn[0]),
                 c_loc[keep_b1], c_wp[keep_b1], c_sp[keep_b1],
                 opp_posterior=eff_opp_post,
+                cancel_event=cancel_event,
+                progress_cb=progress_cb,
+                out_exact_wp=b1_out if out_details is not None else None,
             )
+            stage_timings_ms["exact_bag1"] = (time.perf_counter() - t_b1) * 1000.0
+            if out_details is not None:
+                out_details["mode"] = "exact_bag1"
+                out_details["exact_bag_out"] = b1_out
+                out_details["stages_run"] = 2
             if chosen != best_as_local:
                 self.flip_moves += 1
             return chosen
@@ -2024,11 +2143,21 @@ class OnlineASSearchPolicy:
                 if f_pos:
                     keep_b2 = np.concatenate([keep_b2, np.asarray(f_pos, dtype=np.int64)])
             self.bag2_solved_moves += 1
+            b2_out: dict[str, Any] = {}
+            t_b2 = time.perf_counter()
             chosen = self._solve_bag2_exact(
                 parent_vec, obs, csr, int(obs.player_on_turn[0]),
                 c_loc[keep_b2], c_wp[keep_b2], c_sp[keep_b2],
                 opp_posterior=eff_opp_post,
+                cancel_event=cancel_event,
+                progress_cb=progress_cb,
+                out_exact_wp=b2_out if out_details is not None else None,
             )
+            stage_timings_ms["exact_bag2"] = (time.perf_counter() - t_b2) * 1000.0
+            if out_details is not None:
+                out_details["mode"] = "exact_bag2"
+                out_details["exact_bag_out"] = b2_out
+                out_details["stages_run"] = 2
             if chosen != best_as_local:
                 self.flip_moves += 1
             return chosen
@@ -2038,7 +2167,8 @@ class OnlineASSearchPolicy:
         is_late_root = (not use_spread) and (bag_sz > 0) and (bag_sz <= self.cfg.late_bag_thresh)
         use_peg_v2_late = is_late_root and self.cfg.late_peg_v2 and (bag_sz <= 7)
         skip_gap_exit = (
-            use_peg_v2_late
+            bool(skip_early_gap_exit)
+            or use_peg_v2_late
             or (is_late_root and (self.cfg.late_diverse_peg_cands or self.cfg.late_prior_tau_wp >= 0.0))
             or (self.cfg.late_include_stick and (1 <= bag_sz <= min(5, self.cfg.late_bag_thresh)))
         )
@@ -2067,6 +2197,9 @@ class OnlineASSearchPolicy:
             )
         ):
             self.early_exit_moves += 1
+            if out_details is not None:
+                out_details["mode"] = "early_exit"
+                out_details["stages_run"] = 1
             return best_as_local
 
         # Prune contenders far below AS #1 (always keeping anchor 0 and at least 2 candidates).
@@ -2194,16 +2327,45 @@ class OnlineASSearchPolicy:
         self.searched_moves += 1
         s1_mode = self.cfg.stage1_leaf_mode if self.cfg.stage1_leaf_mode else self.cfg.leaf_mode
         s1_allow_late_as = (not is_late_root) or (M <= 8)
+        used_cached_vleaf_now = (
+            s1_mode == "cached_vleaf"
+            and (not is_late_root)
+            and bag_sz >= int(self.cfg.leaf_min_bag)
+            and self.cached_vleaf is not None
+            and int(obs.consecutive_scoreless[0]) < 5
+        )
+        if progress_cb is not None:
+            s21_label = "Stage 2.1: CachedVLeaf-10L" if used_cached_vleaf_now else ("Stage 2.1: Late PEG Screen" if is_late_root else "Stage 2.1: CRN Screen")
+            progress_cb(s21_label, f"{M} candidates × {R1} worlds", 0, M * R1)
+        t_s21 = time.perf_counter()
         wp_r1 = self._eval_worlds_for_cands(
             parent_vec, root_mover, bag_sz, c_loc_m, seeds_r1,
             leaf_mode_override=s1_mode, use_spread=use_spread,
             world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
             parent_obs=obs, parent_csr=csr,
             allow_late_as=s1_allow_late_as,
+            cancel_event=cancel_event,
+            progress_cb=progress_cb,
+            progress_stage="Stage 2.1: Late PEG Screen" if is_late_root else "Stage 2.1: CRN Screen",
+            progress_detail=f"{M} candidates × {R1} worlds",
         )
+        stage_timings_ms["stage2_1"] = (time.perf_counter() - t_s21) * 1000.0
+        stats1: dict[str, np.ndarray] = {}
         post1 = self._shrinkage_posterior_deltas(
             c_val_m, wp_r1, deterministic_world=(bag_sz == 0),
             tau_override=eff_tau_s1, world_weights=w_r1,
+            out_stats=stats1 if out_details is not None else None,
+        )
+        final_post_val = (stats1["raw_means"][0] + post1) if out_details is not None else None
+        final_se = stats1["paired_se"].copy() if out_details is not None else None
+        final_worlds = np.full((M,), R1, dtype=np.int32) if out_details is not None else None
+        cand_stage_tier = np.ones((M,), dtype=np.int32) if out_details is not None else None
+        actual_worlds = M * R1
+        finalist_worlds = R1
+        stages_run = 1
+        adaptive_halved = False
+        did_use_rollout_as = bool(
+            is_late_root and s1_allow_late_as and self.rollout_as_policy is not None and bag_sz >= int(self.cfg.rollout_as_min_bag)
         )
 
         # Optional adaptive early stop before Stage 2b if Stage 2a leader is clearly separated
@@ -2243,10 +2405,12 @@ class OnlineASSearchPolicy:
             thresh = float(self.cfg.adaptive_halve_z) * se01
             if m01 >= thresh and float(post1[b0] - post1[b1]) >= thresh:
                 run_stage2 = False
+                adaptive_halved = True
 
         # Optional Stage 2b sequential halving on surviving contenders
         if run_stage2:
             self.stage2_runs += 1
+            stages_run = 2
             M2 = min(eff_halve_m2, M)
             # True top-M2 ordered by Stage 2a posterior (leader at index 0 is paired reference)
             sub_idx = np.argsort(-post1)[:M2].astype(np.int32)
@@ -2259,12 +2423,21 @@ class OnlineASSearchPolicy:
                 R2 = min(R2, int(self.cfg.late_worlds_cap))
             seeds_r2 = rng.integers(1, (1 << 63) - 1, size=R2, dtype=np.uint64)
             lv_r2, ex_r2, w_r2 = _sample_opp_for_worlds(R2)
+            t_s22 = time.perf_counter()
             wp_r2 = self._eval_worlds_for_cands(
                 parent_vec, root_mover, bag_sz, c_loc_m[sub_idx], seeds_r2,
                 leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
                 world_opp_leaves=lv_r2, world_opp_exch=ex_r2,
                 parent_obs=obs, parent_csr=csr,
+                cancel_event=cancel_event,
+                progress_cb=progress_cb,
+                progress_stage="Stage 2.2: Late PEG Confirmation" if is_late_root else "Stage 2.2: CRN Halving",
+                progress_detail=f"{M2} finalists × {R2} worlds",
             )
+            stage_timings_ms["stage2_2"] = (time.perf_counter() - t_s22) * 1000.0
+            actual_worlds += M2 * R2
+            if is_late_root and self.rollout_as_policy is not None and bag_sz >= int(self.cfg.rollout_as_min_bag):
+                did_use_rollout_as = True
             # In late_peg_v2, decide SOLELY on fresh independent R2 worlds (zero Stage-1 selection bias!)
             # For bag 8..14 (is_late_root & not use_peg_v2_late), NEVER pool Stage-1 Q-rollout worlds
             # into Stage-2 AS-rollout worlds (only pool if Stage 1 also used AS rollouts).
@@ -2277,9 +2450,19 @@ class OnlineASSearchPolicy:
             else:
                 wp_eval = wp_r2
                 w_eval = w_r2
+            stats2: dict[str, np.ndarray] = {}
             post2 = self._shrinkage_posterior_deltas(
-                c_val_m[sub_idx], wp_eval, tau_override=eff_tau_s2, world_weights=w_eval
+                c_val_m[sub_idx], wp_eval, tau_override=eff_tau_s2, world_weights=w_eval,
+                out_stats=stats2 if out_details is not None else None,
             )
+            finalist_worlds = int(wp_eval.shape[1])
+            if out_details is not None and final_post_val is not None and final_se is not None and final_worlds is not None and cand_stage_tier is not None:
+                anchor2 = float(stats2["raw_means"][0])
+                for j_i, orig_i in enumerate(sub_idx):
+                    final_post_val[orig_i] = anchor2 + float(post2[j_i])
+                    final_se[orig_i] = float(stats2["paired_se"][j_i])
+                    final_worlds[orig_i] = int(wp_eval.shape[1])
+                    cand_stage_tier[orig_i] = 2
 
             # Optional Stage 2c final shootout on top halve_m3 contenders
             run_stage3 = (
@@ -2310,9 +2493,11 @@ class OnlineASSearchPolicy:
                 thresh = float(self.cfg.adaptive_halve_z) * se01
                 if m01 >= thresh and float(post2[b0] - post2[b1]) >= thresh:
                     run_stage3 = False
+                    adaptive_halved = True
 
             if run_stage3:
                 self.stage3_runs += 1
+                stages_run = 3
                 M3 = min(int(self.cfg.halve_m3), int(sub_idx.size))
                 # True top-M3 ordered by Stage 2b posterior (leader at index 0 is paired reference)
                 sub3 = np.argsort(-post2)[:M3].astype(np.int32)
@@ -2324,21 +2509,40 @@ class OnlineASSearchPolicy:
                 seeds_r3 = rng.integers(1, (1 << 63) - 1, size=R3, dtype=np.uint64)
                 lv_r3, ex_r3, w_r3 = _sample_opp_for_worlds(R3)
                 s3_mode = self.cfg.stage3_leaf_mode if self.cfg.stage3_leaf_mode else self.cfg.leaf_mode
+                t_s23 = time.perf_counter()
                 wp_r3 = self._eval_worlds_for_cands(
                     parent_vec, root_mover, bag_sz, c_loc_m[final_idx], seeds_r3,
                     leaf_mode_override=s3_mode, use_spread=use_spread,
                     world_opp_leaves=lv_r3, world_opp_exch=ex_r3,
                     parent_obs=obs, parent_csr=csr,
+                    cancel_event=cancel_event,
+                    progress_cb=progress_cb,
+                    progress_stage="Stage 2.3: Final Shootout",
+                    progress_detail=f"{M3} finalists × {R3} worlds ({s3_mode})",
                 )
+                stage_timings_ms["stage2_3"] = (time.perf_counter() - t_s23) * 1000.0
+                actual_worlds += M3 * R3
+                if self.rollout_as_policy is not None and bag_sz >= int(self.cfg.rollout_as_min_bag):
+                    did_use_rollout_as = True
                 if s3_mode == self.cfg.leaf_mode or is_late_root:
                     wp_eval3 = np.concatenate([wp_eval[sub3], wp_r3], axis=1)
                     w_eval3 = np.concatenate([w_eval, w_r3]) if (w_eval is not None and w_r3 is not None) else None
                 else:
                     wp_eval3 = wp_r3
                     w_eval3 = w_r3
+                stats3: dict[str, np.ndarray] = {}
                 post3 = self._shrinkage_posterior_deltas(
-                    c_val_m[final_idx], wp_eval3, tau_override=eff_tau_s2, world_weights=w_eval3
+                    c_val_m[final_idx], wp_eval3, tau_override=eff_tau_s2, world_weights=w_eval3,
+                    out_stats=stats3 if out_details is not None else None,
                 )
+                finalist_worlds = int(wp_eval3.shape[1])
+                if out_details is not None and final_post_val is not None and final_se is not None and final_worlds is not None and cand_stage_tier is not None:
+                    anchor3 = float(stats3["raw_means"][0])
+                    for j_i, orig_i in enumerate(final_idx):
+                        final_post_val[orig_i] = anchor3 + float(post3[j_i])
+                        final_se[orig_i] = float(stats3["paired_se"][j_i])
+                        final_worlds[orig_i] = int(wp_eval3.shape[1])
+                        cand_stage_tier[orig_i] = 3
                 win_sub3 = int(np.lexsort((-c_val_m[final_idx], -np.round(post3, 12)))[0])
                 chosen = int(c_loc_m[final_idx[win_sub3]])
             else:
@@ -2347,6 +2551,20 @@ class OnlineASSearchPolicy:
         else:
             win_idx = int(np.lexsort((-c_val_m, -np.round(post1, 12)))[0])
             chosen = int(c_loc_m[win_idx])
+
+        if out_details is not None:
+            out_details["mode"] = "late_peg" if is_late_root else "midgame_crn"
+            out_details["searched_locs"] = c_loc_m.copy()
+            out_details["final_post_val"] = final_post_val
+            out_details["final_se"] = final_se
+            out_details["final_worlds"] = final_worlds
+            out_details["cand_stage_tier"] = cand_stage_tier
+            out_details["worlds_evaluated"] = int(actual_worlds)
+            out_details["finalist_worlds"] = int(finalist_worlds)
+            out_details["stages_run"] = int(stages_run)
+            out_details["used_cached_vleaf"] = bool(used_cached_vleaf_now)
+            out_details["used_rollout_as"] = bool(did_use_rollout_as)
+            out_details["adaptive_halved"] = bool(adaptive_halved)
 
         if chosen != best_as_local:
             self.flip_moves += 1
