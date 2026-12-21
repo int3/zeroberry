@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths:
       - "web/**"
+      - "writeup/**"
       - "scripts/export_web_models.py"
       - "scripts/download_weights.py"
       - ".github/workflows/deploy-pages.yml"
@@ -95,6 +96,12 @@ jobs:
           npm ci
           npm run build
           touch dist/.nojekyll
+
+      - name: Stage technical report at /reports/v1-self-play/
+        run: |
+          mkdir -p web/app/dist/reports/v1-self-play
+          cp writeup/index.html writeup/styles.css writeup/app.js web/app/dist/reports/v1-self-play/
+          cp -R writeup/assets web/app/dist/reports/v1-self-play/assets
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3

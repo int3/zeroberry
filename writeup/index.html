@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Zeroberry — A Zero-Prior Neural Engine for Crossword Board Games</title>
+  <link rel="icon" type="image/svg+xml" href="assets/zeroberry-logo.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -26,19 +27,19 @@
     crossorigin="anonymous"
     onload="renderMathInElement(document.body, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });"
   ></script>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
   <nav class="site-nav" aria-label="Site navigation">
     <a class="site-brand" href="#top">
-      <span class="brand-mark" aria-hidden="true"></span>
+      <img class="brand-logo" src="assets/zeroberry-logo.svg" alt="" width="24" height="24" />
       Zeroberry
     </a>
-    <span class="site-meta-pill">Zeroberry · Technical Write-Up</span>
+    <span class="site-meta-pill">Zeroberry · Technical Report</span>
   </nav>
 
   <header class="article-header" id="top">
-    <p class="article-kicker">Technical Write-Up</p>
+    <p class="article-kicker">Technical Report</p>
     <h1 class="article-title">Zeroberry: A Zero-Prior Neural Engine for Crossword Board Games</h1>
     <p class="article-subtitle">
       What I learned building an AlphaZero-style self-play AI
@@ -115,10 +116,10 @@
         </p>
 
         <p>
-          A crossword board game has several properties that make it an interesting RL testbed.
-          Unlike chess or Go, a single turn combines three difficult properties: a large
-          combinatorial action space, heavy environmental randomness (blind tile draws), and hidden
-          information (your opponent&rsquo;s rack).
+          A crossword board game is an interesting RL testbed. Unlike chess or Go, a single turn
+          combines three difficult properties: a large combinatorial action space, heavy
+          environmental randomness (blind tile draws), and hidden information (your
+          opponent&rsquo;s rack).
         </p>
 
         <p>
@@ -213,9 +214,9 @@
                     <rect x="51.8" y="34.8" width="15.4" height="15.4" rx="2" fill="#F4ECDA" stroke="#C5B693" stroke-width="0.9" />
                     <text x="59.5" y="46" text-anchor="middle" font-size="9.5" font-weight="700" fill="#282828">E</text>
 
-                    <!-- Cross-check anchor highlight at (col=1, row=3) under O: B,D,E,... -->
+                    <!-- Cross-check anchor highlight at (col=1, row=3) under O: D,E,H,... -->
                     <rect x="17.8" y="51.8" width="15.4" height="15.4" rx="2" fill="#ECF7F3" stroke="#0E9972" stroke-width="1.2" stroke-dasharray="2.5 1.5" />
-                    <text x="25.5" y="61.8" text-anchor="middle" font-size="6.4" font-weight="700" fill="#0E9972">B,D…</text>
+                    <text x="25.5" y="61.8" text-anchor="middle" font-size="6.4" font-weight="700" fill="#0E9972">D,E…</text>
                   </g>
 
                   <text x="34" y="178" font-size="9.2" font-weight="600" fill="#504945">15&times;15 board +</text>
@@ -688,7 +689,7 @@
           each board token. Whether an empty square next to a bonus tile is a real threat depends on
           which letters form valid perpendicular words in the dictionary—for instance, the square
           directly below <code>O</code> in Figure&nbsp;1 can only accept letters that make a legal
-          two-letter word like <code>OB</code>, <code>OD</code>, or <code>OE</code>. Since we can
+          two-letter word like <code>OD</code>, <code>OE</code>, or <code>OH</code>. Since we can
           compute these cross-checks efficiently on the CPU,<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>MAGPIE &amp; GADDAGs:</strong> We wrap <a href="https://github.com/jvc56/MAGPIE" target="_blank" rel="noopener">MAGPIE</a>, an open-source C move generator that stores the dictionary as a GADDAG (Gordon, 1994)—a finite automaton over reversed word prefixes enabling fast bidirectional traversal from any anchor square. Because MAGPIE computes exact per-square cross-checks and cross-scores in microseconds during move generation, exposing them as input features is essentially free.</span></span>
           feeding them straight into each board token spares a compact Transformer from having to
           memorize a ~200,000-word dictionary just to spot valid hooks.
@@ -768,9 +769,9 @@
         </p>
 
         <p>
-          Naturally, <code>Zeroberry-AS</code> is a much stronger estimator of move strength than
-          <code>Zeroberry-Q</code>. We therefore use it to re-rank the 12 candidates and pick the
-          best one.
+          Once scaled up, <code>Zeroberry-AS</code> is a much stronger estimator of move strength
+          than <code>Zeroberry-Q</code>. We therefore use it to re-rank the 12 candidates and pick
+          the best one.
         </p>
 
         <!-- Subsection 4: Decision & Full Engine Hook -->
@@ -1006,8 +1007,9 @@
           We started as simply as possible: <strong>only the single-pass <code>Zeroberry-Q</code>
           network</strong> (no <code>Zeroberry-AS</code> yet) and <strong>no search</strong>—just
           self-play games trained strictly on end-of-game outcomes, or classic Monte Carlo value
-          learning. It climbed quickly from 33.2% to a <strong>47.9%</strong> win rate against
-          HastyBot—already managing its kept tiles (<em>leaves</em>) and finding seven-tile
+          learning. It climbed quickly from the greedy baseline&rsquo;s 33.2% to a
+          <strong>47.9%</strong> win rate against HastyBot—already managing its kept tiles
+          (<em>leaves</em>) and finding seven-tile
           <em>bingos</em> for the 50-point bonus—and then stalled. Two more rounds of self-play
           crept up only ~0.6 percentage points on validation, and scaling the model from
           <code>1.78M</code> to <code>4.30M</code> parameters actually dropped win rate by nearly a
@@ -1025,8 +1027,9 @@
 
         <p>
           Attaching the four <strong>auxiliary spatial heads</strong> (predicting where we play
-          and where the opponent replies next turn, as in Figure&nbsp;2) on the exact same 3.2M
-          dataset confirmed that hypothesis, lifting test win rate to <strong>49.4%</strong>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-7">7</button><span class="sidenote" id="sn-7"><span class="sidenote-num">7.</span><strong>Dense supervision stats:</strong> Outcome-only self-play reached <code>47.86% &plusmn; 0.56%</code> (<code>&minus;6.26</code> pt margin). Adding the four spatial auxiliary heads on identical data gained <code>+0.97</code> pp win rate (+2.4&sigma;) and <code>+3.55</code> pts margin (+5.1&sigma;) on validation, reaching <code>49.40% &plusmn; 0.56%</code> on test. Adding diagonal-transpose augmentation and an opponent-reply auxiliary target later reached validation parity (<code>50.38% &plusmn; 0.55%</code>).</span></span>
+          and where the opponent replies next turn, as in Figure&nbsp;2) on the exact same
+          3.2M-position dataset confirmed that hypothesis, lifting test win rate to
+          <strong>49.4%</strong>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-7">7</button><span class="sidenote" id="sn-7"><span class="sidenote-num">7.</span><strong>Dense supervision stats:</strong> Outcome-only self-play reached <code>47.86% &plusmn; 0.56%</code> (<code>&minus;6.26</code> pt margin). Adding the four spatial auxiliary heads on identical data gained <code>+0.97</code> pp win rate (+2.4&sigma;) and <code>+3.55</code> pts margin (+5.1&sigma;) on validation, reaching <code>49.40% &plusmn; 0.56%</code> on test. Adding diagonal-transpose augmentation and an opponent-reply auxiliary target later reached validation parity (<code>50.38% &plusmn; 0.55%</code>).</span></span>
           Even though those heads are discarded at inference time, they inject dense, low-variance
           per-square gradients into the board Transformer every turn. Almost the entire gain came
           from defense: in a controlled A/B on identical data, the spatial heads cut
@@ -1040,7 +1043,7 @@
         <p>
           Even with dense spatial supervision, a played game still labels only <em>one</em> move
           per turn and leaves the other ~499 alternatives untouched. The core idea behind AlphaZero
-          (also known in RL as <strong>Expert Iteration</strong><span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-8">8</button><span class="sidenote" id="sn-8"><span class="sidenote-num">8.</span><strong>Expert Iteration:</strong> Formalized in <a href="https://arxiv.org/abs/1705.08439" target="_blank" rel="noopener">Anthony et al. (2017)</a> alongside AlphaZero&rsquo;s self-play loop: alternate between a slow search-based &ldquo;expert&rdquo; and supervised distillation back into a fast neural &ldquo;apprentice.&rdquo;</span></span>)
+          (closely related to <strong>Expert Iteration</strong><span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-8">8</button><span class="sidenote" id="sn-8"><span class="sidenote-num">8.</span><strong>Expert Iteration:</strong> Formalized in <a href="https://arxiv.org/abs/1705.08439" target="_blank" rel="noopener">Anthony et al. (2017)</a> alongside AlphaZero&rsquo;s self-play loop: alternate between a slow search-based &ldquo;expert&rdquo; and supervised distillation back into a fast neural &ldquo;apprentice.&rdquo;</span></span>)
           is to turn the neural network into its own teacher: pair the fast network with a slower
           lookahead search that evaluates multiple candidate moves from the same position, distill
           those sharper search estimates back into the single-pass network, and then plug the
@@ -1054,7 +1057,7 @@
           quality. If Candidate&nbsp;A happens to face a lucky opponent rack while Candidate&nbsp;B
           faces a weak one, the random draw gap (~37 points of pairwise standard deviation) easily
           buries a real 3-point strategic edge. The classic variance-reduction fix is <strong>Common
-          Random Numbers (CRN)</strong><span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Prior work — CRN:</strong> Sharing random opponent racks across candidate moves is a staple variance-reduction trick in crossword engines such as Brian Sheppard&rsquo;s Maven (2002) and <a href="https://github.com/domino14/macondo" target="_blank" rel="noopener">Macondo</a>.</span></span>:
+          Random Numbers (CRN)</strong> (Figure&nbsp;4)<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Prior work — CRN:</strong> Sharing random opponent racks across candidate moves is a staple variance-reduction trick in crossword engines such as Brian Sheppard&rsquo;s Maven (2002) and <a href="https://github.com/domino14/macondo" target="_blank" rel="noopener">Macondo</a>.</span></span>:
           sample a shared <strong>world</strong>—one concrete realization of the opponent&rsquo;s
           hidden rack and the shuffled bag order—and deal that <em>exact same world</em> to every
           candidate move. Because both moves experience the same tile luck, their outcomes become
@@ -1198,7 +1201,7 @@
           <em>R</em> sampled worlds, and plays each forward <strong>two plies</strong>—our move,
           the opponent&rsquo;s reply, and our value estimate on our next turn—extending to four
           plies near the endgame.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-10">10</button><span class="sidenote" id="sn-10"><span class="sidenote-num">10.</span><strong>Why 2-ply instead of 1-ply:</strong> A 1-ply rollout stops on the opponent&rsquo;s turn—whose observation hides our kept tiles in the unseen pool, erasing leave equity. Stopping at 2 plies (our next turn) sees both the opponent&rsquo;s reply and our kept leave plus drawn tiles. Scoring 6 candidates across 12 shared worlds (extending to 4-ply near the endgame) reached <code>52.64% &plusmn; 0.57%</code> after one round and <code>53.16% &plusmn; 0.57%</code> (<code>+6.56</code> pt margin) after two.</span></span>
-          Individual worlds remain noisy, so we average across <em>R</em> worlds. Because CRN
+          Averaging across <em>R</em> worlds cuts down the remaining draw noise, and because CRN
           cancels tile luck in the <em>differences</em> between moves rather than in any single
           move&rsquo;s raw score, we train the network not only to predict each move&rsquo;s
           rollout value, but also to match the score and win-probability gaps between pairs of
@@ -1245,8 +1248,8 @@
         </p>
 
         <p>
-          This confirmed that <code>Zeroberry-Q</code>&rsquo;s pre-move architecture—not parameter
-          count—had been the bottleneck at ~4M parameters. It also suggested that
+          This strongly suggested that <code>Zeroberry-Q</code>&rsquo;s pre-move architecture—not
+          parameter count—had been the bottleneck at ~4M parameters. It also suggested that
           <code>1.78M</code> was already a sweet spot for Stage&nbsp;1: scaling
           <code>Zeroberry-Q</code> up didn&rsquo;t help, and seeing <code>1.78M</code> saturate
           even on the richer post-move inputs gave us little reason to shrink it.
@@ -1290,8 +1293,9 @@
           exact empty-bag solver to generate exact late-game training labels—and co-trained on
           those finished-game outcomes alongside CRN distillation, placing extra emphasis on
           late-game positions. That lifted single-pass <code>Zeroberry-Q</code> to
-          <strong>55.9%</strong> and sharpened close-game conversion on <code>Zeroberry-AS</code>—trading
-          a slight, within-noise dip against HastyBot in Figure&nbsp;3 for stronger late-game play.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-12">12</button><span class="sidenote" id="sn-12"><span class="sidenote-num">12.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on test, while late-game outcome weighting traded some raw HastyBot margin on top-12 <code>Zeroberry-AS</code> (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise) for sharper close-game conversion.</span></span>
+          <strong>55.9%</strong> and pushed <code>Zeroberry-AS</code> from <strong>48.9%</strong>
+          to <strong>51.5%</strong> against <code>macondo-tf</code>—trading a slight, within-noise
+          dip against HastyBot in Figure&nbsp;3 for sharper close-game play.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-12">12</button><span class="sidenote" id="sn-12"><span class="sidenote-num">12.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on test, and lifted top-12 <code>Zeroberry-AS</code> to <code>51.46% &plusmn; 0.86%</code> (+3.32&sigma;; <code>+4.80</code> pts) over 8,000 test games vs. <code>macondo-tf</code>—while trading a small amount of raw HastyBot margin (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise).</span></span>
         </p>
 
         <!-- Subsection 4.3 -->
@@ -1340,7 +1344,7 @@
           those changes pushed test win rate against HastyBot to <strong>58.3%</strong> with no
           search and no endgame solver, and a three-model ensemble beat <code>macondo-tf</code> at
           <strong>51.7%</strong> over 8,000 games with <em>both</em> engines running without an
-          endgame solver.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-15">15</button><span class="sidenote" id="sn-15"><span class="sidenote-num">15.</span><strong>Final zero-search results:</strong> The deeper teacher, playable cross-sets, refreshed proposal network, 10-layer model (<code>7.15M</code>), and diagonal mirror averaging were bundled rather than isolated as separate A/Bs (the earlier 57.6% benchmark had no mirror averaging). Over 20,000 test games vs. HastyBot (zero search, zero endgame solver), this bundle hit <code>58.27% &plusmn; 0.55%</code> (<code>+0.67</code> pp WR; stronger signal on margin, <code>+11.35 &rarr; +13.48</code> pts) and <code>73.37%</code> vs. Greedy. Against <code>macondo-tf</code> with <em>both</em> engines running zero search and zero endgame solver (8,000 games), our three-model 10-layer ensemble won <code>51.69% &plusmn; 0.83%</code> (+3.98&sigma; WR; <code>+3.87</code> pt margin). Scaling further to 16 layers (<code>11.1M</code>) did not beat 10 layers on validation.</span></span>
+          endgame solver.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-15">15</button><span class="sidenote" id="sn-15"><span class="sidenote-num">15.</span><strong>Final zero-search results:</strong> The deeper teacher, playable cross-sets, refreshed proposal network, 10-layer model (<code>7.15M</code>), and diagonal mirror averaging were bundled rather than isolated as separate A/Bs (the earlier 57.6% benchmark had no mirror averaging). Over 20,000 test games vs. HastyBot (zero search, zero endgame solver), this bundle hit <code>58.27% &plusmn; 0.55%</code> (<code>+0.67</code> pp WR; stronger signal on margin, <code>+11.35 &rarr; +13.48</code> pts) and <code>73.37%</code> vs. Greedy. Against <code>macondo-tf</code> with <em>both</em> engines running zero search and zero endgame solver (8,000 games), our three-model 10-layer ensemble (averaging three independently trained <code>Zeroberry-AS</code> checkpoints) won <code>51.69% &plusmn; 0.83%</code> (+3.98&sigma; WR; <code>+3.87</code> pt margin). Scaling further to 16 layers (<code>11.1M</code>) did not beat 10 layers on validation.</span></span>
         </p>
       </section>
 
@@ -1382,8 +1386,8 @@
 
         <p>
           Before embarking on this, we did a quick oracle check: assuming Zeroberry knew exactly
-          which tiles were on the opponent's rack, how much better could it do? That edge turned out
-          to be about 2%, confirming that this was a worthwhile addition to our engine. <span
+          which tiles the opponent kept, how much better could it do? That edge turned out to be
+          about 2 percentage points, confirming that this was a worthwhile addition to our engine. <span
           class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false"
         aria-controls="sn-17">17</button><span class="sidenote" id="sn-17"><span
           class="sidenote-num">17.</span><strong>Rack-inference headroom (validation):</strong>
@@ -1417,8 +1421,8 @@
         <p>
           Probing that 4-component mixture across 3,961 validation positions reveals clean,
           unprompted specialization (Figure&nbsp;5). One component learned to stay
-          <strong>smooth</strong>—roughly half the log-weight amplitude of the other three, peaking
-          on rare or awkward tiles like blanks and <code>Q</code>—while the remaining three
+          <strong>smooth</strong>—relatively flat across common letters while peaking on rare or
+          awkward tiles like blanks and <code>Q</code>—while the remaining three
           <strong>spiky</strong> components separated into classic English crossword leave
           archetypes: an <strong><code>-ING</code></strong> cluster, an
           <strong><code>-ER / -ED</code></strong> cluster, and an
@@ -1598,7 +1602,7 @@
                 <!-- Row 3: -ING stem (RMS 2.36), y=202..262, baseline y=254 -->
                 <rect x="444" y="202" width="490" height="60" rx="4" fill="#FFFFFF" stroke="#E5E5E0" stroke-width="0.9" />
                 <rect x="444" y="202" width="3.5" height="60" rx="1.5" fill="#BF2A1A" />
-                <text x="456" y="222" font-size="9.8" font-weight="700" fill="#BF2A1A">&minus;ING stem</text>
+                <text x="456" y="222" font-size="9.8" font-weight="700" fill="#BF2A1A">-ING stem</text>
                 <text x="456" y="236" font-size="8.5" fill="#676767">RMS 2.36 (spiky)</text>
                 <text x="456" y="250" font-size="8.3" fill="#BF2A1A">Peaks: N, I, G</text>
                 <line x1="556" y1="254" x2="928" y2="254" stroke="#E5E5E0" stroke-width="0.9" />
@@ -1624,7 +1628,7 @@
                 <!-- Row 4: -ER / -ED stem (RMS 2.31), y=270..330, baseline y=322 -->
                 <rect x="444" y="270" width="490" height="60" rx="4" fill="#FFFFFF" stroke="#E5E5E0" stroke-width="0.9" />
                 <rect x="444" y="270" width="3.5" height="60" rx="1.5" fill="#0155BF" />
-                <text x="456" y="290" font-size="9.8" font-weight="700" fill="#0155BF">&minus;ER / &minus;ED</text>
+                <text x="456" y="290" font-size="9.8" font-weight="700" fill="#0155BF">-ER / -ED</text>
                 <text x="456" y="304" font-size="8.5" fill="#676767">RMS 2.31 (spiky)</text>
                 <text x="456" y="318" font-size="8.3" fill="#0155BF">Peaks: E, R, D</text>
                 <line x1="556" y1="322" x2="928" y2="322" stroke="#E5E5E0" stroke-width="0.9" />
@@ -1679,10 +1683,10 @@
 
         <p>
           Even with Common Random Numbers and learned rack belief, a finite batch of \(R\)
-          simulated worlds is still noisy. At the same time, we already have a
-          strong, zero-variance static estimate for every candidate from <code>Zeroberry-AS</code>
-          before search even runs. How much should we trust the noisy rollout mean versus the
-          static neural network?
+          simulated worlds is still noisy. At the same time, we already have a strong,
+          deterministic (noise-free) static estimate for every candidate from
+          <code>Zeroberry-AS</code> before search even runs. How much should we trust the noisy
+          rollout mean versus the static neural network?
         </p>
 
         <p>
@@ -1721,37 +1725,218 @@
 
         <p>
           Unlike squaring a single noisy batch (where \(\epsilon^2 &gt; 0\) inflates the estimate),
-          independent rollout noise in halves \(A\) and \(B\) is uncorrelated, so
-          \(\mathbb{E}[\epsilon_A \epsilon_B] = 0\) vanishes in expectation—isolating the true
-          search-vs-prior disagreement scale \(\tau\).
+          independent rollout noise in halves \(A\) and \(B\) has zero mean and is uncorrelated, so
+          the cross terms and \(\mathbb{E}[\epsilon_A \epsilon_B] = 0\) drop out—isolating the
+          true search-vs-prior disagreement scale \(\tau\).
         </p>
 
         <p>
-          Measuring \(\hat{\tau}\) directly from self-play revealed an <strong>8.6&times;
-          jump</strong> from the opening to the pre-endgame—rising from <code>0.010</code> with
-          35+ tiles in the bag (where 2-ply rollouts barely shift <code>Zeroberry-AS</code>) to
-          <code>0.086</code> with 3&ndash;7 tiles left (where exact endgame playouts routinely
-          overturn static estimates)—automatically telling search to lean on the neural prior early
-          and trust rollouts late.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Calibrated phase scales &amp; caveat:</strong> Self-play split-half estimation yielded \(\hat{\tau} = (0.010,\, 0.018,\, 0.034,\, 0.086)\) across bag buckets <code>&ge;35</code>, <code>15&ndash;34</code>, <code>8&ndash;14</code>, and <code>3&ndash;7</code>. One statistical subtlety we noted later: split-half covariance cancels independent Monte Carlo noise, though any systematic 2-ply rollout bias shared by both halves still shows up inside \(\hat{\tau}\).</span></span>
+          Measuring \(\hat{\tau}\) (in win-probability units) directly from self-play revealed an
+          <strong>8.6&times; jump</strong> from the opening to the pre-endgame—rising from
+          <code>0.010</code> with 35+ tiles in the bag (where 2-ply rollouts barely shift
+          <code>Zeroberry-AS</code>) to <code>0.086</code> with 3&ndash;7 tiles left (where exact
+          endgame playouts routinely overturn static estimates).<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Calibrated phase scales &amp; caveat:</strong> Self-play split-half estimation yielded \(\hat{\tau} = (0.010,\, 0.018,\, 0.034,\, 0.086)\) across bag buckets <code>&ge;35</code>, <code>15&ndash;34</code>, <code>8&ndash;14</code>, and <code>3&ndash;7</code>. One statistical subtlety we noted later: split-half covariance cancels independent Monte Carlo noise, though any systematic 2-ply rollout bias shared by both halves still shows up inside \(\hat{\tau}\).</span></span>
+          Since \(\tau^2\) is the prior variance, that 8.6&times; jump in \(\hat{\tau}\) is a
+          roughly <strong>74&times; increase</strong>. Figure&nbsp;6 traces what that looks like
+          across a single sample game: early on, rollouts get only 12&ndash;20% weight during the
+          first-round screen and 31&ndash;49% even after 384 worlds (shrinking noisy midgame draws
+          back toward <code>Zeroberry-AS</code>), while by the pre-endgame at 5&nbsp;tiles left,
+          \(w_k\) reaches <strong>99.5%</strong>—handing full decision authority to exact-endgame
+          playouts.
         </p>
+
+        <!-- Wide Figure 6: Real-Game Empirical-Bayes Shrinkage Weight w_k Trajectory -->
+        <figure class="wide-figure" id="fig-eb-weights">
+          <div class="figure-box">
+            <div class="diagram-scroll">
+              <svg
+                class="model-diagram-svg"
+                viewBox="0 0 960 368"
+                role="img"
+                aria-label="Empirical-Bayes search weight w_k plotted across turns 1 through 11 of a sample game: first-round screening weight rises from 12.7% on turn 1 to 96.8% on turn 11, and final shootout weight rises from 31-49% in the opening to 99.5% at 5 tiles left in the bag, overturning Zeroberry-AS's static pick on turns 7 and 10."
+              >
+                <!-- Outer card frame -->
+                <rect x="12" y="12" width="936" height="344" rx="6" fill="#FAFAF8" stroke="#E0E0DC" stroke-width="1" />
+                <text x="30" y="35" font-size="10.8" font-weight="700" letter-spacing="0.03em" fill="#282828">EMPIRICAL-BAYES SEARCH WEIGHT w<tspan dy="2.5" font-size="7.8">k</tspan><tspan dy="-2.5"> ACROSS A SAMPLE GAME</tspan></text>
+                <text x="30" y="51" font-size="9.4" fill="#676767">Median weight on CRN rollouts vs. static Zeroberry-AS prior across turns 1&ndash;11 of a sample self-play game</text>
+
+                <!-- Four calibrated tau phase bands (plot: x=72..928, y=94..294, height=200px) -->
+                <rect x="72" y="68" width="454" height="226" fill="#FFFFFF" />
+                <rect x="526" y="68" width="228" height="226" fill="#F4F7FC" />
+                <rect x="754" y="68" width="76" height="226" fill="#EBF2FB" />
+                <rect x="830" y="68" width="98" height="226" fill="#E1ECFA" />
+
+                <!-- Phase band top strip + labels -->
+                <line x1="72" y1="68" x2="928" y2="68" stroke="#E0E0DC" stroke-width="0.9" />
+                <line x1="72" y1="94" x2="928" y2="94" stroke="#E0E0DC" stroke-width="0.9" />
+                <g stroke="#CBD6E6" stroke-width="1" stroke-dasharray="3 3">
+                  <line x1="526" y1="68" x2="526" y2="294" />
+                  <line x1="754" y1="68" x2="754" y2="294" />
+                  <line x1="830" y1="68" x2="830" y2="294" />
+                </g>
+                <g font-size="8.8" font-weight="600" text-anchor="middle">
+                  <text x="299" y="84" fill="#504945">bag &ge; 35 &middot; &tau;&#770; = 0.010</text>
+                  <text x="640" y="84" fill="#2A538C">bag 15&ndash;34 &middot; &tau;&#770; = 0.018</text>
+                  <text x="792" y="84" fill="#18478A">8&ndash;14 &middot; .034</text>
+                  <text x="879" y="84" fill="#0155BF">3&ndash;7 &middot; .086</text>
+                </g>
+
+                <!-- Horizontal gridlines (0%, 25%, 50%, 75%, 100%) -->
+                <g stroke="#EAEAE5" stroke-width="0.9">
+                  <line x1="72" y1="144" x2="928" y2="144" />
+                  <line x1="72" y1="194" x2="928" y2="194" stroke-dasharray="4 3" stroke="#D5D5CE" />
+                  <line x1="72" y1="244" x2="928" y2="244" />
+                </g>
+                <!-- Plot frame bottom & sides -->
+                <line x1="72" y1="68" x2="72" y2="294" stroke="#D5D5CE" stroke-width="1" />
+                <line x1="928" y1="68" x2="928" y2="294" stroke="#D5D5CE" stroke-width="1" />
+                <line x1="72" y1="294" x2="928" y2="294" stroke="#B8B8B0" stroke-width="1.1" />
+
+                <!-- Y-axis ticks & labels -->
+                <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.8" fill="#676767" text-anchor="end">
+                  <text x="65" y="97">100%</text>
+                  <text x="65" y="147">75%</text>
+                  <text x="65" y="197">50%</text>
+                  <text x="65" y="247">25%</text>
+                  <text x="65" y="297">0%</text>
+                </g>
+                <text x="24" y="194" font-size="9.2" font-weight="600" fill="#504945" text-anchor="middle" transform="rotate(-90 24 194)">Weight on search (w<tspan dy="2.2" font-size="6.8">k</tspan><tspan dy="-2.2">)</tspan></text>
+
+                <!-- Subtle axis-end polarity cues (placed in empty corners) -->
+                <text x="80" y="108" font-size="8.2" font-style="italic" fill="#7D7D78">trust rollouts</text>
+                <text x="920" y="286" text-anchor="end" font-size="8.2" font-style="italic" fill="#7D7D78">trust static prior</text>
+
+                <!-- Series 1: Stage 1 wide screen (R = 128 mid / 64 late) -->
+                <polyline
+                  fill="none"
+                  stroke="#5B8BD6"
+                  stroke-width="2"
+                  stroke-dasharray="5 3.5"
+                  points="108,268.7 184,269.4 260,253.8 336,256.9 412,200.2 488,224.0 564,170.4 640,207.6 716,137.0 792,171.8 868,100.4"
+                />
+                <g fill="#FFFFFF" stroke="#5B8BD6" stroke-width="1.9">
+                  <circle cx="108" cy="268.7" r="3.4" />
+                  <circle cx="184" cy="269.4" r="3.4" />
+                  <circle cx="260" cy="253.8" r="3.4" />
+                  <circle cx="336" cy="256.9" r="3.4" />
+                  <circle cx="412" cy="200.2" r="3.4" />
+                  <circle cx="488" cy="224.0" r="3.4" />
+                  <circle cx="564" cy="170.4" r="3.4" />
+                  <circle cx="640" cy="207.6" r="3.4" />
+                  <circle cx="716" cy="137.0" r="3.4" />
+                  <circle cx="792" cy="171.8" r="3.4" />
+                  <circle cx="868" cy="100.4" r="3.4" />
+                </g>
+
+                <!-- Series 2: Final shootout (R = 384 mid / 320 / 256 late) -->
+                <polyline
+                  fill="none"
+                  stroke="#0155BF"
+                  stroke-width="2.6"
+                  points="108,200.1 184,231.7 260,195.4 336,201.4 412,136.7 488,182.5 564,142.7 640,151.8 716,109.6 792,128.2 868,95.0"
+                />
+                <g fill="#0155BF">
+                  <circle cx="108" cy="200.1" r="4" />
+                  <circle cx="184" cy="231.7" r="4" />
+                  <circle cx="260" cy="195.4" r="4" />
+                  <circle cx="336" cy="201.4" r="4" />
+                  <circle cx="412" cy="136.7" r="4" />
+                  <circle cx="488" cy="182.5" r="4" />
+                  <circle cx="640" cy="151.8" r="4" />
+                  <circle cx="716" cy="109.6" r="4" />
+                  <circle cx="868" cy="95.0" r="4.3" />
+                </g>
+
+                <!-- Highlighted flip turns (T7 TONIER and T10 AUTO) -->
+                <g>
+                  <circle cx="564" cy="142.7" r="6.8" fill="#FFFFFF" stroke="#BF2A1A" stroke-width="2.1" />
+                  <circle cx="564" cy="142.7" r="3.2" fill="#BF2A1A" />
+                  <circle cx="792" cy="128.2" r="6.8" fill="#FFFFFF" stroke="#BF2A1A" stroke-width="2.1" />
+                  <circle cx="792" cy="128.2" r="3.2" fill="#BF2A1A" />
+                </g>
+
+                <!-- High-signal value labels (verified non-overlapping) -->
+                <text x="108" y="190" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0155BF">47%</text>
+                <text x="184" y="222" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0155BF">31%</text>
+                <text x="260" y="185" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0155BF">49%</text>
+                <text x="108" y="283" text-anchor="middle" font-size="8.3" font-weight="600" fill="#4A7BC7">13%</text>
+                <text x="184" y="283" text-anchor="middle" font-size="8.3" font-weight="600" fill="#4A7BC7">12%</text>
+                <text x="412" y="126" text-anchor="middle" font-size="8.6" font-weight="700" fill="#0155BF">79%</text>
+                <text x="412" y="112" text-anchor="middle" font-size="7.8" fill="#676767">(low s<tspan dy="2" font-size="6.2">k</tspan><tspan dy="-2">)</tspan></text>
+                <text x="564" y="119" text-anchor="middle" font-size="8.2" font-weight="700" fill="#BF2A1A">flipped &rarr; TONIER</text>
+                <text x="564" y="130" text-anchor="middle" font-size="8.3" font-weight="700" fill="#BF2A1A">76%</text>
+                <text x="716" y="102" text-anchor="middle" font-size="8.4" font-weight="700" fill="#0155BF">92%</text>
+                <text x="792" y="107" text-anchor="middle" font-size="8.1" font-weight="700" fill="#BF2A1A">flipped &rarr; AUTO</text>
+                <text x="792" y="118" text-anchor="middle" font-size="8.3" font-weight="700" fill="#BF2A1A">83%</text>
+                <text x="877" y="99" text-anchor="start" font-size="8.8" font-weight="700" fill="#0155BF">99.5%</text>
+                <text x="877" y="112" text-anchor="start" font-size="8.1" font-weight="600" fill="#4A7BC7">96.8%</text>
+
+                <!-- X-axis turn & bag-count ticks -->
+                <g font-size="9.4" font-weight="600" fill="#282828" text-anchor="middle">
+                  <text x="108" y="311">T1</text>
+                  <text x="184" y="311">T2</text>
+                  <text x="260" y="311">T3</text>
+                  <text x="336" y="311">T4</text>
+                  <text x="412" y="311">T5</text>
+                  <text x="488" y="311">T6</text>
+                  <text x="564" y="311">T7</text>
+                  <text x="640" y="311">T8</text>
+                  <text x="716" y="311">T9</text>
+                  <text x="792" y="311">T10</text>
+                  <text x="868" y="311">T11</text>
+                </g>
+                <text x="65" y="324" text-anchor="end" font-size="8.5" font-weight="600" fill="#676767">Bag:</text>
+                <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="8.5" fill="#676767" text-anchor="middle">
+                  <text x="108" y="324">86</text>
+                  <text x="184" y="324">79</text>
+                  <text x="260" y="324">70</text>
+                  <text x="336" y="324">56</text>
+                  <text x="412" y="324">46</text>
+                  <text x="488" y="324">39</text>
+                  <text x="564" y="324">33</text>
+                  <text x="640" y="324">23</text>
+                  <text x="716" y="324">19</text>
+                  <text x="792" y="324">13</text>
+                  <text x="868" y="324">5</text>
+                </g>
+
+                <!-- Bottom Legend -->
+                <g font-size="8.8" fill="#504945">
+                  <line x1="72" y1="344" x2="96" y2="344" stroke="#0155BF" stroke-width="2.6" />
+                  <circle cx="84" cy="344" r="3.5" fill="#0155BF" />
+                  <text x="103" y="347">Final shootout (R = 256&ndash;384 worlds)</text>
+
+                  <line x1="322" y1="344" x2="346" y2="344" stroke="#5B8BD6" stroke-width="2" stroke-dasharray="5 3.5" />
+                  <circle cx="334" cy="344" r="3.2" fill="#FFFFFF" stroke="#5B8BD6" stroke-width="1.8" />
+                  <text x="353" y="347">First-round screen (R = 64&ndash;128 worlds)</text>
+
+                  <circle cx="596" cy="344" r="5.2" fill="#FFFFFF" stroke="#BF2A1A" stroke-width="1.9" />
+                  <circle cx="596" cy="344" r="2.4" fill="#BF2A1A" />
+                  <text x="608" y="347">Search overturned Zeroberry-AS&rsquo;s top static pick</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Figure 6:</strong> Per-turn Empirical-Bayes shrinkage weights \(w_k = \tau^2 / (\tau^2 + s_k^2)\)
+            across a sample self-play game of <code>v1.0</code> search (single-model 10-layer variant).
+            Early on (\(\hat{\tau} = 0.010\)), the first-round screen puts 80&ndash;88% weight on
+            <code>Zeroberry-AS</code> so noisy midgame draws don&rsquo;t distort the shortlist, though
+            unusually low paired standard error \(s_k\) can still earn higher trust (Turn&nbsp;5). As
+            \(\hat{\tau}\) climbs across the four shaded bag phases, search gains authority,
+            overturns the static prior on Turns&nbsp;7 (<code>TONIER</code>) and&nbsp;10
+            (<code>AUTO</code>), and reaches 99.5% weight at 5&nbsp;tiles left.
+          </figcaption>
+        </figure>
 
         <p>
           Putting everything together—our 10-layer neural evaluators, Sequential Halving CRN search
           with exact 0/1/2-tile endgames, learned rack belief, and split-half Empirical-Bayes
           shrinkage—we ran <strong>8,192 test games</strong> against single-threaded
-          <code>MacondoZig v1.0.2 BestBot + infer</code>. Zeroberry won <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-19">19</button><span class="sidenote" id="sn-19"><span class="sidenote-num">19.</span><strong>Match stats &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games, 600&nbsp;s move / 180&nbsp;s inference ceilings with 0 truncations), Zeroberry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games vs. 1 CPU thread), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini, this full <code>v1.0</code> search averaged <code>65.5&nbsp;s</code> mean / <code>87.3&nbsp;s</code> median per move vs. <code>2.0&ndash;10.7&nbsp;s</code> for 1-to-8-thread CPU <code>BestBot + infer</code>.</span></span>
+          Macondo <code>BestBot + infer</code>. Zeroberry won <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-19">19</button><span class="sidenote" id="sn-19"><span class="sidenote-num">19.</span><strong>Match stats &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games vs. <code>MacondoZig v1.0.2</code>—Macondo&rsquo;s Zig port—with 600&nbsp;s move / 180&nbsp;s inference ceilings and 0 truncations), Zeroberry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games; Macondo single-threaded per game), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini, this full <code>v1.0</code> search took <code>65.5&nbsp;s</code> mean / <code>87.3&nbsp;s</code> median per move vs. <code>2.0&ndash;10.7&nbsp;s</code> for 1-to-8-thread CPU <code>BestBot + infer</code>.</span></span>
           Most of that edge emerged late: both engines reached an empty bag roughly tied, and
           Zeroberry then converted <strong>91.2%</strong> of games where it led at empty bag versus
           Macondo&rsquo;s <strong>87.7%</strong>.
-        </p>
-
-        <p>
-          That proved pure zero-prior self-play could beat Macondo&rsquo;s strongest engine—at a
-          steep compute price. On an entry-level Apple M4 Mac Mini, evaluating thousands of
-          lookahead positions through a 10-layer Transformer ensemble took roughly <strong>87
-          seconds</strong> median per move, far slower than CPU <code>BestBot + infer</code>.
-          Cutting that latency down without giving back strength required one more round of RL and
-          distillation tricks.
         </p>
       </section>
 
@@ -1762,46 +1947,39 @@
         <h2>What Comes Next</h2>
 
         <p>
-          Releasing Zeroberry <code>v1.0</code> wraps up our first goal: showing that a strictly
+          Releasing Zeroberry <code>v1.0</code> wraps up our first goal: showing that a
           zero-prior neural engine trained purely from self-play can surpass both Macondo&rsquo;s
-          supervised Transformer and its strongest searching engine. All six frozen
-          <code>v1.0</code> checkpoints are released under the MIT license on
+          supervised Transformer and <code>BestBot + infer</code>. All six frozen <code>v1.0</code>
+          checkpoints (<code>Zeroberry-Q</code>, the three-model <code>Zeroberry-AS</code> ensemble,
+          <code>Zeroberry-Belief</code>, and its paired observer Q-network) are released under the
+          MIT license on
           <a href="https://huggingface.co/int3/zeroberry" target="_blank" rel="noopener">Hugging Face</a>
           alongside the open-source repository on
           <a href="https://github.com/int3/zeroberry" target="_blank" rel="noopener">GitHub</a>.
-          Two major threads remain open—and we are reserving both for a future write-up:
+          Two major threads remain open for follow-up work:
         </p>
 
         <h3 id="future-speed">1. Making Full Search Fast on Consumer Hardware</h3>
 
         <p>
-          Porting Zeroberry to an entry-level Apple M4 Mac Mini revealed two very different speed
-          profiles. Without search, our neural models are already fast: a full move from a single
-          10-layer model—including move generation, Stage&nbsp;1 scoring, and mirror
-          averaging—runs in <strong>76&nbsp;ms</strong> on Metal. Even our full three-model
-          ensemble with mirror averaging—the same configuration that beats <code>macondo-tf</code>
-          on held-out test—runs slightly faster on the exact same M4 machine, averaging
-          <strong>221&nbsp;ms</strong> on Metal versus <strong>236&nbsp;ms</strong> for
-          <code>macondo-tf</code> on CoreML and <strong>473&nbsp;ms</strong> on CPU. Full search is
-          another story: evaluating tens of thousands of simulated positions with a three-model
-          ensemble averages roughly <strong>66&nbsp;seconds per move</strong> on the M4&rsquo;s
-          10-core GPU, far slower than multi-threaded CPU <code>BestBot + infer</code> at
-          <strong>2&ndash;3&nbsp;seconds</strong> on 4&ndash;8 threads.
-        </p>
-
-        <p>
-          Profiling showed that 96% of that wall time sits inside neural forward passes—especially
-          the late-game search tail—rather than move generation or belief sampling. Closing that gap
-          for laptops and browser WebGPU means tackling the compute budget directly: distilling our
-          ensemble and full search back into a single compact student, adding alpha-beta pruning and
-          learned stopping rules to trim the late-game tail, and isolating the standalone value of
-          our belief model before training a successor across a broader mix of playing styles.
+          Without search, our neural models are already fast on an entry-level Apple M4 Mac Mini:
+          the full three-model ensemble that beats <code>macondo-tf</code> averages
+          <strong>221&nbsp;ms</strong> per move on Metal (slightly faster than
+          <code>macondo-tf</code> at <strong>236&nbsp;ms</strong> on CoreML), and a single 10-layer
+          model runs in <strong>76&nbsp;ms</strong>. Full <code>v1.0</code> search is a different
+          story: evaluating thousands of simulated positions through a 10-layer ensemble takes
+          roughly <strong>66&nbsp;seconds</strong> mean (<strong>87&nbsp;seconds</strong> median)
+          per move on the M4&rsquo;s 10-core GPU, compared to <strong>2&ndash;3&nbsp;seconds</strong>
+          for multi-threaded CPU <code>BestBot + infer</code> (10.7&nbsp;s single-threaded).
+          Roughly 96% of that wall time sits inside neural forward passes, so compressing the
+          search models and compute budget without giving back strength is our next engineering
+          focus.
         </p>
 
         <h3 id="future-emergence">2. Studying Concept Emergence Across Self-Play</h3>
 
         <p>
-          Because we archived checkpoints at every stage from our 33% greedy baseline to our 58.3%
+          Because we archived checkpoints at every stage from early greedy-level play to our 58.3%
           final evaluator, Zeroberry gives us a longitudinal record of how strategy emerges from
           bare rules alone. Simple linear predictors trained on our early outcome-only and
           spatial-supervision checkpoints already recovered Macondo&rsquo;s precomputed static
@@ -1810,7 +1988,7 @@
         </p>
 
         <p>
-          In a follow-up write-up, we plan to trace that emergence across the full training arc:
+          As a follow-up, we plan to trace that emergence across the full training arc:
           testing whether deeper after-state networks replace fixed rack values with
           <em>board-conditional</em> leave strategy, and using counterfactual board edits to isolate
           the concrete tactical patterns Zeroberry discovered that static leave tables cannot
@@ -1852,12 +2030,13 @@
           (with \(-\infty\) if \(c &gt; U_t\)), so the unnormalized log-weight of any leave \(L\)
           is \(\sum_{t=0}^{26} w(t, L_t)\). Defining \(\mathrm{dp}[t, j]\) as the log total weight
           of all \(j\)-tile partial leaves using the first \(t\) tile types (starting from
-          \(\mathrm{dp}[0, 0] = 0\)), we compute \(\log Z(k) = \mathrm{dp}[27, k]\) via a
-          \(28 \times 8\) dynamic program (running in &lt;0.2&nbsp;ms):
+          \(\mathrm{dp}[0, 0] = 0\) and \(\mathrm{dp}[0, j &gt; 0] = -\infty\)), we compute
+          \(\log Z(k) = \mathrm{dp}[27, k]\) via a \(28 \times 8\) dynamic program (running in
+          &lt;0.2&nbsp;ms):
         </p>
 
         <div class="math-display">
-          $$\mathrm{dp}[t + 1,\, j] = \operatorname{logsumexp}_{c = 0}^{\min(j,\, U_t)} \Big(\mathrm{dp}[t,\, j - c] + w(t, c)\Big)$$
+          $$\mathrm{dp}[t + 1,\, j] = \operatorname*{logsumexp}_{c = 0}^{\min(j,\, U_t)} \Big(\mathrm{dp}[t,\, j - c] + w(t, c)\Big)$$
         </div>
 
         <p>
@@ -1870,7 +2049,7 @@
       </section>
 
       <footer class="article-footer">
-        <span>Zeroberry · Technical Write-Up</span>
+        <span>Zeroberry · Technical Report</span>
         <span>Strictly zero-prior self-play</span>
       </footer>
     </main>

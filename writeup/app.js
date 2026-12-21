@@ -1,4 +1,4 @@
-/* Zeroberry Write-Up Interactivity
+/* Zeroberry Technical Report Interactivity
  * 1. Sticky left TOC active-section tracking (IntersectionObserver + scroll fallback)
  * 2. Wide-figure TOC collision hide (gracefully fades .left-toc when overlapping any .wide-figure)
  * 3. Model Diagram click/keyboard inspection (highlights connected edges & updates inspector strip)
@@ -104,7 +104,7 @@
       "Click any block above to trace its dataflow and inspect exact tensor shapes and parameter counts.",
   };
 
-  // Verified against zeroberry/models/qnet.py, afterstate.py, and frozen Rung 5 champions.
+  // Verified against zeroberry/models/qnet.py, afterstate.py, and frozen v1.0 checkpoints.
   const NODE_SPECS = {
     "node-cls": {
       badge: "Token 0 · Global State",

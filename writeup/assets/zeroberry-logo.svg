@@ -1,0 +1,48 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="-645 0 1290 1290" width="512" height="512" role="img" aria-labelledby="name" class="zb-logo">
+  <title id="name">Zeroberry</title>
+  <style>
+    .zb-logo {
+      /* Light mode — foreground-contrast palette matched to web light bonus squares */
+      --zb-leaf: #0e9972;
+      --zb-tw: #c9382b;
+      --zb-dw: #eb8a7e;
+      --zb-tl: #0155bf;
+      --zb-dl: #7cb0ef;
+      --zb-star: #861b12;
+    }
+    .zb-logo .zb-leaf { fill: var(--zb-leaf); }
+    .zb-logo .zb-tw { fill: var(--zb-tw); }
+    .zb-logo .zb-dw { fill: var(--zb-dw); }
+    .zb-logo .zb-tl { fill: var(--zb-tl); }
+    .zb-logo .zb-dl { fill: var(--zb-dl); }
+    .zb-logo .zb-star { fill: var(--zb-star); }
+  </style>
+  <defs>
+    <path id="cell" d="M0-111 96-55.5V55.5L0 111-96 55.5V-55.5Z"/>
+    <path id="leaf" d="M6 263 53 142 386 27 285 206 104 317 39 280 264 112 15 271Z"/>
+    <path id="wing" d="M105 472 201 527.5V638.5L105 694 55 665 89 645.4V542.6L40 514.4Z"/>
+  </defs>
+  <g transform="translate(-40 25) rotate(12 0 595)">
+    <g class="zb-leaf" fill="#0e9972">
+      <use xlink:href="#leaf"/><path d="M-6 263 -65 133 -275 65 -222 230 -104 317 -39 280 -207 130 -15 271Z"/>
+    </g>
+    <g class="zb-tw" fill="#c9382b">
+      <use xlink:href="#cell" x="-210" y="401"/><use xlink:href="#cell" x="210" y="401"/>
+      <use xlink:href="#cell" x="-210" y="765"/><use xlink:href="#cell" x="210" y="765"/>
+      <use xlink:href="#cell" y="1129"/>
+    </g>
+    <g class="zb-dw" fill="#eb8a7e">
+      <path d="M0 290 96 345.5V456.5L0 497-96 456.5V345.5Z"/>
+      <path d="M0 512.5 71 553.5V635.5L0 676.5-71 635.5V553.5Z" transform="translate(0 2)"/>
+      <use xlink:href="#cell" x="-105" y="947"/><use xlink:href="#cell" x="105" y="947"/>
+    </g>
+    <g class="zb-tl" fill="#0155bf">
+      <use xlink:href="#wing"/><use xlink:href="#wing" transform="scale(-1 1)"/>
+    </g>
+    <g class="zb-dl" fill="#7cb0ef">
+      <use xlink:href="#cell" x="-315" y="583"/><use xlink:href="#cell" x="315" y="583"/>
+      <path d="M0 699 37 677.6 96 711.5V820.5L0 876-96 820.5V711.5L-37 677.6Z"/>
+    </g>
+    <path class="zb-star" fill="#861b12" d="M0 539 13 578.5H54.5L21 603 33.7 642.5 0 618-33.7 642.5-21 603-54.5 578.5H-13Z"/>
+  </g>
+</svg>

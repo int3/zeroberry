@@ -1,4 +1,4 @@
-/* ZeroBerry Technical Write-Up — Thinking-Machines-Inspired Editorial Design System
+/* Zeroberry Technical Report — Thinking-Machines-Inspired Editorial Design System
  * Clean editorial white, literary serif prose, crisp sans UI/diagrams,
  * sticky left TOC with wide-figure collision hiding, and Tufte right-margin sidenotes.
  */
@@ -93,19 +93,19 @@ body {
 .site-brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-weight: 600;
+  font-size: 14px;
   color: var(--ink);
   text-decoration: none;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
-.brand-mark {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  background: var(--cobalt);
-  display: inline-block;
+.brand-logo {
+  width: 24px;
+  height: 24px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .site-meta-pill {
