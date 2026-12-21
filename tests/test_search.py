@@ -1118,3 +1118,145 @@ def test_as_ply2_vleaf_zero_init_parity_and_no_leak():
         finally:
             cv_eval.close()
             as_pol.close()
+
+
+def test_exact_bnb_pruning_bag1_bag2_bit_identical():
+    """Exact candidate-level B&B pruning in bag==1 and bag==2 chooses the identical move and prunes worlds."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.tie_tol = 0.0
+        as_pol.proposal_policy.tie_tol = 0.0
+        try:
+            cfg = SearchConfig(
+                prop_k=12,
+                search_m=8,
+                worlds_r1=4,
+                use_exact_bag1=True,
+                bag1_m=10,
+                bag1_eg_soft_sec=0.03,
+                bag1_eg_hard_sec=0.08,
+                use_exact_bag2=True,
+                bag2_m=8,
+                bag2_eg_soft_sec=0.03,
+                bag2_eg_hard_sec=0.08,
+                late_rollout_as_k=0,
+                eg_margin=0,
+                num_threads=2,
+            )
+
+            def _find_bag_state(target_bag: int, seed_start: int) -> tuple[object, object]:
+                for seed in range(seed_start, seed_start + 80):
+                    vec.reset_paired(np.array([seed], dtype=np.uint64), np.array([0], dtype=np.int32))
+                    obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                    while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > target_bag:
+                        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                        bsz = int(obs.bag_size[0])
+                        mtypes = csr.move_type[lo:hi]
+                        tplay = csr.tiles_played[lo:hi]
+                        hit = np.flatnonzero((mtypes == 0) & (tplay == (bsz - target_bag)))
+                        if bsz <= target_bag + 7 and hit.size > 0:
+                            pick = int(hit[0])
+                        else:
+                            pick = int(np.argmax(csr.score[lo:hi]))
+                        obs, csr = vec.step_obs_gen_csr(
+                            np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                        )
+                    if not bool(obs.game_over[0]) and int(obs.bag_size[0]) == target_bag:
+                        return obs, csr
+                raise AssertionError(f"Could not find bag=={target_bag} state")
+
+            with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+                pruned_b1_total = 0
+                for s0 in (100_000, 100_020, 100_040):
+                    obs1, csr1 = _find_bag_state(1, s0)
+                    _, cloc, cwp, csp, nc = as_pol.score_top_k(obs1, csr1, np.array([True]), top_k=10)
+                    k = int(nc[0])
+                    if k < 4:
+                        continue
+                    mover = int(obs1.player_on_turn[0])
+                    search._exact_bnb_pruning = False
+                    mv_exh = search._solve_bag1_exact(vec, obs1, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                    search.bag1_pruned_worlds = 0
+                    search._exact_bnb_pruning = True
+                    mv_bnb = search._solve_bag1_exact(vec, obs1, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                    assert mv_bnb == mv_exh, f"bag==1 B&B mismatch on seed>={s0}: {mv_bnb} != {mv_exh}"
+                    pruned_b1_total += search.bag1_pruned_worlds
+
+                pruned_b2_total = 0
+                for s0 in (100_000, 100_030):
+                    obs2, csr2 = _find_bag_state(2, s0)
+                    _, cloc, cwp, csp, nc = as_pol.score_top_k(obs2, csr2, np.array([True]), top_k=8)
+                    k = int(nc[0])
+                    if k < 4:
+                        continue
+                    mover = int(obs2.player_on_turn[0])
+                    search._exact_bnb_pruning = False
+                    mv_exh = search._solve_bag2_exact(vec, obs2, csr2, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                    search.bag2_pruned_worlds = 0
+                    search._exact_bnb_pruning = True
+                    mv_bnb = search._solve_bag2_exact(vec, obs2, csr2, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                    assert mv_bnb == mv_exh, f"bag==2 B&B mismatch on seed>={s0}: {mv_bnb} != {mv_exh}"
+                    pruned_b2_total += search.bag2_pruned_worlds
+
+                assert (pruned_b1_total + pruned_b2_total) > 0, "Expected exact B&B to prune at least some worlds"
+        finally:
+            as_pol.close()
+
+
+def test_late_eg_gpu_overlap_bit_identical():
+    """Overlapping C endgame solving with neural rollouts on mixed bag==0 / bag>0 worlds is bit-identical."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.tie_tol = 0.0
+        as_pol.proposal_policy.tie_tol = 0.0
+        try:
+            # Find a bag==3 state that has both bag-emptying (>=3 tiles) and bag-retaining (<=2 tiles) moves
+            found = False
+            for seed in range(100_010, 100_090):
+                vec.reset_paired(np.array([seed], dtype=np.uint64), np.array([0], dtype=np.int32))
+                obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > 3:
+                    lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                    bsz = int(obs.bag_size[0])
+                    hit = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] == (bsz - 3)))
+                    pick = int(hit[0]) if (bsz <= 10 and hit.size > 0) else int(np.argmax(csr.score[lo:hi]))
+                    obs, csr = vec.step_obs_gen_csr(
+                        np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
+                    )
+                if not bool(obs.game_over[0]) and int(obs.bag_size[0]) == 3:
+                    lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                    empty_m = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 3))
+                    keep_m = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] <= 2))
+                    if empty_m.size >= 2 and keep_m.size >= 2:
+                        cands = np.array([empty_m[0], keep_m[0], empty_m[1], keep_m[1]], dtype=np.int32)
+                        found = True
+                        break
+            assert found, "Could not find bag==3 state with mixed bag-emptying and bag-retaining moves"
+
+            cfg = SearchConfig(
+                prop_k=6,
+                search_m=4,
+                worlds_r1=4,
+                late_bag_thresh=7,
+                late_eg_solve=True,
+                late_eg_soft_sec=0.02,
+                late_eg_hard_sec=0.06,
+                late_rollout_as_k=2,
+                num_threads=2,
+            )
+            seeds = np.array([111, 222, 333, 444], dtype=np.uint64)
+            mover = int(obs.player_on_turn[0])
+            with OnlineASSearchPolicy(ctx, as_pol, cfg) as search:
+                search._overlap_eg_gpu = False
+                wp_seq = search._eval_worlds_for_cands(
+                    vec, mover, 3, cands, seeds,
+                    leaf_mode_override="late_terminal", parent_obs=obs, parent_csr=csr,
+                )
+                search._overlap_eg_gpu = True
+                wp_ovl = search._eval_worlds_for_cands(
+                    vec, mover, 3, cands, seeds,
+                    leaf_mode_override="late_terminal", parent_obs=obs, parent_csr=csr,
+                )
+                assert np.array_equal(wp_seq, wp_ovl), f"Overlap mismatch:\n{wp_seq}\nvs\n{wp_ovl}"
+        finally:
+            as_pol.close()

@@ -1,8 +1,8 @@
-# Zeroberry (`v1.0` & Rung 8) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
+# Zeroberry (`v1.0` & `v1.1`) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
 
-**Date:** 2026-12-17 *(updated 2026-12-20 with Rung 8 native M4 verification & `ZeroBerry-Q` MPS speedup)*  
-**Hardware:** Apple M4 Mac Mini (`$599` base model) — 10-core CPU (4P + 6E), 10-core GPU, 16 GB unified memory  
-**Software:** macOS ARM64, Apple Clang 21 (`build/libmagpie_rl.dylib`), Python 3.13.5, PyTorch 2.16.0 (MPS), ONNX Runtime 1.32.0 (CoreML MLProgram + CPU), `MacondoZig v1.0.2` (native ARM64, `NWL23.kwg`, `NWL23.wmp`, `NWL23.klv2`)  
+**Date:** 2026-12-17 *(updated 2026-12-20 with Rung 8 / `v1.1` MPS optimization; updated 2026-12-21 with hybrid ANE+MPS, pipelined `ZeroBerry-Q`, and exact endgame speedups)*  
+**Hardware:** Apple M4 Mac Mini (`$599` base model) — 10-core CPU (4P + 6E), 10-core GPU, 16-core Neural Engine, 16 GB unified memory  
+**Software:** macOS ARM64, Apple Clang 21 (`build/libmagpie_rl.dylib`, `build/libcoreml_ane.dylib`), Python 3.13.5, PyTorch 2.16.0 (MPS), CoreMLTools 9.0 (`MLProgram` FP16 on ANE), ONNX Runtime 1.32.0 (CoreML MLProgram + CPU), `MacondoZig v1.0.2` (native ARM64, `NWL23.kwg`, `NWL23.wmp`, `NWL23.klv2`)  
 **Raw JSONs:** `runs/m4-mini-bench/`
 
 ---
@@ -224,9 +224,55 @@ Combined, `ZeroBerry-Q` sped up **`2.50×`** on the 256-env microbenchmark (`651
 ### 7.4 Exact `v1.1` (`R8-Champ-Z4a`) Apple Silicon Command
 Now that `R8-Champ-Z4a` is packaged as `v1.1` on Hugging Face (identical SHA256 checkpoints to the `v1.0` + `r8-*` runs above), all search flags load automatically from `manifest.json`:
 ```bash
+uv pip install --python .venv/bin/python -e ".[ane]"   # optional: enables CoreML ANE hybrid path
+make all                                               # builds libmagpie_rl.dylib + libcoreml_ane.dylib
 .venv/bin/python scripts/download_weights.py --revision v1.1
 .venv/bin/python scripts/eval_vs_macondo.py \
   --weights-dir artifacts/weights/v1.1/nwl23 \
   --macondo-bot bestbot-infer --macondo-threads 4 \
-  --device mps --workers 1 --search-threads 4 --split val --pairs 4
+  --device mps --workers 1 --search-threads 10 --split val --pairs 4
 ```
+
+---
+
+## 8. Precision-Preserving Hybrid ANE+MPS, Pipelined `ZeroBerry-Q`, and Exact Endgame Speedups (2026-12-21)
+
+With M4 GPU encoders already compute-bound (§6, ~2.8 TFLOPS sustained FP16), we targeted the remaining **precision-preserving** hardware and exact algorithmic levers (FP16 ANE without INT8/W8A8 quantization, and no search-budget cuts):
+
+1. **In-process Hybrid GPU (PyTorch MPS FP16) + Apple Neural Engine (CoreML FP16):**
+   - `csrc/coreml_ane.m` → `build/libcoreml_ane.dylib` (compiled automatically on macOS by `make all`) wraps Apple's `MLModel predictionFromFeatures:` via `ctypes`, releasing Python's GIL so M4 ANE and M4 GPU execute concurrently inside a single process (Python `coremltools` `ml.predict()` holds the GIL and achieved `1.00×` overlap in threads).
+   - `zeroberry/models/ane.py` exports `ZeroBerry-AS` (`10L256`, `4L160`) and `ZeroBerry-Q` (`4L192`) Transformer trunks in Apple's ANE-native `[B, C, 1, S]` `1×1 Conv2d` + channels-first `_LayerNormANE` layout (`bs=8`, FP16 `MLProgram`, `CPU_AND_NE`, `100%` of ops on `MLNeuralEngineComputeDevice`) and disk-caches `.mlmodelc` bundles in `~/.cache/zeroberry/coreml/` (`~90 ms` warm load; `ZEROBERRY_NO_ANE=1` disables ANE cleanly; absent `coremltools` or dylib falls back to MPS automatically).
+   - **Rejected ANE layouts:** standard MIL `sdpa` (`[B, 253, D]`: `1.76 ms/it` on `10L256` vs `1.15 ms/it` for split-head `1×1 Conv2d`) and `[1, C, B, S]` spatial-batch packing (extra transposes around attention made `bs=8` slower: `1.29` vs `1.15 ms/it`, and `bs=16`: `1.59` vs `1.41 ms/it`).
+   - Isolated hybrid throughput (`N=256` `AS-10L256`: `369.6 → 166.2 ms`, **`2.22×`**; `N=1024` `AS-4L160`: `363.3 → 172.5 ms`, **`2.11×`**; `B=256` `Q` trunk: `98.2 → 50.0 ms`, **`1.96×`**). In `AfterStateRerankerPolicy`, default `as_batch_size` increases to `256` when ANE is active so each batch splits `56% ANE / 44% MPS` (`144 ANE + 112 MPS`, keeping the MPS sub-batch below the `>128` cache cliff).
+2. **Pipelined ANE+MPS `ZeroBerry-Q` + Sparse Valid-Tile Move Scoring (`policy.py`, `qnet.py`):**
+   - Instead of synchronizing ANE+MPS board encoding before scoring CSR moves (leaving ANE idle during move scoring), `NeuralQPolicy` pipelines ANE encoding of board group `g+1` (32–64 boards) concurrently with MPS CSR move scoring of group `g`, hiding virtually all Q-trunk latency (`~0 ms` net encode cost).
+   - Inside `ZeroBerryQNet._score_moves_chunk_with_h32` (MPS inference only), only `~27%` of `[T, win_len]` move slots hold valid placed tiles; running gather + `sq_inter_out` solely on `torch.nonzero(valid)` positions and reducing with `index_add_` / `scatter_reduce_(reduce="amax")` cuts the gather+interaction+pooling sub-stage from `4.94 → 3.56 ms` per 16k chunk. Separately, casting `q_fc2`/`q_ln2` to native FP16 on MPS (only when weights and inputs are pre-cast `float16` with autocast off, leaving CUDA/BF16 autocast and FP32 `wdl_head`/`spread_head` untouched) cuts the MLP+head sub-stage from `3.44 → 2.98 ms` per 16k chunk (`mean |Δwp| = 1.8e-5`).
+   - Combined, real 256-env (`189k`-move) `ZeroBerry-Q` latency dropped from `~235 ms` (post-§7.3) → `185.8 ms` (50/50 ANE+MPS) → **`136.5 ms`** (**`1.72×` faster**), with **`255/256` top-1 agreement** vs CPU FP32 (`max |Δwp| = 5.72e-4`, `max |Δsp| = 0.124 pts`).
+3. **Exact C Endgame Speedups (`zeroberry/search.py`):**
+   - **Exact candidate-level branch-and-bound pruning** in `_solve_bag1_exact` and `_solve_bag2_exact`: evaluates an anchor batch of top prior candidates to establish `best_done_wp`, then evaluates remaining candidates in descending-probability world slices and prunes any candidate with `win_so_far + rem_weight < best_done_wp - 1e-9` (strictly preserving `1e-12` tie-break semantics; verified bit-identical to exhaustive enumeration in `tests/test_search.py`).
+   - **Exact late-game CPU/GPU overlap (MPS):** runs `VecGameEnv.solve_endgame` (`eg_m`) in a GIL-releasing thread concurrently with GPU/ANE neural rollouts (`gpu_m = live_cur & ~eg_m`) on mixed `bag == 0` / `bag > 0` plies (verified bit-identical in `tests/test_search.py`).
+   - **10-core M4 dynamic work-stealing scaling:** `pool_dispatch` in `csrc/magpie_rl.c` uses an atomic `next_item` counter, so M4's 6 E-cores never stall the 4 P-cores (`128` real `bag==0` worlds: `1t: 18.28 s` → `4t: 4.66 s` → `8t: 2.42 s` → **`10t: 1.96 s`**, `9.31×` vs `1t` / `2.37×` vs `4t`).
+
+### 8.1 Native M4 Single-Stream Benchmarks (`--workers 1`, Hybrid ANE+MPS FP16)
+
+| Mode (`v1.1` weights, `VAL_SEED=100_000`, `pair_offset=0`) | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS | MPS Driver | Raw JSON |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`v1.1` Single-Pass Ensemble** (`Q + AS ens3 + TTA`) | `48g` (`24p`) | **`162.4 ms`** *(was `220.6`)* | **`163.4 ms`** *(was `218.2`)* | `166.3 ms` | `716 MB` | `1,188 MB` | `v11_ane_singlepass_ens3_24p.json` |
+| **`v1.1` Full Search + Belief** (`--search-threads 10`, vs `bestbot-infer 4t`) | `8g` (`4p`, `97mv`) | **`7.66 s`** *(was `13.74 s`)* | **`5.74 s`** *(was `10.02 s`)* | **`13.62 s`** *(was `23.94 s`)* | `3,753 MB` | `2,393 MB` | `v11_ane_hybrid_vs_bestbot_t4_4p.json` |
+
+- **8-game parity check:** Across all 4 paired seeds (`8` full games, `97` Zeroberry moves vs `MacondoZig v1.0.2 bestbot-infer 4t`, `trunc=0`, same-run Macondo `3.67 s` mean / `3.13 s` p50), `v11_ane_hybrid_vs_bestbot_t4_4p.pairs.jsonl` produced **zero bytes of diff** against the pre-optimization MPS-only `r8_z4a_vs_bestbot_t4_4p.pairs.jsonl` — all 8 games played score-for-score identically (Zeroberry mean `413.00` vs Macondo mean `414.125`) at **`1.79×` faster mean / `1.75×` faster median / `1.76×` faster p95**.
+- **Isolated CoreML FP16 parity (24 real game turns vs CPU FP32):** `AS-10L256` `24/24` top-1 (`mean |Δwp| = 2.60e-4`, `max = 2.27e-3`, tighter than or comparable to H100 BF16), `AS-4L160` `23/24` top-1 (`mean |Δwp| = 2.71e-4`), `ZeroBerry-Q` (`64` envs) `64/64` top-1 (`max |Δwp| = 4.25e-4`), plus `< 1e-5` FP32 algebraic equivalence in `tests/test_ane.py`.
+
+### 8.2 Stage-by-Stage Reference Game Profile (`VAL_SEED + 500`, 12 turns)
+
+| Stage (`VAL_SEED + 500`, 12 turns) | `v1.1` MPS-only (`4t`) | Hybrid ANE+MPS (`4t`) | Hybrid + `10t` EG | + Pipelined `Q` (`10t`) | % of Final |
+|---|---:|---:|---:|---:|---:|
+| **`ZeroBerry-Q` (root + inner)** | `41.60 s` | `33.98 s` | `34.93 s` | **`29.10 s`** (`1.43×`) | `42.2%` |
+| **`ZeroBerry-AS 10L` (root + leaves)** | `32.62 s` | `16.66 s` | `16.67 s` | **`16.65 s`** (`1.96×`) | `24.2%` |
+| **`ZeroBerry-AS 4L160` rollout** | `26.56 s` | `14.90 s` | `15.77 s` | **`15.84 s`** (`1.68×`) | `23.0%` |
+| **CPU C exact endgame solver*** | `19.90 s` | `20.60 s` | `9.74 s` | **`9.74 s`** (`2.04×`) | `14.1%` |
+| **CPU C MAGPIE fork / step / pool** | `2.00 s` | `2.02 s` | `1.32 s` | **`1.32 s`** (`1.52×`) | `1.9%` |
+| **`ZeroBerry-Belief v2` (FP32) + `CachedVLeaf`** | `0.81 s` | `0.82 s` | `0.84 s` | **`0.82 s`** | `1.2%` |
+| **Total game agent wall time (12 turns)** | **`124.55 s`** (`10.38 s` mean) | `83.95 s` (`7.00 s`) | `74.66 s` (`6.22 s`) | **`68.91 s`** (`5.74 s` ref-game mean / `5.58 s` p50) | **`1.81×` vs §7.3 / `10.8×` vs `v1.0`** |
+
+*\*Stage timers sum to `~106%` of total wall time in the hybrid columns because late-game C endgame solving overlaps concurrently with GPU/ANE rollouts on mixed `bag==0` / `bag>0` plies. Raw JSONs: `v11_ane_profile_1g_t{4,8,10}.json`, `v11_ane_pipelined_profile_1g_t{8,10}.json`.*

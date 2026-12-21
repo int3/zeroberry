@@ -1,0 +1,155 @@
+{
+  "args": {
+    "weights_dir": "artifacts/weights/v1.1/nwl23",
+    "cached_vleaf_checkpoint": null,
+    "rollout_as_checkpoint": null,
+    "device": "mps",
+    "amp_dtype": "fp16",
+    "search_threads": 4,
+    "games": 1,
+    "seed": 100500,
+    "out": "runs/m4-mini-bench/v11_ane_profile_1g_t4.json"
+  },
+  "turns": 12,
+  "turn_logs": [
+    {
+      "game": 0,
+      "ply": 0,
+      "bag": 86,
+      "n_legal": 230,
+      "ms": 9601.993291988038
+    },
+    {
+      "game": 0,
+      "ply": 2,
+      "bag": 76,
+      "n_legal": 306,
+      "ms": 8387.626166979317
+    },
+    {
+      "game": 0,
+      "ply": 4,
+      "bag": 70,
+      "n_legal": 239,
+      "ms": 4915.071667055599
+    },
+    {
+      "game": 0,
+      "ply": 6,
+      "bag": 59,
+      "n_legal": 448,
+      "ms": 4870.310124999378
+    },
+    {
+      "game": 0,
+      "ply": 8,
+      "bag": 51,
+      "n_legal": 694,
+      "ms": 1942.0039160177112
+    },
+    {
+      "game": 0,
+      "ply": 10,
+      "bag": 38,
+      "n_legal": 774,
+      "ms": 2454.4806249905378
+    },
+    {
+      "game": 0,
+      "ply": 12,
+      "bag": 30,
+      "n_legal": 765,
+      "ms": 11825.216833036393
+    },
+    {
+      "game": 0,
+      "ply": 14,
+      "bag": 23,
+      "n_legal": 581,
+      "ms": 7960.4708749684505
+    },
+    {
+      "game": 0,
+      "ply": 16,
+      "bag": 11,
+      "n_legal": 407,
+      "ms": 10199.81312501477
+    },
+    {
+      "game": 0,
+      "ply": 18,
+      "bag": 3,
+      "n_legal": 400,
+      "ms": 21692.695250036195
+    },
+    {
+      "game": 0,
+      "ply": 20,
+      "bag": 0,
+      "n_legal": 772,
+      "ms": 94.90833396557719
+    },
+    {
+      "game": 0,
+      "ply": 22,
+      "bag": 0,
+      "n_legal": 60,
+      "ms": 0.5076249944977462
+    }
+  ],
+  "mean_ms": 6995.424819503872,
+  "p50_ms": 6437.771271012025,
+  "p90_ms": 11662.67646223423,
+  "p95_ms": 16265.582120686297,
+  "peak_rss_mb": 1935.359375,
+  "mps_driver_mb": 1332.5,
+  "total_wall_sec": 83.94509783404646,
+  "timers_sec": {
+    "q_root": 0.08579641790129244,
+    "c_afterstate_pool": 0.19645770790521055,
+    "as10l_gpu_root_k24": 1.45819879201008,
+    "cached_vleaf_total": 0.33381766616366804,
+    "c_magpie_fork_step": 1.8195049578789622,
+    "q_inner": 33.892436375957914,
+    "as10l_gpu_search_leaves": 13.49951879051514,
+    "as4l_rollout_gpu": 14.89815398567589,
+    "belief_total": 0.4875885398359969,
+    "c_endgame_solver": 20.597718545992393,
+    "as10l_gpu_root_all_legal": 1.7022805419983342,
+    "as10l_gpu_other": 0.0
+  },
+  "counts": {
+    "q_root": 21,
+    "c_afterstate_pool": 91,
+    "as10l_gpu_root_k24": 9,
+    "as10l_gpu_root_k24_items": 216,
+    "cached_vleaf_total": 8,
+    "c_magpie_fork_step": 132,
+    "q_inner": 114,
+    "as10l_gpu_search_leaves": 75,
+    "as10l_gpu_search_leaves_items": 18816,
+    "as4l_rollout_gpu": 316,
+    "as4l_rollout_gpu_items": 75270,
+    "belief_total": 9,
+    "c_endgame_solver": 30,
+    "as10l_gpu_root_all_legal": 2,
+    "as10l_gpu_root_all_legal_items": 400
+  },
+  "breakdown_pct": {
+    "ZeroBerry-Q GPU/MPS (root + inner)": 40.48,
+    "- Q root": 0.1,
+    "- Q inner search plies": 40.37,
+    "ZeroBerry-AS 10L GPU/MPS (all)": 19.85,
+    "- AS-10L root (K=24, ens3+TTA)": 1.74,
+    "- AS-10L root (bag<=7 all-legal)": 2.03,
+    "- AS-10L search leaves": 16.08,
+    "ZeroBerry-AS 4L160 rollout GPU/MPS": 17.75,
+    "CachedVLeaf-10L Stage-1 (total)": 0.4,
+    "ZeroBerry-Belief v2 (total)": 0.58,
+    "CPU C MAGPIE movegen/fork/afterstate": 2.4,
+    "- C fork_crn / step_obs_gen": 2.17,
+    "- C AfterstatePool.compute": 0.23,
+    "CPU C exact endgame solver (bag 0/1/2)": 24.54,
+    "Python / NumPy / tensor-transfer glue": 0.0
+  }
+}

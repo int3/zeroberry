@@ -296,7 +296,7 @@ class ZeroBerryQNet(nn.Module):
     def num_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters())
 
-    def encode_trunk(
+    def embed_tokens(
         self,
         board_tiles: torch.Tensor,      # [B, 225] uint8/long
         board_is_blank: torch.Tensor,   # [B, 225] uint8/float
@@ -307,7 +307,7 @@ class ZeroBerryQNet(nn.Module):
         unseen_counts: torch.Tensor,    # [B, 27] uint8/float
         scalars: torch.Tensor,          # [B, >=6] int16/int32/float
     ) -> torch.Tensor:
-        """Run the Pre-LN Transformer trunk once, returning `[B, 253, d_model]` token embeddings."""
+        """Compute `[B, 253, d_model]` pre-trunk input tokens."""
         b = board_tiles.shape[0]
         dtype = self.cls_base.dtype
 
@@ -388,7 +388,30 @@ class ZeroBerryQNet(nn.Module):
         )  # [B, 27, 7]
         tile_tok = self.tile_token_emb.expand(b, -1, -1) + self.tile_stat_proj(tile_stats)
 
-        x = torch.cat([cls_tok, board_tok, tile_tok], dim=1)  # [B, 253, d]
+        return torch.cat([cls_tok, board_tok, tile_tok], dim=1)  # [B, 253, d]
+
+    def encode_trunk(
+        self,
+        board_tiles: torch.Tensor,      # [B, 225] uint8/long
+        board_is_blank: torch.Tensor,   # [B, 225] uint8/float
+        cross_sets: torch.Tensor,       # [B, 225, 2] int32/int64 (bits 0..26)
+        cross_scores: torch.Tensor,     # [B, 225, 2] int16/int32/float
+        anchors: torch.Tensor,          # [B, 225, 2] uint8/float
+        my_rack: torch.Tensor,          # [B, 27] uint8/float
+        unseen_counts: torch.Tensor,    # [B, 27] uint8/float
+        scalars: torch.Tensor,          # [B, >=6] int16/int32/float
+    ) -> torch.Tensor:
+        """Run the Pre-LN Transformer trunk once, returning `[B, 253, d_model]` token embeddings."""
+        x = self.embed_tokens(
+            board_tiles=board_tiles,
+            board_is_blank=board_is_blank,
+            cross_sets=cross_sets,
+            cross_scores=cross_scores,
+            anchors=anchors,
+            my_rack=my_rack,
+            unseen_counts=unseen_counts,
+            scalars=scalars,
+        )
         for blk in self.blocks:
             x = blk(x)
         return self.trunk_ln(x)
@@ -687,29 +710,65 @@ class ZeroBerryQNet(nn.Module):
         d_sq = sq_q.shape[-1]
         flat_idx = (env_idx.unsqueeze(1) * BOARD_SQUARES + sq_idx).reshape(-1)
         comb_idx = (t_long * 2 + tb_long).reshape(-1)
-        gathered = sq_q.reshape(-1, d_sq).index_select(0, flat_idx).view(t_n, win_len, d_sq)
-        tb_h = tb_base_lut.index_select(0, comb_idx).view(t_n, win_len, d_sq)
-        if self.config.use_sq_tile_interaction:
-            assert (
-                sq_inter_flat is not None
-                and tb_inter_lut is not None
-                and self.sq_inter_out is not None
-            )
-            d_inter = sq_inter_flat.shape[-1]
-            sq_i = sq_inter_flat.index_select(0, flat_idx).view(t_n, win_len, d_inter)
-            tb_i = tb_inter_lut.index_select(0, comb_idx).view(t_n, win_len, d_inter)
-            sq_comb = gathered + tb_h + self.sq_inter_out(sq_i * tb_i)
+        sq_flat = sq_q.reshape(-1, d_sq)
+        if cls_out.device.type == "mps" and (not self.training):
+            # Only ~27% of [T, win_len] slots are valid placed tiles; running gather + sq_inter_out
+            # solely on valid positions avoids ~73% wasted compute/memory traffic on Apple Silicon.
+            pos = torch.nonzero(valid.reshape(-1), as_tuple=False).squeeze(-1)
+            if pos.numel() == 0:
+                sq_mean = cls_out.new_zeros((t_n, d_sq))
+                sq_max = cls_out.new_zeros((t_n, d_sq))
+            else:
+                fi_v = flat_idx.index_select(0, pos)
+                ci_v = comb_idx.index_select(0, pos)
+                g_v = sq_flat.index_select(0, fi_v)
+                t_v = tb_base_lut.index_select(0, ci_v)
+                if self.config.use_sq_tile_interaction:
+                    assert (
+                        sq_inter_flat is not None
+                        and tb_inter_lut is not None
+                        and self.sq_inter_out is not None
+                    )
+                    sq_iv = sq_inter_flat.index_select(0, fi_v)
+                    tb_iv = tb_inter_lut.index_select(0, ci_v)
+                    sc_v = g_v + t_v + self.sq_inter_out(sq_iv * tb_iv)
+                else:
+                    sc_v = g_v + t_v
+                move_id = torch.div(pos, win_len, rounding_mode="floor")
+                sm = sq_q.new_zeros((t_n, d_sq), dtype=sc_v.dtype)
+                sm.index_add_(0, move_id, sc_v)
+                denom = valid.sum(dim=1, keepdim=True).to(sc_v.dtype).clamp(min=1.0)
+                sq_mean = (sm / denom).to(dtype)
+                sx = sq_q.new_full((t_n, d_sq), -1e4, dtype=sc_v.dtype)
+                sx.scatter_reduce_(
+                    0, move_id.unsqueeze(1).expand(-1, d_sq), sc_v, reduce="amax", include_self=True
+                )
+                has_any = valid.any(dim=1, keepdim=True).to(dtype)
+                sq_max = sx.to(dtype) * has_any
         else:
-            sq_comb = gathered + tb_h
+            gathered = sq_flat.index_select(0, flat_idx).view(t_n, win_len, d_sq)
+            tb_h = tb_base_lut.index_select(0, comb_idx).view(t_n, win_len, d_sq)
+            if self.config.use_sq_tile_interaction:
+                assert (
+                    sq_inter_flat is not None
+                    and tb_inter_lut is not None
+                    and self.sq_inter_out is not None
+                )
+                d_inter = sq_inter_flat.shape[-1]
+                sq_i = sq_inter_flat.index_select(0, flat_idx).view(t_n, win_len, d_inter)
+                tb_i = tb_inter_lut.index_select(0, comb_idx).view(t_n, win_len, d_inter)
+                sq_comb = gathered + tb_h + self.sq_inter_out(sq_i * tb_i)
+            else:
+                sq_comb = gathered + tb_h
 
-        valid_f = valid.to(sq_comb.dtype)
-        denom = valid_f.sum(dim=1, keepdim=True).clamp(min=1.0)
-        sq_mean = (torch.bmm(valid_f.unsqueeze(1), sq_comb).squeeze(1) / denom).to(dtype)
+            valid_f = valid.to(sq_comb.dtype)
+            denom = valid_f.sum(dim=1, keepdim=True).clamp(min=1.0)
+            sq_mean = (torch.bmm(valid_f.unsqueeze(1), sq_comb).squeeze(1) / denom).to(dtype)
 
-        has_any = valid.any(dim=1, keepdim=True).to(dtype)
-        neg_fill = sq_comb.new_tensor(-1e4)
-        # torch.where + amax avoids MPS's slow masked_fill + argmax reduction (~10x faster on Apple Silicon).
-        sq_max = torch.where(valid.unsqueeze(-1), sq_comb, neg_fill).amax(dim=1).to(dtype) * has_any
+            has_any = valid.any(dim=1, keepdim=True).to(dtype)
+            neg_fill = sq_comb.new_tensor(-1e4)
+            # torch.where + amax avoids MPS's slow masked_fill + argmax reduction (~10x faster on Apple Silicon).
+            sq_max = torch.where(valid.unsqueeze(-1), sq_comb, neg_fill).amax(dim=1).to(dtype) * has_any
 
         perim_feats: list[torch.Tensor] = []
         if self.config.use_move_perimeter:
@@ -797,9 +856,19 @@ class ZeroBerryQNet(nn.Module):
         )
         h = F.gelu(self.q_ln1(cls_out.index_select(0, env_idx) + self.q_move_fc1(move_feat)))
 
-        with torch.amp.autocast(device_type=h.device.type, enabled=False):
+        if (
+            h.dtype == torch.float16
+            and self.q_fc2.weight.dtype == torch.float16
+            and self.q_ln2.weight.dtype == torch.float16
+            and not torch.is_autocast_enabled(h.device.type)
+        ):
+            h = F.gelu(self.q_ln2(self.q_fc2(h)))
             h32 = h.float()
-            h32 = F.gelu(self.q_ln2(self.q_fc2(h32)))
+        else:
+            with torch.amp.autocast(device_type=h.device.type, enabled=False):
+                h32 = F.gelu(self.q_ln2(self.q_fc2(h.float())))
+
+        with torch.amp.autocast(device_type=h.device.type, enabled=False):
             wdl_logits = self.wdl_head(h32)
             spread_pred = self.spread_head(h32).squeeze(-1)
             if self.config.residual_spread:

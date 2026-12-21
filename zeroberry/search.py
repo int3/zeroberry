@@ -28,6 +28,8 @@ with `preserve_opp_leave=False`). Implements the Fable + Astra 6.3 joint search 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import threading
+from typing import Any
 
 import numpy as np
 
@@ -277,9 +279,13 @@ class OnlineASSearchPolicy:
         self.bag1_solved_moves = 0
         self.bag1_exact_worlds = 0
         self.bag1_fallback_worlds = 0
+        self.bag1_pruned_worlds = 0
         self.bag2_solved_moves = 0
         self.bag2_exact_worlds = 0
         self.bag2_fallback_worlds = 0
+        self.bag2_pruned_worlds = 0
+        self._exact_bnb_pruning = True
+        self._overlap_eg_gpu = (self.as_policy.device.type == "mps")
         self.early_exit_moves = 0
         self.searched_moves = 0
         self.stage2_runs = 0
@@ -553,123 +559,27 @@ class OnlineASSearchPolicy:
                 if is_late:
                     # Late game (bag <= late_bag_thresh): roll out live worlds to terminal with fast Q/AS
                     # (and optional 1-shot exact bag==0 first_win solve in deep BestBot tier).
-                    obs_cur, csr_cur, live_cur = obs1, csr1, live1.copy()
-                    tried_eg = np.zeros((S,), dtype=bool)
-                    for _ply in range(self.cfg.late_max_plies):
-                        if not np.any(live_cur):
-                            break
-                        acts_cur = np.full((S,), -1, dtype=np.int32)
-                        need_q = live_cur.copy()
-                        if self.cfg.late_eg_solve and (
+                    run_eg_here = bool(
+                        self.cfg.late_eg_solve
+                        and (
                             bag_size <= int(self.cfg.late_eg_max_bag)
                             or eff_leaf_mode in ("late_terminal", "late_terminal_q")
-                        ):
-                            eg_m = live_cur & (obs_cur.bag_size == 0) & (~tried_eg)
-                            if np.any(eg_m):
-                                tried_eg |= eg_m
-                                eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
-                                    env_mask=eg_m.astype(np.uint8),
-                                    soft_time_limit=self.cfg.late_eg_soft_sec,
-                                    hard_time_limit=self.cfg.late_eg_hard_sec,
-                                    first_win=True,
-                                )
-                                for b_i in np.flatnonzero(eg_m):
-                                    bi = int(b_i)
-                                    if int(eb_i[bi]) < 0:
-                                        continue
-                                    n_r0 = int(obs_cur.my_rack[bi].sum())
-                                    n_r1 = int(obs_cur.opp_rack_size[bi])
-                                    eff_pl = min(24, n_r0 + n_r1 + 5)
-                                    if int(eb_d[bi]) >= eff_pl:
-                                        # Proven exact win/draw/loss via 1-shot first_win solve (pure-rules PEG!)
-                                        fin_mover_sp = (
-                                            int(obs_cur.my_score[bi])
-                                            - int(obs_cur.opp_score[bi])
-                                            + int(eb_sp[bi])
-                                        )
-                                        root_sp = (
-                                            fin_mover_sp
-                                            if int(obs_cur.player_on_turn[bi]) == root_mover
-                                            else -fin_mover_sp
-                                        )
-                                        wp_chunk[bi] = (
-                                            1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
-                                        )
-                                        live_cur[bi] = False
-                                        need_q[bi] = False
-                                    elif int(eb_d[bi]) >= 2:
-                                        acts_cur[bi] = int(eb_i[bi])
-                                        need_q[bi] = False
-                        if not np.any(live_cur):
-                            break
-                        if np.any(need_q):
-                            use_leaf_here = (
-                                self.cfg.use_leaf_for_rollout_policy
-                                and self.leaf_as_policy is not None
-                                and bag_size >= int(self.cfg.leaf_min_bag)
-                            )
-                            late_q = (
-                                self.as_policy.proposal_policy
-                                if (self.cfg.late_use_root_q or not use_leaf_here)
-                                else self.q_policy
-                            )
-                            if (
-                                allow_late_as
-                                and eff_leaf_mode != "late_terminal_q"
-                                and self.cfg.late_rollout_as_k > 0
-                            ):
-                                rollout_pol = (
-                                    self.rollout_as_policy
-                                    if use_rollout_as_here
-                                    else (self.leaf_as_policy if use_leaf_here else self.as_policy)
-                                )
-                                as_envs, as_loc, _, _, as_nc = rollout_pol.score_top_k(
-                                    obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k),
-                                    fast_single=True,
-                                    proposal_policy=(
-                                        late_q
-                                        if (
-                                            (rollout_pol is self.rollout_as_policy)
-                                            or (rollout_pol is self.leaf_as_policy and self.cfg.late_use_root_q)
-                                        )
-                                        else None
-                                    ),
-                                )
-                                for row_i, env_i in enumerate(as_envs):
-                                    acts_cur[int(env_i)] = (
-                                        int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
-                                    )
-                            else:
-                                q_acts = late_q(obs_cur, csr_cur, need_q)
-                                acts_cur[need_q] = q_acts[need_q]
-                        obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
-                            move_indices=acts_cur,
-                            auto_reply_policy=Policy.NONE,
-                            env_mask=live_cur.astype(np.uint8),
-                            sort_by_equity=False,
-                            sort_moves=False,
                         )
-                        term_now = live_cur & (obs_cur.game_over == 1)
-                        _terminal_wp_for_mask(term_now, wp_chunk)
-                        live_cur = live_cur & (obs_cur.game_over == 0)
-
-                    # Any still-live world after late_max_plies gets Q value from mover perspective
-                    if np.any(live_cur):
-                        use_leaf_here = (
-                            self.cfg.use_leaf_for_rollout_policy
-                            and self.leaf_as_policy is not None
-                            and bag_size >= int(self.cfg.leaf_min_bag)
-                        )
-                        late_q = (
-                            self.as_policy.proposal_policy
-                            if (self.cfg.late_use_root_q or not use_leaf_here)
-                            else self.q_policy
-                        )
-                        _, wdl_rem, _ = late_q.best_move_values(obs_cur, csr_cur, live_cur)
-                        rem_idx = np.flatnonzero(live_cur)
-                        wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
-                        same_side = obs_cur.player_on_turn[rem_idx] == root_mover
-                        wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
+                    )
+                    self._run_late_playout_loop(
+                        obs_cur=obs1,
+                        csr_cur=csr1,
+                        live_cur=live1.copy(),
+                        wp_chunk=wp_chunk,
+                        root_mover=root_mover,
+                        bag_ref=bag_size,
+                        run_eg=run_eg_here,
+                        eg_soft_sec=self.cfg.late_eg_soft_sec,
+                        eg_hard_sec=self.cfg.late_eg_hard_sec,
+                        allow_late_as=allow_late_as,
+                        eff_leaf_mode=eff_leaf_mode,
+                        term_wp_fn=_terminal_wp_for_mask,
+                    )
                 elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
                     # Even-ply AS leaf:
                     # - as_ply2_k1 / as_ply2(opp_as_k==1): Q picks ply-1 & ply-2, AS scores single ply-2 after-state.
@@ -1072,6 +982,226 @@ class OnlineASSearchPolicy:
             out_wp = self._apply_crossfit_draw_cv(out_wp, luck_mat)
         return out_wp
 
+    def _eval_late_policy_into(
+        self,
+        obs_cur: ObsView,
+        csr_cur: CSRMovesView,
+        mask: np.ndarray,
+        acts_cur: np.ndarray,
+        *,
+        bag_ref: int,
+        allow_late_as: bool,
+        eff_leaf_mode: str,
+    ) -> None:
+        if not np.any(mask):
+            return
+        use_leaf_here = (
+            self.cfg.use_leaf_for_rollout_policy
+            and self.leaf_as_policy is not None
+            and bag_ref >= int(self.cfg.leaf_min_bag)
+        )
+        late_q = (
+            self.as_policy.proposal_policy
+            if (self.cfg.late_use_root_q or not use_leaf_here)
+            else self.q_policy
+        )
+        if (
+            allow_late_as
+            and eff_leaf_mode != "late_terminal_q"
+            and self.cfg.late_rollout_as_k > 0
+        ):
+            use_rollout_here = (
+                self.rollout_as_policy is not None
+                and bag_ref >= int(self.cfg.rollout_as_min_bag)
+            )
+            rollout_pol = (
+                self.rollout_as_policy
+                if use_rollout_here
+                else (self.leaf_as_policy if use_leaf_here else self.as_policy)
+            )
+            as_envs, as_loc, _, _, as_nc = rollout_pol.score_top_k(
+                obs_cur,
+                csr_cur,
+                mask,
+                top_k=int(self.cfg.late_rollout_as_k),
+                fast_single=True,
+                proposal_policy=(
+                    late_q
+                    if (
+                        (rollout_pol is self.rollout_as_policy)
+                        or (rollout_pol is self.leaf_as_policy and self.cfg.late_use_root_q)
+                    )
+                    else None
+                ),
+            )
+            for row_i, env_i in enumerate(as_envs):
+                acts_cur[int(env_i)] = int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
+        else:
+            q_acts = late_q(obs_cur, csr_cur, mask)
+            acts_cur[mask] = q_acts[mask]
+
+    def _run_late_playout_loop(
+        self,
+        *,
+        obs_cur: ObsView,
+        csr_cur: CSRMovesView,
+        live_cur: np.ndarray,
+        wp_chunk: np.ndarray,
+        root_mover: int,
+        bag_ref: int,
+        run_eg: bool,
+        eg_soft_sec: float,
+        eg_hard_sec: float,
+        allow_late_as: bool,
+        eff_leaf_mode: str,
+        term_wp_fn: Any,
+        stats_bag: int = 0,
+    ) -> None:
+        """Roll out `live_cur` worlds to terminal with exact `bag==0` solves overlapped with GPU/ANE rollouts."""
+        S = self.sim_batch_size
+        tried_eg = np.zeros((S,), dtype=bool)
+        for _ply in range(self.cfg.late_max_plies):
+            if not np.any(live_cur):
+                break
+            acts_cur = np.full((S,), -1, dtype=np.int32)
+            eg_m = (live_cur & (obs_cur.bag_size == 0) & (~tried_eg)) if run_eg else None
+            has_eg = (eg_m is not None) and bool(np.any(eg_m))
+            gpu_m = (live_cur & (~eg_m)) if has_eg else live_cur
+            has_gpu = bool(np.any(gpu_m))
+
+            eb_res: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+            if has_eg and has_gpu and self._overlap_eg_gpu:
+                # Overlap C endgame solver threads on `eg_m` with GPU/ANE neural rollout on `gpu_m`!
+                # `solve_endgame` releases the GIL and only touches `self._sim_vec.games[eg_m]`,
+                # while `_eval_late_policy_into` only reads `obs_cur`/`csr_cur` for `gpu_m`.
+                tried_eg |= eg_m
+                eg_mask_u8 = eg_m.astype(np.uint8)
+                eg_box: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+                eg_err: list[BaseException] = []
+
+                def _eg_worker() -> None:
+                    try:
+                        eg_box.append(
+                            self._sim_vec.solve_endgame(
+                                env_mask=eg_mask_u8,
+                                soft_time_limit=eg_soft_sec,
+                                hard_time_limit=eg_hard_sec,
+                                first_win=True,
+                            )
+                        )
+                    except BaseException as exc:
+                        eg_err.append(exc)
+
+                th = threading.Thread(target=_eg_worker)
+                th.start()
+                try:
+                    self._eval_late_policy_into(
+                        obs_cur,
+                        csr_cur,
+                        gpu_m,
+                        acts_cur,
+                        bag_ref=bag_ref,
+                        allow_late_as=allow_late_as,
+                        eff_leaf_mode=eff_leaf_mode,
+                    )
+                finally:
+                    th.join()
+                if eg_err:
+                    raise eg_err[0]
+                eb_res = eg_box[0]
+            elif has_eg:
+                tried_eg |= eg_m
+                eb_res = self._sim_vec.solve_endgame(
+                    env_mask=eg_m.astype(np.uint8),
+                    soft_time_limit=eg_soft_sec,
+                    hard_time_limit=eg_hard_sec,
+                    first_win=True,
+                )
+
+            fb_m = np.zeros((S,), dtype=bool)
+            if eb_res is not None:
+                eb_i, eb_sp, eb_d = eb_res
+                for b_i in np.flatnonzero(eg_m):
+                    bi = int(b_i)
+                    if int(eb_i[bi]) < 0:
+                        if stats_bag == 1:
+                            self.bag1_fallback_worlds += 1
+                        elif stats_bag == 2:
+                            self.bag2_fallback_worlds += 1
+                        fb_m[bi] = True
+                        continue
+                    eff_pl = min(24, int(obs_cur.my_rack[bi].sum()) + int(obs_cur.opp_rack_size[bi]) + 5)
+                    if int(eb_d[bi]) >= eff_pl:
+                        fin_mover_sp = (
+                            int(obs_cur.my_score[bi])
+                            - int(obs_cur.opp_score[bi])
+                            + int(eb_sp[bi])
+                        )
+                        root_sp = (
+                            fin_mover_sp
+                            if int(obs_cur.player_on_turn[bi]) == root_mover
+                            else -fin_mover_sp
+                        )
+                        wp_chunk[bi] = 1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
+                        live_cur[bi] = False
+                        if stats_bag == 1:
+                            self.bag1_exact_worlds += 1
+                        elif stats_bag == 2:
+                            self.bag2_exact_worlds += 1
+                    else:
+                        if stats_bag == 1:
+                            self.bag1_fallback_worlds += 1
+                        elif stats_bag == 2:
+                            self.bag2_fallback_worlds += 1
+                        if int(eb_d[bi]) >= 2:
+                            acts_cur[bi] = int(eb_i[bi])
+                        else:
+                            fb_m[bi] = True
+
+            if not np.any(live_cur):
+                break
+            rem_pol = fb_m if (has_eg and has_gpu and self._overlap_eg_gpu) else (
+                (gpu_m | fb_m) if has_eg else gpu_m
+            )
+            if np.any(rem_pol):
+                self._eval_late_policy_into(
+                    obs_cur,
+                    csr_cur,
+                    rem_pol,
+                    acts_cur,
+                    bag_ref=bag_ref,
+                    allow_late_as=allow_late_as,
+                    eff_leaf_mode=eff_leaf_mode,
+                )
+
+            obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
+                move_indices=acts_cur,
+                auto_reply_policy=Policy.NONE,
+                env_mask=live_cur.astype(np.uint8),
+                sort_by_equity=False,
+                sort_moves=False,
+            )
+            term_now = live_cur & (obs_cur.game_over == 1)
+            term_wp_fn(term_now, wp_chunk)
+            live_cur = live_cur & (obs_cur.game_over == 0)
+
+        if np.any(live_cur):
+            use_leaf_here = (
+                self.cfg.use_leaf_for_rollout_policy
+                and self.leaf_as_policy is not None
+                and bag_ref >= int(self.cfg.leaf_min_bag)
+            )
+            late_q = (
+                self.as_policy.proposal_policy
+                if (self.cfg.late_use_root_q or not use_leaf_here)
+                else self.q_policy
+            )
+            _, wdl_rem, _ = late_q.best_move_values(obs_cur, csr_cur, live_cur)
+            rem_idx = np.flatnonzero(live_cur)
+            wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
+            same_side = obs_cur.player_on_turn[rem_idx] == root_mover
+            wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
+
     def _solve_bag1_exact(
         self,
         parent_vec: VecGameEnv,
@@ -1085,17 +1215,23 @@ class OnlineASSearchPolicy:
         """Exact pure-rules bag==1 pre-endgame solver: enumerates every distinct unseen tile
         in the 1-tile bag weighted by exact hypergeometric (or Bayesian rack-inferred)
         multiplicity, solves every resulting bag==0 position via exact first_win endgame
-        solving, and returns the single root move maximizing expected win probability."""
+        solving, and returns the single root move maximizing expected win probability.
+
+        Uses exact candidate-level branch-and-bound pruning: once anchor candidates finish,
+        any candidate whose optimistic upper bound `win_so_far + rem_weight < best_wp - 1e-9`
+        cannot tie or beat the best known move and skips its remaining worlds."""
         unseen = obs.unseen_counts[0]
         u_letters, u_probs = _compute_bag1_probs(unseen, opp_posterior=opp_posterior)
         if u_letters.size == 0:
             return int(cand_locals[0])
+        # Sort bag tiles by descending probability mass so branch-and-bound tightens fastest
+        u_ord = np.argsort(-u_probs, kind="stable")
+        u_letters = u_letters[u_ord]
+        u_probs = u_probs[u_ord]
+
         M = int(cand_locals.size)
         U = int(u_letters.size)
-        wp_mat = np.zeros((M, U), dtype=np.float64)
-
         S = self.sim_batch_size
-        total = M * U
         src_buf = np.full((S,), -1, dtype=np.int32)
         cand_buf = np.zeros((S,), dtype=np.int32)
         tile_buf = np.zeros((S,), dtype=np.uint8)
@@ -1110,18 +1246,13 @@ class OnlineASSearchPolicy:
             sp = my_s - op_s
             out_arr[ti] = (sp > 0).astype(np.float64) + 0.5 * (sp == 0).astype(np.float64)
 
-        for start in range(0, total, S):
-            end = min(start + S, total)
-            n_used = end - start
+        def _eval_batch(b_m: np.ndarray, b_u: np.ndarray) -> np.ndarray:
+            n_used = int(b_m.size)
             src_buf[:n_used] = 0
             if n_used < S:
                 src_buf[n_used:] = -1
-            flat = np.arange(start, end, dtype=np.int32)
-            u_ids = flat // M
-            m_ids = flat % M
-            cand_buf[:n_used] = cand_locals[m_ids]
-            tile_buf[:n_used] = u_letters[u_ids]
-
+            cand_buf[:n_used] = cand_locals[b_m]
+            tile_buf[:n_used] = u_letters[b_u]
             obs_cur, csr_cur = self._sim_vec.fork_bag1_exact_csr(
                 parent_vec, src_buf, cand_buf, tile_buf, sort_by_equity=False, sort_moves=False
             )
@@ -1131,122 +1262,111 @@ class OnlineASSearchPolicy:
             term = active & (obs_cur.game_over == 1)
             live_cur = active & (obs_cur.game_over == 0)
             _term_wp(term, wp_chunk)
-            tried_eg = np.zeros((S,), dtype=bool)
-
-            for _ply in range(self.cfg.late_max_plies):
-                if not np.any(live_cur):
-                    break
-                acts_cur = np.full((S,), -1, dtype=np.int32)
-                need_q = live_cur.copy()
-                # Attempt 1-shot exact first_win endgame solve the first time each world reaches bag==0 (Astra A09)
-                eg_m = live_cur & (obs_cur.bag_size == 0) & (~tried_eg)
-                if np.any(eg_m):
-                    tried_eg |= eg_m
-                    eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
-                        env_mask=eg_m.astype(np.uint8),
-                        soft_time_limit=self.cfg.bag1_eg_soft_sec,
-                        hard_time_limit=self.cfg.bag1_eg_hard_sec,
-                        first_win=True,
-                    )
-                    for b_i in np.flatnonzero(eg_m):
-                        bi = int(b_i)
-                        if int(eb_i[bi]) < 0:
-                            self.bag1_fallback_worlds += 1
-                            continue
-                        eff_pl = min(24, int(obs_cur.my_rack[bi].sum()) + int(obs_cur.opp_rack_size[bi]) + 5)
-                        if int(eb_d[bi]) >= eff_pl:
-                            fin_mover_sp = (
-                                int(obs_cur.my_score[bi])
-                                - int(obs_cur.opp_score[bi])
-                                + int(eb_sp[bi])
-                            )
-                            root_sp = (
-                                fin_mover_sp
-                                if int(obs_cur.player_on_turn[bi]) == root_mover
-                                else -fin_mover_sp
-                            )
-                            wp_chunk[bi] = 1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
-                            live_cur[bi] = False
-                            need_q[bi] = False
-                            self.bag1_exact_worlds += 1
-                        else:
-                            self.bag1_fallback_worlds += 1
-                            if int(eb_d[bi]) >= 2:
-                                acts_cur[bi] = int(eb_i[bi])
-                                need_q[bi] = False
-                if not np.any(live_cur):
-                    break
-                if np.any(need_q):
-                    use_leaf_b1 = (
-                        self.cfg.use_leaf_for_rollout_policy
-                        and self.leaf_as_policy is not None
-                        and 1 >= int(self.cfg.leaf_min_bag)
-                    )
-                    late_q = (
-                        self.as_policy.proposal_policy
-                        if (self.cfg.late_use_root_q or not use_leaf_b1)
-                        else self.q_policy
-                    )
-                    if self.cfg.late_rollout_as_k > 0:
-                        use_rollout_b1 = (
-                            self.rollout_as_policy is not None
-                            and 1 >= int(self.cfg.rollout_as_min_bag)
-                        )
-                        rollout_pol = (
-                            self.rollout_as_policy
-                            if use_rollout_b1
-                            else (self.leaf_as_policy if use_leaf_b1 else self.as_policy)
-                        )
-                        as_envs, as_loc, _, _, as_nc = rollout_pol.score_top_k(
-                            obs_cur, csr_cur, need_q, top_k=int(self.cfg.late_rollout_as_k),
-                            fast_single=True,
-                            proposal_policy=(
-                                late_q
-                                if (
-                                    (rollout_pol is self.rollout_as_policy)
-                                    or (rollout_pol is self.leaf_as_policy and self.cfg.late_use_root_q)
-                                )
-                                else None
-                            ),
-                        )
-                        for row_i, env_i in enumerate(as_envs):
-                            acts_cur[int(env_i)] = (
-                                int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
-                            )
-                    else:
-                        q_acts = late_q(obs_cur, csr_cur, need_q)
-                        acts_cur[need_q] = q_acts[need_q]
-                obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
-                    move_indices=acts_cur,
-                    auto_reply_policy=Policy.NONE,
-                    env_mask=live_cur.astype(np.uint8),
-                    sort_by_equity=False,
-                    sort_moves=False,
-                )
-                term_now = live_cur & (obs_cur.game_over == 1)
-                _term_wp(term_now, wp_chunk)
-                live_cur = live_cur & (obs_cur.game_over == 0)
-
             if np.any(live_cur):
-                use_leaf_b1 = (
-                    self.cfg.use_leaf_for_rollout_policy
-                    and self.leaf_as_policy is not None
-                    and 1 >= int(self.cfg.leaf_min_bag)
+                self._run_late_playout_loop(
+                    obs_cur=obs_cur,
+                    csr_cur=csr_cur,
+                    live_cur=live_cur,
+                    wp_chunk=wp_chunk,
+                    root_mover=root_mover,
+                    bag_ref=1,
+                    run_eg=True,
+                    eg_soft_sec=self.cfg.bag1_eg_soft_sec,
+                    eg_hard_sec=self.cfg.bag1_eg_hard_sec,
+                    allow_late_as=True,
+                    eff_leaf_mode="",
+                    term_wp_fn=_term_wp,
+                    stats_bag=1,
                 )
-                late_q = (
-                    self.as_policy.proposal_policy
-                    if (self.cfg.late_use_root_q or not use_leaf_b1)
-                    else self.q_policy
-                )
-                _, wdl_rem, _ = late_q.best_move_values(obs_cur, csr_cur, live_cur)
-                rem_idx = np.flatnonzero(live_cur)
-                wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
-                same_side = obs_cur.player_on_turn[rem_idx] == root_mover
-                wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
+            return wp_chunk
 
-            wp_mat[m_ids, u_ids] = wp_chunk
+        total_w = float(u_probs.sum())
+        win_so_far = np.zeros((M,), dtype=np.float64)
+        rem_weight = np.full((M,), total_w, dtype=np.float64)
+        cursor = np.zeros((M,), dtype=np.int32)
+        done = np.zeros((M,), dtype=bool)
+        pruned = np.zeros((M,), dtype=bool)
+        best_done_wp = -1.0
+        prune_eps = 1e-9
 
-        exact_wp = wp_mat @ u_probs  # [M]
+        if not self._exact_bnb_pruning or M <= 2:
+            all_m = np.repeat(np.arange(M, dtype=np.int32), U)
+            all_u = np.tile(np.arange(U, dtype=np.int32), M)
+            for start in range(0, all_m.size, S):
+                end = min(start + S, all_m.size)
+                bm = all_m[start:end]
+                bu = all_u[start:end]
+                wp_c = _eval_batch(bm, bu)
+                np.add.at(win_so_far, bm, u_probs[bu] * wp_c)
+            exact_wp = win_so_far
+        else:
+            # Phase 1 (Anchor): solve top prior candidates completely in 1 parallel batch
+            anchor_cap = min(S, max(U, min(48, max(24, int(self.cfg.num_threads) * 6))))
+            bm_list: list[np.ndarray] = []
+            bu_list: list[np.ndarray] = []
+            used = 0
+            for mi in range(M):
+                if used + U > S or (used > 0 and used + U > anchor_cap):
+                    break
+                bm_list.append(np.full((U,), mi, dtype=np.int32))
+                bu_list.append(np.arange(U, dtype=np.int32))
+                cursor[mi] = U
+                used += U
+            if bm_list:
+                bm = np.concatenate(bm_list)
+                bu = np.concatenate(bu_list)
+                wp_c = _eval_batch(bm, bu)
+                np.add.at(win_so_far, bm, u_probs[bu] * wp_c)
+                for mi in range(M):
+                    if cursor[mi] >= U and not done[mi]:
+                        done[mi] = True
+                        rem_weight[mi] = 0.0
+                        if win_so_far[mi] > best_done_wp:
+                            best_done_wp = float(win_so_far[mi])
+
+            # Phase 2 (World-sliced exact B&B across remaining active candidates)
+            target_batch = min(S, max(32, int(self.cfg.num_threads) * 8))
+            while True:
+                if best_done_wp >= 0.0:
+                    for mi in range(M):
+                        if (not done[mi]) and (not pruned[mi]) and (win_so_far[mi] + rem_weight[mi] < best_done_wp - prune_eps):
+                            pruned[mi] = True
+                            self.bag1_pruned_worlds += int(U - cursor[mi])
+                active_ms = [mi for mi in range(M) if (not done[mi]) and (not pruned[mi])]
+                if not active_ms:
+                    break
+                k_per = max(2, min(U, target_batch // len(active_ms)))
+                bm_list = []
+                bu_list = []
+                used = 0
+                for mi in active_ms:
+                    rem_i = int(U - cursor[mi])
+                    take = min(rem_i, k_per)
+                    if used + take > S:
+                        if used > 0:
+                            break
+                        take = min(rem_i, S)
+                    c0 = int(cursor[mi])
+                    bm_list.append(np.full((take,), mi, dtype=np.int32))
+                    bu_list.append(np.arange(c0, c0 + take, dtype=np.int32))
+                    cursor[mi] = c0 + take
+                    used += take
+                bm = np.concatenate(bm_list)
+                bu = np.concatenate(bu_list)
+                wp_c = _eval_batch(bm, bu)
+                np.add.at(win_so_far, bm, u_probs[bu] * wp_c)
+                for mi in active_ms:
+                    c_now = int(cursor[mi])
+                    if c_now >= U:
+                        done[mi] = True
+                        rem_weight[mi] = 0.0
+                        if win_so_far[mi] > best_done_wp:
+                            best_done_wp = float(win_so_far[mi])
+                    else:
+                        rem_weight[mi] = float(u_probs[c_now:].sum())
+
+            exact_wp = np.where(done, win_so_far, -1.0)
+
         # Primary: exact hypergeometric win probability; tiny tie-breaker: AS prior WP & spread
         best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
         return int(cand_locals[best_m])
@@ -1267,7 +1387,11 @@ class OnlineASSearchPolicy:
         multiplicity. Candidates playing >=2 tiles immediately enter bag==0 and use deduplicated
         unordered pairs (<=36 worlds) solved in 1 shot via exact first_win endgame solving;
         candidates playing <=1 tile (1-stick / PASS) use exact ordered pairs with information-set-
-        consistent rollout until bag==0, then exact first_win solving."""
+        consistent rollout until bag==0, then exact first_win solving.
+
+        Uses exact candidate-level branch-and-bound pruning on probability-sorted worlds:
+        candidates whose upper bound `win_so_far + rem_weight < best_wp - 1e-9` cannot
+        tie or beat the best proven candidate and skip their remaining worlds."""
         unseen = obs.unseen_counts[0]
         u_letters, p_ord = _compute_bag2_ordered_probs(unseen, opp_posterior=opp_posterior)
         U = int(u_letters.size)
@@ -1300,45 +1424,32 @@ class OnlineASSearchPolicy:
         unord_t0_arr = np.asarray(unord_t0, dtype=np.uint8)
         unord_t1_arr = np.asarray(unord_t1, dtype=np.uint8)
         unord_p_arr = np.asarray(unord_p, dtype=np.float64)
+        uo = np.argsort(-unord_p_arr, kind="stable")
+        unord_t0_arr = unord_t0_arr[uo]
+        unord_t1_arr = unord_t1_arr[uo]
+        unord_p_arr = unord_p_arr[uo]
+
         ord_t0_arr = np.asarray(ord_t0, dtype=np.uint8)
         ord_t1_arr = np.asarray(ord_t1, dtype=np.uint8)
         ord_p_arr = np.asarray(ord_p, dtype=np.float64)
+        oo = np.argsort(-ord_p_arr, kind="stable")
+        ord_t0_arr = ord_t0_arr[oo]
+        ord_t1_arr = ord_t1_arr[oo]
+        ord_p_arr = ord_p_arr[oo]
 
         lo0 = int(csr.move_offsets[0])
         M = int(cand_locals.size)
-        exact_wp = np.zeros((M,), dtype=np.float64)
-
-        # Build flat evaluation tasks: (m_idx, cand_local, t0, t1, prob_weight)
-        task_m: list[int] = []
-        task_cand: list[int] = []
-        task_t0: list[np.ndarray] = []
-        task_t1: list[np.ndarray] = []
-        task_w: list[np.ndarray] = []
-        for mi in range(M):
-            loc = int(cand_locals[mi])
-            g = lo0 + loc
-            is_empty_bag = (int(csr.move_type[g]) == 0) and (int(csr.tiles_played[g]) >= 2)
-            if is_empty_bag:
-                k_w = unord_t0_arr.size
-                task_m.extend([mi] * k_w)
-                task_cand.extend([loc] * k_w)
-                task_t0.append(unord_t0_arr)
-                task_t1.append(unord_t1_arr)
-                task_w.append(unord_p_arr)
-            else:
-                k_w = ord_t0_arr.size
-                task_m.extend([mi] * k_w)
-                task_cand.extend([loc] * k_w)
-                task_t0.append(ord_t0_arr)
-                task_t1.append(ord_t1_arr)
-                task_w.append(ord_p_arr)
-
-        all_m = np.asarray(task_m, dtype=np.int32)
-        all_cand = np.asarray(task_cand, dtype=np.int32)
-        all_t0 = np.concatenate(task_t0)
-        all_t1 = np.concatenate(task_t1)
-        all_w = np.concatenate(task_w)
-        total = int(all_m.size)
+        is_empty_bag = np.array(
+            [
+                (int(csr.move_type[lo0 + int(cand_locals[mi])]) == 0)
+                and (int(csr.tiles_played[lo0 + int(cand_locals[mi])]) >= 2)
+                for mi in range(M)
+            ],
+            dtype=bool,
+        )
+        n_worlds = np.where(is_empty_bag, unord_t0_arr.size, ord_t0_arr.size).astype(np.int32)
+        unord_total_w = float(unord_p_arr.sum())
+        ord_total_w = float(ord_p_arr.sum())
 
         S = self.sim_batch_size
         src_buf = np.full((S,), -1, dtype=np.int32)
@@ -1356,15 +1467,14 @@ class OnlineASSearchPolicy:
             sp = my_s - op_s
             out_arr[ti] = (sp > 0).astype(np.float64) + 0.5 * (sp == 0).astype(np.float64)
 
-        for start in range(0, total, S):
-            end = min(start + S, total)
-            n_used = end - start
+        def _eval_batch(b_m: np.ndarray, b_t0: np.ndarray, b_t1: np.ndarray) -> np.ndarray:
+            n_used = int(b_m.size)
             src_buf[:n_used] = 0
             if n_used < S:
                 src_buf[n_used:] = -1
-            cand_buf[:n_used] = all_cand[start:end]
-            t0_buf[:n_used] = all_t0[start:end]
-            t1_buf[:n_used] = all_t1[start:end]
+            cand_buf[:n_used] = cand_locals[b_m]
+            t0_buf[:n_used] = b_t0
+            t1_buf[:n_used] = b_t1
 
             obs_cur, csr_cur = self._sim_vec.fork_bag2_exact_csr(
                 parent_vec, src_buf, cand_buf, t0_buf, t1_buf, sort_by_equity=False, sort_moves=False
@@ -1375,120 +1485,150 @@ class OnlineASSearchPolicy:
             term = active & (obs_cur.game_over == 1)
             live_cur = active & (obs_cur.game_over == 0)
             _term_wp(term, wp_chunk)
-            tried_eg = np.zeros((S,), dtype=bool)
-
-            for _ply in range(self.cfg.late_max_plies):
-                if not np.any(live_cur):
-                    break
-                acts_cur = np.full((S,), -1, dtype=np.int32)
-                need_pol = live_cur.copy()
-                # Attempt 1-shot exact first_win endgame solve the first time each world reaches bag==0
-                eg_m = live_cur & (obs_cur.bag_size == 0) & (~tried_eg)
-                if np.any(eg_m):
-                    tried_eg |= eg_m
-                    eb_i, eb_sp, eb_d = self._sim_vec.solve_endgame(
-                        env_mask=eg_m.astype(np.uint8),
-                        soft_time_limit=self.cfg.bag2_eg_soft_sec,
-                        hard_time_limit=self.cfg.bag2_eg_hard_sec,
-                        first_win=True,
-                    )
-                    for b_i in np.flatnonzero(eg_m):
-                        bi = int(b_i)
-                        if int(eb_i[bi]) < 0:
-                            self.bag2_fallback_worlds += 1
-                            continue
-                        eff_pl = min(24, int(obs_cur.my_rack[bi].sum()) + int(obs_cur.opp_rack_size[bi]) + 5)
-                        if int(eb_d[bi]) >= eff_pl:
-                            fin_mover_sp = (
-                                int(obs_cur.my_score[bi])
-                                - int(obs_cur.opp_score[bi])
-                                + int(eb_sp[bi])
-                            )
-                            root_sp = (
-                                fin_mover_sp
-                                if int(obs_cur.player_on_turn[bi]) == root_mover
-                                else -fin_mover_sp
-                            )
-                            wp_chunk[bi] = 1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
-                            live_cur[bi] = False
-                            need_pol[bi] = False
-                            self.bag2_exact_worlds += 1
-                        else:
-                            self.bag2_fallback_worlds += 1
-                            if int(eb_d[bi]) >= 2:
-                                acts_cur[bi] = int(eb_i[bi])
-                                need_pol[bi] = False
-                if not np.any(live_cur):
-                    break
-                if np.any(need_pol):
-                    use_leaf_b2 = (
-                        self.cfg.use_leaf_for_rollout_policy
-                        and self.leaf_as_policy is not None
-                        and 2 >= int(self.cfg.leaf_min_bag)
-                    )
-                    late_q = (
-                        self.as_policy.proposal_policy
-                        if (self.cfg.late_use_root_q or not use_leaf_b2)
-                        else self.q_policy
-                    )
-                    if self.cfg.late_rollout_as_k > 0:
-                        use_rollout_b2 = (
-                            self.rollout_as_policy is not None
-                            and 2 >= int(self.cfg.rollout_as_min_bag)
-                        )
-                        rollout_pol = (
-                            self.rollout_as_policy
-                            if use_rollout_b2
-                            else (self.leaf_as_policy if use_leaf_b2 else self.as_policy)
-                        )
-                        as_envs, as_loc, _, _, as_nc = rollout_pol.score_top_k(
-                            obs_cur, csr_cur, need_pol, top_k=int(self.cfg.late_rollout_as_k),
-                            fast_single=True,
-                            proposal_policy=(
-                                late_q
-                                if (
-                                    (rollout_pol is self.rollout_as_policy)
-                                    or (rollout_pol is self.leaf_as_policy and self.cfg.late_use_root_q)
-                                )
-                                else None
-                            ),
-                        )
-                        for row_i, env_i in enumerate(as_envs):
-                            acts_cur[int(env_i)] = (
-                                int(as_loc[row_i, 0]) if int(as_nc[row_i]) > 0 else 0
-                            )
-                    else:
-                        q_acts = late_q(obs_cur, csr_cur, need_pol)
-                        acts_cur[need_pol] = q_acts[need_pol]
-                obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(
-                    move_indices=acts_cur,
-                    auto_reply_policy=Policy.NONE,
-                    env_mask=live_cur.astype(np.uint8),
-                    sort_by_equity=False,
-                    sort_moves=False,
-                )
-                term_now = live_cur & (obs_cur.game_over == 1)
-                _term_wp(term_now, wp_chunk)
-                live_cur = live_cur & (obs_cur.game_over == 0)
-
             if np.any(live_cur):
-                use_leaf_b2 = (
-                    self.cfg.use_leaf_for_rollout_policy
-                    and self.leaf_as_policy is not None
-                    and 2 >= int(self.cfg.leaf_min_bag)
+                self._run_late_playout_loop(
+                    obs_cur=obs_cur,
+                    csr_cur=csr_cur,
+                    live_cur=live_cur,
+                    wp_chunk=wp_chunk,
+                    root_mover=root_mover,
+                    bag_ref=2,
+                    run_eg=True,
+                    eg_soft_sec=self.cfg.bag2_eg_soft_sec,
+                    eg_hard_sec=self.cfg.bag2_eg_hard_sec,
+                    allow_late_as=True,
+                    eff_leaf_mode="",
+                    term_wp_fn=_term_wp,
+                    stats_bag=2,
                 )
-                late_q = (
-                    self.as_policy.proposal_policy
-                    if (self.cfg.late_use_root_q or not use_leaf_b2)
-                    else self.q_policy
-                )
-                _, wdl_rem, _ = late_q.best_move_values(obs_cur, csr_cur, live_cur)
-                rem_idx = np.flatnonzero(live_cur)
-                wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
-                same_side = obs_cur.player_on_turn[rem_idx] == root_mover
-                wp_chunk[rem_idx] = np.where(same_side, wp_mover, 1.0 - wp_mover)
+            return wp_chunk
 
-            np.add.at(exact_wp, all_m[start:end], all_w[start:end] * wp_chunk)
+        win_so_far = np.zeros((M,), dtype=np.float64)
+        rem_weight = np.where(is_empty_bag, unord_total_w, ord_total_w).astype(np.float64)
+        cursor = np.zeros((M,), dtype=np.int32)
+        done = np.zeros((M,), dtype=bool)
+        pruned = np.zeros((M,), dtype=bool)
+        best_done_wp = -1.0
+        prune_eps = 1e-9
+
+        if not self._exact_bnb_pruning or M <= 2:
+            task_m: list[np.ndarray] = []
+            task_t0: list[np.ndarray] = []
+            task_t1: list[np.ndarray] = []
+            task_w: list[np.ndarray] = []
+            for mi in range(M):
+                if is_empty_bag[mi]:
+                    task_m.append(np.full((unord_t0_arr.size,), mi, dtype=np.int32))
+                    task_t0.append(unord_t0_arr)
+                    task_t1.append(unord_t1_arr)
+                    task_w.append(unord_p_arr)
+                else:
+                    task_m.append(np.full((ord_t0_arr.size,), mi, dtype=np.int32))
+                    task_t0.append(ord_t0_arr)
+                    task_t1.append(ord_t1_arr)
+                    task_w.append(ord_p_arr)
+            all_m = np.concatenate(task_m)
+            all_t0 = np.concatenate(task_t0)
+            all_t1 = np.concatenate(task_t1)
+            all_w = np.concatenate(task_w)
+            for start in range(0, all_m.size, S):
+                end = min(start + S, all_m.size)
+                wp_c = _eval_batch(all_m[start:end], all_t0[start:end], all_t1[start:end])
+                np.add.at(win_so_far, all_m[start:end], all_w[start:end] * wp_c)
+            exact_wp = win_so_far
+        else:
+            # Phase 1 (Anchor): solve top prior candidates completely to establish tight `best_done_wp`
+            anchor_cap = min(S, max(int(n_worlds[0]), min(128, max(64, int(self.cfg.num_threads) * 12))))
+            bm_list: list[np.ndarray] = []
+            bt0_list: list[np.ndarray] = []
+            bt1_list: list[np.ndarray] = []
+            bw_list: list[np.ndarray] = []
+            used = 0
+            for mi in range(M):
+                nw = int(n_worlds[mi])
+                if used + nw > S or (used > 0 and used + nw > anchor_cap):
+                    break
+                bm_list.append(np.full((nw,), mi, dtype=np.int32))
+                if is_empty_bag[mi]:
+                    bt0_list.append(unord_t0_arr)
+                    bt1_list.append(unord_t1_arr)
+                    bw_list.append(unord_p_arr)
+                else:
+                    bt0_list.append(ord_t0_arr)
+                    bt1_list.append(ord_t1_arr)
+                    bw_list.append(ord_p_arr)
+                cursor[mi] = nw
+                used += nw
+            if bm_list:
+                bm = np.concatenate(bm_list)
+                bt0 = np.concatenate(bt0_list)
+                bt1 = np.concatenate(bt1_list)
+                bw = np.concatenate(bw_list)
+                wp_c = _eval_batch(bm, bt0, bt1)
+                np.add.at(win_so_far, bm, bw * wp_c)
+                for mi in range(M):
+                    if cursor[mi] >= n_worlds[mi] and not done[mi]:
+                        done[mi] = True
+                        rem_weight[mi] = 0.0
+                        if win_so_far[mi] > best_done_wp:
+                            best_done_wp = float(win_so_far[mi])
+
+            # Phase 2 (World-sliced exact B&B across remaining active candidates)
+            target_batch = min(S, max(64, int(self.cfg.num_threads) * 16))
+            while True:
+                if best_done_wp >= 0.0:
+                    for mi in range(M):
+                        if (not done[mi]) and (not pruned[mi]) and (win_so_far[mi] + rem_weight[mi] < best_done_wp - prune_eps):
+                            pruned[mi] = True
+                            self.bag2_pruned_worlds += int(n_worlds[mi] - cursor[mi])
+                active_ms = [mi for mi in range(M) if (not done[mi]) and (not pruned[mi])]
+                if not active_ms:
+                    break
+                k_per = max(4, target_batch // len(active_ms))
+                bm_list = []
+                bt0_list = []
+                bt1_list = []
+                bw_list = []
+                used = 0
+                for mi in active_ms:
+                    nw = int(n_worlds[mi])
+                    c0 = int(cursor[mi])
+                    take = min(nw - c0, k_per)
+                    if used + take > S:
+                        if used > 0:
+                            break
+                        take = min(nw - c0, S)
+                    c1 = c0 + take
+                    bm_list.append(np.full((take,), mi, dtype=np.int32))
+                    if is_empty_bag[mi]:
+                        bt0_list.append(unord_t0_arr[c0:c1])
+                        bt1_list.append(unord_t1_arr[c0:c1])
+                        bw_list.append(unord_p_arr[c0:c1])
+                    else:
+                        bt0_list.append(ord_t0_arr[c0:c1])
+                        bt1_list.append(ord_t1_arr[c0:c1])
+                        bw_list.append(ord_p_arr[c0:c1])
+                    cursor[mi] = c1
+                    used += take
+                bm = np.concatenate(bm_list)
+                bt0 = np.concatenate(bt0_list)
+                bt1 = np.concatenate(bt1_list)
+                bw = np.concatenate(bw_list)
+                wp_c = _eval_batch(bm, bt0, bt1)
+                np.add.at(win_so_far, bm, bw * wp_c)
+                for mi in active_ms:
+                    nw = int(n_worlds[mi])
+                    c_now = int(cursor[mi])
+                    if c_now >= nw:
+                        done[mi] = True
+                        rem_weight[mi] = 0.0
+                        if win_so_far[mi] > best_done_wp:
+                            best_done_wp = float(win_so_far[mi])
+                    else:
+                        p_arr = unord_p_arr if is_empty_bag[mi] else ord_p_arr
+                        rem_weight[mi] = float(p_arr[c_now:].sum())
+
+            exact_wp = np.where(done, win_so_far, -1.0)
 
         best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
         return int(cand_locals[best_m])

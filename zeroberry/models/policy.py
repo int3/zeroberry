@@ -54,10 +54,18 @@ class NeuralQPolicy:
         self.model = model.to(self.device).eval()
         self.use_amp, self.amp_dtype = resolve_amp_dtype(self.device, use_bf16=use_bf16, amp_dtype=amp_dtype)
         # On MPS FP16, pre-casting the trunk to float16 (with FP32 final heads) avoids per-step
-        # autocast weight-casting overhead (~1.2x faster) and tightens parity vs CPU FP32 (<5e-4).
+        # autocast weight-casting overhead (~1.2x faster), tightens parity vs CPU FP32 (<5e-4),
+        # and enables hybrid ANE+GPU board encoding (~2x faster encode on Apple Silicon).
+        self._ane_runner: Any | None = None
         if self.device.type == "mps" and self.use_amp and self.amp_dtype == torch.float16:
+            from zeroberry.models.ane import ANEQTrunkRunner, is_ane_available
+
+            if is_ane_available():
+                runner = ANEQTrunkRunner(self.model)
+                if runner.ready:
+                    self._ane_runner = runner
             self.model.half()
-            for head_name in ("q_fc2", "q_ln2", "wdl_head", "spread_head", "opp_reply_score_head", "spatial_aux_head"):
+            for head_name in ("wdl_head", "spread_head", "opp_reply_score_head", "spatial_aux_head"):
                 sub = getattr(self.model, head_name, None)
                 if sub is not None:
                     sub.float()
@@ -102,6 +110,11 @@ class NeuralQPolicy:
             self._compiled_score = False
             self._encode_fn = self.model.encode_board_with_perim
             self._score_chunk_fn = self.model._score_moves_chunk
+
+    def close(self) -> None:
+        if getattr(self, "_ane_runner", None) is not None:
+            self._ane_runner.close()
+            self._ane_runner = None
 
     @classmethod
     def from_checkpoint(
@@ -226,6 +239,22 @@ class NeuralQPolicy:
             empty3 = torch.empty((0, 3), device=self.device, dtype=torch.float32)
             return empty, empty, empty, empty3, ei.long(), (None if all_valid else valid_move_mask)
 
+        env_move_counts = (
+            csr.move_offsets[1:] - csr.move_offsets[:-1]
+            if all_live
+            else (csr.move_offsets[live_envs + 1] - csr.move_offsets[live_envs])
+        )
+        env_move_offs = np.zeros((int(live_envs.size) + 1,), dtype=np.int64)
+        np.cumsum(env_move_counts, out=env_move_offs[1:])
+        can_pipeline_ane = (
+            self._ane_runner is not None
+            and (not self.model.config.use_move_perimeter)
+            and (not self._compiled_score)
+            and (int(live_envs.size) >= max(64, 2 * self._ane_runner.bs))
+            and (all_live or bool(np.all(live_envs[:-1] < live_envs[1:])))
+            and int(env_move_offs[-1]) == n_sel
+        )
+
         def _eval_orientation(
             b_tiles: torch.Tensor,
             b_blank: torch.Tensor,
@@ -242,7 +271,179 @@ class NeuralQPolicy:
                 enabled=self.use_amp,
             ):
                 b_cnt = int(b_tiles.shape[0])
-                if self.encode_batch_size > 0 and b_cnt > self.encode_batch_size:
+                if can_pipeline_ane:
+                    # Pipelined ANE board encoding + MPS CSR move scoring:
+                    # MPS encodes group 0 while ANE encodes group 1, then MPS scores moves of
+                    # group k concurrently with ANE encoding group k+1 (~0 ms net encode cost!).
+                    import threading
+
+                    bs_ane = self._ane_runner.bs
+                    raw_grp = 32 if b_cnt <= 384 else 64
+                    grp_sz = max(bs_ane, (raw_grp // bs_ane) * bs_ane)
+                    # Remainder mod bs_ane is absorbed cleanly into MPS group 0
+                    n_ane_tot = ((b_cnt - min(grp_sz, max(16, b_cnt // 4))) // bs_ane) * bs_ane
+                    g0 = b_cnt - n_ane_tot
+                    groups: list[tuple[int, int]] = [(0, g0)]
+                    pos_b = g0
+                    while pos_b < b_cnt:
+                        e_b = min(pos_b + grp_sz, b_cnt)
+                        groups.append((pos_b, e_b))
+                        pos_b = e_b
+
+                    # Pre-embed all ANE groups on MPS once (~1 ms) so worker thread never touches MPS
+                    tok_ane = self.model.embed_tokens(
+                        board_tiles=b_tiles[g0:],
+                        board_is_blank=b_blank[g0:],
+                        cross_sets=b_cs[g0:],
+                        cross_scores=b_csc[g0:],
+                        anchors=b_anc[g0:],
+                        my_rack=rack_t[g0:],
+                        unseen_counts=unseen_t[g0:],
+                        scalars=sc_t[g0:],
+                    )
+                    tok_ane_np = (
+                        tok_ane.detach().transpose(1, 2).unsqueeze(2).contiguous().to(torch.float16).cpu().numpy()
+                    )
+
+                    def _start_ane_group(g_idx: int) -> tuple[threading.Thread, list[Any], list[BaseException]]:
+                        gb_lo, gb_hi = groups[g_idx]
+                        sl_np = tok_ane_np[gb_lo - g0 : gb_hi - g0]
+                        box: list[Any] = []
+                        err: list[BaseException] = []
+
+                        def _fn() -> None:
+                            try:
+                                box.append(self._ane_runner.predict_batches(sl_np))
+                            except BaseException as exc:
+                                err.append(exc)
+
+                        t_h = threading.Thread(target=_fn)
+                        t_h.start()
+                        return t_h, box, err
+
+                    # Launch ANE on group 1 while MPS encodes group 0 concurrently
+                    next_job = _start_ane_group(1) if len(groups) > 1 else None
+                    w_all_chunks: list[torch.Tensor] = []
+                    s_all_chunks: list[torch.Tensor] = []
+                    try:
+                        cls_cur, sq_cur, tc_cur, _, _ = self.model.encode_board_with_perim(
+                            board_tiles=b_tiles[:g0],
+                            board_is_blank=b_blank[:g0],
+                            cross_sets=b_cs[:g0],
+                            cross_scores=b_csc[:g0],
+                            anchors=b_anc[:g0],
+                            my_rack=rack_t[:g0],
+                            unseen_counts=unseen_t[:g0],
+                            scalars=sc_t[:g0],
+                        )
+                        for gi, (gb_lo, gb_hi) in enumerate(groups):
+                            m_lo = int(env_move_offs[gb_lo])
+                            m_hi = int(env_move_offs[gb_hi])
+                            if m_hi > m_lo:
+                                sq_if_g, tb_b_g, tb_i_g = self.model.precompute_move_tables(sq_cur)
+                                lead_g = cur_lead_t[gb_lo:gb_hi]
+                                for s in range(m_lo, m_hi, self.chunk_size):
+                                    e = min(s + self.chunk_size, m_hi)
+                                    max_ml = max(1, min(15, int(tl_np[s:e].max())))
+                                    wc, sc_c = self.model._score_moves_chunk(
+                                        cls_cur, sq_cur, tc_cur,
+                                        ei[s:e] - gb_lo, mt[s:e], m_row[s:e], m_col[s:e], m_dir[s:e],
+                                        tl[s:e], tp[s:e], ti[s:e], tb[s:e], sc[s:e], lv[s:e], bg[s:e],
+                                        cur_lead=lead_g,
+                                        sq_inter_flat=sq_if_g,
+                                        tb_base_lut=tb_b_g,
+                                        tb_inter_lut=tb_i_g,
+                                        max_move_len=max_ml,
+                                    )
+                                    w_all_chunks.append(wc)
+                                    s_all_chunks.append(sc_c)
+                                if hasattr(torch.mps, "commit"):
+                                    torch.mps.commit()
+                            if next_job is not None:
+                                th_n, box_n, err_n = next_job
+                                next_job = None
+                                th_n.join()
+                                if err_n:
+                                    raise err_n[0]
+                                c_np, sq_np, tc_np = box_n[0]
+                                # Immediately launch ANE on gi+2 so ANE stays saturated with zero bubble
+                                next_job = _start_ane_group(gi + 2) if (gi + 2) < len(groups) else None
+                                cls_cur = torch.from_numpy(c_np).to(self.device)
+                                sq_cur = torch.from_numpy(sq_np).to(self.device)
+                                tc_cur = torch.from_numpy(tc_np).to(self.device)
+                    finally:
+                        if next_job is not None:
+                            next_job[0].join()
+                    if len(w_all_chunks) == 1:
+                        return w_all_chunks[0], s_all_chunks[0]
+                    return torch.cat(w_all_chunks, dim=0), torch.cat(s_all_chunks, dim=0)
+
+                if (
+                    self._ane_runner is not None
+                    and b_cnt >= max(32, 2 * self._ane_runner.bs)
+                    and (not self.model.config.use_move_perimeter)
+                ):
+                    import threading
+
+                    bs_ane = self._ane_runner.bs
+                    n_ane = ((b_cnt // 2) // bs_ane) * bs_ane
+                    tok_ane = self.model.embed_tokens(
+                        board_tiles=b_tiles[:n_ane],
+                        board_is_blank=b_blank[:n_ane],
+                        cross_sets=b_cs[:n_ane],
+                        cross_scores=b_csc[:n_ane],
+                        anchors=b_anc[:n_ane],
+                        my_rack=rack_t[:n_ane],
+                        unseen_counts=unseen_t[:n_ane],
+                        scalars=sc_t[:n_ane],
+                    )
+                    tok_np = tok_ane.detach().transpose(1, 2).unsqueeze(2).contiguous().to(torch.float16).cpu().numpy()
+                    ane_box: list[Any] = []
+                    ane_err: list[BaseException] = []
+
+                    def _ane_q_fn() -> None:
+                        try:
+                            ane_box.append(self._ane_runner.predict_batches(tok_np))
+                        except BaseException as exc:
+                            ane_err.append(exc)
+
+                    th = threading.Thread(target=_ane_q_fn)
+                    th.start()
+                    try:
+                        # Encode remaining slice on MPS GPU concurrently (chunked at encode_batch_size<=128)
+                        cls_parts_m: list[torch.Tensor] = []
+                        sq_parts_m: list[torch.Tensor] = []
+                        tc_parts_m: list[torch.Tensor] = []
+                        step_b = self.encode_batch_size if self.encode_batch_size > 0 else (b_cnt - n_ane)
+                        for bs_s in range(n_ane, b_cnt, step_b):
+                            bs_e = min(bs_s + step_b, b_cnt)
+                            enc_fn = self._encode_fn if (bs_e - bs_s) >= 2 else self.model.encode_board_with_perim
+                            c_i, sq_i, tc_i, _, _ = enc_fn(
+                                board_tiles=b_tiles[bs_s:bs_e],
+                                board_is_blank=b_blank[bs_s:bs_e],
+                                cross_sets=b_cs[bs_s:bs_e],
+                                cross_scores=b_csc[bs_s:bs_e],
+                                anchors=b_anc[bs_s:bs_e],
+                                my_rack=rack_t[bs_s:bs_e],
+                                unseen_counts=unseen_t[bs_s:bs_e],
+                                scalars=sc_t[bs_s:bs_e],
+                            )
+                            cls_parts_m.append(c_i)
+                            sq_parts_m.append(sq_i)
+                            tc_parts_m.append(tc_i)
+                        if hasattr(torch.mps, "commit"):
+                            torch.mps.commit()
+                    finally:
+                        th.join()
+                    if ane_err:
+                        raise ane_err[0]
+                    c_ane_np, sq_ane_np, tc_ane_np = ane_box[0]
+                    cls_h = torch.cat([torch.from_numpy(c_ane_np).to(self.device), *cls_parts_m], dim=0)
+                    sq_q = torch.cat([torch.from_numpy(sq_ane_np).to(self.device), *sq_parts_m], dim=0)
+                    tile_ctx = torch.cat([torch.from_numpy(tc_ane_np).to(self.device), *tc_parts_m], dim=0)
+                    sq_perim = None
+                    board_empty = None
+                elif self.encode_batch_size > 0 and b_cnt > self.encode_batch_size:
                     cls_parts: list[torch.Tensor] = []
                     sq_parts: list[torch.Tensor] = []
                     tc_parts: list[torch.Tensor] = []
