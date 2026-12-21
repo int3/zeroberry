@@ -135,7 +135,8 @@ assert.equal(initialObs.scalars[2], 86, "initial bag_size should be 86");
 assert.equal(initialObs.scalars[3], 7, "initial opp_rack_size should be 7");
 
 let plies = 0;
-let solvedEndgame = false;
+let testedTruncOrExactEndgame = false;
+let solvedExactEndgame = false;
 let solvedPv = "";
 while (plies < 120) {
   const obs = getObs();
@@ -156,8 +157,9 @@ while (plies < 120) {
   assert.ok(mv.n > 0, `no legal moves at ply ${plies}`);
 
   let chosen = 0;
-  if (obs.scalars[2] === 0 && !solvedEndgame) {
+  if (obs.scalars[2] === 0 && !solvedExactEndgame) {
     // Test exact bag==0 endgame solver!
+    const effPl = Math.min(24, rackCount + obs.scalars[3] + 5);
     const bestIdx = allocI32(1);
     const spreadDelta = allocI32(1);
     const depth = allocI32(1);
@@ -178,10 +180,13 @@ while (plies < 120) {
     solvedPv = M.UTF8ToString(pvPtr);
     assert.ok(chosen >= 0 && chosen < mv.n);
     assert.ok(dp >= 1);
-    assert.equal(ex, 1, "endgame solve should complete to exact status");
+    assert.equal(ex, dp >= effPl ? 1 : 0, `isExact must match depth (${dp}) >= effPl (${effPl})`);
     assert.ok(solvedPv.length > 0, "PV string should be non-empty");
-    solvedEndgame = true;
-    console.log(`[PASS] Exact bag==0 endgame solve at ply ${plies}: move=${formatMove(chosen)}, delta=${sd}, depth=${dp}, exact=${ex}, pv="${solvedPv}"`);
+    testedTruncOrExactEndgame = true;
+    if (ex === 1) {
+      solvedExactEndgame = true;
+      console.log(`[PASS] Exact bag==0 endgame solve at ply ${plies}: move=${formatMove(chosen)}, delta=${sd}, depth=${dp}/${effPl}, exact=${ex}, pv="${solvedPv}"`);
+    }
     bestIdx.free(); spreadDelta.free(); depth.free(); isExact.free(); actValid.free(); actDelta.free(); M._free(pvPtr);
   } else {
     // Pick highest-scoring legal move
@@ -199,7 +204,7 @@ while (plies < 120) {
 }
 const finalObs = getObs();
 assert.equal(finalObs.scalars[8], 1, "game should have ended");
-assert.ok(solvedEndgame, "full game should have exercised bag==0 endgame solver");
+assert.ok(testedTruncOrExactEndgame && solvedExactEndgame, "full game should have exercised exact bag==0 endgame solver");
 console.log(`[PASS] Full seeded game completed in ${plies} plies (final scores: ${finalObs.scalars[0]} - ${finalObs.scalars[1]})`);
 
 // Test undo/seek back to ply 0

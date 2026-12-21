@@ -13,6 +13,8 @@ import {
   getCalibratedTau,
   getSearchPreset,
   shrinkagePosteriorDeltas,
+  TRANSPOSE_SQ_PERM,
+  transposeAfterstateSpatial,
   type SearchPresetConfig,
 } from "./searchHelpers";
 import {
@@ -310,27 +312,83 @@ let M: ZeroberryWasmModule | null = null;
 let manifest: WebManifest | null = null;
 let qSession: ort.InferenceSession | null = null;
 let asSession: ort.InferenceSession | null = null;
+let extraAsSessions: ort.InferenceSession[] = [];
+let extraAsFetchPromise: Promise<ArrayBuffer[]> | null = null;
 let beliefSession: ort.InferenceSession | null = null;
 let beliefObserverQSession: ort.InferenceSession | null = null;
 let beliefLoadPromise: Promise<boolean> | null = null;
 let activeBackend: "webgpu" | "wasm" = "wasm";
 let currentAnalysisToken = 0;
 let currentSearchToken = 0;
+let activeClientSearchId = 0;
+const searchCancelListeners = new Set<() => void>();
 let playPublicHistory: PublicMoveRecord[] = [];
 let gcgPublicHistory: PublicMoveRecord[] = [];
+
+function notifySearchCancelled() {
+  for (const fn of searchCancelListeners) fn();
+  searchCancelListeners.clear();
+}
+
+function raceWithSearchCancel<T>(promise: Promise<T>, searchToken: number): Promise<T> {
+  if (searchToken !== currentSearchToken) {
+    return Promise.reject(new Error("Search cancelled"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const onCancel = () => {
+      if (settled) return;
+      settled = true;
+      searchCancelListeners.delete(onCancel);
+      reject(new Error("Search cancelled"));
+    };
+    searchCancelListeners.add(onCancel);
+    promise.then(
+      (val) => {
+        if (settled) return;
+        settled = true;
+        searchCancelListeners.delete(onCancel);
+        if (searchToken !== currentSearchToken) {
+          reject(new Error("Search cancelled"));
+        } else {
+          resolve(val);
+        }
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        searchCancelListeners.delete(onCancel);
+        reject(err);
+      }
+    );
+  });
+}
 
 function postProgress(phase: string, detail: string, progress?: number) {
   self.postMessage({ type: "init-progress", phase, detail, progress });
 }
 
-function postSearchProgress(stage: string, done: number, total: number, startMs: number) {
+function postSearchProgress(
+  stage: string,
+  done: number,
+  total: number,
+  startMs: number,
+  detail?: string,
+  clientSearchId = activeClientSearchId
+) {
   self.postMessage({
     type: "search-progress",
+    clientSearchId,
     stage,
+    detail,
     done,
     total,
     elapsedMs: performance.now() - startMs,
   });
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function lastWasmError(): string {
@@ -521,6 +579,121 @@ function assetUrl(filename: string): string {
   return import.meta.env.DEV
     ? new URL(`/assets/${filename}`, self.location.origin).href
     : new URL(filename, import.meta.url).href;
+}
+
+function selectAsSessions(opts?: {
+  useTta?: boolean;
+  useEnsemble?: boolean;
+  modelIdx?: number;
+  excludeModelIdx?: number;
+}): { sessions: ort.InferenceSession[]; effTta: boolean } {
+  if (!asSession) throw new Error("AS session not initialized");
+  const all = [asSession, ...extraAsSessions];
+  if (opts?.modelIdx != null && opts.modelIdx >= 0 && opts.modelIdx < all.length) {
+    return { sessions: [all[opts.modelIdx]], effTta: false };
+  }
+  if (!opts?.useEnsemble) {
+    return { sessions: [all[0]], effTta: Boolean(opts?.useTta) };
+  }
+  if (
+    opts?.excludeModelIdx != null &&
+    all.length > 1 &&
+    opts.excludeModelIdx >= 0 &&
+    opts.excludeModelIdx < all.length
+  ) {
+    return {
+      sessions: all.filter((_, i) => i !== opts.excludeModelIdx),
+      effTta: Boolean(opts?.useTta),
+    };
+  }
+  return { sessions: all, effTta: Boolean(opts?.useTta) };
+}
+
+async function ensureExtraAsSessions(searchToken: number, tStart?: number): Promise<boolean> {
+  const extraFiles = manifest?.assets.extra_as_models;
+  if (!extraFiles || extraFiles.length === 0) {
+    return false;
+  }
+  if (extraAsSessions.length === extraFiles.length) {
+    return true;
+  }
+  if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+
+  const totalBytes =
+    manifest?.models.extra_as?.reduce((acc, m) => acc + (m.size_bytes ?? 0), 0) ?? 0;
+  const mbStr = totalBytes > 0 ? `~${Math.round(totalBytes / (1024 * 1024))} MB` : "~28 MB";
+
+  if (!extraAsFetchPromise) {
+    extraAsFetchPromise = Promise.all(
+      extraFiles.map((fname) => {
+        const url = assetUrl(fname);
+        return fetch(url).then((r) => {
+          if (!r.ok) throw new Error(`Failed to fetch ${url} (${r.status})`);
+          return r.arrayBuffer();
+        });
+      })
+    ).catch((err) => {
+      extraAsFetchPromise = null;
+      throw err;
+    });
+  }
+
+  if (tStart != null) {
+    postSearchProgress(
+      `Loading ensemble models (AS-b, AS-c, ${mbStr})…`,
+      0,
+      extraFiles.length + 1,
+      tStart,
+      "Downloading weights (cached after first Full Search)"
+    );
+  }
+
+  // Race fetch against cancel so Cancel unblocks rpcQueue immediately while fetch caches in background
+  const bufs = await raceWithSearchCancel(extraAsFetchPromise, searchToken);
+  if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+
+  const eps = activeBackend === "webgpu" ? (["webgpu", "wasm"] as const) : (["wasm"] as const);
+  const createWithFallback = async (buf: Uint8Array) => {
+    for (const ep of eps) {
+      try {
+        return await ort.InferenceSession.create(buf, {
+          executionProviders: [ep],
+          graphOptimizationLevel: "all",
+        });
+      } catch (err) {
+        if (ep === "wasm") throw err;
+      }
+    }
+    throw new Error("No ONNX backend available for extra AS session");
+  };
+
+  for (let i = extraAsSessions.length; i < bufs.length; i++) {
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    const label = `AS-${String.fromCharCode(98 + i)}`;
+    if (tStart != null) {
+      postSearchProgress(
+        `Loading ensemble models (AS-b, AS-c, ${mbStr})…`,
+        i + 1,
+        extraFiles.length + 1,
+        tStart,
+        `Compiling ${label} on ${activeBackend.toUpperCase()}…`
+      );
+    }
+    await yieldToEventLoop();
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+    const sess = await createWithFallback(new Uint8Array(bufs[i]));
+    extraAsSessions.push(sess);
+  }
+
+  if (tStart != null && searchToken === currentSearchToken) {
+    postSearchProgress(
+      `Ensemble ready (AS-a + AS-b + AS-c)`,
+      extraFiles.length + 1,
+      extraFiles.length + 1,
+      tStart
+    );
+  }
+  return true;
 }
 
 async function ensureBeliefSessions(): Promise<boolean> {
@@ -1178,12 +1351,22 @@ function formatMoveIdx(moveIdx: number): string {
 function runExactEndgameSolve(
   curLead: number,
   actualMoveIdx: number | null = null,
-  opts?: { softSec?: number; hardSec?: number; closeFwMargin?: number }
+  opts?: {
+    plies?: number;
+    softSec?: number;
+    hardSec?: number;
+    closeFwMargin?: number;
+    allowNonExact?: boolean;
+    effPl0?: number;
+  }
 ): ExactSolveInfo | null {
   if (!M) return null;
+  const plies = opts?.plies ?? 0;
   const softSec = opts?.softSec ?? 0.25;
   const hardSec = opts?.hardSec ?? 0.45;
   const closeFwMargin = opts?.closeFwMargin ?? 0;
+  const allowNonExact = Boolean(opts?.allowNonExact);
+  const effPl0 = opts?.effPl0 ?? 24;
 
   const solveOnce = (firstWin: number): ExactSolveInfo | null => {
     const bestIdx = allocI32(1);
@@ -1195,7 +1378,7 @@ function runExactEndgameSolve(
     const pvPtr = M!._malloc(512);
     try {
       const rc = M!._zb_solve_endgame(
-        0,
+        plies,
         softSec,
         hardSec,
         firstWin,
@@ -1216,7 +1399,7 @@ function runExactEndgameSolve(
       const isExact = isExactBuf.copy()[0] === 1;
       const actValid = actValidBuf.copy()[0] === 1;
       const actDelta = actDeltaBuf.copy()[0];
-      if (idx < 0 || !isExact) return null;
+      if (idx < 0 || d < 2) return null;
       const pv = M!.UTF8ToString(pvPtr);
       const moveStr = formatMoveIdx(idx);
       return {
@@ -1236,12 +1419,20 @@ function runExactEndgameSolve(
     }
   };
 
-  const fullRes = solveOnce(0);
-  if (fullRes) return fullRes;
-  if (closeFwMargin > 0 && Math.abs(curLead) <= closeFwMargin) {
-    return solveOnce(1);
+  let bestRes = solveOnce(0);
+  if (
+    closeFwMargin > 0 &&
+    Math.abs(curLead) <= closeFwMargin &&
+    (!bestRes || bestRes.depth < effPl0)
+  ) {
+    const fwRes = solveOnce(1);
+    if (fwRes && (!bestRes || fwRes.depth > bestRes.depth)) {
+      bestRes = fwRes;
+    }
   }
-  return null;
+  if (!bestRes) return null;
+  if (!bestRes.isExact && !allowNonExact) return null;
+  return bestRes;
 }
 
 async function createOrtSessions(
@@ -1388,11 +1579,18 @@ async function evaluateCurrentPosition(opts?: {
   forceIncludeMoveIdx?: number | null;
   forceIncludeIndices?: number[];
   topKOverride?: number;
+  scoreAllLegal?: boolean;
+  useTta?: boolean;
+  useEnsemble?: boolean;
   maxCandidatesReturn?: number;
   skipExactSolve?: boolean;
+  egPlies?: number;
   egSoftSec?: number;
   egHardSec?: number;
   egCloseFwMargin?: number;
+  allowNonExactEndgame?: boolean;
+  searchToken?: number;
+  progressStartMs?: number;
 }): Promise<PositionEval> {
   if (!M || !manifest || !qSession || !asSession) {
     throw new Error("Engine not initialized");
@@ -1441,13 +1639,19 @@ async function evaluateCurrentPosition(opts?: {
 
   const curLead = rawObs.obs.myScore - rawObs.obs.oppScore;
 
-  // 1. Exact bag == 0 endgame solve (only trusted when solver finishes to exact completion)
+  // 1. Exact (or depth-limited in Search mode) bag == 0 endgame solve
   let exactSolve: ExactSolveInfo | null = null;
   if (!opts?.skipExactSolve && rawObs.obs.bagSize === 0) {
+    let myRackSum = 0;
+    for (let t = 0; t < ALPHABET_SIZE; t++) myRackSum += rawObs.myRack[t];
+    const effPl0 = Math.min(24, myRackSum + rawObs.obs.oppRackSize + 5);
     exactSolve = runExactEndgameSolve(curLead, opts?.forceIncludeMoveIdx ?? null, {
+      plies: opts?.egPlies,
       softSec: opts?.egSoftSec,
       hardSec: opts?.egHardSec,
       closeFwMargin: opts?.egCloseFwMargin,
+      allowNonExact: opts?.allowNonExactEndgame,
+      effPl0,
     });
   }
 
@@ -1579,10 +1783,14 @@ async function evaluateCurrentPosition(opts?: {
   for (let r = 0; r < allOrder.length; r++) qRankOf[allOrder[r]] = r + 1;
   const qTop1Idx = allOrder[0];
 
-  // Top-K selection + force-include playedMove, exactSolve move, extra search cands, and max-score Greedy move
-  const topK = Math.min(allOrder.length, opts?.topKOverride ?? (manifest.as_top_k || 16));
+  // Top-K selection (or ALL legal moves when scoreAllLegal=true) + force-include played/exact/forced/greedy
   const selectedSet = new Set<number>();
-  for (let i = 0; i < topK; i++) selectedSet.add(allOrder[i]);
+  if (opts?.scoreAllLegal) {
+    for (const i of allOrder) selectedSet.add(i);
+  } else {
+    const topK = Math.min(allOrder.length, opts?.topKOverride ?? (manifest.as_top_k || 16));
+    for (let i = 0; i < topK; i++) selectedSet.add(allOrder[i]);
+  }
   if (forceIdx >= 0) {
     selectedSet.add(forceIdx);
   }
@@ -1598,61 +1806,263 @@ async function evaluateCurrentPosition(opts?: {
 
   const selectedIndices = Array.from(selectedSet);
   const K = selectedIndices.length;
+  const { sessions: asSessions, effTta: useTta } = selectAsSessions({
+    useTta: opts?.useTta,
+    useEnsemble: opts?.useEnsemble,
+  });
+  const nModels = asSessions.length;
+  const nViews = nModels * (useTta ? 2 : 1);
+  const invViews = 1.0 / nViews;
+  const modelTag = nModels > 1 ? `AS ens${nModels}` : "AS-a";
 
-  // 3. Extract K after-states in WASM & run Zeroberry-AS
+  // 3. Extract K after-states in WASM & run Zeroberry-AS in safe chunks (supports all-legal PEG, 3-model ensemble & 2x TTA!)
   const tAs0 = performance.now();
-  const idxBuf = allocI32(K);
-  idxBuf.set(selectedIndices);
-  const asBt = allocI32(K * BOARD_SQUARES);
-  const asBb = allocI32(K * BOARD_SQUARES);
-  const asCs = allocI32(K * BOARD_SQUARES * 2);
-  const asCsc = allocI32(K * BOARD_SQUARES * 2);
-  const asAnc = allocI32(K * BOARD_SQUARES * 2);
-  const asNp = allocI32(K * BOARD_SQUARES);
-  const asLv = allocI32(K * ALPHABET_SIZE);
-  const asUn = allocI32(K * ALPHABET_SIZE);
-  const asSc = allocI32(K * 6);
-  const asMt = allocI32(K);
-  const asMs = allocI32(K);
-  const asTp = allocI32(K);
-  const asBg = allocI32(K);
+  const asWdl = new Float32Array(K * 3);
+  const asSpread = new Float32Array(K);
+  const asDeltaSpread = new Float32Array(K);
+  const asOppReply = new Float32Array(K);
+  const attnByMoveIdx = new Map<number, number[]>();
+  const keepAllAttn = K <= 64;
+  let bestSeenRankScore = -Infinity;
+  let bestSeenMoveIdx = -1;
+  const totalViewPasses = Math.ceil(K / MAX_AS_CHUNK) * nViews;
+  let completedViewPasses = 0;
 
-  let asFeeds: Record<string, ort.Tensor>;
-  try {
-    const rc = M._zb_extract_afterstates(
-      K, idxBuf.ptr, asBt.ptr, asBb.ptr, asCs.ptr, asCsc.ptr, asAnc.ptr,
-      asNp.ptr, asLv.ptr, asUn.ptr, asSc.ptr, asMt.ptr, asMs.ptr, asTp.ptr, asBg.ptr
-    );
-    if (rc !== 0) throw new Error(`zb_extract_afterstates failed: ${lastWasmError()}`);
-    asFeeds = {
-      board_tiles: new ort.Tensor("int32", asBt.copy(), [K, BOARD_SQUARES]),
-      board_is_blank: new ort.Tensor("int32", asBb.copy(), [K, BOARD_SQUARES]),
-      cross_sets: new ort.Tensor("int32", asCs.copy(), [K, BOARD_SQUARES, 2]),
-      cross_scores: new ort.Tensor("int32", asCsc.copy(), [K, BOARD_SQUARES, 2]),
-      anchors: new ort.Tensor("int32", asAnc.copy(), [K, BOARD_SQUARES, 2]),
-      newly_placed: new ort.Tensor("int32", asNp.copy(), [K, BOARD_SQUARES]),
-      leave_counts: new ort.Tensor("int32", asLv.copy(), [K, ALPHABET_SIZE]),
-      unseen_counts: new ort.Tensor("int32", asUn.copy(), [K, ALPHABET_SIZE]),
-      pre_scalars: new ort.Tensor("int32", asSc.copy(), [K, 6]),
-      move_type: new ort.Tensor("int32", asMt.copy(), [K]),
-      move_score: new ort.Tensor("int32", asMs.copy(), [K]),
-      tiles_played: new ort.Tensor("int32", asTp.copy(), [K]),
-      is_bingo: new ort.Tensor("int32", asBg.copy(), [K]),
+  for (let start = 0; start < K; start += MAX_AS_CHUNK) {
+    if (opts?.searchToken != null && opts.searchToken !== currentSearchToken) {
+      throw new Error("Search cancelled");
+    }
+    const end = Math.min(start + MAX_AS_CHUNK, K);
+    const chunkK = end - start;
+
+    const idxBuf = allocI32(chunkK);
+    const asBt = allocI32(chunkK * BOARD_SQUARES);
+    const asBb = allocI32(chunkK * BOARD_SQUARES);
+    const asCs = allocI32(chunkK * BOARD_SQUARES * 2);
+    const asCsc = allocI32(chunkK * BOARD_SQUARES * 2);
+    const asAnc = allocI32(chunkK * BOARD_SQUARES * 2);
+    const asNp = allocI32(chunkK * BOARD_SQUARES);
+    const asLv = allocI32(chunkK * ALPHABET_SIZE);
+    const asUn = allocI32(chunkK * ALPHABET_SIZE);
+    const asSc = allocI32(chunkK * 6);
+    const asMt = allocI32(chunkK);
+    const asMs = allocI32(chunkK);
+    const asTp = allocI32(chunkK);
+    const asBg = allocI32(chunkK);
+
+    let btArr: Int32Array;
+    let bbArr: Int32Array;
+    let csArr: Int32Array;
+    let cscArr: Int32Array;
+    let ancArr: Int32Array;
+    let npArr: Int32Array;
+    let lvArr: Int32Array;
+    let unArr: Int32Array;
+    let scArr: Int32Array;
+    let mtArr: Int32Array;
+    let msArr: Int32Array;
+    let tpArr: Int32Array;
+    let bgArr: Int32Array;
+    try {
+      idxBuf.set(selectedIndices.slice(start, end));
+      const rc = M._zb_extract_afterstates(
+        chunkK, idxBuf.ptr, asBt.ptr, asBb.ptr, asCs.ptr, asCsc.ptr, asAnc.ptr,
+        asNp.ptr, asLv.ptr, asUn.ptr, asSc.ptr, asMt.ptr, asMs.ptr, asTp.ptr, asBg.ptr
+      );
+      if (rc !== 0) throw new Error(`zb_extract_afterstates failed: ${lastWasmError()}`);
+      btArr = asBt.copy();
+      bbArr = asBb.copy();
+      csArr = asCs.copy();
+      cscArr = asCsc.copy();
+      ancArr = asAnc.copy();
+      npArr = asNp.copy();
+      lvArr = asLv.copy();
+      unArr = asUn.copy();
+      scArr = asSc.copy();
+      mtArr = asMt.copy();
+      msArr = asMs.copy();
+      tpArr = asTp.copy();
+      bgArr = asBg.copy();
+    } finally {
+      idxBuf.free(); asBt.free(); asBb.free(); asCs.free(); asCsc.free(); asAnc.free();
+      asNp.free(); asLv.free(); asUn.free(); asSc.free(); asMt.free(); asMs.free();
+      asTp.free(); asBg.free();
+    }
+
+    const lvTensor = new ort.Tensor("int32", lvArr, [chunkK, ALPHABET_SIZE]);
+    const unTensor = new ort.Tensor("int32", unArr, [chunkK, ALPHABET_SIZE]);
+    const scTensor = new ort.Tensor("int32", scArr, [chunkK, 6]);
+    const mtTensor = new ort.Tensor("int32", mtArr, [chunkK]);
+    const msTensor = new ort.Tensor("int32", msArr, [chunkK]);
+    const tpTensor = new ort.Tensor("int32", tpArr, [chunkK]);
+    const bgTensor = new ort.Tensor("int32", bgArr, [chunkK]);
+
+    const asFeeds: Record<string, ort.Tensor> = {
+      board_tiles: new ort.Tensor("int32", btArr, [chunkK, BOARD_SQUARES]),
+      board_is_blank: new ort.Tensor("int32", bbArr, [chunkK, BOARD_SQUARES]),
+      cross_sets: new ort.Tensor("int32", csArr, [chunkK, BOARD_SQUARES, 2]),
+      cross_scores: new ort.Tensor("int32", cscArr, [chunkK, BOARD_SQUARES, 2]),
+      anchors: new ort.Tensor("int32", ancArr, [chunkK, BOARD_SQUARES, 2]),
+      newly_placed: new ort.Tensor("int32", npArr, [chunkK, BOARD_SQUARES]),
+      leave_counts: lvTensor,
+      unseen_counts: unTensor,
+      pre_scalars: scTensor,
+      move_type: mtTensor,
+      move_score: msTensor,
+      tiles_played: tpTensor,
+      is_bingo: bgTensor,
     };
-  } finally {
-    idxBuf.free(); asBt.free(); asBb.free(); asCs.free(); asCsc.free(); asAnc.free();
-    asNp.free(); asLv.free(); asUn.free(); asSc.free(); asMt.free(); asMs.free();
-    asTp.free(); asBg.free();
+
+    let asFeedsT: Record<string, ort.Tensor> | null = null;
+    if (useTta) {
+      const tr = transposeAfterstateSpatial(chunkK, btArr, bbArr, csArr, cscArr, ancArr, npArr);
+      asFeedsT = {
+        board_tiles: new ort.Tensor("int32", tr.btT, [chunkK, BOARD_SQUARES]),
+        board_is_blank: new ort.Tensor("int32", tr.bbT, [chunkK, BOARD_SQUARES]),
+        cross_sets: new ort.Tensor("int32", tr.csT, [chunkK, BOARD_SQUARES, 2]),
+        cross_scores: new ort.Tensor("int32", tr.cscT, [chunkK, BOARD_SQUARES, 2]),
+        anchors: new ort.Tensor("int32", tr.ancT, [chunkK, BOARD_SQUARES, 2]),
+        newly_placed: new ort.Tensor("int32", tr.npT, [chunkK, BOARD_SQUARES]),
+        leave_counts: lvTensor,
+        unseen_counts: unTensor,
+        pre_scalars: scTensor,
+        move_type: mtTensor,
+        move_score: msTensor,
+        tiles_played: tpTensor,
+        is_bingo: bgTensor,
+      };
+    }
+
+    const wdlAcc = new Float32Array(chunkK * 3);
+    const spAcc = new Float32Array(chunkK);
+    const dspAcc = new Float32Array(chunkK);
+    const oppAcc = new Float32Array(chunkK);
+    let primaryAttn: Float32Array | null = null;
+    let primaryAttnT: Float32Array | null = null;
+
+    for (let mi = 0; mi < nModels; mi++) {
+      if (opts?.searchToken != null && opts.searchToken !== currentSearchToken) {
+        throw new Error("Search cancelled");
+      }
+      const sess = asSessions[mi];
+      const out = await sess.run(asFeeds);
+      const oWdl = out.wdl_probs.data as Float32Array;
+      const oSp = out.spread_pred.data as Float32Array;
+      const oDsp = out.delta_spread.data as Float32Array;
+      const oOpp = out.opp_reply_score.data as Float32Array;
+      if (mi === 0) primaryAttn = out.tile_to_board_attn.data as Float32Array;
+      for (let lj = 0; lj < chunkK; lj++) {
+        wdlAcc[lj * 3 + 0] += oWdl[lj * 3 + 0];
+        wdlAcc[lj * 3 + 1] += oWdl[lj * 3 + 1];
+        wdlAcc[lj * 3 + 2] += oWdl[lj * 3 + 2];
+        spAcc[lj] += oSp[lj];
+        dspAcc[lj] += oDsp[lj];
+        oppAcc[lj] += oOpp[lj];
+      }
+      completedViewPasses++;
+
+      if (useTta && asFeedsT) {
+        if (opts?.searchToken != null && opts.searchToken !== currentSearchToken) {
+          throw new Error("Search cancelled");
+        }
+        const outT = await sess.run(asFeedsT);
+        const oWdlT = outT.wdl_probs.data as Float32Array;
+        const oSpT = outT.spread_pred.data as Float32Array;
+        const oDspT = outT.delta_spread.data as Float32Array;
+        const oOppT = outT.opp_reply_score.data as Float32Array;
+        if (mi === 0) primaryAttnT = outT.tile_to_board_attn.data as Float32Array;
+        for (let lj = 0; lj < chunkK; lj++) {
+          wdlAcc[lj * 3 + 0] += oWdlT[lj * 3 + 0];
+          wdlAcc[lj * 3 + 1] += oWdlT[lj * 3 + 1];
+          wdlAcc[lj * 3 + 2] += oWdlT[lj * 3 + 2];
+          spAcc[lj] += oSpT[lj];
+          dspAcc[lj] += oDspT[lj];
+          oppAcc[lj] += oOppT[lj];
+        }
+        completedViewPasses++;
+      }
+
+      if (opts?.progressStartMs != null && (nModels > 1 || K > MAX_AS_CHUNK)) {
+        const stageLabel = opts.scoreAllLegal
+          ? `Stage 1 · All-legal ${modelTag}${useTta ? " + 2× TTA" : ""}`
+          : `Stage 1 · Root ${modelTag}${useTta ? " + 2× TTA" : ""}`;
+        const curDoneMoves = mi === nModels - 1 ? end : start + Math.round((chunkK * (mi + 1)) / nModels);
+        postSearchProgress(
+          stageLabel,
+          completedViewPasses,
+          totalViewPasses,
+          opts.progressStartMs,
+          `${curDoneMoves}/${K} moves · AS-${String.fromCharCode(97 + mi)}`
+        );
+      }
+      if (opts?.searchToken != null) {
+        await yieldToEventLoop();
+        if (opts.searchToken !== currentSearchToken) throw new Error("Search cancelled");
+      }
+    }
+
+    const extractAttn = (localJ: number): number[] => {
+      const len = ALPHABET_SIZE * BOARD_SQUARES;
+      const off = localJ * len;
+      if (!primaryAttn) return new Array<number>(len).fill(0);
+      if (!primaryAttnT) {
+        return Array.from(primaryAttn.subarray(off, off + len));
+      }
+      const outA = new Array<number>(len);
+      for (let t = 0; t < ALPHABET_SIZE; t++) {
+        const tOff = off + t * BOARD_SQUARES;
+        const dstOff = t * BOARD_SQUARES;
+        for (let sq = 0; sq < BOARD_SQUARES; sq++) {
+          outA[dstOff + sq] = 0.5 * (primaryAttn[tOff + sq] + primaryAttnT[tOff + TRANSPOSE_SQ_PERM[sq]]);
+        }
+      }
+      return outA;
+    };
+
+    for (let lj = 0; lj < chunkK; lj++) {
+      const j = start + lj;
+      const moveIdx = selectedIndices[j];
+      const pL = wdlAcc[lj * 3 + 0] * invViews;
+      const pD = wdlAcc[lj * 3 + 1] * invViews;
+      const pW = wdlAcc[lj * 3 + 2] * invViews;
+      const sp = spAcc[lj] * invViews;
+      const dsp = dspAcc[lj] * invViews;
+      const opp = oppAcc[lj] * invViews;
+
+      asWdl[j * 3 + 0] = pL;
+      asWdl[j * 3 + 1] = pD;
+      asWdl[j * 3 + 2] = pW;
+      asSpread[j] = sp;
+      asDeltaSpread[j] = dsp;
+      asOppReply[j] = opp;
+
+      const rs = computeRankScore(pW + 0.5 * pD, sp, satThresh);
+      if (keepAllAttn) {
+        if (j < 8 || moveIdx === forceIdx) {
+          attnByMoveIdx.set(moveIdx, extractAttn(lj));
+        }
+      } else {
+        if (moveIdx === forceIdx) {
+          attnByMoveIdx.set(moveIdx, extractAttn(lj));
+        } else if (rs > bestSeenRankScore) {
+          if (bestSeenMoveIdx >= 0 && bestSeenMoveIdx !== forceIdx) {
+            attnByMoveIdx.delete(bestSeenMoveIdx);
+          }
+          bestSeenRankScore = rs;
+          bestSeenMoveIdx = moveIdx;
+          attnByMoveIdx.set(moveIdx, extractAttn(lj));
+        }
+      }
+    }
+
+    if (opts?.progressStartMs != null && nModels === 1 && K <= MAX_AS_CHUNK) {
+      const stageLabel = opts.scoreAllLegal
+        ? `Stage 1 · All-legal ${modelTag}${useTta ? " + 2× TTA" : ""}`
+        : `Stage 1 · Root ${modelTag}${useTta ? " + 2× TTA" : ""}`;
+      postSearchProgress(stageLabel, end, K, opts.progressStartMs, `${end}/${K} moves`);
+    }
   }
-
-  const asOut = await asSession.run(asFeeds);
   const asLatencyMs = performance.now() - tAs0;
-
-  const asWdl = asOut.wdl_probs.data as Float32Array;
-  const asSpread = asOut.spread_pred.data as Float32Array;
-  const asDeltaSpread = asOut.delta_spread.data as Float32Array;
-  const asOppReply = asOut.opp_reply_score.data as Float32Array;
-  const asAttn = asOut.tile_to_board_attn.data as Float32Array;
 
   const evals: CandidateMoveEval[] = [];
   for (let j = 0; j < K; j++) {
@@ -1715,7 +2125,7 @@ async function evaluateCurrentPosition(opts?: {
       isExactSolve: isExact,
       pv: isExact && exactSolve ? exactSolve.pv : undefined,
       solveDepth: isExact && exactSolve ? exactSolve.depth : undefined,
-      asTileToBoardAttn: j < 8 ? Array.from(asAttn.subarray(j * ALPHABET_SIZE * BOARD_SQUARES, (j + 1) * ALPHABET_SIZE * BOARD_SQUARES)) : undefined,
+      asTileToBoardAttn: attnByMoveIdx.get(i),
     });
   }
 
@@ -1731,11 +2141,31 @@ async function evaluateCurrentPosition(opts?: {
       : null;
   const greedyMove = evals.find((c) => c.moveIdx === greedyIdx) ?? null;
 
-  // Keep top N candidates (default 8) plus playedMove if outside top N
+  // Keep top N candidates (default 8) plus playedMove and any forceIncludeIndices (e.g. PASS in PEG)
   const limit = opts?.maxCandidatesReturn ?? 8;
   const trimmed = evals.slice(0, limit);
-  if (playedMove && !trimmed.some((c) => c.moveIdx === playedMove.moveIdx)) {
+  const trimmedIds = new Set(trimmed.map((c) => c.moveIdx));
+  if (playedMove && !trimmedIds.has(playedMove.moveIdx)) {
     trimmed.push(playedMove);
+    trimmedIds.add(playedMove.moveIdx);
+  }
+  if (exactSolve && exactSolve.moveIdx >= 0 && !trimmedIds.has(exactSolve.moveIdx)) {
+    const foundExact = evals.find((c) => c.moveIdx === exactSolve.moveIdx);
+    if (foundExact) {
+      trimmed.push(foundExact);
+      trimmedIds.add(foundExact.moveIdx);
+    }
+  }
+  if (opts?.forceIncludeIndices) {
+    for (const fi of opts.forceIncludeIndices) {
+      if (!trimmedIds.has(fi)) {
+        const found = evals.find((c) => c.moveIdx === fi);
+        if (found) {
+          trimmed.push(found);
+          trimmedIds.add(fi);
+        }
+      }
+    }
   }
   // Drop large per-candidate AS attention arrays except for top-1 & playedMove to keep postMessage fast
   for (let idx = 0; idx < trimmed.length; idx++) {
@@ -1766,10 +2196,10 @@ async function evaluateCurrentPosition(opts?: {
 
 /* ---------------- Online CRN + Belief v2 + PEG + Exact Bag 0/1/2 Search ---------------- */
 
-const SEARCH_CHUNK_SLOTS = 32;
-const MAX_Q_CHUNK_ENVS = 32;
-const MAX_Q_CHUNK_MOVES = 8192;
-const MAX_AS_CHUNK = 64;
+const SEARCH_CHUNK_SLOTS = 64;
+const MAX_Q_CHUNK_ENVS = 64;
+const MAX_Q_CHUNK_MOVES = 16384;
+const MAX_AS_CHUNK = 128;
 
 interface PoolQResult {
   bestLocalIdx: Int32Array;
@@ -2056,7 +2486,14 @@ async function runBatchedQOnPool(
 
 async function runBatchedASOnPool(
   slotIndices: number[],
-  moveIndices: number[]
+  moveIndices: number[],
+  opts?: {
+    useTta?: boolean;
+    useEnsemble?: boolean;
+    modelIdx?: number;
+    excludeModelIdx?: number;
+    searchToken?: number;
+  }
 ): Promise<{ wp: Float32Array; spread: Float32Array }> {
   if (!M || !asSession) throw new Error("Engine not initialized");
   const totalK = slotIndices.length;
@@ -2064,7 +2501,14 @@ async function runBatchedASOnPool(
   const spOut = new Float32Array(totalK);
   if (totalK === 0) return { wp: wpOut, spread: spOut };
 
+  const { sessions, effTta } = selectAsSessions(opts);
+  const nViews = sessions.length * (effTta ? 2 : 1);
+  const invViews = 1.0 / nViews;
+
   for (let start = 0; start < totalK; start += MAX_AS_CHUNK) {
+    if (opts?.searchToken != null && opts.searchToken !== currentSearchToken) {
+      throw new Error("Search cancelled");
+    }
     const end = Math.min(start + MAX_AS_CHUNK, totalK);
     const K = end - start;
     const pSlots = allocI32(K);
@@ -2083,7 +2527,19 @@ async function runBatchedASOnPool(
     const asTp = allocI32(K);
     const asBg = allocI32(K);
 
-    let asFeeds: Record<string, ort.Tensor>;
+    let btArr: Int32Array;
+    let bbArr: Int32Array;
+    let csArr: Int32Array;
+    let cscArr: Int32Array;
+    let ancArr: Int32Array;
+    let npArr: Int32Array;
+    let lvArr: Int32Array;
+    let unArr: Int32Array;
+    let scArr: Int32Array;
+    let mtArr: Int32Array;
+    let msArr: Int32Array;
+    let tpArr: Int32Array;
+    let bgArr: Int32Array;
     try {
       pSlots.set(slotIndices.slice(start, end));
       pMoves.set(moveIndices.slice(start, end));
@@ -2093,33 +2549,103 @@ async function runBatchedASOnPool(
         asNp.ptr, asLv.ptr, asUn.ptr, asSc.ptr, asMt.ptr, asMs.ptr, asTp.ptr, asBg.ptr
       );
       if (rc !== 0) throw new Error(`zb_search_extract_afterstates failed: ${lastWasmError()}`);
-      asFeeds = {
-        board_tiles: new ort.Tensor("int32", asBt.copy(), [K, BOARD_SQUARES]),
-        board_is_blank: new ort.Tensor("int32", asBb.copy(), [K, BOARD_SQUARES]),
-        cross_sets: new ort.Tensor("int32", asCs.copy(), [K, BOARD_SQUARES, 2]),
-        cross_scores: new ort.Tensor("int32", asCsc.copy(), [K, BOARD_SQUARES, 2]),
-        anchors: new ort.Tensor("int32", asAnc.copy(), [K, BOARD_SQUARES, 2]),
-        newly_placed: new ort.Tensor("int32", asNp.copy(), [K, BOARD_SQUARES]),
-        leave_counts: new ort.Tensor("int32", asLv.copy(), [K, ALPHABET_SIZE]),
-        unseen_counts: new ort.Tensor("int32", asUn.copy(), [K, ALPHABET_SIZE]),
-        pre_scalars: new ort.Tensor("int32", asSc.copy(), [K, 6]),
-        move_type: new ort.Tensor("int32", asMt.copy(), [K]),
-        move_score: new ort.Tensor("int32", asMs.copy(), [K]),
-        tiles_played: new ort.Tensor("int32", asTp.copy(), [K]),
-        is_bingo: new ort.Tensor("int32", asBg.copy(), [K]),
-      };
+      btArr = asBt.copy();
+      bbArr = asBb.copy();
+      csArr = asCs.copy();
+      cscArr = asCsc.copy();
+      ancArr = asAnc.copy();
+      npArr = asNp.copy();
+      lvArr = asLv.copy();
+      unArr = asUn.copy();
+      scArr = asSc.copy();
+      mtArr = asMt.copy();
+      msArr = asMs.copy();
+      tpArr = asTp.copy();
+      bgArr = asBg.copy();
     } finally {
       pSlots.free(); pMoves.free(); asBt.free(); asBb.free(); asCs.free(); asCsc.free();
       asAnc.free(); asNp.free(); asLv.free(); asUn.free(); asSc.free(); asMt.free();
       asMs.free(); asTp.free(); asBg.free();
     }
 
-    const out = await asSession.run(asFeeds);
-    const wdl = out.wdl_probs.data as Float32Array;
-    const sp = out.spread_pred.data as Float32Array;
+    const lvTensor = new ort.Tensor("int32", lvArr, [K, ALPHABET_SIZE]);
+    const unTensor = new ort.Tensor("int32", unArr, [K, ALPHABET_SIZE]);
+    const scTensor = new ort.Tensor("int32", scArr, [K, 6]);
+    const mtTensor = new ort.Tensor("int32", mtArr, [K]);
+    const msTensor = new ort.Tensor("int32", msArr, [K]);
+    const tpTensor = new ort.Tensor("int32", tpArr, [K]);
+    const bgTensor = new ort.Tensor("int32", bgArr, [K]);
+
+    const asFeeds: Record<string, ort.Tensor> = {
+      board_tiles: new ort.Tensor("int32", btArr, [K, BOARD_SQUARES]),
+      board_is_blank: new ort.Tensor("int32", bbArr, [K, BOARD_SQUARES]),
+      cross_sets: new ort.Tensor("int32", csArr, [K, BOARD_SQUARES, 2]),
+      cross_scores: new ort.Tensor("int32", cscArr, [K, BOARD_SQUARES, 2]),
+      anchors: new ort.Tensor("int32", ancArr, [K, BOARD_SQUARES, 2]),
+      newly_placed: new ort.Tensor("int32", npArr, [K, BOARD_SQUARES]),
+      leave_counts: lvTensor,
+      unseen_counts: unTensor,
+      pre_scalars: scTensor,
+      move_type: mtTensor,
+      move_score: msTensor,
+      tiles_played: tpTensor,
+      is_bingo: bgTensor,
+    };
+
+    let asFeedsT: Record<string, ort.Tensor> | null = null;
+    if (effTta) {
+      const tr = transposeAfterstateSpatial(K, btArr, bbArr, csArr, cscArr, ancArr, npArr);
+      asFeedsT = {
+        board_tiles: new ort.Tensor("int32", tr.btT, [K, BOARD_SQUARES]),
+        board_is_blank: new ort.Tensor("int32", tr.bbT, [K, BOARD_SQUARES]),
+        cross_sets: new ort.Tensor("int32", tr.csT, [K, BOARD_SQUARES, 2]),
+        cross_scores: new ort.Tensor("int32", tr.cscT, [K, BOARD_SQUARES, 2]),
+        anchors: new ort.Tensor("int32", tr.ancT, [K, BOARD_SQUARES, 2]),
+        newly_placed: new ort.Tensor("int32", tr.npT, [K, BOARD_SQUARES]),
+        leave_counts: lvTensor,
+        unseen_counts: unTensor,
+        pre_scalars: scTensor,
+        move_type: mtTensor,
+        move_score: msTensor,
+        tiles_played: tpTensor,
+        is_bingo: bgTensor,
+      };
+    }
+
+    const wpAcc = new Float32Array(K);
+    const spAcc = new Float32Array(K);
+    for (let mi = 0; mi < sessions.length; mi++) {
+      if (opts?.searchToken != null && opts.searchToken !== currentSearchToken) {
+        throw new Error("Search cancelled");
+      }
+      const sess = sessions[mi];
+      const out = await sess.run(asFeeds);
+      const wdl = out.wdl_probs.data as Float32Array;
+      const sp = out.spread_pred.data as Float32Array;
+      for (let j = 0; j < K; j++) {
+        wpAcc[j] += wdl[j * 3 + 2] + 0.5 * wdl[j * 3 + 1];
+        spAcc[j] += sp[j];
+      }
+      if (effTta && asFeedsT) {
+        if (opts?.searchToken != null && opts.searchToken !== currentSearchToken) {
+          throw new Error("Search cancelled");
+        }
+        const outT = await sess.run(asFeedsT);
+        const wdlT = outT.wdl_probs.data as Float32Array;
+        const spT = outT.spread_pred.data as Float32Array;
+        for (let j = 0; j < K; j++) {
+          wpAcc[j] += wdlT[j * 3 + 2] + 0.5 * wdlT[j * 3 + 1];
+          spAcc[j] += spT[j];
+        }
+      }
+    }
+
     for (let j = 0; j < K; j++) {
-      wpOut[start + j] = wdl[j * 3 + 2] + 0.5 * wdl[j * 3 + 1];
-      spOut[start + j] = sp[j];
+      wpOut[start + j] = wpAcc[j] * invViews;
+      spOut[start + j] = spAcc[j] * invViews;
+    }
+    if (opts?.searchToken != null && totalK > MAX_AS_CHUNK) {
+      await yieldToEventLoop();
     }
   }
   return { wp: wpOut, spread: spOut };
@@ -2163,6 +2689,7 @@ async function rolloutLateChunkToTerminal(params: {
   initialS1: Int32Array;
   initialTotalMoves: number;
   maxPlies: number;
+  useEgSolve: boolean;
   egSoftSec: number;
   egHardSec: number;
   rolloutAsK: number;
@@ -2176,6 +2703,7 @@ async function rolloutLateChunkToTerminal(params: {
     initialS1,
     initialTotalMoves,
     maxPlies,
+    useEgSolve,
     egSoftSec,
     egHardSec,
     rolloutAsK,
@@ -2235,12 +2763,18 @@ async function rolloutLateChunkToTerminal(params: {
     const acts = new Int32Array(nUsed);
     acts.fill(-1);
     const needPolSlots: number[] = [];
+    let egSolvesInPly = 0;
 
     for (let i = 0; i < liveSlots.length; i++) {
       const s = liveSlots[i];
-      if (bagCur[i] === 0 && triedEg[s] === 0) {
+      if (useEgSolve && bagCur[i] === 0 && triedEg[s] === 0) {
         triedEg[s] = 1;
+        egSolvesInPly++;
         const eg = solvePoolSlotEndgame(s, egSoftSec, egHardSec, 1);
+        if (egSolvesInPly % 4 === 0) {
+          await yieldToEventLoop();
+          if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+        }
         if (eg && eg.isExact) {
           const finMoverSp = sc6Cur[i * 6 + 0] - sc6Cur[i * 6 + 1] + eg.spreadDelta;
           const rootSp = potCur[i] === rootMover ? finMoverSp : -finMoverSp;
@@ -2271,7 +2805,13 @@ async function rolloutLateChunkToTerminal(params: {
             asMoves.push(topMoves[k]);
           }
         }
-        const asRes = await runBatchedASOnPool(asSlots, asMoves);
+        // Matches search.py fast_single=True: AS-a only, no TTA
+        const asRes = await runBatchedASOnPool(asSlots, asMoves, {
+          modelIdx: 0,
+          useTta: false,
+          useEnsemble: false,
+          searchToken,
+        });
         for (let i = 0; i < needPolSlots.length; i++) {
           const cnt = asCounts[i];
           if (cnt <= 0) {
@@ -2361,6 +2901,7 @@ async function evalWorldsForCands(params: {
   isLate: boolean;
   cfg: SearchPresetConfig;
   allowLateAs: boolean;
+  leafMode?: "as_ply2_k1" | "as_sym_de_ply2";
   oppLeaves?: Uint8Array | null; // [R * 27]
   oppExch?: Uint8Array | null;   // [R * 27]
   stageLabel: string;
@@ -2377,6 +2918,7 @@ async function evalWorldsForCands(params: {
     isLate,
     cfg,
     allowLateAs,
+    leafMode = "as_ply2_k1",
     oppLeaves = null,
     oppExch = null,
     stageLabel,
@@ -2385,8 +2927,9 @@ async function evalWorldsForCands(params: {
     tStart,
     searchToken,
   } = params;
-  if (!M) throw new Error("Engine not initialized");
+  if (!M || !manifest) throw new Error("Engine not initialized");
 
+  const satThresh = manifest.blowout_saturation_threshold ?? 0.94;
   const M_c = candMoveIndices.length;
   const R = worldSeeds.lo.length;
   const total = M_c * R;
@@ -2467,6 +3010,7 @@ async function evalWorldsForCands(params: {
         initialS1: s1_1,
         initialTotalMoves: totMoves1,
         maxPlies: cfg.lateMaxPlies,
+        useEgSolve: cfg.lateEgSolve,
         egSoftSec: cfg.lateEgSoftSec,
         egHardSec: cfg.lateEgHardSec,
         rolloutAsK: allowLateAs ? cfg.lateRolloutAsK : 0,
@@ -2478,8 +3022,11 @@ async function evalWorldsForCands(params: {
         worldVal[idx] = wpChunk[k];
       }
     } else {
-      // Midgame as_ply2_k1 pure double-estimator:
-      // ply-1 opp plays Q best reply -> step -> ply-2 mover picks Q move -> AS evaluates single ply-2 afterstate!
+      // Midgame 2-ply CRN evaluation:
+      // - "as_ply2_k1": Q picks ply-1 & ply-2, full AS ensemble (+ 2x TTA) evaluates single ply-2 afterstate.
+      // - "as_sym_de_ply2" (exact cross-model double-estimator, search.py lines 528-577):
+      //   ply-1 opp picked by AS-a (top-oppAsK, no TTA), ply-2 mover picked by AS-b (top-oppAsK, no TTA),
+      //   leaf evaluated by disjoint models excluding AS-b (i.e. AS-a + AS-c averaged with 2x TTA)!
       const live1: number[] = [];
       for (let s = 0; s < nUsed; s++) {
         if (go1[s] === 1) {
@@ -2495,12 +3042,56 @@ async function evalWorldsForCands(params: {
       }
 
       if (live1.length > 0) {
-        const qOpp = await runBatchedQOnPool(live1, totMoves1, 1);
         const stepMask = new Int32Array(nUsed);
         const stepMoves = new Int32Array(nUsed);
-        for (let i = 0; i < live1.length; i++) {
-          stepMask[live1[i]] = 1;
-          stepMoves[live1[i]] = qOpp.bestLocalIdx[i];
+
+        if (leafMode === "as_sym_de_ply2") {
+          const qOpp = await runBatchedQOnPool(live1, totMoves1, Math.max(1, cfg.oppAsK));
+          const oppSlots: number[] = [];
+          const oppMoves: number[] = [];
+          const oppStarts = new Int32Array(live1.length);
+          const oppCounts = new Int32Array(live1.length);
+          for (let i = 0; i < live1.length; i++) {
+            const topM = qOpp.topKLocalIdx[i];
+            oppStarts[i] = oppSlots.length;
+            oppCounts[i] = topM.length;
+            for (let k = 0; k < topM.length; k++) {
+              oppSlots.push(live1[i]);
+              oppMoves.push(topM[k]);
+            }
+          }
+          // Ply-1 opponent picked by primary AS-a (model 0, fast_single=True -> no TTA)
+          const oppAs = await runBatchedASOnPool(oppSlots, oppMoves, {
+            modelIdx: 0,
+            useTta: false,
+            useEnsemble: false,
+            searchToken,
+          });
+          for (let i = 0; i < live1.length; i++) {
+            stepMask[live1[i]] = 1;
+            const cnt = oppCounts[i];
+            if (cnt <= 0) {
+              stepMoves[live1[i]] = 0;
+              continue;
+            }
+            const st = oppStarts[i];
+            let bestK = 0;
+            let bestRs = -Infinity;
+            for (let k = 0; k < cnt; k++) {
+              const rs = computeRankScore(oppAs.wp[st + k], oppAs.spread[st + k], satThresh);
+              if (rs > bestRs) {
+                bestRs = rs;
+                bestK = k;
+              }
+            }
+            stepMoves[live1[i]] = oppMoves[st + bestK];
+          }
+        } else {
+          const qOpp = await runBatchedQOnPool(live1, totMoves1, 1);
+          for (let i = 0; i < live1.length; i++) {
+            stepMask[live1[i]] = 1;
+            stepMoves[live1[i]] = qOpp.bestLocalIdx[i];
+          }
         }
 
         const pMask = allocI32(nUsed);
@@ -2539,24 +3130,97 @@ async function evalWorldsForCands(params: {
         }
 
         if (live2.length > 0) {
-          const qPly2 = await runBatchedQOnPool(live2, totMoves2, 1);
-          const ply2Moves = Array.from(qPly2.bestLocalIdx);
-          const asLeaf = await runBatchedASOnPool(live2, ply2Moves);
-          for (let i = 0; i < live2.length; i++) {
-            const s = live2[i];
-            const idx = mIds[s] * R + wIds[s];
-            const sameSide = qPly2.playerOnTurn[i] === rootMover;
-            const wp = sameSide ? asLeaf.wp[i] : 1.0 - asLeaf.wp[i];
-            const sp = sameSide ? asLeaf.spread[i] : -asLeaf.spread[i];
-            worldWp[idx] = wp;
-            worldSpread[idx] = sp;
-            worldVal[idx] = useSpread ? sp / 100.0 : wp;
+          if (leafMode === "as_sym_de_ply2") {
+            const qPly2 = await runBatchedQOnPool(live2, totMoves2, Math.max(1, cfg.oppAsK));
+            const mv2Slots: number[] = [];
+            const mv2Moves: number[] = [];
+            const mv2Starts = new Int32Array(live2.length);
+            const mv2Counts = new Int32Array(live2.length);
+            for (let i = 0; i < live2.length; i++) {
+              const topM = qPly2.topKLocalIdx[i];
+              mv2Starts[i] = mv2Slots.length;
+              mv2Counts[i] = topM.length;
+              for (let k = 0; k < topM.length; k++) {
+                mv2Slots.push(live2[i]);
+                mv2Moves.push(topM[k]);
+              }
+            }
+            // Ply-2 mover picked by secondary AS-b (model 1 if ensemble else 0, fast_single=True -> no TTA)
+            const hasExtra = cfg.useEnsemble && extraAsSessions.length >= 1;
+            const m2Idx = hasExtra ? 1 : 0;
+            const mv2As = await runBatchedASOnPool(mv2Slots, mv2Moves, {
+              modelIdx: m2Idx,
+              useTta: false,
+              useEnsemble: false,
+              searchToken,
+            });
+            const ply2Moves = new Array<number>(live2.length);
+            for (let i = 0; i < live2.length; i++) {
+              const cnt = mv2Counts[i];
+              if (cnt <= 0) {
+                ply2Moves[i] = 0;
+                continue;
+              }
+              const st = mv2Starts[i];
+              let bestK = 0;
+              let bestRs = -Infinity;
+              for (let k = 0; k < cnt; k++) {
+                const rs = computeRankScore(mv2As.wp[st + k], mv2As.spread[st + k], satThresh);
+                if (rs > bestRs) {
+                  bestRs = rs;
+                  bestK = k;
+                }
+              }
+              ply2Moves[i] = mv2Moves[st + bestK];
+            }
+            // Cross-model double-estimator leaf: evaluate with disjoint models (excluding m2Idx -> AS-a + AS-c) + 2x TTA!
+            const asLeaf = await runBatchedASOnPool(live2, ply2Moves, {
+              useTta: cfg.useTta,
+              useEnsemble: cfg.useEnsemble,
+              excludeModelIdx: hasExtra ? m2Idx : undefined,
+              searchToken,
+            });
+            for (let i = 0; i < live2.length; i++) {
+              const s = live2[i];
+              const idx = mIds[s] * R + wIds[s];
+              const sameSide = qPly2.playerOnTurn[i] === rootMover;
+              const wp = sameSide ? asLeaf.wp[i] : 1.0 - asLeaf.wp[i];
+              const sp = sameSide ? asLeaf.spread[i] : -asLeaf.spread[i];
+              worldWp[idx] = wp;
+              worldSpread[idx] = sp;
+              worldVal[idx] = useSpread ? sp / 100.0 : wp;
+            }
+          } else {
+            const qPly2 = await runBatchedQOnPool(live2, totMoves2, 1);
+            const ply2Moves = Array.from(qPly2.bestLocalIdx);
+            const asLeaf = await runBatchedASOnPool(live2, ply2Moves, {
+              useTta: cfg.useTta,
+              useEnsemble: cfg.useEnsemble,
+              searchToken,
+            });
+            for (let i = 0; i < live2.length; i++) {
+              const s = live2[i];
+              const idx = mIds[s] * R + wIds[s];
+              const sameSide = qPly2.playerOnTurn[i] === rootMover;
+              const wp = sameSide ? asLeaf.wp[i] : 1.0 - asLeaf.wp[i];
+              const sp = sameSide ? asLeaf.spread[i] : -asLeaf.spread[i];
+              worldWp[idx] = wp;
+              worldSpread[idx] = sp;
+              worldVal[idx] = useSpread ? sp / 100.0 : wp;
+            }
           }
         }
       }
     }
 
-    postSearchProgress(stageLabel, progressOffset + end, progressTotal, tStart);
+    postSearchProgress(
+      stageLabel,
+      progressOffset + end,
+      progressTotal,
+      tStart,
+      `${end}/${total} rollouts`
+    );
+    await yieldToEventLoop();
   }
 
   return { worldVal, worldWp, worldSpread };
@@ -2628,6 +3292,7 @@ async function solveBag1Exact(params: {
       initialS1: s1,
       initialTotalMoves: totMoves,
       maxPlies: cfg.lateMaxPlies,
+      useEgSolve: true,
       egSoftSec: cfg.bag1EgSoftSec,
       egHardSec: cfg.bag1EgHardSec,
       rolloutAsK: cfg.lateRolloutAsK,
@@ -2636,7 +3301,14 @@ async function solveBag1Exact(params: {
     for (let k = 0; k < nUsed; k++) {
       exactWp[mIds[k]] += probs[uIds[k]] * wpChunk[k];
     }
-    postSearchProgress(`Exact bag=1 (${M_c}×${U} worlds)`, end, total, tStart);
+    postSearchProgress(
+      `Stage 2 · Exact bag=1 (${M_c}×${U} worlds)`,
+      end,
+      total,
+      tStart,
+      `${end}/${total} solves`
+    );
+    await yieldToEventLoop();
   }
   return { exactWp, numWorldsPerCand: U };
 }
@@ -2714,6 +3386,7 @@ async function solveBag2Exact(params: {
       initialS1: s1,
       initialTotalMoves: totMoves,
       maxPlies: cfg.lateMaxPlies,
+      useEgSolve: true,
       egSoftSec: cfg.bag2EgSoftSec,
       egHardSec: cfg.bag2EgHardSec,
       rolloutAsK: cfg.lateRolloutAsK,
@@ -2722,14 +3395,21 @@ async function solveBag2Exact(params: {
     for (let k = 0; k < nUsed; k++) {
       exactWp[taskM[start + k]] += taskW[start + k] * wpChunk[k];
     }
-    postSearchProgress(`Exact bag=2 (${M_c} cands · ${total} pairs)`, end, total, tStart);
+    postSearchProgress(
+      `Stage 2 · Exact bag=2 (${M_c} cands · ${total} pairs)`,
+      end,
+      total,
+      tStart,
+      `${end}/${total} pairs`
+    );
+    await yieldToEventLoop();
   }
 
   return { exactWp, numPairsAvg: Math.round(total / Math.max(1, M_c)) };
 }
 
 async function runOnlineSearch(opts: {
-  tier: "fast" | "deep";
+  tier: "fast" | "full";
   eventIndex: number | null;
   forceIncludeMoveIdx: number | null;
   skipEarlyGapExit: boolean;
@@ -2743,7 +3423,13 @@ async function runOnlineSearch(opts: {
   if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
 
   // 1. Run Belief v2 + multiset backward-DP particle sampling BEFORE seeking root
-  postSearchProgress("Running Zeroberry-Belief v2…", 0, 1, tStart);
+  postSearchProgress(
+    "Stage 0 · Zeroberry-Belief v2",
+    0,
+    1,
+    tStart,
+    `Inferring opponent rack (${cfg.beliefSamples} particles)`
+  );
   let beliefRes: { belief: RackBeliefResult; particles: BeliefParticleSet | null } | null = null;
   try {
     beliefRes = await computeBeliefWithParticles(opts.eventIndex, cfg.beliefSamples);
@@ -2751,69 +3437,128 @@ async function runOnlineSearch(opts: {
     console.warn("Belief v2 failed during search; continuing with uniform worlds:", err);
     beliefRes = null;
   }
-  if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
-
   // Restore root position cleanly (computeBeliefWithParticles may have sought to prev GCG event)
   if (opts.eventIndex != null) {
     if (M._zb_gcg_seek(opts.eventIndex) !== 0) {
       throw new Error(`Failed seeking to event ${opts.eventIndex}: ${lastWasmError()}`);
     }
   }
+  await yieldToEventLoop();
+  if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
   const rootRaw = readRawObs();
   const rootObs = rootRaw.obs;
   const bagSz = rootObs.bagSize;
   const curLead = rootObs.myScore - rootObs.oppScore;
   const rootMover = rootObs.playerOnTurn;
 
-  // Identify PEG parity force-include moves when 1 <= bag <= lateBagThresh
+  // Lazy-load AS-b & AS-c on first Full Search (cached in worker for subsequent searches)
+  let useEnsemble = false;
+  if (cfg.useEnsemble && !rootObs.gameOver) {
+    const loadedExtra = await ensureExtraAsSessions(searchToken, tStart);
+    useEnsemble = loadedExtra && extraAsSessions.length > 0;
+    await yieldToEventLoop();
+    if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
+  }
+  const effCfg: SearchPresetConfig = useEnsemble === cfg.useEnsemble ? cfg : { ...cfg, useEnsemble };
+  const ensembleSize = useEnsemble ? 1 + extraAsSessions.length : 1;
+
+  const allLegalPeg =
+    effCfg.latePegAllLegal && bagSz >= 1 && bagSz <= Math.min(7, effCfg.lateBagThresh);
+
+  // Force-include moves for Stage 1 & Stage 2:
+  // - Full v1.0 (`allLegalPeg` on 1<=bag<=7): ALL legal moves are scored by AS ens3 + 2x TTA,
+  //   and PASS is force-included in Stage 2a (matching zeroberry/search.py lines 1259-1264!).
+  // - Fast preview (no all-legal): force-include PASS + best empty/1-stick/2-stick/1-tile.
   const pegExtras: number[] = [];
-  if (!rootObs.gameOver && bagSz >= 1 && bagSz <= cfg.lateBagThresh) {
+  if (!rootObs.gameOver && bagSz >= 1 && bagSz <= effCfg.lateBagThresh) {
     const preMoves = genAndReadMoves();
-    const extraSet = new Set<number>();
-    let bestEmpty = -1, bestEmptySc = -1e9;
-    let bestStick1 = -1, bestStick1Sc = -1e9;
-    let bestStick2 = -1, bestStick2Sc = -1e9;
-    let bestOneTile = -1, bestOneTileSc = -1e9;
-    for (let i = 0; i < preMoves.n; i++) {
-      const mt = preMoves.moveType[i];
-      const tp = preMoves.tilesPlayed[i];
-      const sc = preMoves.score[i];
-      if (mt === 2) extraSet.add(i);
-      if (mt === 0) {
-        if (tp >= bagSz && sc > bestEmptySc) { bestEmptySc = sc; bestEmpty = i; }
-        if (bagSz >= 2 && tp === bagSz - 1 && sc > bestStick1Sc) { bestStick1Sc = sc; bestStick1 = i; }
-        if (bagSz >= 3 && tp === bagSz - 2 && sc > bestStick2Sc) { bestStick2Sc = sc; bestStick2 = i; }
-        if (bagSz >= 2 && tp === 1 && sc > bestOneTileSc) { bestOneTileSc = sc; bestOneTile = i; }
+    if (allLegalPeg) {
+      for (let i = 0; i < preMoves.n; i++) {
+        if (preMoves.moveType[i] === 2) {
+          pegExtras.push(i);
+          break;
+        }
       }
+    } else if (!effCfg.latePegV2) {
+      const extraSet = new Set<number>();
+      let bestEmpty = -1, bestEmptySc = -1e9;
+      let bestStick1 = -1, bestStick1Sc = -1e9;
+      let bestStick2 = -1, bestStick2Sc = -1e9;
+      let bestOneTile = -1, bestOneTileSc = -1e9;
+      for (let i = 0; i < preMoves.n; i++) {
+        const mt = preMoves.moveType[i];
+        const tp = preMoves.tilesPlayed[i];
+        const sc = preMoves.score[i];
+        if (mt === 2) extraSet.add(i);
+        if (mt === 0) {
+          if (tp >= bagSz && sc > bestEmptySc) { bestEmptySc = sc; bestEmpty = i; }
+          if (bagSz >= 2 && tp === bagSz - 1 && sc > bestStick1Sc) { bestStick1Sc = sc; bestStick1 = i; }
+          if (bagSz >= 3 && tp === bagSz - 2 && sc > bestStick2Sc) { bestStick2Sc = sc; bestStick2 = i; }
+          if (bagSz >= 2 && tp === 1 && sc > bestOneTileSc) { bestOneTileSc = sc; bestOneTile = i; }
+        }
+      }
+      for (const idx of [bestEmpty, bestStick1, bestStick2, bestOneTile]) {
+        if (idx >= 0) extraSet.add(idx);
+      }
+      pegExtras.push(...extraSet);
     }
-    for (const idx of [bestEmpty, bestStick1, bestStick2, bestOneTile]) {
-      if (idx >= 0) extraSet.add(idx);
-    }
-    pegExtras.push(...extraSet);
   }
 
-  // 2. Root Stage 1: Q -> AS-a with widened proposal K + exact bag==0 solve
-  postSearchProgress("Scoring root candidates (Q → AS-a)…", 0, 1, tStart);
+  // 2. Root Stage 1: Q -> AS (full 3-model ensemble + 2x TTA for Full Search; all-legal on 1<=bag<=7) + exact bag==0
+  const s1ModelLabel = ensembleSize > 1 ? `AS ens${ensembleSize}` : "AS-a";
+  postSearchProgress(
+    allLegalPeg
+      ? `Stage 1 · All-legal ${s1ModelLabel}${effCfg.useTta ? " + 2× TTA" : ""}`
+      : `Stage 1 · Root ${s1ModelLabel}${effCfg.useTta ? " + 2× TTA" : ""}`,
+    0,
+    1,
+    tStart,
+    allLegalPeg ? "Scoring every legal move…" : `Top-${effCfg.propK} candidates`
+  );
   const rootEval = await evaluateCurrentPosition({
     forceIncludeMoveIdx: opts.forceIncludeMoveIdx,
     forceIncludeIndices: pegExtras,
-    topKOverride: cfg.propK,
+    topKOverride: effCfg.propK,
+    scoreAllLegal: allLegalPeg,
+    useTta: effCfg.useTta,
+    useEnsemble: effCfg.useEnsemble,
     maxCandidatesReturn: 64,
-    egSoftSec: cfg.egSoftSec,
-    egHardSec: cfg.egHardSec,
-    egCloseFwMargin: cfg.egCloseFwMargin,
+    egPlies: effCfg.egPlies,
+    egSoftSec: effCfg.egSoftSec,
+    egHardSec: effCfg.egHardSec,
+    egCloseFwMargin: effCfg.egCloseFwMargin,
+    allowNonExactEndgame: true,
+    searchToken,
+    progressStartMs: tStart,
   });
   if (searchToken !== currentSearchToken) throw new Error("Search cancelled");
 
   const belief = beliefRes?.belief ?? null;
   const effParticles =
-    beliefRes?.particles && bagSz >= 1 && bagSz <= cfg.beliefMaxBag ? beliefRes.particles : null;
+    beliefRes?.particles && bagSz >= 1 && bagSz <= effCfg.beliefMaxBag ? beliefRes.particles : null;
   const usedBelief = effParticles != null;
 
   const allCands = rootEval.candidates;
-  const asTop1 = allCands[0] ?? null;
-  const asTop1Str = asTop1?.moveStr ?? "";
   const satThresh = manifest.blowout_saturation_threshold ?? 0.94;
+  const hybridThresh = effCfg.hybridBagThresh;
+  const useSpread = hybridThresh > 0 && bagSz > hybridThresh;
+  const isLateRoot = !useSpread && bagSz > 0 && bagSz <= effCfg.lateBagThresh;
+  const isLateEval = !useSpread && bagSz <= effCfg.lateBagThresh;
+  const usePegV2Late = isLateRoot && effCfg.latePegV2 && bagSz <= 7;
+
+  // Order Stage-1 candidates by spread (bag > 21) or pure-model WP+blowout rankScore (bag <= 21)
+  const stage1Cands = [...allCands];
+  if (useSpread) {
+    stage1Cands.sort((a, b) => b.modelSpread - a.modelSpread);
+  } else {
+    stage1Cands.sort(
+      (a, b) =>
+        computeRankScore(b.modelWp, b.modelSpread, satThresh) -
+        computeRankScore(a.modelWp, a.modelSpread, satThresh)
+    );
+  }
+  const asTop1 = stage1Cands[0] ?? null;
+  const asTop1Str = asTop1?.moveStr ?? "";
 
   const finalizeEval = (
     sortedCands: CandidateMoveEval[],
@@ -2850,48 +3595,69 @@ async function runOnlineSearch(opts: {
     };
   };
 
-  // Trivial / exact bag==0 endgame exit
-  if (allCands.length <= 1 || (bagSz === 0 && rootEval.exactSolve?.isExact)) {
-    const mode = bagSz === 0 && rootEval.exactSolve?.isExact ? "exact_bag0" : "early_exit";
-    if (allCands[0]) {
-      allCands[0].searchRank = 1;
-      allCands[0].searchUnit = mode === "exact_bag0" ? "exact" : "wp";
+  // Trivial / bag==0 endgame exit (exact solve OR depth >= 2 fallback matching search.py)
+  const bag0SolverUsable =
+    bagSz === 0 &&
+    rootEval.exactSolve != null &&
+    (rootEval.exactSolve.isExact || rootEval.exactSolve.depth >= 2);
+  if (allCands.length <= 1 || bag0SolverUsable) {
+    const isExactBag0 = Boolean(bag0SolverUsable && rootEval.exactSolve?.isExact);
+    const mode: SearchSummary["mode"] = bag0SolverUsable
+      ? isExactBag0
+        ? "exact_bag0"
+        : "depth_bag0"
+      : "early_exit";
+    let ordered = [...allCands];
+    if (bag0SolverUsable && rootEval.exactSolve) {
+      const solveIdx = ordered.findIndex((c) => c.moveIdx === rootEval.exactSolve!.moveIdx);
+      if (solveIdx >= 0) {
+        const solvedCand: CandidateMoveEval = {
+          ...ordered[solveIdx],
+          pv: rootEval.exactSolve.pv,
+          solveDepth: rootEval.exactSolve.depth,
+          searchRank: 1,
+          searchUnit: isExactBag0 ? "exact" : "wp",
+        };
+        ordered.splice(solveIdx, 1);
+        ordered.unshift(solvedCand);
+      }
+    } else if (ordered[0]) {
+      ordered[0] = { ...ordered[0], searchRank: 1, searchUnit: "wp" };
     }
-    return finalizeEval(allCands, {
+    return finalizeEval(ordered, {
       tier: opts.tier,
       mode,
-      candidatesSearched: allCands.length,
+      candidatesSearched: ordered.length,
       worldsEvaluated: 0,
       finalistWorlds: 0,
       usedBelief: false,
       usedSpreadMode: false,
-      flippedFromAs: false,
+      usedTta: effCfg.useTta,
+      ensembleSize,
+      scoredAllLegal: allLegalPeg,
+      stagesRun: 1,
+      flippedFromAs: Boolean(
+        bag0SolverUsable && asTop1 && ordered[0] && ordered[0].moveIdx !== asTop1.moveIdx
+      ),
       asTop1MoveStr: asTop1Str,
       latencyMs: performance.now() - tStart,
     });
   }
 
-  const hybridThresh = manifest.search_config?.hybrid_bag_threshold ?? 21;
-  const useSpread = bagSz > hybridThresh;
-  const isLate = !useSpread && bagSz >= 0 && bagSz <= cfg.lateBagThresh;
-
-  // Order Stage-1 candidates by spread (bag > 21) or WP+blowout rankScore (bag <= 21)
-  const stage1Cands = [...allCands];
-  if (useSpread) {
-    stage1Cands.sort((a, b) => b.modelSpread - a.modelSpread);
-  } else {
-    stage1Cands.sort((a, b) => b.rankScore - a.rankScore);
-  }
   const cValAll = stage1Cands.map((c) => (useSpread ? c.modelSpread / 100.0 : c.modelWp));
 
   // 3a. Exact pure-rules bag==1 hypergeometric / Belief-marginalized enumeration
   if (
     bagSz === 1 &&
-    stage1Cands[0].modelWp < cfg.decidedWpThresh &&
-    stage1Cands[0].modelWp > 1 - cfg.decidedWpThresh
+    stage1Cands[0].modelWp < effCfg.decidedWpThresh &&
+    stage1Cands[0].modelWp > 1 - effCfg.decidedWpThresh
   ) {
-    const keep = stage1Cands.slice(0, Math.min(cfg.exactBag1M, stage1Cands.length));
-    for (const fi of [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])]) {
+    const keep = stage1Cands.slice(0, Math.min(effCfg.exactBag1M, stage1Cands.length));
+    const bag1Extras =
+      effCfg.tier === "full"
+        ? pegExtras
+        : [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])];
+    for (const fi of bag1Extras) {
       const found = stage1Cands.find((c) => c.moveIdx === fi);
       if (found && !keep.some((x) => x.moveIdx === found.moveIdx)) keep.push(found);
     }
@@ -2900,7 +3666,7 @@ async function runOnlineSearch(opts: {
       unseenCounts: rootRaw.unseenCounts,
       rootMover,
       particles: effParticles,
-      cfg,
+      cfg: effCfg,
       tStart,
       searchToken,
     });
@@ -2912,7 +3678,7 @@ async function runOnlineSearch(opts: {
       searchUnit: "exact" as const,
     }));
     ranked.sort((a, b) => {
-      if (Math.abs(b.wp - a.wp) > 1e-9) return b.wp - a.wp;
+      if (Math.abs(b.wp - a.wp) > 1e-12) return b.wp - a.wp;
       if (Math.abs(b.modelWp - a.modelWp) > 1e-9) return b.modelWp - a.modelWp;
       return b.modelSpread - a.modelSpread;
     });
@@ -2925,6 +3691,10 @@ async function runOnlineSearch(opts: {
       finalistWorlds: numWorldsPerCand,
       usedBelief,
       usedSpreadMode: false,
+      usedTta: effCfg.useTta,
+      ensembleSize,
+      scoredAllLegal: allLegalPeg,
+      stagesRun: 2,
       flippedFromAs: Boolean(asTop1 && ranked[0] && ranked[0].moveIdx !== asTop1.moveIdx),
       asTop1MoveStr: asTop1Str,
       latencyMs: performance.now() - tStart,
@@ -2934,11 +3704,15 @@ async function runOnlineSearch(opts: {
   // 3b. Exact pure-rules bag==2 hypergeometric / Belief-marginalized enumeration
   if (
     bagSz === 2 &&
-    stage1Cands[0].modelWp < cfg.decidedWpThresh &&
-    stage1Cands[0].modelWp > 1 - cfg.decidedWpThresh
+    stage1Cands[0].modelWp < effCfg.decidedWpThresh &&
+    stage1Cands[0].modelWp > 1 - effCfg.decidedWpThresh
   ) {
-    const keep = stage1Cands.slice(0, Math.min(cfg.exactBag2M, stage1Cands.length));
-    for (const fi of [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])]) {
+    const keep = stage1Cands.slice(0, Math.min(effCfg.exactBag2M, stage1Cands.length));
+    const bag2Extras =
+      effCfg.tier === "full"
+        ? pegExtras
+        : [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])];
+    for (const fi of bag2Extras) {
       const found = stage1Cands.find((c) => c.moveIdx === fi);
       if (found && !keep.some((x) => x.moveIdx === found.moveIdx)) keep.push(found);
     }
@@ -2947,7 +3721,7 @@ async function runOnlineSearch(opts: {
       unseenCounts: rootRaw.unseenCounts,
       rootMover,
       particles: effParticles,
-      cfg,
+      cfg: effCfg,
       tStart,
       searchToken,
     });
@@ -2959,7 +3733,7 @@ async function runOnlineSearch(opts: {
       searchUnit: "exact" as const,
     }));
     ranked.sort((a, b) => {
-      if (Math.abs(b.wp - a.wp) > 1e-9) return b.wp - a.wp;
+      if (Math.abs(b.wp - a.wp) > 1e-12) return b.wp - a.wp;
       if (Math.abs(b.modelWp - a.modelWp) > 1e-9) return b.modelWp - a.modelWp;
       return b.modelSpread - a.modelSpread;
     });
@@ -2972,6 +3746,10 @@ async function runOnlineSearch(opts: {
       finalistWorlds: numPairsAvg,
       usedBelief,
       usedSpreadMode: false,
+      usedTta: effCfg.useTta,
+      ensembleSize,
+      scoredAllLegal: allLegalPeg,
+      stagesRun: 2,
       flippedFromAs: Boolean(asTop1 && ranked[0] && ranked[0].moveIdx !== asTop1.moveIdx),
       asTop1MoveStr: asTop1Str,
       latencyMs: performance.now() - tStart,
@@ -2980,9 +3758,10 @@ async function runOnlineSearch(opts: {
 
   // 4. Smart early exit (decided game, or clear Stage-1 winner in Play mode)
   const isDecided =
-    stage1Cands[0].modelWp >= cfg.decidedWpThresh ||
-    stage1Cands[0].modelWp <= 1 - cfg.decidedWpThresh;
-  const clearGap = !isLate && !opts.skipEarlyGapExit && cValAll[0] - cValAll[1] >= cfg.earlyExitGap;
+    stage1Cands[0].modelWp >= effCfg.decidedWpThresh ||
+    stage1Cands[0].modelWp <= 1 - effCfg.decidedWpThresh;
+  const skipGapExit = opts.skipEarlyGapExit || usePegV2Late;
+  const clearGap = !skipGapExit && cValAll[0] - cValAll[1] >= effCfg.earlyExitGap;
   if (isDecided || clearGap) {
     stage1Cands.forEach((c, idx) => {
       c.searchRank = idx + 1;
@@ -2996,35 +3775,54 @@ async function runOnlineSearch(opts: {
       finalistWorlds: 0,
       usedBelief,
       usedSpreadMode: useSpread,
+      usedTta: effCfg.useTta,
+      ensembleSize,
+      scoredAllLegal: allLegalPeg,
+      stagesRun: 1,
       flippedFromAs: false,
       asTop1MoveStr: asTop1Str,
       latencyMs: performance.now() - tStart,
     });
   }
 
-  // 5. Prune Stage-1 contenders (always keeping >= 2 + PEG extras + playedMove in Analyzer)
-  const effSearchM = isLate ? cfg.lateSearchM : cfg.searchM;
-  const effPruneGap = isLate ? 0.35 : cfg.pruneGap;
+  // 5. Prune Stage-1 contenders matching zeroberry/search.py lines 1368-1401 verbatim!
+  const effSearchM = usePegV2Late
+    ? Math.max(effCfg.lateSearchM, 32)
+    : isLateRoot
+      ? effCfg.lateSearchM
+      : effCfg.searchM;
+  const effPruneGap = usePegV2Late
+    ? 0.4
+    : isLateRoot && effCfg.tier === "fast"
+      ? 0.35
+      : effCfg.pruneGap;
   const keepIndices: number[] = [];
+  const keepInitSet = new Set<number>();
   for (let i = 0; i < stage1Cands.length; i++) {
     if (cValAll[0] - cValAll[i] <= effPruneGap) {
       keepIndices.push(i);
+      keepInitSet.add(i);
     }
   }
-  while (keepIndices.length < Math.min(2, stage1Cands.length)) {
-    keepIndices.push(keepIndices.length);
-  }
-  // If user explicitly clicked Search and pruning left <= 2 contenders, keep at least 4 so table is informative
-  if (opts.skipEarlyGapExit && keepIndices.length < Math.min(4, stage1Cands.length)) {
-    for (let i = keepIndices.length; i < Math.min(4, stage1Cands.length); i++) {
+  const minKeep =
+    effCfg.tier === "fast" && opts.skipEarlyGapExit
+      ? Math.min(4, stage1Cands.length)
+      : Math.min(2, stage1Cands.length);
+  for (let i = 0; i < stage1Cands.length && keepIndices.length < minKeep; i++) {
+    if (!keepInitSet.has(i)) {
       keepIndices.push(i);
+      keepInitSet.add(i);
     }
   }
   if (keepIndices.length > effSearchM) {
     keepIndices.length = effSearchM;
   }
   const keepSet = new Set(keepIndices);
-  for (const fi of [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])]) {
+  const stage2Extras =
+    effCfg.tier === "full"
+      ? pegExtras
+      : [...pegExtras, ...(opts.forceIncludeMoveIdx != null ? [opts.forceIncludeMoveIdx] : [])];
+  for (const fi of stage2Extras) {
     const pos = stage1Cands.findIndex((c) => c.moveIdx === fi);
     if (pos >= 0 && !keepSet.has(pos)) {
       keepIndices.push(pos);
@@ -3041,11 +3839,37 @@ async function runOnlineSearch(opts: {
     manifest.search_config?.calibrated_tau,
     manifest.search_config?.prior_tau_wp ?? 0.045
   );
-  const R1 = bagSz === 0 ? 1 : (isLate ? cfg.lateWorldsR1 : cfg.worldsR1);
-  const M2 = Math.min(isLate ? cfg.lateHalveM2 : cfg.halveM2, M_c);
-  const R2 = isLate ? cfg.lateWorldsR2 : cfg.worldsR2;
+
+  // Exact v1.0 per-stage budgets matching zeroberry/search.py lines 1441-1650:
+  const R1 =
+    bagSz === 0
+      ? 1
+      : usePegV2Late
+        ? Math.min(effCfg.worldsR1, 64)
+        : isLateRoot
+          ? effCfg.lateWorldsCap > 0
+            ? Math.min(effCfg.worldsR1, Math.min(64, effCfg.lateWorldsCap))
+            : effCfg.lateWorldsR1
+          : effCfg.worldsR1;
+  const effHalveM2 = usePegV2Late ? effCfg.lateHalveM2 : effCfg.halveM2;
+  const M2 = Math.min(effHalveM2, M_c);
+  const R2 = usePegV2Late
+    ? effCfg.lateWorldsR2
+    : isLateRoot
+      ? effCfg.lateWorldsCap > 0
+        ? Math.min(effCfg.worldsR2, effCfg.lateWorldsCap)
+        : effCfg.lateWorldsR2
+      : effCfg.worldsR2;
   const runStage2 = bagSz > 0 && M2 >= 2 && R2 > 0;
-  const totalWorldEvals = M_c * R1 + (runStage2 ? M2 * R2 : 0);
+  const runStage3 =
+    runStage2 && !usePegV2Late && effCfg.halveM3 >= 2 && effCfg.worldsR3 > 0 && M2 >= 2;
+  const M3 = runStage3 ? Math.min(effCfg.halveM3, M2) : 0;
+  const R3 = runStage3
+    ? isLateRoot && effCfg.lateWorldsCap > 0
+      ? Math.min(effCfg.worldsR3, effCfg.lateWorldsCap)
+      : effCfg.worldsR3
+    : 0;
+  const totalWorldEvals = M_c * R1 + (runStage2 ? M2 * R2 : 0) + (runStage3 ? M3 * R3 : 0);
 
   const baseSeed =
     ((rootObs.turnNumber + 1) * 2654435761 ^
@@ -3055,39 +3879,59 @@ async function runOnlineSearch(opts: {
     0;
   const seedsR1 = generateWorldSeeds(baseSeed, R1);
 
-  // Without-replacement particle slices across Stage 1 and Stage 2
-  let particleCursor = 0;
+  // Without-replacement permutation walk across Stage 2.1, 2.2, and 2.3 (zero double-resampling collapse!)
+  const permPool = effParticles && effParticles.numSamples > 0
+    ? Int32Array.from({ length: effParticles.numSamples }, (_, i) => i)
+    : null;
+  let permCursor = 0;
+  let permSeed = (baseSeed ^ 0x517cc1b7) >>> 0;
+  const reshufflePerm = () => {
+    if (!permPool) return;
+    for (let i = permPool.length - 1; i > 0; i--) {
+      permSeed = (Math.imul(permSeed, 1664525) + 1013904223) >>> 0;
+      const j = permSeed % (i + 1);
+      const tmp = permPool[i];
+      permPool[i] = permPool[j];
+      permPool[j] = tmp;
+    }
+    permCursor = 0;
+  };
   const takeParticles = (nW: number): { lv: Uint8Array | null; ex: Uint8Array | null } => {
-    if (!effParticles || effParticles.numSamples <= 0) return { lv: null, ex: null };
-    const N = effParticles.numSamples;
+    if (!effParticles || !permPool || permPool.length === 0) return { lv: null, ex: null };
+    const N = permPool.length;
     const lv = new Uint8Array(nW * ALPHABET_SIZE);
     const ex = effParticles.oppExchanged ? new Uint8Array(nW * ALPHABET_SIZE) : null;
     for (let w = 0; w < nW; w++) {
-      const idx = (particleCursor + w) % N;
+      if (permCursor >= N) reshufflePerm();
+      const idx = permPool[permCursor++];
       lv.set(effParticles.oppLeaves.subarray(idx * ALPHABET_SIZE, (idx + 1) * ALPHABET_SIZE), w * ALPHABET_SIZE);
       if (ex && effParticles.oppExchanged) {
         ex.set(effParticles.oppExchanged.subarray(idx * ALPHABET_SIZE, (idx + 1) * ALPHABET_SIZE), w * ALPHABET_SIZE);
       }
     }
-    particleCursor = (particleCursor + nW) % N;
     return { lv, ex };
   };
 
-  // Stage 1: wide CRN screen
+  // Stage 2.1: wide CRN screen
   const pR1 = takeParticles(R1);
-  const s1AllowLateAs = !isLate || M_c <= 8;
+  const s1AllowLateAs = !isLateRoot || M_c <= 8;
+  const s1LateTag =
+    s1AllowLateAs && effCfg.lateRolloutAsK > 0
+      ? ` (AS-${effCfg.lateRolloutAsK} + EG)`
+      : " (Q + EG)";
   const res1 = await evalWorldsForCands({
     candMoveIndices: candsM.map((c) => c.moveIdx),
     worldSeeds: seedsR1,
     rootMover,
     bagSize: bagSz,
     useSpread,
-    isLate,
-    cfg,
+    isLate: isLateEval,
+    cfg: effCfg,
     allowLateAs: s1AllowLateAs,
+    leafMode: "as_ply2_k1",
     oppLeaves: pR1.lv,
     oppExch: pR1.ex,
-    stageLabel: `Stage 1/${runStage2 ? 2 : 1} · ${M_c}×${R1} worlds`,
+    stageLabel: `Stage 2.1 · ${M_c}×${R1} worlds${isLateEval ? s1LateTag : " (as_ply2)"}`,
     progressOffset: 0,
     progressTotal: totalWorldEvals,
     tStart,
@@ -3100,18 +3944,18 @@ async function runOnlineSearch(opts: {
     M_c,
     R1,
     tau,
-    cfg.seFloor,
+    effCfg.seFloor,
     bagSz === 0
   );
 
-  // Build per-candidate search estimates (will be refined by Stage 2 for finalists!)
+  // Per-candidate search state updated progressively by Stage 2.1 -> 2.2 -> 2.3
   const finalPostVal = new Float64Array(M_c);
   const finalPairedSe = new Float64Array(M_c);
   const finalWorlds = new Int32Array(M_c);
   const finalWpEst = new Float64Array(M_c);
   const finalSpEst = new Float64Array(M_c);
+  const candStageTier = new Int32Array(M_c).fill(1);
 
-  const anchorPriorVal = priorValM[0];
   const shrinkWp1 = useSpread
     ? shrinkagePosteriorDeltas(
         candsM.map((c) => c.modelWp),
@@ -3119,17 +3963,17 @@ async function runOnlineSearch(opts: {
         M_c,
         R1,
         tau,
-        cfg.seFloor
+        effCfg.seFloor
       )
     : shrink1;
 
   for (let i = 0; i < M_c; i++) {
-    finalPostVal[i] = anchorPriorVal + shrink1.postDeltas[i];
+    finalPostVal[i] = shrink1.rawMeans[0] + shrink1.postDeltas[i];
     finalPairedSe[i] = shrink1.pairedSe[i];
     finalWorlds[i] = R1;
     if (useSpread) {
       finalSpEst[i] = finalPostVal[i] * 100.0;
-      finalWpEst[i] = Math.max(0.001, Math.min(0.999, candsM[0].modelWp + shrinkWp1.postDeltas[i]));
+      finalWpEst[i] = Math.max(0.001, Math.min(0.999, shrinkWp1.rawMeans[0] + shrinkWp1.postDeltas[i]));
     } else {
       finalWpEst[i] = Math.max(0.0, Math.min(1.0, finalPostVal[i]));
       finalSpEst[i] = candsM[i].modelSpread;
@@ -3138,53 +3982,61 @@ async function runOnlineSearch(opts: {
 
   let finalistWorlds = R1;
   let actualWorldsEvaluated = M_c * R1;
+  let stagesRun = 1;
 
-  // Stage 2: sequential halving on top M2 finalists
+  // Stage 2.2: sequential halving on top M2 finalists
   if (runStage2) {
+    stagesRun = 2;
     const order1 = Array.from({ length: M_c }, (_, i) => i);
-    order1.sort((a, b) => shrink1.postDeltas[b] - shrink1.postDeltas[a]);
+    order1.sort((a, b) => {
+      const diff = shrink1.postDeltas[b] - shrink1.postDeltas[a];
+      if (Math.abs(diff) > 1e-12) return diff;
+      return priorValM[b] - priorValM[a];
+    });
     const subIdx = order1.slice(0, M2);
-    // Always retain incumbent AS #1 (index 0) and playedMove if present
-    if (!subIdx.includes(0)) subIdx[subIdx.length - 1] = 0;
-    if (opts.forceIncludeMoveIdx != null) {
-      const pIdx = candsM.findIndex((c) => c.moveIdx === opts.forceIncludeMoveIdx);
-      if (pIdx >= 0 && !subIdx.includes(pIdx) && subIdx.length < M_c) {
-        subIdx.push(pIdx);
-      }
+    // In late_peg_v2, ALWAYS retain Stage-1 #1 candidate (index 0) through fresh confirmation (search.py line 1574)!
+    if (usePegV2Late && !subIdx.includes(0)) {
+      subIdx[subIdx.length - 1] = 0;
     }
 
     const M2Eff = subIdx.length;
     const seedsR2 = generateWorldSeeds((baseSeed ^ 0x4f505049) >>> 0, R2);
     const pR2 = takeParticles(R2);
+    const s2LateTag =
+      effCfg.lateRolloutAsK > 0 ? ` (AS-${effCfg.lateRolloutAsK} + EG)` : " (Q + EG)";
     const res2 = await evalWorldsForCands({
       candMoveIndices: subIdx.map((i) => candsM[i].moveIdx),
       worldSeeds: seedsR2,
       rootMover,
       bagSize: bagSz,
       useSpread,
-      isLate,
-      cfg,
+      isLate: isLateEval,
+      cfg: effCfg,
       allowLateAs: true,
+      leafMode: "as_ply2_k1",
       oppLeaves: pR2.lv,
       oppExch: pR2.ex,
-      stageLabel: `Stage 2/2 · ${M2Eff}×${R2} worlds`,
+      stageLabel: `Stage 2.2 · ${M2Eff}×${R2} worlds${isLateEval ? s2LateTag : " (as_ply2)"}`,
       progressOffset: M_c * R1,
-      progressTotal: M_c * R1 + M2Eff * R2,
+      progressTotal: totalWorldEvals,
       tStart,
       searchToken,
     });
     actualWorldsEvaluated += M2Eff * R2;
 
-    // Pool Stage 1 + Stage 2 worlds (unless late game switched from Q->AS between Stage 1 & Stage 2)
-    const poolStages = !isLate || (cfg.lateRolloutAsK === 0 || s1AllowLateAs);
-    const RComb = poolStages ? R1 + R2 : R2;
+    // Exact pooling rule from zeroberry/search.py lines 1591-1599:
+    // - late_peg_v2 (bag 3..7): NEVER pool Stage 2.1 -> decide SOLELY on fresh R2=256 worlds!
+    // - bag 8..14: ONLY pool if Stage 2.1 also ran AS rollouts (s1AllowLateAs).
+    // - midgame (bag > 14): pool Stage 2.1 + Stage 2.2 (128 + 256 = 384 cumulative worlds).
+    const poolStages12 = !usePegV2Late && (!isLateRoot || s1AllowLateAs);
+    const RComb = poolStages12 ? R1 + R2 : R2;
     finalistWorlds = RComb;
 
     const valComb = new Float64Array(M2Eff * RComb);
     const wpComb = new Float64Array(M2Eff * RComb);
     for (let j = 0; j < M2Eff; j++) {
       const origI = subIdx[j];
-      if (poolStages) {
+      if (poolStages12) {
         valComb.set(res1.worldVal.subarray(origI * R1, (origI + 1) * R1), j * RComb);
         valComb.set(res2.worldVal.subarray(j * R2, (j + 1) * R2), j * RComb + R1);
         wpComb.set(res1.worldWp.subarray(origI * R1, (origI + 1) * R1), j * RComb);
@@ -3196,7 +4048,7 @@ async function runOnlineSearch(opts: {
     }
 
     const priorSub = subIdx.map((i) => priorValM[i]);
-    const shrink2 = shrinkagePosteriorDeltas(priorSub, valComb, M2Eff, RComb, tau, cfg.seFloor);
+    const shrink2 = shrinkagePosteriorDeltas(priorSub, valComb, M2Eff, RComb, tau, effCfg.seFloor);
     const shrinkWp2 = useSpread
       ? shrinkagePosteriorDeltas(
           subIdx.map((i) => candsM[i].modelWp),
@@ -3204,31 +4056,119 @@ async function runOnlineSearch(opts: {
           M2Eff,
           RComb,
           tau,
-          cfg.seFloor
+          effCfg.seFloor
         )
       : shrink2;
 
-    const pos0 = Math.max(0, subIdx.indexOf(0));
-    const anchorPost0 = shrink2.postDeltas[pos0];
-    const anchorWpPost0 = shrinkWp2.postDeltas[pos0];
     for (let j = 0; j < M2Eff; j++) {
       const origI = subIdx[j];
-      finalPostVal[origI] = anchorPriorVal + (shrink2.postDeltas[j] - anchorPost0);
+      candStageTier[origI] = 2;
+      finalPostVal[origI] = shrink2.rawMeans[0] + shrink2.postDeltas[j];
       finalPairedSe[origI] = shrink2.pairedSe[j];
       finalWorlds[origI] = RComb;
       if (useSpread) {
         finalSpEst[origI] = finalPostVal[origI] * 100.0;
         finalWpEst[origI] = Math.max(
           0.001,
-          Math.min(0.999, candsM[0].modelWp + (shrinkWp2.postDeltas[j] - anchorWpPost0))
+          Math.min(0.999, shrinkWp2.rawMeans[0] + shrinkWp2.postDeltas[j])
         );
       } else {
         finalWpEst[origI] = Math.max(0.0, Math.min(1.0, finalPostVal[origI]));
       }
     }
+
+    // Stage 2.3: final shootout on top M3 finalists (bag >= 8 in Full Search; search.py lines 1605-1663)
+    if (runStage3) {
+      stagesRun = 3;
+      const order2 = Array.from({ length: M2Eff }, (_, j) => j);
+      order2.sort((a, b) => {
+        const diff = shrink2.postDeltas[b] - shrink2.postDeltas[a];
+        if (Math.abs(diff) > 1e-12) return diff;
+        return priorSub[b] - priorSub[a];
+      });
+      const sub3 = order2.slice(0, M3);
+      const finalIdx = sub3.map((j) => subIdx[j]);
+      const M3Eff = finalIdx.length;
+
+      const seedsR3 = generateWorldSeeds((baseSeed ^ 0x3c6ef372) >>> 0, R3);
+      const pR3 = takeParticles(R3);
+      const s3LeafMode: "as_ply2_k1" | "as_sym_de_ply2" = isLateEval ? "as_ply2_k1" : "as_sym_de_ply2";
+      const s3LateTag =
+        effCfg.lateRolloutAsK > 0 ? ` (AS-${effCfg.lateRolloutAsK} + EG)` : " (Q + EG)";
+      const res3 = await evalWorldsForCands({
+        candMoveIndices: finalIdx.map((i) => candsM[i].moveIdx),
+        worldSeeds: seedsR3,
+        rootMover,
+        bagSize: bagSz,
+        useSpread,
+        isLate: isLateEval,
+        cfg: effCfg,
+        allowLateAs: true,
+        leafMode: s3LeafMode,
+        oppLeaves: pR3.lv,
+        oppExch: pR3.ex,
+        stageLabel: `Stage 2.3 · ${M3Eff}×${R3} worlds${isLateEval ? s3LateTag : " (as_sym_de_ply2)"}`,
+        progressOffset: M_c * R1 + M2Eff * R2,
+        progressTotal: totalWorldEvals,
+        tStart,
+        searchToken,
+      });
+      actualWorldsEvaluated += M3Eff * R3;
+
+      // Exact Stage 2.3 pooling rule (search.py line 1653):
+      // Pool on late game (8..14); do NOT pool on midgame because as_sym_de_ply2 != as_ply2_k1!
+      const poolStages23 = isLateRoot;
+      const RComb3 = poolStages23 ? RComb + R3 : R3;
+      finalistWorlds = RComb3;
+
+      const valComb3 = new Float64Array(M3Eff * RComb3);
+      const wpComb3 = new Float64Array(M3Eff * RComb3);
+      for (let j = 0; j < M3Eff; j++) {
+        const subPos = sub3[j];
+        if (poolStages23) {
+          valComb3.set(valComb.subarray(subPos * RComb, (subPos + 1) * RComb), j * RComb3);
+          valComb3.set(res3.worldVal.subarray(j * R3, (j + 1) * R3), j * RComb3 + RComb);
+          wpComb3.set(wpComb.subarray(subPos * RComb, (subPos + 1) * RComb), j * RComb3);
+          wpComb3.set(res3.worldWp.subarray(j * R3, (j + 1) * R3), j * RComb3 + RComb);
+        } else {
+          valComb3.set(res3.worldVal.subarray(j * R3, (j + 1) * R3), j * RComb3);
+          wpComb3.set(res3.worldWp.subarray(j * R3, (j + 1) * R3), j * RComb3);
+        }
+      }
+
+      const priorSub3 = finalIdx.map((i) => priorValM[i]);
+      const shrink3 = shrinkagePosteriorDeltas(priorSub3, valComb3, M3Eff, RComb3, tau, effCfg.seFloor);
+      const shrinkWp3 = useSpread
+        ? shrinkagePosteriorDeltas(
+            finalIdx.map((i) => candsM[i].modelWp),
+            wpComb3,
+            M3Eff,
+            RComb3,
+            tau,
+            effCfg.seFloor
+          )
+        : shrink3;
+
+      for (let j = 0; j < M3Eff; j++) {
+        const origI = finalIdx[j];
+        candStageTier[origI] = 3;
+        finalPostVal[origI] = shrink3.rawMeans[0] + shrink3.postDeltas[j];
+        finalPairedSe[origI] = shrink3.pairedSe[j];
+        finalWorlds[origI] = RComb3;
+        if (useSpread) {
+          finalSpEst[origI] = finalPostVal[origI] * 100.0;
+          finalWpEst[origI] = Math.max(
+            0.001,
+            Math.min(0.999, shrinkWp3.rawMeans[0] + shrinkWp3.postDeltas[j])
+          );
+        } else {
+          finalWpEst[origI] = Math.max(0.0, Math.min(1.0, finalPostVal[origI]));
+        }
+      }
+    }
   }
 
-  // Merge search results back into candidate list & sort by finalist priority + posterior value
+  // Merge search results back into candidate list & sort by stage tier + posterior value + prior tie-break
   const searchedList = candsM.map((c, i) => {
     const sp = useSpread ? finalSpEst[i] : c.modelSpread;
     const wp = finalWpEst[i];
@@ -3243,31 +4183,38 @@ async function runOnlineSearch(opts: {
       searchSe: useSpread ? finalPairedSe[i] * 100.0 : finalPairedSe[i],
       searchUnit: (useSpread ? "spread" : "wp") as "spread" | "wp",
       _postVal: finalPostVal[i],
-      _isFinalist: finalWorlds[i] >= finalistWorlds ? 1 : 0,
+      _priorVal: priorValM[i],
+      _stageTier: candStageTier[i],
     };
   });
 
   searchedList.sort((a, b) => {
-    if (b._isFinalist !== a._isFinalist) return b._isFinalist - a._isFinalist;
+    if (b._stageTier !== a._stageTier) return b._stageTier - a._stageTier;
     if (Math.abs(b._postVal - a._postVal) > 1e-12) return b._postVal - a._postVal;
+    if (Math.abs(b._priorVal - a._priorVal) > 1e-12) return b._priorVal - a._priorVal;
     return b.rankScore - a.rankScore;
   });
 
   const cleanRanked: CandidateMoveEval[] = searchedList.map((item, idx) => {
-    const { _postVal: _pv, _isFinalist: _if, ...cand } = item;
+    const { _postVal: _pv, _priorVal: _pr, _stageTier: _st, ...cand } = item;
     void _pv;
-    void _if;
+    void _pr;
+    void _st;
     return { ...cand, searchRank: idx + 1 };
   });
 
   return finalizeEval(cleanRanked, {
     tier: opts.tier,
-    mode: isLate ? "late_peg" : "midgame_crn",
+    mode: isLateEval ? "late_peg" : "midgame_crn",
     candidatesSearched: M_c,
     worldsEvaluated: actualWorldsEvaluated,
     finalistWorlds,
     usedBelief,
     usedSpreadMode: useSpread,
+    usedTta: effCfg.useTta,
+    ensembleSize,
+    scoredAllLegal: allLegalPeg,
+    stagesRun,
     flippedFromAs: Boolean(asTop1 && cleanRanked[0] && cleanRanked[0].moveIdx !== asTop1.moveIdx),
     asTop1MoveStr: asTop1Str,
     latencyMs: performance.now() - tStart,
@@ -3278,7 +4225,12 @@ async function analyzeGcgGame(gcgText: string, analysisToken: number): Promise<G
   if (!M) throw new Error("Engine not initialized");
   const tStart = performance.now();
 
-  const ptr = M.stringToNewUTF8(gcgText);
+  // Strip cross-tables.com pragmas unsupported by MAGPIE's strict GCG parser (e.g. #incomplete)
+  const sanitizedGcg = gcgText
+    .split(/\r?\n/)
+    .filter((line) => !/^#incomplete\b/i.test(line.trim()))
+    .join("\n");
+  const ptr = M.stringToNewUTF8(sanitizedGcg);
   let nEvents: number;
   try {
     nEvents = M._zb_gcg_load(ptr);
@@ -3541,8 +4493,9 @@ async function handleRpc(
         const searchTier = (payload?.searchTier as SearchTier | undefined) ?? "off";
         let evalBefore: PositionEval;
         let belief: RackBeliefResult | null = null;
-        if (searchTier === "fast" || searchTier === "deep") {
+        if (searchTier === "fast" || searchTier === "full") {
           const token = ++currentSearchToken;
+          activeClientSearchId = Number(payload?.clientSearchId ?? 0);
           try {
             const res = await runOnlineSearch({
               tier: searchTier,
@@ -3559,7 +4512,7 @@ async function handleRpc(
               // Fall back immediately to single-pass move so Play mode never gets stuck on AI's turn
               evalBefore = await evaluateCurrentPosition();
             } else {
-              throw err;
+              throw new Error(`${msg} (switch AI tier to Search or Instant to continue)`);
             }
           }
         } else {
@@ -3590,10 +4543,11 @@ async function handleRpc(
       }
 
       case "searchPosition": {
-        const tier = ((payload?.tier as "fast" | "deep" | undefined) ?? "fast");
+        const tier = ((payload?.tier as "fast" | "full" | undefined) ?? "fast");
         const eventIndex = (payload?.eventIndex as number | null | undefined) ?? null;
         const forceIncludeMoveIdx = (payload?.forceIncludeMoveIdx as number | null | undefined) ?? null;
         const token = ++currentSearchToken;
+        activeClientSearchId = Number(payload?.clientSearchId ?? 0);
         const res = await runOnlineSearch({
           tier,
           eventIndex,
@@ -3607,6 +4561,7 @@ async function handleRpc(
 
       case "cancelSearch": {
         currentSearchToken++;
+        notifySearchCancelled();
         self.postMessage({ id, ok: true, data: null });
         break;
       }
@@ -3937,6 +4892,7 @@ self.onmessage = (event: MessageEvent) => {
   }
   if (cmd === "cancelSearch") {
     currentSearchToken++;
+    notifySearchCancelled();
     self.postMessage({ id, ok: true, data: null });
     return;
   }

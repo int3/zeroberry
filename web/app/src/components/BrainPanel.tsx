@@ -56,7 +56,7 @@ interface BrainPanelProps {
   /** On-demand CRN + Belief + PEG + exact bag 0/1/2 search controls */
   searchBusy?: boolean;
   searchProgress?: SearchProgress | null;
-  onRunSearch?: (tier: "fast" | "deep") => void;
+  onRunSearch?: (tier: "fast" | "full") => void;
   onCancelSearch?: () => void;
   onResetSearch?: () => void;
 }
@@ -241,13 +241,38 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
             <Brain className="w-4 h-4 text-[#0155bf] dark:text-indigo-300" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-[#282828] dark:text-slate-100 leading-tight">
-              Zeroberry&apos;s Brain
-            </h2>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h2 className="text-sm font-bold text-[#282828] dark:text-slate-100 leading-tight">
+                Zeroberry&apos;s Brain
+              </h2>
+              {evalData && (
+                evalData.searchSummary ? (
+                  <span
+                    className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+                      evalData.searchSummary.tier === "full"
+                        ? "bg-[#0e9972]/12 text-[#0b7a5a] border-[#0e9972]/35 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-400/40"
+                        : "bg-[#0155bf]/10 text-[#0155bf] border-[#0155bf]/30 dark:bg-sky-500/20 dark:text-sky-200 dark:border-sky-400/40"
+                    }`}
+                  >
+                    {evalData.searchSummary.tier === "full"
+                      ? (evalData.searchSummary.ensembleSize ?? 1) >= 3 ||
+                        evalData.searchSummary.mode === "exact_bag0" ||
+                        evalData.searchSummary.mode === "depth_bag0"
+                        ? "Full Search · v1.0"
+                        : "Full Search (AS-a)"
+                      : "Quick Search"}
+                  </span>
+                ) : evalData.exactSolve?.isExact ? (
+                  <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-[#f7a224]/15 text-[#945904] border-[#d2820c]/35 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/40">
+                    Exact Endgame
+                  </span>
+                ) : null
+              )}
+            </div>
             <p className="text-[11px] text-[#676767] dark:text-slate-400 leading-tight">
               {moverLabel
                 ? `Evaluating for ${moverLabel}`
-                : `Q (1.78M) → AS (${manifest?.models.as ? (manifest.models.as.num_parameters / 1e6).toFixed(2) : "7.15"}M) Single-Pass Pipeline`}
+                : `Q (1.78M) → AS (${manifest?.models.as ? (manifest.models.as.num_parameters / 1e6).toFixed(2) : "7.15"}M)`}
             </p>
           </div>
         </div>
@@ -274,16 +299,19 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
         )}
       </div>
 
-      {/* Exact bag==0 Endgame Solve Banner */}
+      {/* Exact / Depth-Limited bag==0 Endgame Solve Banner */}
       {evalData?.exactSolve && (
         <div className="rounded-lg bg-[#f7a224]/12 border border-[#d2820c]/35 dark:bg-amber-500/10 dark:border-amber-400/35 px-3 py-2 text-xs">
           <div className="flex items-center justify-between gap-2 mb-1">
             <span className="inline-flex items-center gap-1 font-bold text-[#945904] dark:text-amber-300">
               <Zap className="w-3.5 h-3.5" />
-              EXACT ENDGAME SOLVE (bag = 0, depth {evalData.exactSolve.depth})
+              {evalData.exactSolve.isExact
+                ? `EXACT ENDGAME SOLVE (bag = 0, depth ${evalData.exactSolve.depth})`
+                : `ENDGAME SOLVER (bag = 0, depth ${evalData.exactSolve.depth})`}
             </span>
             <span className="font-mono font-bold text-[#282828] dark:text-amber-200">
-              Final {evalData.exactSolve.finalSpread >= 0 ? "+" : ""}
+              {evalData.exactSolve.isExact ? "Final " : "Est "}
+              {evalData.exactSolve.finalSpread >= 0 ? "+" : ""}
               {evalData.exactSolve.finalSpread} pts
             </span>
           </div>
@@ -470,10 +498,10 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                   type="button"
                   onClick={onCancelSearch}
                   className="px-2 py-0.5 rounded-md bg-[#ef402c]/12 hover:bg-[#ef402c]/20 text-[#bf2a1a] border border-[#ef402c]/35 dark:bg-rose-500/20 dark:hover:bg-rose-500/30 dark:text-rose-200 dark:border-rose-400/40 text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  title="Stop in-progress search"
+                  title="Cancel in-progress search"
                 >
                   <Square className="w-2.5 h-2.5 fill-current" />
-                  Stop
+                  Cancel
                 </button>
               ) : (
                 <div className="inline-flex items-center rounded-md border border-[#d6d5d0] dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-900">
@@ -481,25 +509,26 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                     type="button"
                     onClick={() => onRunSearch("fast")}
                     className="px-2 py-0.5 text-[10px] font-semibold text-[#0155bf] hover:bg-[#0155bf]/8 dark:text-indigo-200 dark:hover:bg-indigo-500/20 inline-flex items-center gap-1 cursor-pointer transition-colors"
-                    title="Run browser CRN + Belief v2 + PEG / exact bag 0-2 search (~2-6s on WebGPU)"
+                    title="Quick preview CRN + Belief v2 search on AS-a (~2-6s on WebGPU)"
                   >
                     <Search className="w-3 h-3" />
                     {evalData.searchSummary?.tier === "fast" ? "Re-search" : "Search"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => onRunSearch("deep")}
-                    className="px-2 py-0.5 text-[10px] font-semibold border-l border-[#d6d5d0] dark:border-slate-700 text-[#945904] hover:bg-[#f7a224]/12 dark:text-amber-300 dark:hover:bg-amber-500/20 inline-flex items-center gap-0.5 cursor-pointer transition-colors"
-                    title="Run Deep CRN + Belief v2 + AS-rollout PEG / exact bag 0-2 search (~8-20s on WebGPU)"
+                    onClick={() => onRunSearch("full")}
+                    className="px-2 py-0.5 text-[10px] font-semibold border-l border-[#d6d5d0] dark:border-slate-700 bg-[#0e9972]/10 text-[#0b7a5a] hover:bg-[#0e9972]/20 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/25 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    title="Run literal Full Zeroberry v1.0: 3-model AS-a/b/c ensemble + 2× TTA + Belief v2 (1,024 particles) + CRN + Late PEG v2 (all-legal bag ≤ 7) + exact bag ≤ 2"
                   >
-                    Deep
+                    <Zap className="w-3 h-3" />
+                    {evalData.searchSummary?.tier === "full" ? "Re-run Full" : "Full Search"}
                   </button>
                   {evalData.searchSummary && onResetSearch && (
                     <button
                       type="button"
                       onClick={onResetSearch}
                       className="px-1.5 py-0.5 text-[10px] border-l border-[#d6d5d0] dark:border-slate-700 text-[#676767] hover:bg-[#f3f3f2] dark:text-slate-400 dark:hover:bg-slate-800 inline-flex items-center cursor-pointer"
-                      title="Revert to Single-Pass (Q → AS-a) evaluation"
+                      title="Revert to Instant (Single-Pass Q → AS-a) evaluation"
                     >
                       <RotateCcw className="w-2.5 h-2.5" />
                     </button>
@@ -514,7 +543,7 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
         {searchBusy && searchProgress && (
           <div className="rounded-lg bg-[#0155bf]/6 dark:bg-indigo-500/12 border border-[#0155bf]/25 dark:border-indigo-400/30 px-2.5 py-1.5 space-y-1">
             <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#0155bf] dark:text-indigo-200">
-              <span className="truncate">{searchProgress.stage}</span>
+              <span className="truncate font-semibold">{searchProgress.stage}</span>
               <span className="shrink-0">
                 {searchProgress.total > 1
                   ? `${searchProgress.done}/${searchProgress.total} · `
@@ -522,7 +551,12 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
                 {(searchProgress.elapsedMs / 1000).toFixed(1)}s
               </span>
             </div>
-            <div className="w-full h-1 bg-[#dededb] dark:bg-slate-800 rounded-full overflow-hidden">
+            {searchProgress.detail && (
+              <div className="text-[10px] font-mono text-[#504945] dark:text-slate-300 truncate">
+                {searchProgress.detail}
+              </div>
+            )}
+            <div className="w-full h-1.5 bg-[#dededb] dark:bg-slate-800 rounded-full overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-[#0155bf] to-[#0e9972] dark:from-indigo-400 dark:to-emerald-400 transition-all duration-150"
                 style={{
@@ -544,19 +578,34 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
               <span className="font-sans font-bold uppercase tracking-wider text-[9px] px-1.5 py-0.5 rounded bg-[#0e9972]/15 dark:bg-emerald-500/25">
                 {evalData.searchSummary.mode === "exact_bag0"
                   ? "Exact Bag=0"
-                  : evalData.searchSummary.mode === "exact_bag1"
-                    ? "Exact Bag=1"
-                    : evalData.searchSummary.mode === "exact_bag2"
-                      ? "Exact Bag=2"
-                      : evalData.searchSummary.mode === "late_peg"
-                        ? `Late PEG (${evalData.searchSummary.tier})`
-                        : evalData.searchSummary.mode === "early_exit"
-                          ? "Early Exit"
-                          : `CRN Search (${evalData.searchSummary.tier})`}
+                  : evalData.searchSummary.mode === "depth_bag0"
+                    ? `Endgame Bag=0 (d=${evalData.exactSolve?.depth ?? "?"})`
+                    : evalData.searchSummary.mode === "exact_bag1"
+                      ? "Exact Bag=1"
+                      : evalData.searchSummary.mode === "exact_bag2"
+                        ? "Exact Bag=2"
+                        : evalData.searchSummary.mode === "late_peg"
+                          ? evalData.searchSummary.tier === "full"
+                            ? (evalData.searchSummary.ensembleSize ?? 1) >= 3
+                              ? "Late PEG v2 (Full v1.0)"
+                              : "Late PEG v2 (AS-a)"
+                            : "Late PEG (Quick)"
+                          : evalData.searchSummary.mode === "early_exit"
+                            ? "Early Exit"
+                            : evalData.searchSummary.tier === "full"
+                              ? (evalData.searchSummary.ensembleSize ?? 1) >= 3
+                                ? "CRN Search (Full v1.0)"
+                                : "CRN Search (AS-a)"
+                              : "CRN Search (Quick)"}
               </span>
+              {(evalData.searchSummary.ensembleSize ?? 1) > 1 && (
+                <span>ens{evalData.searchSummary.ensembleSize}</span>
+              )}
+              {evalData.searchSummary.usedTta && <span>· 2×TTA</span>}
+              {evalData.searchSummary.scoredAllLegal && <span>· all-legal</span>}
               {evalData.searchSummary.finalistWorlds > 0 && (
                 <span>
-                  {evalData.searchSummary.finalistWorlds}w
+                  · {evalData.searchSummary.finalistWorlds}w
                   {evalData.searchSummary.usedSpreadMode ? " spread" : " WP"}
                 </span>
               )}

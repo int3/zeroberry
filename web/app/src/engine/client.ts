@@ -38,6 +38,7 @@ export class ZeroberryEngineClient {
   private onAnalysisStart?: (meta: GcgMeta, totalPlies: number) => void;
   private onAnalysisProgress?: (p: AnalysisProgress) => void;
   private onSearchProgress?: (p: SearchProgress) => void;
+  private activeSearchProgressId = 0;
 
   constructor() {
     this.worker = new Worker(new URL("./worker.ts", import.meta.url), {
@@ -66,8 +67,15 @@ export class ZeroberryEngineClient {
         return;
       }
       if (msg.type === "search-progress") {
+        if (
+          typeof msg.clientSearchId === "number" &&
+          msg.clientSearchId !== this.activeSearchProgressId
+        ) {
+          return;
+        }
         this.onSearchProgress?.({
           stage: msg.stage,
+          detail: msg.detail,
           done: msg.done,
           total: msg.total,
           elapsedMs: msg.elapsedMs,
@@ -137,12 +145,16 @@ export class ZeroberryEngineClient {
     score: number;
     belief?: RackBeliefResult | null;
   }> {
+    const clientSearchId = ++this.activeSearchProgressId;
     this.onSearchProgress = opts?.onProgress;
-    return this.call("playAiMove", { searchTier: opts?.searchTier ?? "off" });
+    return this.call("playAiMove", {
+      searchTier: opts?.searchTier ?? "off",
+      clientSearchId,
+    });
   }
 
   searchPosition(opts: {
-    tier: "fast" | "deep";
+    tier: "fast" | "full";
     eventIndex?: number | null;
     forceIncludeMoveIdx?: number | null;
     onProgress?: (p: SearchProgress) => void;
@@ -151,15 +163,19 @@ export class ZeroberryEngineClient {
     eval: PositionEval;
     belief: RackBeliefResult | null;
   }> {
+    const clientSearchId = ++this.activeSearchProgressId;
     this.onSearchProgress = opts.onProgress;
     return this.call("searchPosition", {
       tier: opts.tier,
       eventIndex: opts.eventIndex ?? null,
       forceIncludeMoveIdx: opts.forceIncludeMoveIdx ?? null,
+      clientSearchId,
     });
   }
 
   cancelSearch(): Promise<null> {
+    this.activeSearchProgressId++;
+    this.onSearchProgress = undefined;
     return this.call("cancelSearch");
   }
 

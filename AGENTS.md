@@ -59,7 +59,7 @@ zeroberry/
 
 ## Operating modes
 
-- **Interactive mode (default when Jez is chatting):** Ask before launching GPU jobs >5 minutes; answer concisely; explain mechanisms.
+- **Interactive mode (default when Jez is chatting):** Ask before launching GPU jobs >5 minutes; answer concisely; explain mechanisms. **Never silently descope** a request — if a requirement seems impractical (latency, memory, size, etc.), state the concrete constraint and get Jez's explicit agreement before simplifying.
 - **Overnight / Hillclimb mode (when Jez launches an unattended run):** Keep the Spark GPU productively busy working through `BRIEF.md` / `TODO.md` without blocking to ask for permission. Run smoke checks and unit tests *before* long training jobs; commit clean code and `runs/` logs as each milestone lands; diagnose anomalies; stop cleanly at the rung boundary (`BRIEF.md`) and leave a crisp morning summary.
 
 ## Model roles

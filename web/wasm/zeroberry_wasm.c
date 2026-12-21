@@ -1481,13 +1481,14 @@ int zb_solve_endgame(int plies, double soft_time_sec, double hard_time_sec,
 
   const bool finished =
       (endgame_results_get_status(g_zb.eg_res) == ENDGAME_RESULT_STATUS_FINISHED);
+  const bool exact = finished && (depth >= eff_plies);
   *out_best_move_idx = matched;
   *out_spread_delta =
       endgame_results_get_value(g_zb.eg_res, ENDGAME_RESULT_BEST);
   *out_depth = depth;
-  *out_is_exact = finished ? 1 : 0;
+  *out_is_exact = exact ? 1 : 0;
 
-  if (out_actual_valid && out_actual_spread_delta && actual_mv && finished &&
+  if (out_actual_valid && out_actual_spread_delta && actual_mv && exact &&
       endgame_results_get_actual_move_found(g_zb.eg_res)) {
     *out_actual_valid = 1;
     *out_actual_spread_delta =
@@ -2888,10 +2889,11 @@ int zb_search_solve_endgame_slot(int slot_idx, int plies, double soft_time_sec,
   }
   const bool finished =
       (endgame_results_get_status(g_zb.eg_res) == ENDGAME_RESULT_STATUS_FINISHED);
+  const bool exact = finished && (depth >= eff_plies);
   *out_best_move_idx = matched;
   *out_spread_delta =
       endgame_results_get_value(g_zb.eg_res, ENDGAME_RESULT_BEST);
   *out_depth = depth;
-  *out_is_exact = finished ? 1 : 0;
+  *out_is_exact = exact ? 1 : 0;
   return 1;
 }

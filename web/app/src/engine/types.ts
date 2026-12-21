@@ -85,6 +85,7 @@ export interface WebManifest {
     wasm_bin: string;
     q_model: string;
     as_model: string;
+    extra_as_models?: string[];
     belief_model?: string;
     belief_observer_q_model?: string;
   };
@@ -108,6 +109,18 @@ export interface WebManifest {
       size_bytes: number;
       precision: string;
     };
+    extra_as?: {
+      id: string;
+      filename: string;
+      run_id: string;
+      step: number;
+      num_parameters: number;
+      n_layers?: number;
+      d_model?: number;
+      use_playable_cs?: boolean;
+      size_bytes: number;
+      precision: string;
+    }[];
     belief?: {
       run_id: string;
       step: number;
@@ -142,6 +155,7 @@ export interface WebManifest {
     opp_reply_score: boolean;
     tile_attention: boolean;
     playable_cs: boolean;
+    as_ensemble?: boolean;
     rack_belief: boolean;
     batched_q?: boolean;
   };
@@ -217,23 +231,35 @@ export interface CandidateMoveEval {
   asTileToBoardAttn?: number[];
 }
 
-export type SearchTier = "off" | "fast" | "deep";
+export type SearchTier = "off" | "fast" | "full";
 
 export interface SearchProgress {
   stage: string;
+  detail?: string;
   done: number;
   total: number;
   elapsedMs: number;
 }
 
 export interface SearchSummary {
-  tier: "fast" | "deep";
-  mode: "exact_bag0" | "exact_bag1" | "exact_bag2" | "late_peg" | "midgame_crn" | "early_exit";
+  tier: "fast" | "full";
+  mode:
+    | "exact_bag0"
+    | "depth_bag0"
+    | "exact_bag1"
+    | "exact_bag2"
+    | "late_peg"
+    | "midgame_crn"
+    | "early_exit";
   candidatesSearched: number;
   worldsEvaluated: number;
   finalistWorlds: number;
   usedBelief: boolean;
   usedSpreadMode: boolean;
+  usedTta?: boolean;
+  ensembleSize?: number;
+  scoredAllLegal?: boolean;
+  stagesRun?: number;
   flippedFromAs: boolean;
   asTop1MoveStr: string;
   latencyMs: number;

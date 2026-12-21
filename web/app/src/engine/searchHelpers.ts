@@ -1,20 +1,98 @@
-import { ALPHABET_SIZE } from "./types";
+import { ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES } from "./types";
 import type { BeliefParticleSet } from "./beliefDp";
 
+/**
+ * Exact board square transpose involution `[225]` matching
+ * `zeroberry/models/qnet.py::get_transpose_sq_perm`:
+ * square `(r, c)` <-> `(c, r)` (`perm[sq] = c * 15 + r`).
+ */
+export const TRANSPOSE_SQ_PERM: Int32Array = (() => {
+  const perm = new Int32Array(BOARD_SQUARES);
+  for (let sq = 0; sq < BOARD_SQUARES; sq++) {
+    const r = Math.floor(sq / BOARD_DIM);
+    const c = sq % BOARD_DIM;
+    perm[sq] = c * BOARD_DIM + r;
+  }
+  return perm;
+})();
+
+/**
+ * Transpose spatial after-state tensors for exact 2x TTA matching
+ * `zeroberry/models/afterstate.py::AfterStateRerankerPolicy._eval_as_batch`:
+ *   - `board_tiles`, `board_is_blank`, `newly_placed`: `[K, 225]` permuted by `TRANSPOSE_SQ_PERM`
+ *   - `cross_sets`, `cross_scores`, `anchors`: `[K, 225, 2]` permuted by `TRANSPOSE_SQ_PERM` AND H/V channel-flipped!
+ * (`playable_cs` is computed inside `zeroberry_as.onnx` from these tensors, so it transposes identically.)
+ */
+export function transposeAfterstateSpatial(
+  K: number,
+  bt: Int32Array,
+  bb: Int32Array,
+  cs: Int32Array,
+  csc: Int32Array,
+  anc: Int32Array,
+  np: Int32Array
+): {
+  btT: Int32Array;
+  bbT: Int32Array;
+  csT: Int32Array;
+  cscT: Int32Array;
+  ancT: Int32Array;
+  npT: Int32Array;
+} {
+  const btT = new Int32Array(K * BOARD_SQUARES);
+  const bbT = new Int32Array(K * BOARD_SQUARES);
+  const npT = new Int32Array(K * BOARD_SQUARES);
+  const csT = new Int32Array(K * BOARD_SQUARES * 2);
+  const cscT = new Int32Array(K * BOARD_SQUARES * 2);
+  const ancT = new Int32Array(K * BOARD_SQUARES * 2);
+
+  for (let item = 0; item < K; item++) {
+    const sqBase = item * BOARD_SQUARES;
+    const dirBase = sqBase * 2;
+    for (let sq = 0; sq < BOARD_SQUARES; sq++) {
+      const srcSq = TRANSPOSE_SQ_PERM[sq];
+      btT[sqBase + sq] = bt[sqBase + srcSq];
+      bbT[sqBase + sq] = bb[sqBase + srcSq];
+      npT[sqBase + sq] = np[sqBase + srcSq];
+
+      const dstD = dirBase + sq * 2;
+      const srcD = dirBase + srcSq * 2;
+      csT[dstD] = cs[srcD + 1];
+      csT[dstD + 1] = cs[srcD];
+      cscT[dstD] = csc[srcD + 1];
+      cscT[dstD + 1] = csc[srcD];
+      ancT[dstD] = anc[srcD + 1];
+      ancT[dstD + 1] = anc[srcD];
+    }
+  }
+
+  return { btT, bbT, csT, cscT, ancT, npT };
+}
+
 export interface SearchPresetConfig {
-  tier: "fast" | "deep";
+  tier: "fast" | "full";
   propK: number;
+  useTta: boolean;
+  useEnsemble: boolean;
+  hybridBagThresh: number;
   searchM: number;
   worldsR1: number;
   halveM2: number;
   worldsR2: number;
+  halveM3: number;
+  worldsR3: number;
+  oppAsK: number;
   lateBagThresh: number;
   lateSearchM: number;
   lateHalveM2: number;
+  lateWorldsCap: number;
   lateWorldsR1: number;
   lateWorldsR2: number;
+  latePegV2: boolean;
+  latePegAllLegal: boolean;
   lateRolloutAsK: number;
   lateMaxPlies: number;
+  lateEgSolve: boolean;
   lateEgSoftSec: number;
   lateEgHardSec: number;
   exactBag1M: number;
@@ -23,6 +101,7 @@ export interface SearchPresetConfig {
   exactBag2M: number;
   bag2EgSoftSec: number;
   bag2EgHardSec: number;
+  egPlies: number;
   egSoftSec: number;
   egHardSec: number;
   egCloseFwMargin: number;
@@ -34,30 +113,45 @@ export interface SearchPresetConfig {
   beliefMaxBag: number;
 }
 
-export function getSearchPreset(tier: "fast" | "deep"): SearchPresetConfig {
-  if (tier === "deep") {
+export function getSearchPreset(tier: "fast" | "full"): SearchPresetConfig {
+  if (tier === "full") {
+    // Exact v1.0 search_config from artifacts/weights/v1.0/nwl23/manifest.json
+    // (full 3-model AS ensemble AS-a/b/c + 2x TTA + Belief v2 + CRN + Late PEG v2 + exact bag 0/1/2)
     return {
-      tier: "deep",
+      tier: "full",
       propK: 24,
-      searchM: 12,
-      worldsR1: 64,
-      halveM2: 4,
-      worldsR2: 128,
+      useTta: true,
+      useEnsemble: true,
+      // Online search runs pure WP throughout (search_hybrid_bag = 0 in eval_vs_macondo.py)
+      // so all posterior shrinkage uses WP units matching calibrated_tau!
+      hybridBagThresh: 0,
+      searchM: 18,
+      worldsR1: 128,
+      halveM2: 6,
+      worldsR2: 256,
+      halveM3: 3,
+      worldsR3: 384,
+      oppAsK: 8,
       lateBagThresh: 14,
-      lateSearchM: 14,
-      lateHalveM2: 4,
-      lateWorldsR1: 48,
-      lateWorldsR2: 96,
-      lateRolloutAsK: 4,
+      lateSearchM: 18,
+      lateHalveM2: 6,
+      lateWorldsCap: 160,
+      lateWorldsR1: 64,
+      lateWorldsR2: 256,
+      latePegV2: true,
+      latePegAllLegal: true,
+      lateRolloutAsK: 8,
       lateMaxPlies: 20,
-      lateEgSoftSec: 0.015,
-      lateEgHardSec: 0.04,
-      exactBag1M: 24,
-      bag1EgSoftSec: 0.035,
-      bag1EgHardSec: 0.09,
-      exactBag2M: 14,
-      bag2EgSoftSec: 0.03,
-      bag2EgHardSec: 0.08,
+      lateEgSolve: true,
+      lateEgSoftSec: 0.01,
+      lateEgHardSec: 0.03,
+      exactBag1M: 48,
+      bag1EgSoftSec: 0.03,
+      bag1EgHardSec: 0.1,
+      exactBag2M: 28,
+      bag2EgSoftSec: 0.05,
+      bag2EgHardSec: 0.15,
+      egPlies: 15,
       egSoftSec: 1.0,
       egHardSec: 3.0,
       egCloseFwMargin: 20,
@@ -65,24 +159,34 @@ export function getSearchPreset(tier: "fast" | "deep"): SearchPresetConfig {
       earlyExitGap: 0.08,
       decidedWpThresh: 0.99,
       seFloor: 0.005,
-      beliefSamples: 512,
+      beliefSamples: 1024,
       beliefMaxBag: 86,
     };
   }
   return {
     tier: "fast",
     propK: 20,
+    useTta: false,
+    useEnsemble: false,
+    hybridBagThresh: 0,
     searchM: 10,
     worldsR1: 24,
     halveM2: 4,
     worldsR2: 48,
+    halveM3: 0,
+    worldsR3: 0,
+    oppAsK: 4,
     lateBagThresh: 14,
     lateSearchM: 12,
     lateHalveM2: 4,
+    lateWorldsCap: 48,
     lateWorldsR1: 24,
     lateWorldsR2: 48,
+    latePegV2: false,
+    latePegAllLegal: false,
     lateRolloutAsK: 0,
     lateMaxPlies: 20,
+    lateEgSolve: true,
     lateEgSoftSec: 0.012,
     lateEgHardSec: 0.03,
     exactBag1M: 16,
@@ -91,6 +195,7 @@ export function getSearchPreset(tier: "fast" | "deep"): SearchPresetConfig {
     exactBag2M: 10,
     bag2EgSoftSec: 0.02,
     bag2EgHardSec: 0.05,
+    egPlies: 0,
     egSoftSec: 0.8,
     egHardSec: 2.0,
     egCloseFwMargin: 20,

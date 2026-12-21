@@ -122,6 +122,7 @@ export default function App() {
   const [searchedEvalCache, setSearchedEvalCache] = useState<Record<string, PositionEval>>({});
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchProgress, setSearchProgress] = useState<SearchProgress | null>(null);
+  const activeSearchIdRef = useRef(0);
   const [playSearchTier, setPlaySearchTier] = useState<SearchTier>("off");
   const playSearchTierRef = useRef<SearchTier>("off");
   playSearchTierRef.current = playSearchTier;
@@ -717,6 +718,11 @@ export default function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
+      if (showAbout && e.key === "Escape") {
+        setShowAbout(false);
+        return;
+      }
+
       if (mode === "analyze") {
         const maxPly = (analysisReport?.turns ?? streamingTurns).length;
         if (e.key === "ArrowLeft") {
@@ -781,6 +787,7 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    showAbout,
     mode,
     analysisReport,
     streamingTurns,
@@ -828,6 +835,7 @@ export default function App() {
   // Cancel in-flight turn search when user navigates away to another ply or mode
   useEffect(() => {
     if (!searchBusy) return;
+    activeSearchIdRef.current++;
     const client = clientRef.current;
     if (client) void client.cancelSearch();
     setSearchBusy(false);
@@ -836,43 +844,60 @@ export default function App() {
   }, [activeAttrKey]);
 
   const handleRunSearch = useCallback(
-    async (tier: "fast" | "deep") => {
+    async (tier: "fast" | "full") => {
       const client = clientRef.current;
       if (!client || !activeAttrKey || searchBusy) return;
+      const mySearchId = ++activeSearchIdRef.current;
       const keyAtStart = activeAttrKey;
       const eventIdx = mode === "analyze" ? activeTurn?.eventIndex ?? null : null;
       const playedIdx = mode === "analyze" ? activeTurn?.evalBefore.playedMove?.moveIdx ?? null : null;
 
       setSearchBusy(true);
-      setSearchProgress({ stage: "Starting search…", done: 0, total: 1, elapsedMs: 0 });
+      setSearchProgress({
+        stage: tier === "full" ? "Starting Full Zeroberry v1.0 search…" : "Starting quick search…",
+        done: 0,
+        total: 1,
+        elapsedMs: 0,
+      });
       try {
         const res = await client.searchPosition({
           tier,
           eventIndex: eventIdx,
           forceIncludeMoveIdx: playedIdx,
-          onProgress: (p) => setSearchProgress(p),
+          onProgress: (p) => {
+            if (activeSearchIdRef.current === mySearchId) {
+              setSearchProgress(p);
+            }
+          },
         });
+        if (activeSearchIdRef.current !== mySearchId) return;
         setSearchedEvalCache((prev) => ({ ...prev, [keyAtStart]: res.eval }));
         if (res.belief) {
           setBeliefCache((prev) => ({ ...prev, [keyAtStart]: res.belief }));
         }
       } catch (err) {
+        if (activeSearchIdRef.current !== mySearchId) return;
         const msg = err instanceof Error ? err.message : String(err);
         if (msg !== "Search cancelled") {
           if (mode === "analyze") setAnalysisError(msg);
           else setPlayError(msg);
         }
       } finally {
-        setSearchBusy(false);
-        setSearchProgress(null);
+        if (activeSearchIdRef.current === mySearchId) {
+          setSearchBusy(false);
+          setSearchProgress(null);
+        }
       }
     },
     [activeAttrKey, searchBusy, mode, activeTurn]
   );
 
   const handleCancelSearch = useCallback(() => {
+    activeSearchIdRef.current++;
     const client = clientRef.current;
     if (client) void client.cancelSearch();
+    setSearchBusy(false);
+    setSearchProgress(null);
   }, []);
 
   const handleResetSearch = useCallback(() => {
@@ -1186,12 +1211,18 @@ export default function App() {
 
       {/* About Modal */}
       {showAbout && (
-        <div className="fixed inset-0 z-50 bg-black/50 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-[#dededb] dark:border-slate-700 rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setShowAbout(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-[#dededb] dark:border-slate-700 rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[#282828] dark:text-white flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#0155bf] dark:text-indigo-400" />
-                About Zeroberry {manifest?.version ?? "v1.1"} (Browser Single-Pass)
+                About Zeroberry {manifest?.version ?? "v1.1"} (In-Browser Engine)
               </h2>
               <button
                 type="button"
@@ -1212,27 +1243,31 @@ export default function App() {
             <div className="rounded-xl bg-[#f3f3f2] dark:bg-slate-950/70 border border-[#dededb] dark:border-slate-800 p-3 text-xs space-y-1.5 font-mono text-[#504945] dark:text-slate-300">
               <div>
                 • <strong className="text-[#282828] dark:text-slate-100">Proposal:</strong>{" "}
-                Zeroberry-Q (1.78M 4L d=192 Pre-LN Transformer, 4 spatial aux heads) → top-
-                {manifest?.as_top_k ?? 16}
+                Zeroberry-Q (1.78M 4L d=192 Pre-LN Transformer, 4 spatial aux heads) → top-24 (or
+                all legal moves on bag ≤ 7 in Full Search)
               </div>
               <div>
                 • <strong className="text-[#282828] dark:text-slate-100">Reranker:</strong>{" "}
-                Primary Zeroberry-AS-a (
+                Zeroberry-AS-a (
                 {manifest?.models.as
                   ? `${(manifest.models.as.num_parameters / 1e6).toFixed(2)}M ${manifest.models.as.n_layers ?? 10}L d=${manifest.models.as.d_model ?? 256}`
                   : "7.15M 10L d=256"}
-                {manifest?.capabilities.playable_cs ? " + playable_cs" : ""} post-move Transformer)
+                {manifest?.capabilities.playable_cs ? " + playable_cs" : ""})
+                {manifest?.capabilities.as_ensemble
+                  ? " + lazy-loaded AS-b & AS-c (3-model ensemble + 2× TTA in Full Search)"
+                  : ""}
               </div>
               {manifest?.capabilities.rack_belief && (
                 <div>
                   • <strong className="text-[#282828] dark:text-slate-100">Belief:</strong>{" "}
-                  Zeroberry-Belief v2 (3.79M M=4+unif multiset DP + paired observer Q counterfactuals;
-                  display only)
+                  Zeroberry-Belief v2 (3.79M M=4+unif multiset DP + paired observer Q counterfactuals,
+                  1,024 particles in Full Search)
                 </div>
               )}
               <div>
-                • <strong className="text-[#282828] dark:text-slate-100">Endgame:</strong> MAGPIE
-                pure-rules exact solver in WebAssembly when bag = 0
+                • <strong className="text-[#282828] dark:text-slate-100">Endgame &amp; PEG:</strong>{" "}
+                MAGPIE pure-rules exact solver in WebAssembly (bag = 0), exact hypergeometric/Belief
+                enumeration (bag 1–2), and Late PEG v2 (bag 3–14)
               </div>
               <div>
                 • <strong className="text-[#282828] dark:text-slate-100">Lexicon:</strong> North
@@ -1242,28 +1277,34 @@ export default function App() {
             <div className="space-y-1.5 text-[11px] text-[#676767] dark:text-slate-400 leading-relaxed">
               <p>
                 <strong className="text-[#282828] dark:text-slate-200">
-                  Browser Single-Pass &amp; On-Demand Search:
+                  Instant Mode vs. Quick Search vs. Full Search:
                 </strong>{" "}
-                Full-game analysis and default play run a fast single neural pass of{" "}
-                <code className="text-[#282828] dark:text-slate-200">Q → AS-a</code> (~100–150
-                ms/turn on WebGPU). Clicking{" "}
-                <strong className="text-[#282828] dark:text-slate-200">Search</strong> /{" "}
-                <strong className="text-[#282828] dark:text-slate-200">Deep</strong> (or enabling
-                Search in Play mode) runs 2-stage CRN rollouts with{" "}
-                <code className="text-[#282828] dark:text-slate-200">Belief v2</code> opponent rack
-                sampling, calibrated Empirical Bayes shrinkage, late-game PEG rollouts, and exact{" "}
-                <code className="text-[#282828] dark:text-slate-200">bag ≤ 2</code> enumeration
-                (using primary <code className="text-[#282828] dark:text-slate-200">AS-a</code>{" "}
-                without the 3-model ensemble / TTA so it stays interactive in a browser).
+                Default whole-game analysis runs{" "}
+                <strong className="text-[#282828] dark:text-slate-200">Instant Mode</strong>{" "}
+                (single-pass <code className="text-[#282828] dark:text-slate-200">Q → AS-a</code>,
+                ~100–150 ms/turn — no search, no Belief rollouts, no ensemble).{" "}
+                <strong className="text-[#282828] dark:text-slate-200">Search</strong> runs a fast
+                preview search on <code className="text-[#282828] dark:text-slate-200">AS-a</code>.{" "}
+                <strong className="text-[#282828] dark:text-slate-200">Full Search</strong> runs{" "}
+                <strong className="text-[#0b7a5a] dark:text-emerald-300">
+                  Full Zeroberry v1.0
+                </strong>{" "}
+                in your browser: 3-model{" "}
+                <code className="text-[#282828] dark:text-slate-200">AS-a/b/c</code> ensemble + 2×
+                TTA + <code className="text-[#282828] dark:text-slate-200">Belief v2</code> (1,024
+                particles) + 3-stage midgame CRN with cross-model double-estimator + Late PEG v2
+                (all-legal scoring on bag ≤ 7) + exact{" "}
+                <code className="text-[#282828] dark:text-slate-200">bag ≤ 2</code> solves (in
+                Analyze mode, clicking Full Search always runs CRN rollouts even when Stage 1 leads
+                by ≥8% WP).
               </p>
               <p>
                 <strong className="text-[#282828] dark:text-slate-200">v1.1 benchmarks:</strong>{" "}
-                Zero-search single-pass primary (<code className="text-[#282828] dark:text-slate-200">Q + AS-a + TTA</code>)
-                beats Classic HastyBot (58.3%, +13.5 pts), and the zero-search 3-model ensemble beats{" "}
-                <code className="text-[#282828] dark:text-slate-200">macondo-tf</code> (51.69%, +3.98σ).
-                The full GPU search engine (3-model ensemble + transpose TTA, board-cached Stage-1{" "}
-                <code className="text-[#282828] dark:text-slate-200">V_leaf</code>, and 3-stage CRN
-                rollouts—not enabled in the browser) beats truly uncapped{" "}
+                Single-pass primary (<code className="text-[#282828] dark:text-slate-200">Q + AS-a + TTA</code>)
+                beats Classic HastyBot (58.3%, +13.5 pts); zero-search 3-model ensemble beats{" "}
+                <code className="text-[#282828] dark:text-slate-200">macondo-tf</code> (51.69%, +3.98σ);
+                and Full <code className="text-[#282828] dark:text-slate-200">v1.1</code> search beats
+                truly uncapped{" "}
                 <code className="text-[#282828] dark:text-slate-200">bestbot-infer</code> (51.57% ±
                 0.81%, +3.78σ across 8,192 pre-registered games).
               </p>
@@ -1372,8 +1413,8 @@ export default function App() {
                     {(
                       [
                         { id: "off", label: "1-Pass", tip: "Instant single-pass Q → AS-a + exact bag=0" },
-                        { id: "fast", label: "Search", tip: "Browser CRN + Belief v2 + exact bag ≤ 2 (~2-6s/move)" },
-                        { id: "deep", label: "Deep", tip: "Deeper CRN + AS-rollout PEG + exact bag ≤ 2 (~8-20s/move)" },
+                        { id: "fast", label: "Search", tip: "Quick preview CRN + Belief v2 + exact bag ≤ 2 (~2-6s/move)" },
+                        { id: "full", label: "Full", tip: "Full Zeroberry v1.0: 3-model AS ensemble + 2× TTA + Belief v2 + CRN + Late PEG v2 + exact bag ≤ 2" },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -1384,7 +1425,7 @@ export default function App() {
                         title={opt.tip}
                         className={`px-2 py-1.5 font-semibold cursor-pointer transition-colors disabled:opacity-50 ${
                           playSearchTier === opt.id
-                            ? opt.id === "deep"
+                            ? opt.id === "full"
                               ? "bg-[#d2820c] text-white dark:bg-amber-500 dark:text-slate-950"
                               : opt.id === "fast"
                                 ? "bg-[#0e9972] text-white dark:bg-emerald-500 dark:text-slate-950"
@@ -1434,7 +1475,10 @@ export default function App() {
               {playBusy && searchProgress && (
                 <div className="max-w-[656px] mx-auto rounded-xl bg-[#0155bf]/6 dark:bg-indigo-500/12 border border-[#0155bf]/25 dark:border-indigo-400/30 px-3.5 py-2 space-y-1">
                   <div className="flex items-center justify-between gap-2 text-xs font-mono text-[#0155bf] dark:text-indigo-200">
-                    <span>Zeroberry searching · {searchProgress.stage}</span>
+                    <span className="truncate">
+                      Zeroberry searching · {searchProgress.stage}
+                      {searchProgress.detail ? ` (${searchProgress.detail})` : ""}
+                    </span>
                     <div className="flex items-center gap-2 shrink-0">
                       <span>
                         {searchProgress.total > 1
@@ -1448,7 +1492,7 @@ export default function App() {
                         className="px-1.5 py-0.5 rounded bg-[#ef402c]/12 text-[#bf2a1a] border border-[#ef402c]/35 dark:bg-rose-500/20 dark:text-rose-200 dark:border-rose-400/40 text-[10px] font-sans font-semibold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Square className="w-2.5 h-2.5 fill-current" />
-                        Stop
+                        Cancel
                       </button>
                     </div>
                   </div>
@@ -1598,7 +1642,9 @@ export default function App() {
                     Playing blind against{" "}
                     {playSearchTier === "off"
                       ? "single-pass Zeroberry (Q → AS-a + exact bag=0)"
-                      : `Zeroberry ${playSearchTier === "deep" ? "Deep" : "Fast"} Search (CRN + Belief v2 + exact bag ≤ 2)`}
+                      : playSearchTier === "full"
+                        ? "Full Zeroberry v1.0 (AS-a/b/c + 2× TTA + Belief v2 + CRN + Late PEG v2 + exact bag ≤ 2)"
+                        : "Quick Search preview (AS-a + CRN + Belief v2 + exact bag ≤ 2)"}
                     . Toggle Brain On anytime to inspect heatmaps, danger meters, and candidates.
                   </p>
                   <button

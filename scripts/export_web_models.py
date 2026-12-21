@@ -1661,8 +1661,8 @@ def export_belief_observer_q_model(
 
 def _resolve_weights_dir(
     weights_dir: Path,
-) -> tuple[Path, Path, Path | None, Path | None, dict[str, Any]]:
-    """Resolve primary Q, AS, and optional Belief + Observer Q checkpoints from HF manifest."""
+) -> tuple[Path, Path, list[tuple[str, Path]], Path | None, Path | None, dict[str, Any]]:
+    """Resolve primary Q, AS, optional extra AS ensemble members, and Belief + Observer Q checkpoints from HF manifest."""
     manifest_path = weights_dir / "manifest.json"
     if not manifest_path.is_file():
         raise SystemExit(f"Weights manifest not found: {manifest_path}")
@@ -1674,6 +1674,16 @@ def _resolve_weights_dir(
         )
     q_path = weights_dir / by_role["proposal_q"]["filename"]
     as_path = weights_dir / by_role["afterstate_primary"]["filename"]
+    extra_roles = sorted(
+        (r for r in by_role if r.startswith("afterstate_extra_")),
+        key=lambda r: (int(r.split("_")[-1]) if r.split("_")[-1].isdigit() else 999, r),
+    )
+    extra_as_specs: list[tuple[str, Path]] = []
+    for pos, r in enumerate(extra_roles):
+        tail = r.split("_")[-1]
+        role_num = int(tail) if tail.isdigit() and int(tail) >= 1 else (pos + 1)
+        suffix = chr(ord("a") + role_num)
+        extra_as_specs.append((suffix, weights_dir / by_role[r]["filename"]))
     belief_path = (
         weights_dir / by_role["belief"]["filename"] if "belief" in by_role else None
     )
@@ -1682,7 +1692,7 @@ def _resolve_weights_dir(
         if "belief_observer_q" in by_role
         else None
     )
-    return q_path, as_path, belief_path, obs_q_path, wm
+    return q_path, as_path, extra_as_specs, belief_path, obs_q_path, wm
 
 
 def main() -> None:
@@ -1697,6 +1707,13 @@ def main() -> None:
     )
     parser.add_argument("--q-ckpt", type=Path, default=None, help="Override proposal Q checkpoint")
     parser.add_argument("--as-ckpt", type=Path, default=None, help="Override primary AS checkpoint")
+    parser.add_argument(
+        "--extra-as-ckpt",
+        type=Path,
+        action="append",
+        default=None,
+        help="Explicit extra AS ensemble checkpoint(s) (repeatable; overrides manifest extras)",
+    )
     parser.add_argument("--belief-ckpt", type=Path, default=None, help="Override Belief v2 checkpoint")
     parser.add_argument(
         "--belief-observer-q-ckpt",
@@ -1705,6 +1722,7 @@ def main() -> None:
         help="Override paired Belief v2 observer Q checkpoint",
     )
     parser.add_argument("--skip-belief", action="store_true", help="Skip exporting Belief v2 models")
+    parser.add_argument("--skip-extra-as", action="store_true", help="Skip exporting extra AS ensemble models (AS-b, AS-c)")
     parser.add_argument(
         "--out-dir",
         type=Path,
@@ -1729,12 +1747,18 @@ def main() -> None:
     args = parser.parse_args()
 
     weights_meta: dict[str, Any] = {}
+    default_extra_as: list[tuple[str, Path]] = []
     default_belief: Path | None = None
     default_obs_q: Path | None = None
     if args.weights_dir is not None:
-        default_q, default_as, default_belief, default_obs_q, weights_meta = _resolve_weights_dir(
-            args.weights_dir
-        )
+        (
+            default_q,
+            default_as,
+            default_extra_as,
+            default_belief,
+            default_obs_q,
+            weights_meta,
+        ) = _resolve_weights_dir(args.weights_dir)
     else:
         default_q = ROOT_DIR / "artifacts/weights/v1.1/nwl23/zeroberry-q-1.8m.pt"
         default_as = ROOT_DIR / "artifacts/weights/v1.1/nwl23/zeroberry-as-7.2m-a.pt"
@@ -1745,12 +1769,31 @@ def main() -> None:
             default_q = ROOT_DIR / "artifacts/checkpoints/h100-r5-q-outcome-asdistill/ckpt_best.pt"
             default_as = ROOT_DIR / "artifacts/checkpoints/h100-r5-gen6-as-6L256-warm/ckpt_best.pt"
         else:
-            default_q, default_as, default_belief, default_obs_q, weights_meta = _resolve_weights_dir(
-                default_q.parent
-            )
+            (
+                default_q,
+                default_as,
+                default_extra_as,
+                default_belief,
+                default_obs_q,
+                weights_meta,
+            ) = _resolve_weights_dir(default_q.parent)
 
     q_ckpt = args.q_ckpt or default_q
     as_ckpt = args.as_ckpt or default_as
+    if args.skip_extra_as:
+        extra_as_specs: list[tuple[str, Path]] = []
+    elif args.extra_as_ckpt:
+        extra_as_specs = [(chr(ord("b") + i), p) for i, p in enumerate(args.extra_as_ckpt)]
+    elif args.as_ckpt is not None:
+        # Don't mix an overridden primary --as-ckpt with unrelated default manifest extras
+        extra_as_specs = []
+    else:
+        extra_as_specs = default_extra_as
+    for suffix, extra_p in extra_as_specs:
+        if not extra_p.is_file():
+            raise SystemExit(
+                f"Expected extra AS-{suffix} checkpoint not found: {extra_p} (pass --skip-extra-as to omit)"
+            )
     belief_ckpt = None if args.skip_belief else (args.belief_ckpt or default_belief)
     obs_q_ckpt = None if args.skip_belief else (args.belief_observer_q_ckpt or default_obs_q)
     version_str = args.version or weights_meta.get("release") or "v1.1"
@@ -1779,6 +1822,24 @@ def main() -> None:
     )
     for k, v in as_info["max_abs_diff"].items():
         print(f"    max_abs_diff[{k}] = {v:.6f}")
+
+    extra_as_exports: list[tuple[str, str, dict[str, Any]]] = []
+    for suffix, extra_ckpt in extra_as_specs:
+        extra_filename = f"zeroberry_as_{suffix}.onnx"
+        extra_path = args.out_dir / extra_filename
+        print(
+            f"Exporting Zeroberry-AS-{suffix} from {extra_ckpt} -> {extra_path} (fp16_weights={fp16})..."
+        )
+        extra_info = export_as_model(extra_ckpt, extra_path, fp16_weights=fp16)
+        print(
+            f"  AS-{suffix} exported: {extra_info['size_bytes'] / (1024 * 1024):.2f} MB, "
+            f"params={extra_info['num_parameters']:,}, "
+            f"layers={extra_info['model_config'].get('n_layers')}L d={extra_info['model_config'].get('d_model')}, "
+            f"playable_cs={extra_info['model_config'].get('use_playable_cs', False)}"
+        )
+        for k, v in extra_info["max_abs_diff"].items():
+            print(f"    max_abs_diff[{k}] = {v:.6f}")
+        extra_as_exports.append((suffix, extra_filename, extra_info))
 
     belief_info: dict[str, Any] | None = None
     obs_q_info: dict[str, Any] | None = None
@@ -1809,6 +1870,8 @@ def main() -> None:
 
     # Enforce parity tolerances
     checks: list[tuple[str, dict[str, Any]]] = [("Q", q_info), ("AS", as_info)]
+    for suffix, _, extra_info in extra_as_exports:
+        checks.append((f"AS-{suffix}", extra_info))
     if belief_info is not None:
         checks.append(("Belief", belief_info))
     if obs_q_info is not None:
@@ -1829,13 +1892,15 @@ def main() -> None:
 
     has_belief = belief_info is not None
     search_cfg = weights_meta.get("search_config", {})
-    assets_dict: dict[str, str] = {
+    assets_dict: dict[str, Any] = {
         "kwg": f"{lexicon_str}.kwg",
         "wasm_js": "zeroberry_wasm.mjs",
         "wasm_bin": "zeroberry_wasm.wasm",
         "q_model": "zeroberry_q.onnx",
         "as_model": "zeroberry_as.onnx",
     }
+    if extra_as_exports:
+        assets_dict["extra_as_models"] = [fname for _, fname, _ in extra_as_exports]
     models_dict: dict[str, Any] = {
         "q": {
             "run_id": q_info["run_id"],
@@ -1859,6 +1924,23 @@ def main() -> None:
             "precision": "fp16_weights_fp32_compute" if fp16 else "fp32",
         },
     }
+    if extra_as_exports:
+        models_dict["extra_as"] = [
+            {
+                "id": f"as_{suffix}",
+                "filename": fname,
+                "run_id": info["run_id"],
+                "step": info["step"],
+                "git_sha": info["git_sha"],
+                "num_parameters": info["num_parameters"],
+                "n_layers": info["model_config"].get("n_layers"),
+                "d_model": info["model_config"].get("d_model"),
+                "use_playable_cs": bool(info["model_config"].get("use_playable_cs", False)),
+                "size_bytes": info["size_bytes"],
+                "precision": "fp16_weights_fp32_compute" if fp16 else "fp32",
+            }
+            for suffix, fname, info in extra_as_exports
+        ]
     if belief_info is not None:
         assets_dict["belief_model"] = "zeroberry_belief.onnx"
         models_dict["belief"] = {
@@ -1900,6 +1982,7 @@ def main() -> None:
             ),
             "tile_attention": True,
             "playable_cs": bool(as_info["model_config"].get("use_playable_cs", False)),
+            "as_ensemble": len(extra_as_exports) > 0,
             "rack_belief": has_belief,
             "batched_q": True,
         },
@@ -1913,7 +1996,7 @@ def main() -> None:
                     ),
                 )
             ],
-            "hybrid_bag_threshold": int(search_cfg.get("hybrid_bag_threshold", 21)),
+            "hybrid_bag_threshold": int(search_cfg.get("search_hybrid_bag", 0)),
             "late_bag_thresh": int(search_cfg.get("search_late_bag", 14)),
             "prior_tau_wp": float(search_cfg.get("search_tau_wp", 0.045)),
         },
