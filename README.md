@@ -7,11 +7,11 @@
 
 Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, and zero hand-crafted strategy features.
 
-On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.1`** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`bestbot-infer`** (uncapped `5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,453` truncations, `600s`/move ceiling) while cutting native Apple M4 search latency **~5×** (`13.7 s` mean / `10.0 s` median vs. `v1.0`'s `65.5 s / 87.3 s`).
+On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.1`** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`bestbot-infer`** (uncapped `5–14` ply Stop99 simulation at both **`200`-budget** and **`1000`-budget** rack inference, `0` truncations) while cutting native Apple M4 search latency **~5×** (`13.7 s` mean / `10.0 s` median vs. `v1.0`'s `65.5 s / 87.3 s`).
 
 - **Interactive browser demo & game analyzer (100% client-side):** [int3.github.io/zeroberry](https://int3.github.io/zeroberry/)
 - **Pre-trained weights (`v1.1` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
-- **Full Rung 7 (`v1.0`) & Rung 8 (`v1.1`) reports:** [notes/rung7-report.md](notes/rung7-report.md) · [notes/rung8-report.md](notes/rung8-report.md)
+- **Full Rung 7 (`v1.0`), Rung 8 (`v1.1`), & Rung 9 reports:** [notes/rung7-report.md](notes/rung7-report.md) · [notes/rung8-report.md](notes/rung8-report.md) · [notes/rung9-report.md](notes/rung9-report.md)
 - **Apple Silicon (M4 Mac Mini) benchmark & profiling report:** [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)
 - **Chronological progression (Rung 0 → Rung 9) & notes index:** [notes/README.md](notes/README.md)
 
@@ -23,10 +23,11 @@ Note that the browser demo runs single-pass neural play and lightweight on-deman
 
 ## Headline Results (`TEST_SEED = 42`, Strictly Zero-Prior)
 
-All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`. The `v1.1` `bestbot-infer` match was pre-registered at a fixed `4,096` pairs (`8,192` games) on an untouched seed slice (`pair_offset = 35000`) with zero peeking or pooling.
+All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`. Each `bestbot-infer` match was pre-registered at a fixed `4,096` pairs (`8,192` games) on an untouched seed slice (`pair_offset = 35000` for `infer=200`, `pair_offset = 50000` for `infer=1000`) with zero peeking or pooling.
 
 | Zeroberry `v1.1` Mode | Opponent | Pairs (Games) | Win Rate | Spread |
 |---|---|---:|---:|---:|
+| **Full Search + Belief (`v1.1`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=1000`, `0/68,526` truncs, `900s`/mv ceiling) | `4,096` (`8,192`) | **`51.32% ± 0.83%`** (`+3.11σ`, `p=0.0019`) | **`+1.59 ± 1.39`** (`+2.24σ`) |
 | **Full Search + Belief (`v1.1`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, `0/68,453` truncs, `600s`/mv ceiling) | `4,096` (`8,192`) | **`51.57% ± 0.81%`** (`+3.78σ`, `p=0.00016`) | **`+1.66 ± 1.42`** (`+2.30σ`) |
 | **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`Macondo v1.0.2` `macondo-tf`** (`9.6M`, zero EG) | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) |
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **Classic `HastyBot`** (`KLV2`, no PAT/pegadjust) | `10,000` (`20,000`) | **`58.27% ± 0.55%`** | **`+13.48 ± 0.96`** |

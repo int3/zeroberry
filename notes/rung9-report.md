@@ -1,12 +1,15 @@
 # Rung 9 Report — Search-Error Decomposition, Neutral `CachedVLeaf` Ablation & 1-Move Counterfactual Belief Audit
 
-**Dates:** 2026-12-20 | **Hardware:** 8× NVIDIA H100 80GB (224 CPUs) | **Parent Champion:** `R8-Champ-Z4a` (`51.57% ± 0.81%, +3.78σ` vs. uncapped `bestbot-infer` at `inferbudget=200`; `22.2 s` mean / `19.8 s` p50 conservative Apple M4 estimate; pinned to `r8-cached-vleaf-10L`)
+**Dates:** 2026-12-20 – 2026-12-21 | **Hardware:** 8× NVIDIA H100 80GB (224 CPUs) | **Parent Champion:** `Zeroberry v1.1` / `R8-Champ-Z4a` (`51.57% ± 0.81%, +3.78σ` vs. uncapped `bestbot-infer` at `inferbudget=200`; **`51.32% ± 0.83%, +3.11σ` vs. uncapped `inferbudget=1000`**; `13.7 s` mean / `10.0 s` p50 native Apple M4 Mac Mini)
 
 ---
 
 ## Executive Summary
 
-Rung 9 executed a strictly zero-prior, anti-eyeballing scientific audit of candidate upgrades to `R8-Champ-Z4a` within the `< 30 s` Apple M4 latency budget. Across **`3,680` bank positions** (`1,152` in Bank v1 with `as_de_ply4` AS12-leaf midgame referee + **`2,528` non-circular play-to-terminal + `bag==0` endgame-solver positions** across Bank v2, Kill-Gate B, Kill-Gate C Part 2, and Bank v3; embedded EG solver soft limit `10–15 ms`), a `640k`-state frozen-trunk residual probe (`Kill-Gate A`), and a 5-arm single-seed neutral `CachedVLeaf-10L` training ablation — audited by four Fable + Astra 6.3 (`--effort high`) rounds and an Opus spot-check — no incremental search, leaf, shrinkage, or 1-move belief change cleared the bar for full-game promotion over frozen `R8-Champ-Z4a`.
+Rung 9 delivered two major outcomes:
+
+1. **Unambiguous Pre-Registered `TEST` Victory vs. Uncapped `bestbot-infer (inferbudget=1000)` (`runs/r9-test-z4a-vs-bestbot-infer1000/`):** On a strictly untouched, pre-registered `4,096`-pair (`8,192`-game) held-out slice (`TEST_SEED = 42`, `pair_offset = 50000`, zero peeking, `trunc = 0 / 68,526`), pinned **`Zeroberry v1.1` (`R8-Champ-Z4a`)** beat `MacondoZig v1.0.2 bestbot-infer` with `5×` rack-inference budget (`inferbudget=1000`, `mean_sims = 660.8`, `mean_bits = 1.509`) at **`51.32% ± 0.83%` (`+3.11σ`, two-sided `p = 0.001875`, `+9.2 [+3.4, +15.0]` Elo)** and **`+1.59 ± 1.39 pts` (`+2.24σ`, median `+3.0`, close `<=10`: `52.6%`, `bag == 0` mean lead `+2.67 pts`)** — while running `4.7×` faster mean / `7.1×` faster p50 on the cluster (`8.02 s / 3.21 s` vs. `37.48 s / 22.87 s`). Compared to `inferbudget=200` (`51.57% ± 0.81%, +1.66 ± 1.42 pts`), raising Macondo's inference budget `5×` narrowed Zeroberry's margin by only `-0.25 ± 1.16 pp` / `-0.07 ± 1.98 pts`.
+2. **Exhaustive Search-Error Decomposition & Neutral `CachedVLeaf` Ablation:** Across **`3,680` bank positions** (`1,152` in Bank v1 with `as_de_ply4` AS12-leaf midgame referee + **`2,528` non-circular play-to-terminal + `bag==0` endgame-solver positions** across Bank v2, Kill-Gate B, Kill-Gate C Part 2, and Bank v3; embedded EG solver soft limit `10–15 ms`), a `640k`-state frozen-trunk residual probe (`Kill-Gate A`), and a 5-arm single-seed neutral `CachedVLeaf-10L` training ablation — audited by four Fable + Astra 6.3 (`--effort high`) rounds and an Opus spot-check — no incremental search, leaf, shrinkage, or 1-move belief change cleared the bar for full-game promotion over frozen `R8-Champ-Z4a`.
 
 ### Key Findings
 
@@ -82,8 +85,8 @@ All 5 arms trained on identical `1.28M` exact-EG blind self-play shards (`artifa
 
 ---
 
-## 4. Next Options (Rung 10+)
+## 4. Pre-Registered `inferbudget=1000` Milestone & Rung 10 Transition
 
-1. **Pre-Registered Virgin `TEST_SEED=42` (`offset 50000`) vs. Uncapped `bestbot-infer (inferbudget=1000)`:** Currently `50.84% ± 1.91%` CV (`52.34% ± 2.22%` raw on `512p` `offset 35000`); resolving formally without reusing `offset 35000` requires a fresh pre-registered `offset 50000` run (`~4,096`–`8,192` pairs).
-2. **Native Apple M4 Verification & `v1.1` Weights:** Benchmark pinned `R8-Champ-Z4a` (`r8-cached-vleaf-10L` + `4L160`) natively on an Apple M4 Mac Mini (and separately evaluate `r9-vleaf-V001-opp1` in full-game paired VAL H2H if considering a swap).
-3. **Next-Paradigm Rung 10 Self-Play / Belief Architecture:** End-to-end RL / value+policy training from full `Z4a` search trajectories, multi-turn sequential particle-filter belief preserving history, or longitudinal Rung 1→8 concept-emergence interpretability probes.
+1. **`inferbudget=1000` `TEST` Milestone (`COMPLETE`):** [runs/r9-test-z4a-vs-bestbot-infer1000/eval.json](../runs/r9-test-z4a-vs-bestbot-infer1000/eval.json) (`4,096p = 8,192g`, `offset 50000`, `trunc = 0 / 68,526`): **`51.32% ± 0.83% (+3.11σ, p = 0.001875, +9.2 Elo), +1.59 ± 1.39 pts (+2.24σ)`**.
+2. **Native Apple M4 Verification & `v1.1` Release (`COMPLETE`):** `R8-Champ-Z4a` verified natively at **`13.7 s` mean / `10.0 s` p50** on base Apple M4 Mac Mini ([apple-silicon-bench.md](apple-silicon-bench.md)) and published as **`int3/zeroberry@v1.1`** (`139.51 MB`, `9f1f070`).
+3. **Rung 10 Focus:** (a) Audit & replace wall-clock endgame timeouts (`late_eg_solve` + `bag 0/1/2`) with MAGPIE's deterministic hardware-invariant `MovegenBudget`; (b) definitively answer continuous $\tau(b)$ vs. 4-bucket shrinkage via game-grouped CV + paired H2H ([tau-modeling-audit.md](tau-modeling-audit.md)); (c) close out high-EV strength/speed loose ends (e.g., H2H of neutral `r9-vleaf-V001-opp1`).
