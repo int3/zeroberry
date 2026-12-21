@@ -1084,7 +1084,7 @@ export default function App() {
                 />
               </div>
               <p className="text-[11px] text-[#676767] dark:text-slate-500">
-                Loading NWL23 lexicon (4.7 MB), Zeroberry-Q (3.7 MB), and Zeroberry-AS v1.0
+                Loading NWL23 lexicon (4.7 MB), Zeroberry-Q (3.7 MB), and Zeroberry-AS v1.1
                 (14.1 MB) directly in your browser — zero server GPU required.
               </p>
             </div>
@@ -1108,7 +1108,7 @@ export default function App() {
                   Zeroberry
                 </span>
                 <span className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#0155bf]/10 dark:bg-indigo-500/15 text-[#0155bf] dark:text-indigo-300 border border-[#0155bf]/25 dark:border-indigo-500/30">
-                  {manifest?.version ?? "v1.0"} · {manifest?.lexicon ?? "NWL23"}
+                  {manifest?.version ?? "v1.1"} · {manifest?.lexicon ?? "NWL23"}
                 </span>
               </div>
               <p className="hidden md:block text-[11px] text-[#676767] dark:text-slate-400 leading-tight">
@@ -1191,7 +1191,7 @@ export default function App() {
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[#282828] dark:text-white flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#0155bf] dark:text-indigo-400" />
-                About Zeroberry {manifest?.version ?? "v1.0"} (Browser Single-Pass)
+                About Zeroberry {manifest?.version ?? "v1.1"} (Browser Single-Pass)
               </h2>
               <button
                 type="button"
@@ -1257,15 +1257,15 @@ export default function App() {
                 without the 3-model ensemble / TTA so it stays interactive in a browser).
               </p>
               <p>
-                <strong className="text-[#282828] dark:text-slate-200">v1.0 benchmarks:</strong>{" "}
+                <strong className="text-[#282828] dark:text-slate-200">v1.1 benchmarks:</strong>{" "}
                 Zero-search single-pass primary (<code className="text-[#282828] dark:text-slate-200">Q + AS-a + TTA</code>)
                 beats Classic HastyBot (58.3%, +13.5 pts), and the zero-search 3-model ensemble beats{" "}
                 <code className="text-[#282828] dark:text-slate-200">macondo-tf</code> (51.69%, +3.98σ).
-                The full GPU search engine (3-stage CRN rollouts, PEG, and exact{" "}
-                <code className="text-[#282828] dark:text-slate-200">bag ≤ 2</code> search—not
-                enabled here) beats truly uncapped{" "}
-                <code className="text-[#282828] dark:text-slate-200">bestbot-infer</code> (51.61% ±
-                0.83%, +3.78σ across 8,192 pre-registered games).
+                The full GPU search engine (3-model ensemble + transpose TTA, board-cached Stage-1{" "}
+                <code className="text-[#282828] dark:text-slate-200">V_leaf</code>, and 3-stage CRN
+                rollouts—not enabled in the browser) beats truly uncapped{" "}
+                <code className="text-[#282828] dark:text-slate-200">bestbot-infer</code> (51.57% ±
+                0.81%, +3.78σ across 8,192 pre-registered games).
               </p>
             </div>
             <p className="text-[10px] text-[#676767] dark:text-slate-500 pt-1 border-t border-[#e5e5e2] dark:border-slate-800">
@@ -1865,7 +1865,7 @@ export default function App() {
       <footer className="border-t border-[#e5e5e2] dark:border-slate-800/80 bg-[#f8f8f7] dark:bg-slate-950/60 py-2.5 px-4">
         <div className="max-w-[1340px] mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#676767] dark:text-slate-500">
           <span>
-            Zeroberry {manifest?.version ?? "v1.0"} ({manifest?.lexicon ?? "NWL23"}) · 100%
+            Zeroberry {manifest?.version ?? "v1.1"} ({manifest?.lexicon ?? "NWL23"}) · 100%
             client-side WASM + ONNX Runtime Web
           </span>
           <span>

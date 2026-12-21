@@ -7,16 +7,15 @@
 
 Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, and zero hand-crafted strategy features.
 
-On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`bestbot-infer`** (uncapped `5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,486` truncations, `600s`/move ceiling).
+On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.1`** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`bestbot-infer`** (uncapped `5–14` ply Stop99 simulation + `200`-budget rack inference, `0 / 68,453` truncations, `600s`/move ceiling) while cutting native Apple M4 search latency **~5×** (`13.7 s` mean / `10.0 s` median vs. `v1.0`'s `65.5 s / 87.3 s`).
 
 - **Interactive browser demo & game analyzer (100% client-side):** [int3.github.io/zeroberry](https://int3.github.io/zeroberry/)
-- **Pre-trained weights (`v1.0` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
-- **Full Rung 7 (`v1.0`) & Rung 8 (speedup) reports:** [notes/rung7-report.md](notes/rung7-report.md) · [notes/rung8-report.md](notes/rung8-report.md)
+- **Pre-trained weights (`v1.1` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
+- **Full Rung 7 (`v1.0`) & Rung 8 (`v1.1`) reports:** [notes/rung7-report.md](notes/rung7-report.md) · [notes/rung8-report.md](notes/rung8-report.md)
 - **Apple Silicon (M4 Mac Mini) benchmark & profiling report:** [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)
 - **Chronological progression (Rung 0 → Rung 9) & notes index:** [notes/README.md](notes/README.md)
-- **Future improvements roadmap (Rung 8+ audit):** [notes/future-improvements-audit.md](notes/future-improvements-audit.md)
 
-Note that the browser demo isn't running the full-strength bot yet; I'm working on speeding it up first.
+Note that the browser demo runs single-pass neural play and lightweight on-demand search rather than the full 3-stage GPU engine.
 
 **Why "Zeroberry"?** It's a homage to the bots on [isc.ro](https://isc.ro/) -- several of them are named after berries (Waxberry, Inkberry, Dogberry etc).
 
@@ -24,16 +23,16 @@ Note that the browser demo isn't running the full-strength bot yet; I'm working 
 
 ## Headline Results (`TEST_SEED = 42`, Strictly Zero-Prior)
 
-All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`. The headline `bestbot-infer` match was pre-registered at a fixed `4,096` pairs (`8,192` games) on an untouched seed slice (`pair_offset = 20000`) with zero peeking or pooling.
+All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`. The `v1.1` `bestbot-infer` match was pre-registered at a fixed `4,096` pairs (`8,192` games) on an untouched seed slice (`pair_offset = 35000`) with zero peeking or pooling.
 
-| Zeroberry `v1.0` Mode | Opponent | Pairs (Games) | Win Rate | Spread |
+| Zeroberry `v1.1` Mode | Opponent | Pairs (Games) | Win Rate | Spread |
 |---|---|---:|---:|---:|
-| **Full Search + Belief (`v1.0`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, `0/68,486` truncs, `600s`/mv ceiling) | `4,096` (`8,192`) | **`51.61% ± 0.83%`** (`+3.78σ`, `p=0.00015`) | **`+1.65 ± 1.42`** (`+2.28σ`) |
+| **Full Search + Belief (`v1.1`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, `0/68,453` truncs, `600s`/mv ceiling) | `4,096` (`8,192`) | **`51.57% ± 0.81%`** (`+3.78σ`, `p=0.00016`) | **`+1.66 ± 1.42`** (`+2.30σ`) |
 | **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`Macondo v1.0.2` `macondo-tf`** (`9.6M`, zero EG) | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) |
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **Classic `HastyBot`** (`KLV2`, no PAT/pegadjust) | `10,000` (`20,000`) | **`58.27% ± 0.55%`** | **`+13.48 ± 0.96`** |
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **`Greedy`** (max immediate score) | `10,000` (`20,000`) | **`73.37% ± 0.54%`** | **`+52.72 ± 1.02`** |
 
-*(Strength evaluations were executed on 8× NVIDIA H100s for throughput; full cluster provenance and H100 timings are archived in [notes/rung7-report.md](notes/rung7-report.md). Same-machine consumer latency is measured below.)*
+*(Single-pass weights are shared across `v1.0` and `v1.1`; `v1.0` full search scored `51.61% ± 0.83%` on `pair_offset = 20000`. Strength evaluations ran on 8× NVIDIA H100s for throughput — see [notes/rung8-report.md](notes/rung8-report.md) and [notes/rung7-report.md](notes/rung7-report.md).)*
 
 ---
 
@@ -44,22 +43,23 @@ Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU
 | Zeroberry Mode | Latency (mean / p50) | Same-Machine Comparison (mean / p50) |
 |---|---:|---|
 | **Single-Pass Compact** *(Rung 8, matches `macondo-tf`)* | **`52 ms / 51 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
-| **Single-Pass Ensemble** *(`v1.0`, beats `macondo-tf`)* | **`221 ms / 218 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
-| **Full Search + Belief** *(Rung 8, beats `bestbot-infer`)* | **`13.7 s / 10.0 s`** | vs. `bestbot-infer`: `10.7 s / 9.7 s` *(1t)* · `2.7 s / 2.8 s` *(4t)* · `2.0 s / 2.0 s` *(8t)* |
+| **Single-Pass Ensemble** *(`v1.1`, beats `macondo-tf`)* | **`221 ms / 218 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
+| **Full Search + Belief** *(`v1.1`, beats `bestbot-infer`)* | **`13.7 s / 10.0 s`** | vs. `bestbot-infer`: `10.7 s / 9.7 s` *(1t)* · `2.7 s / 2.8 s` *(4t)* · `2.0 s / 2.0 s` *(8t)* |
 | **Full Search + Belief** *(`v1.0` baseline)* | `65.5 s / 87.3 s` | `6.0×` slower on the same reference game at comparable strength (`51.6%` WR) |
 
-In single-pass neural play, Zeroberry `v1.0` beats `macondo-tf` at ~0.2 s/move (slightly faster than `macondo-tf` on CoreML), while Rung 8's compact 2-model ensemble matches `macondo-tf` at ~52 ms/move (`4.5×–5.2×` faster). For full search, Rung 8 cuts M4 latency ~5× at the same `51.6%` held-out win rate over uncapped `bestbot-infer` — median move time (`10.0 s`) now matches single-threaded `bestbot-infer` (`9.7 s`), narrowing the median gap to 4-thread `bestbot-infer` from `32×` to `~3.6×` (Rung 8 weights will ship in `v1.1`). See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full profiling breakdown, `15 ms` instant single-pass tier, FP32/CPU/MLX comparisons, memory footprint, and exact commands.
+In single-pass neural play, Zeroberry `v1.1` beats `macondo-tf` at ~0.2 s/move (slightly faster than `macondo-tf` on CoreML), while Rung 8's compact 2-model ensemble matches `macondo-tf` at ~52 ms/move (`4.5×–5.2×` faster). For full search, `v1.1` cuts native M4 latency ~5× (`13.7 s` mean / `10.0 s` median) at a statistically indistinguishable `51.57%` held-out win rate over uncapped `bestbot-infer` — median move time (`10.0 s`) now matches single-threaded `bestbot-infer` (`9.7 s`), narrowing the median gap to 4-thread `bestbot-infer` from `32×` to `~3.6×`. See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full profiling breakdown, `15 ms` instant single-pass tier, FP32/CPU/MLX comparisons, memory footprint, and exact commands.
 
 ---
 
 ## How Zeroberry Works
 
-Zeroberry `v1.0` combines four strictly zero-prior components trained purely from self-play (~131 MB total weights):
+Zeroberry `v1.1` combines five strictly zero-prior components trained purely from self-play (~140 MB total weights):
 
 1. **Proposal Network (`ZeroBerryQNet`, `1.78M` params):** An encode-once 4-layer Pre-LN board Transformer with square-tile multiplicative interaction that scores all legal moves in a single forward pass to propose top-`K` candidates.
 2. **Post-Move After-State Evaluator (`ZeroBerry-AS`, `3 × 7.15M` params):** A 10-layer board Transformer operating on exact post-move board geometry, cross-checks, and rule-derived playable cross-sets, distilled from multi-move 4-ply common-random-numbers (CRN) self-play rollouts.
 3. **Opponent Rack-Belief Network (`Zeroberry-Belief`, `3.79M` params):** An `M=4` multiset dynamic-programming mixture conditioned on public game history and counterfactual observer `Q`-values, sampling opponent racks without replacement.
-4. **Calibrated CRN Search & Pure-Rules Endgame:** Successive-halving CRN lookahead (`R1=128 → R2=256 → R3=384`) with self-play split-half calibrated shrinkage $\hat\tau(b) = (0.0098, 0.0176, 0.0341, 0.0861)$, all-legal-move pre-endgame evaluation on `bag ≤ 7`, exact `bag == 1` & `bag == 2` enumeration, and exact `bag == 0` endgame solving.
+4. **Board-Cached Stage-1 Leaf & Fast Rollout Selector (`CachedVLeaf-10L` `0.88M` + `AS-4L160` `1.30M`):** `CachedVLeaf-10L` caches the frozen 10-layer board trunk once per candidate and scores 256 CRN rack worlds via a 2-layer cross-attention residual head, while distilled `AS-4L160` handles inner rollout move selection (keeping all leaf evaluations on the full 10-layer `AS` model).
+5. **Calibrated CRN Search & Pure-Rules Endgame:** Successive-halving CRN lookahead (`R1=256 → R2=384 → R3=384`) with adaptive Stage-3 stopping (`z=2.0`), self-play split-half calibrated shrinkage $\hat\tau(b) = (0.0098, 0.0176, 0.0341, 0.0861)$, all-legal-move pre-endgame evaluation on `bag ≤ 7`, exact `bag == 1` & `bag == 2` enumeration, and exact `bag == 0` endgame solving.
 
 ---
 
@@ -85,13 +85,13 @@ CUDA_VISIBLE_DEVICES="" .venv/bin/pytest -q
 
 *(On an 8×H100 Linux box, `./scripts/bootstrap_h100.sh` runs the full setup in one shot.)*
 
-### 2. Download Pre-Trained Weights (`v1.0`)
+### 2. Download Pre-Trained Weights (`v1.1`)
 
 ```bash
-.venv/bin/python scripts/download_weights.py --revision v1.0
+.venv/bin/python scripts/download_weights.py --revision v1.1
 ```
 
-This downloads all 6 checkpoints (`131 MB`), `tau-calibration.json`, and a self-contained `manifest.json` from [int3/zeroberry](https://huggingface.co/int3/zeroberry) into `artifacts/weights/v1.0/nwl23/` and verifies SHA256 checksums. Passing `--weights-dir artifacts/weights/v1.0/nwl23` automatically loads all checkpoints, calibrated $\hat\tau(b)$, and search/belief settings from `manifest.json` (and any individual CLI flag overrides the manifest).
+This downloads all 8 checkpoints (`140 MB`), `tau-calibration.json`, and a self-contained `manifest.json` from [int3/zeroberry](https://huggingface.co/int3/zeroberry) into `artifacts/weights/v1.1/nwl23/` and verifies SHA256 checksums. Passing `--weights-dir artifacts/weights/v1.1/nwl23` automatically loads all checkpoints, calibrated $\hat\tau(b)$, and search/belief settings from `manifest.json` (and any individual CLI flag overrides the manifest).
 
 ### 3. Benchmark vs. Classic HastyBot & Greedy (`eval_paired.py`)
 
@@ -99,7 +99,7 @@ Fast single-pass zero-search evaluation (`2,000` paired validation games via `--
 
 ```bash
 .venv/bin/python scripts/eval_paired.py \
-  --weights-dir artifacts/weights/v1.0/nwl23 \
+  --weights-dir artifacts/weights/v1.1/nwl23 \
   --screen --opponents hasty greedy --device cuda:0
 ```
 
@@ -111,21 +111,21 @@ First install the official `Macondo v1.0.2` release (`macondo` + `macondo-zig` +
 
 ```bash
 .venv/bin/python scripts/eval_vs_macondo.py \
-  --weights-dir artifacts/weights/v1.0/nwl23 --preset single-pass \
+  --weights-dir artifacts/weights/v1.1/nwl23 --preset single-pass \
   --split val --pairs 2000 --macondo-bot macondo-tf \
   --gpus 0 --workers 8
 ```
 
-**Full Zeroberry `v1.0` search + belief vs. `bestbot-infer`:**
+**Full Zeroberry `v1.1` search + belief vs. `bestbot-infer`:**
 
 ```bash
 .venv/bin/python scripts/eval_vs_macondo.py \
-  --weights-dir artifacts/weights/v1.0/nwl23 \
+  --weights-dir artifacts/weights/v1.1/nwl23 \
   --split val --pairs 128 --macondo-bot bestbot-infer \
-  --gpus 0 --workers 16
+  --gpus 0 --workers 4
 ```
 
-*(Adjust `--gpus` and `--workers` to match your machine; `--split test --pair-offset 20000 --pairs 4096` reproduces the pre-registered held-out `TEST` run. On Apple Silicon Macs, pass `--device mps --workers 1 --search-threads 4` — see [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for Mac options. Override any individual knob via CLI flags, e.g. `--no-compile`, `--no-belief`, `--search-r1 64`.)*
+*(Adjust `--gpus` and `--workers` to match your GPU VRAM — e.g., up to 8 workers per 80 GB H100. Passing `--split test --pair-offset 35000 --pairs 4096 --no-compile --search-threads 2 --macondo-threads 3` uses the same seed slice and search config as the pre-registered `v1.1` held-out `TEST` run. On Apple Silicon Macs, pass `--device mps --workers 1 --search-threads 4` — see [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for Mac options. Override any individual knob via CLI flags, e.g. `--no-compile`, `--no-belief`, `--search-r1 64`.)*
 
 ---
 

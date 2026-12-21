@@ -1021,6 +1021,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--macondo-threads", type=int, default=1)
     p.add_argument("--out", default=None, help="Optional output JSON path.")
 
+    manifest_defaults: dict[str, Any] = {}
     if pre_args.weights_dir and not wants_help:
         from zeroberry.manifest import load_release_defaults
 
@@ -1037,9 +1038,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--preset requires --weights-dir")
     if args.preset == "single-pass" and args.search:
         p.error("--preset single-pass cannot be combined with --search; use --preset search instead")
+    if (
+        manifest_defaults.get("cached_vleaf_checkpoint") is not None
+        and args.cached_vleaf_checkpoint != manifest_defaults.get("cached_vleaf_checkpoint")
+        and not any(
+            a == "--cached-vleaf-base-as-checkpoint"
+            or a.startswith("--cached-vleaf-base-as-checkpoint=")
+            for a in raw_argv
+        )
+    ):
+        args.cached_vleaf_base_as_checkpoint = None
     if args.no_belief or not args.search:
         args.belief_checkpoint = None
         args.belief_observer_q = None
+    if not args.search:
+        args.cached_vleaf_checkpoint = None
+        args.cached_vleaf_base_as_checkpoint = None
+        args.rollout_as_checkpoint = None
     if not args.agent:
         p.error("the following arguments are required: --agent (or provide --weights-dir)")
     return args

@@ -146,3 +146,37 @@ def test_cached_vleaf_eval_explicit_racks_parity():
                 assert np.allclose(a, b, atol=1e-6)
         finally:
             ev.close()
+
+
+def test_cached_vleaf_from_checkpoint_sibling_fallback(tmp_path):
+    """When embedded `base_as_ckpt` path does not exist, resolve sibling by filename."""
+    from zeroberry.env import GameContext
+    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+    from zeroberry.models.qnet import encode_bonus_types
+    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroBerryCachedVLeaf
+
+    with GameContext() as ctx:
+        bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+        as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_head_hidden=32)
+        as_net = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        v_cfg = CachedVLeafConfig(d_trunk=32, d_leaf=32, n_heads=2, n_layers=1, d_ff=64, dropout=0.0)
+        v_net = ZeroBerryCachedVLeaf(v_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+
+        rel_dir = tmp_path / "v1.1" / "nwl23"
+        rel_dir.mkdir(parents=True)
+        as_path = rel_dir / "zeroberry-as-7.2m-a.pt"
+        vleaf_path = rel_dir / "zeroberry-cached-vleaf-0.9m.pt"
+        torch.save({"model_config": as_cfg.to_dict(), "model_state_dict": as_net.state_dict()}, as_path)
+        torch.save(
+            {
+                "base_as_ckpt": "nonexistent/v1.0/nwl23/zeroberry-as-7.2m-a.pt",
+                "vleaf_config": v_cfg.to_dict(),
+                "vleaf_state_dict": v_net.state_dict(),
+            },
+            vleaf_path,
+        )
+        ev = CachedVLeafEvaluator.from_checkpoint(vleaf_path, ctx, device="cpu", use_bf16=False, num_threads=1)
+        try:
+            assert ev.as_model is not None and ev.vleaf_model is not None
+        finally:
+            ev.close()

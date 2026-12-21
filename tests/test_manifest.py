@@ -214,3 +214,180 @@ def test_cli_edge_cases_and_tau_file_validation(tmp_path: Path) -> None:
 def test_missing_manifest_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_release_defaults(tmp_path / "does_not_exist")
+
+
+def _make_dummy_v11_release(tmp_path: Path) -> Path:
+    rel = tmp_path / "v1.1" / "nwl23"
+    rel.mkdir(parents=True)
+    frozen = json.loads((REPO_ROOT / "runs/h100-r7-eval/frozen_champion_r7.json").read_text())
+    files = [
+        ("zeroberry-q-1.8m.pt", "proposal_q"),
+        ("zeroberry-as-7.2m-a.pt", "afterstate_primary"),
+        ("zeroberry-as-7.2m-b.pt", "afterstate_extra_1"),
+        ("zeroberry-as-7.2m-c.pt", "afterstate_extra_2"),
+        ("zeroberry-belief-3.8m.pt", "belief"),
+        ("zeroberry-belief-observer-q-1.8m.pt", "belief_observer_q"),
+        ("zeroberry-cached-vleaf-0.9m.pt", "cached_vleaf"),
+        ("zeroberry-as-4l160-1.3m.pt", "rollout_as"),
+    ]
+    ckpts = []
+    for fname, role in files:
+        (rel / fname).write_bytes(b"stub")
+        ckpts.append({"filename": fname, "role": role})
+    skip = {
+        "name",
+        "frozen_at_utc",
+        "frozen_git_sha",
+        "preregistration",
+        "sha256_prefix16",
+        "agent",
+        "as_checkpoint",
+        "as_extra_checkpoints",
+        "belief_checkpoint",
+        "belief_observer_q",
+        "belief_rerank_checkpoint",
+        "belief_rerank_scale",
+        "use_search",
+    }
+    sc = {k: v for k, v in frozen.items() if k not in skip}
+    sc.update({
+        "search_r1": 256,
+        "search_r2": 384,
+        "search_stage1_leaf_mode": "cached_vleaf",
+        "search_leaf_fast_single": True,
+        "search_rollout_as_min_bag": 3,
+        "search_opp_as_k": 4,
+        "search_hybrid_bag": 0,
+        "search_adaptive_halve_z": 2.0,
+        "search_late_eg_max_bag": 14,
+    })
+    manifest = {
+        "release": "v1.1",
+        "lexicon": "NWL23",
+        "checkpoints": ckpts,
+        "tau_calibration": {"values": frozen["search_calibrated_tau"]},
+        "search_config": sc,
+    }
+    (rel / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    return rel
+
+
+def test_v11_manifest_loads_cached_vleaf_and_rollout_as(tmp_path: Path) -> None:
+    import eval_vs_macondo
+
+    rel = _make_dummy_v11_release(tmp_path)
+    args = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(rel),
+        "--macondo-bot",
+        "bestbot-infer",
+    ])
+    assert Path(args.cached_vleaf_checkpoint) == rel / "zeroberry-cached-vleaf-0.9m.pt"
+    assert Path(args.cached_vleaf_base_as_checkpoint) == rel / "zeroberry-as-7.2m-a.pt"
+    assert Path(args.rollout_as_checkpoint) == rel / "zeroberry-as-4l160-1.3m.pt"
+    assert args.search_stage1_leaf_mode == "cached_vleaf"
+    assert args.search_r1 == 256
+    assert args.search_r2 == 384
+    assert args.search_opp_as_k == 4
+    assert args.search_adaptive_halve_z == 2.0
+    assert args.search_leaf_fast_single is True
+    assert args.search_rollout_as_min_bag == 3
+    assert args.search_hybrid_bag == 0
+
+    # Single-pass preset and --no-search must clear search-only auxiliary checkpoints
+    sp = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(rel),
+        "--preset",
+        "single-pass",
+        "--macondo-bot",
+        "macondo-tf",
+    ])
+    assert sp.cached_vleaf_checkpoint is None
+    assert sp.cached_vleaf_base_as_checkpoint is None
+    assert sp.rollout_as_checkpoint is None
+
+    ns = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(rel),
+        "--no-search",
+        "--macondo-bot",
+        "macondo-tf",
+    ])
+    assert ns.cached_vleaf_checkpoint is None
+    assert ns.cached_vleaf_base_as_checkpoint is None
+    assert ns.rollout_as_checkpoint is None
+
+    # Overriding --cached-vleaf-checkpoint without --cached-vleaf-base-as-checkpoint clears manifest base
+    ov = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(rel),
+        "--cached-vleaf-checkpoint",
+        "/tmp/custom_vleaf_4l.pt",
+        "--macondo-bot",
+        "bestbot-infer",
+    ])
+    assert ov.cached_vleaf_checkpoint == "/tmp/custom_vleaf_4l.pt"
+    assert ov.cached_vleaf_base_as_checkpoint is None
+
+    # Explicit --cached-vleaf-base-as-checkpoint is preserved even when --cached-vleaf-checkpoint is overridden
+    ov_explicit = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(rel),
+        "--cached-vleaf-checkpoint",
+        "/tmp/custom_vleaf_4l.pt",
+        "--cached-vleaf-base-as-checkpoint",
+        "/tmp/custom_base_4l.pt",
+        "--macondo-bot",
+        "bestbot-infer",
+    ])
+    assert ov_explicit.cached_vleaf_base_as_checkpoint == "/tmp/custom_base_4l.pt"
+
+
+def test_real_v11_manifest_matches_r8_test_eval_cli_args() -> None:
+    """When local `artifacts/weights/v1.1/nwl23/manifest.json` is staged, assert full
+    search/belief parity with `runs/r8-test-z4a-vs-bestbot-infer/eval.json`."""
+    import eval_vs_macondo
+
+    real_rel = REPO_ROOT / "artifacts/weights/v1.1/nwl23"
+    if not (real_rel / "manifest.json").is_file():
+        pytest.skip("v1.1 weights not staged locally")
+
+    r8_cli = json.loads(
+        (REPO_ROOT / "runs/r8-test-z4a-vs-bestbot-infer/eval.json").read_text()
+    )["cli_args"]
+    args = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(real_rel),
+        "--macondo-bot",
+        "bestbot-infer",
+    ])
+    skip_keys = {
+        # Paths & runtime/harness flags intentionally different from manifest defaults
+        "weights_dir",
+        "preset",
+        "agent",
+        "as_checkpoint",
+        "as_extra_checkpoints",
+        "belief_checkpoint",
+        "belief_observer_q",
+        "cached_vleaf_checkpoint",
+        "cached_vleaf_base_as_checkpoint",
+        "rollout_as_checkpoint",
+        "search_threads",
+        "compile",
+        "split",
+        "pairs",
+        "pair_offset",
+        "workers",
+        "gpus",
+        "device",
+        "amp_dtype",
+        "macondo_threads",
+        "out",
+    }
+    for k, want in r8_cli.items():
+        if k in skip_keys or not hasattr(args, k):
+            continue
+        got = getattr(args, k)
+        assert got == want, f"v1.1 manifest mismatch on {k}: got {got!r}, expected {want!r}"

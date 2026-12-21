@@ -1693,7 +1693,7 @@ def main() -> None:
         "--weights-dir",
         type=Path,
         default=None,
-        help="Path to downloaded HF weights dir (e.g. artifacts/weights/v1.0/nwl23) containing manifest.json",
+        help="Path to downloaded HF weights dir (e.g. artifacts/weights/v1.1/nwl23) containing manifest.json",
     )
     parser.add_argument("--q-ckpt", type=Path, default=None, help="Override proposal Q checkpoint")
     parser.add_argument("--as-ckpt", type=Path, default=None, help="Override primary AS checkpoint")
@@ -1736,8 +1736,11 @@ def main() -> None:
             args.weights_dir
         )
     else:
-        default_q = ROOT_DIR / "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt"
-        default_as = ROOT_DIR / "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt"
+        default_q = ROOT_DIR / "artifacts/weights/v1.1/nwl23/zeroberry-q-1.8m.pt"
+        default_as = ROOT_DIR / "artifacts/weights/v1.1/nwl23/zeroberry-as-7.2m-a.pt"
+        if not default_q.is_file():
+            default_q = ROOT_DIR / "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt"
+            default_as = ROOT_DIR / "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt"
         if not default_q.is_file():
             default_q = ROOT_DIR / "artifacts/checkpoints/h100-r5-q-outcome-asdistill/ckpt_best.pt"
             default_as = ROOT_DIR / "artifacts/checkpoints/h100-r5-gen6-as-6L256-warm/ckpt_best.pt"
@@ -1750,7 +1753,7 @@ def main() -> None:
     as_ckpt = args.as_ckpt or default_as
     belief_ckpt = None if args.skip_belief else (args.belief_ckpt or default_belief)
     obs_q_ckpt = None if args.skip_belief else (args.belief_observer_q_ckpt or default_obs_q)
-    version_str = args.version or weights_meta.get("release") or "v1.0"
+    version_str = args.version or weights_meta.get("release") or "v1.1"
     lexicon_str = weights_meta.get("lexicon") or "NWL23"
 
     fp16 = not args.no_fp16

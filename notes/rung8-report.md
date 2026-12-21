@@ -3,6 +3,7 @@
 **Dates:** 2026-12-18 – 2026-12-20  
 **Hardware:** Ephemeral 8× NVIDIA H100 80GB (224 CPUs), cost-modelled to Apple M4 Mac Mini (10-core GPU, 16 GB; [apple-silicon-bench.md](apple-silicon-bench.md))  
 **Frozen Pre-Registration Commit:** `3cd6160` ([runs/r8-test-z4a-vs-bestbot-infer/prereg.json](../runs/r8-test-z4a-vs-bestbot-infer/prereg.json))  
+**Hugging Face Release:** `v1.1` (`int3/zeroberry@v1.1`, `139.51 MB` total: all `v1.0` weights + `zeroberry-cached-vleaf-0.9m.pt` [`3.55 MB`] + `zeroberry-as-4l160-1.3m.pt` [`5.22 MB`], `+8.77 MB` total)  
 **Zero-Prior Invariant:** 100% preserved (`sort_moves=False`, `sort_by_equity=False`, `include_diagnostics=False`, zero KLV2 / static equity, verified hidden-rack invariance `5/5` on production `R8-Champ-Z4a` weights).
 
 ---

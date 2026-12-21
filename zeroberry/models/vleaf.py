@@ -486,7 +486,14 @@ class CachedVLeafEvaluator:
         num_threads: int = 2,
     ) -> CachedVLeafEvaluator:
         v_pl = torch.load(str(vleaf_ckpt), map_location="cpu", weights_only=False)
-        as_path = Path(base_as_ckpt) if base_as_ckpt is not None else Path(str(v_pl["base_as_ckpt"]))
+        if base_as_ckpt is not None:
+            as_path = Path(base_as_ckpt)
+        else:
+            as_path = Path(str(v_pl["base_as_ckpt"]))
+            if not as_path.is_file():
+                sibling = Path(vleaf_ckpt).resolve().parent / as_path.name
+                if sibling.is_file():
+                    as_path = sibling
         as_pl = torch.load(str(as_path), map_location="cpu", weights_only=False)
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
         as_net = ZeroBerryASNet(

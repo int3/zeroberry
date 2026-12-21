@@ -73,10 +73,39 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 num_threads=2,
             )
 
+        rollout_as_pol = None
+        cached_vleaf = None
         search_pol = None
         belief_pol = None
         prev_vec = None
         if bool(cfg.get("use_search", True)):
+            if cfg.get("rollout_as_checkpoint"):
+                rollout_as_pol = AfterStateRerankerPolicy.from_checkpoints(
+                    ctx=ctx,
+                    proposal_ckpt=str(cfg["agent"]),
+                    proposal_policy=as_pol.proposal_policy,
+                    as_ckpt=str(cfg["rollout_as_checkpoint"]),
+                    extra_as_ckpts=list(cfg.get("rollout_as_extra_checkpoints") or []) or None,
+                    top_k=int(cfg["as_top_k"]),
+                    device=device,
+                    use_bf16=device.startswith("cuda"),
+                    rank_mode=str(cfg["rank_mode"]),
+                    hybrid_bag_threshold=int(cfg["hybrid_bag_threshold"]),
+                    tta_transpose=False,
+                    compile_models=bool(cfg["compile"]),
+                    num_threads=2,
+                )
+            if cfg.get("cached_vleaf_checkpoint"):
+                from zeroberry.models.vleaf import CachedVLeafEvaluator
+
+                cached_vleaf = CachedVLeafEvaluator.from_checkpoint(
+                    str(cfg["cached_vleaf_checkpoint"]),
+                    ctx=ctx,
+                    base_as_ckpt=cfg.get("cached_vleaf_base_as_checkpoint"),
+                    device=device,
+                    use_bf16=device.startswith("cuda"),
+                    num_threads=2,
+                )
             s_cfg = SearchConfig(
                 prop_k=int(cfg["as_top_k"]),
                 search_m=int(cfg["search_m"]),
@@ -88,8 +117,11 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 leaf_mode=str(cfg["search_leaf_mode"]),
                 stage1_leaf_mode=str(cfg["search_stage1_leaf_mode"]),
                 stage3_leaf_mode=str(cfg["search_stage3_leaf_mode"]),
+                leaf_fast_single=bool(cfg.get("search_leaf_fast_single", False)),
+                rollout_as_min_bag=int(cfg.get("search_rollout_as_min_bag", 0)),
                 opp_as_k=int(cfg["search_opp_as_k"]),
                 late_bag_thresh=int(cfg["search_late_bag"]),
+                hybrid_bag_thresh=int(cfg.get("search_hybrid_bag", 0)),
                 late_worlds_cap=int(cfg["search_late_worlds_cap"]),
                 late_include_stick=bool(cfg["search_late_include_stick"]),
                 late_peg_v2=bool(cfg["search_late_peg_v2"]),
@@ -113,6 +145,7 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 eg_close_fw_margin=int(cfg["eg_close_fw_margin"]),
                 eg_margin=int(cfg["eg_margin"]),
                 late_eg_solve=bool(cfg["search_late_eg_solve"]),
+                late_eg_max_bag=int(cfg.get("search_late_eg_max_bag", 14)),
                 late_eg_soft_sec=float(cfg["search_late_eg_soft_ms"]) / 1000.0,
                 late_eg_hard_sec=float(cfg["search_late_eg_hard_ms"]) / 1000.0,
                 use_exact_bag1=bool(cfg["search_exact_bag1"]),
@@ -129,7 +162,12 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 seed=20261216 + int(cfg["worker_id"]) * 997,
             )
             search_pol = OnlineASSearchPolicy(
-                ctx=ctx, as_policy=as_pol, cfg=s_cfg, leaf_as_policy=leaf_as_pol
+                ctx=ctx,
+                as_policy=as_pol,
+                cfg=s_cfg,
+                leaf_as_policy=leaf_as_pol,
+                cached_vleaf=cached_vleaf,
+                rollout_as_policy=rollout_as_pol,
             )
             if cfg.get("belief_checkpoint"):
                 from zeroberry.models.belief import NeuralRackBeliefPolicy
@@ -219,7 +257,7 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                         import traceback
                         resp_q.put(("err", req_id, f"{exc}\n{traceback.format_exc()}"))
         finally:
-            for x in (belief_pol, prev_vec, search_pol, leaf_as_pol, as_pol):
+            for x in (belief_pol, prev_vec, search_pol, cached_vleaf, rollout_as_pol, leaf_as_pol, as_pol):
                 if x is not None:
                     x.close()
 
@@ -263,9 +301,12 @@ def main(argv: list[str] | None = None) -> int:
         "search_leaf_mode": "as_ply2_k1",
         "search_stage1_leaf_mode": "as_ply2_k1",
         "search_stage3_leaf_mode": "as_sym_de_ply2",
+        "search_leaf_fast_single": False,
+        "search_rollout_as_min_bag": 0,
         "search_opp_as_k": 8,
         "search_tau_wp": 0.02,
         "search_late_bag": 14,
+        "search_hybrid_bag": 0,
         "search_late_search_m": 18,
         "search_late_halve_m2": 6,
         "search_late_worlds_cap": 160,
@@ -277,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
         "search_late_peg_v2": True,
         "search_late_peg_prop_k": 48,
         "search_late_eg_solve": True,
+        "search_late_eg_max_bag": 14,
         "search_late_eg_soft_ms": 10,
         "search_late_eg_hard_ms": 30,
         "search_exact_bag1": True,
@@ -318,10 +360,19 @@ def main(argv: list[str] | None = None) -> int:
         pr.start()
         procs.append(pr)
 
-    # Wait for all GPU workers to warm up
+    # Wait for all GPU workers to warm up (fail fast if any worker exits unexpectedly)
     ready_cnt = 0
     while ready_cnt < int(args.workers):
-        msg = resp_q.get()
+        try:
+            msg = resp_q.get(timeout=1.0)
+        except queue.Empty:
+            dead = [i for i, pr in enumerate(procs) if not pr.is_alive()]
+            if dead:
+                for pr in procs:
+                    if pr.is_alive():
+                        pr.terminate()
+                raise RuntimeError(f"Worker process(es) {dead} exited during startup before becoming ready")
+            continue
         if msg[0] == "ready":
             ready_cnt += 1
     print(f"[zb-server] {ready_cnt} workers ready on GPUs {gpu_ids}; listening on http://{args.host}:{args.port}", flush=True)

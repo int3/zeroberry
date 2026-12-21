@@ -35,7 +35,7 @@ def load_release_defaults(
     Parameters
     ----------
     weights_dir_or_manifest:
-        Path to a downloaded weights directory (e.g. `artifacts/weights/v1.0/nwl23`)
+        Path to a downloaded weights directory (e.g. `artifacts/weights/v1.1/nwl23`)
         or directly to its `manifest.json`.
     preset:
         - `"search"`: full search + belief + exact endgame solver (default for `eval_vs_macondo.py`).
@@ -122,6 +122,9 @@ def load_release_defaults(
             "endgame_solver": False,
             "belief_checkpoint": None,
             "belief_observer_q": None,
+            "cached_vleaf_checkpoint": None,
+            "cached_vleaf_base_as_checkpoint": None,
+            "rollout_as_checkpoint": None,
         })
         return defaults
 
@@ -135,4 +138,10 @@ def load_release_defaults(
         defaults["belief_checkpoint"] = str(by_role["belief"])
     if "belief_observer_q" in by_role:
         defaults["belief_observer_q"] = str(by_role["belief_observer_q"])
+    if "cached_vleaf" in by_role:
+        defaults["cached_vleaf_checkpoint"] = str(by_role["cached_vleaf"])
+        if "afterstate_primary" in by_role:
+            defaults["cached_vleaf_base_as_checkpoint"] = str(by_role["afterstate_primary"])
+    if "rollout_as" in by_role:
+        defaults["rollout_as_checkpoint"] = str(by_role["rollout_as"])
     return defaults
