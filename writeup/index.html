@@ -83,11 +83,11 @@
           </ul>
         </li>
         <li>
-          <a href="#search-and-belief">Search, Belief &amp; Debiasing</a>
+          <a href="#search-and-belief">Search, Belief &amp; Shrinkage</a>
           <ul class="toc-sublist">
             <li><a href="#search-exact-eg">Lookahead &amp; Exact Endgames</a></li>
             <li><a href="#search-rack-belief">Learned Rack Belief</a></li>
-            <li><a href="#search-calibration">Debiasing Search</a></li>
+            <li><a href="#search-calibration">Empirical-Bayes Shrinkage</a></li>
           </ul>
         </li>
         <hr class="toc-divider" />
@@ -108,8 +108,10 @@
           AI for crossword board games (such as Scrabble), built as a learning exercise in
           reinforcement learning. With the help of a team of agents, I trained an engine from
           scratch—with no precomputed tile-leave tables or hand-crafted strategy heuristics—that
-          beats the strongest open-source crossword engine, Macondo&rsquo;s
-          <code>bestbot-infer</code>, over an 8,192-game test match.
+          beats the strongest existing crossword engine I could find, Macondo&rsquo;s
+          <code>BestBot</code> with rack inference enabled (hereafter referred to as
+          <code>BestBot + infer</code>),<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-1">1</button><span class="sidenote" id="sn-1"><span class="sidenote-num">1.</span><strong>Inference budget:</strong> Run with <code>inferbudget=200</code>, Macondo&rsquo;s default configuration. We are currently re-running the match at <code>inferbudget=1000</code> to verify whether the strength delta holds up.</span></span>
+          over an 8,192-game test match.
         </p>
 
         <p>
@@ -641,7 +643,7 @@
                   <text x="810" y="546" font-size="9.4" font-weight="700" letter-spacing="0.05em" fill="#504945">IN FULL ENGINE</text>
                   <text x="810" y="566" font-size="9.4" fill="#504945">&bull; 2-ply GPU search</text>
                   <text x="810" y="583" font-size="9.4" fill="#504945">&bull; Exact bag 0/1/2 + belief</text>
-                  <text x="810" y="605" font-size="9" font-weight="600" fill="#0E9972">Beats bestbot-infer</text>
+                  <text x="810" y="605" font-size="9" font-weight="600" fill="#0E9972">Beats BestBot + infer</text>
                 </g>
               </svg>
             </div>
@@ -678,7 +680,7 @@
           feature entering the network comes strictly from the public rules of the game, serialized
           into a fixed sequence of <strong>253 tokens</strong>: one global state token, one token
           for each of the 225 squares on the 15&times;15 board, and 27 tile-type tokens covering the
-          blank and <code>A–Z</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-1">1</button><span class="sidenote" id="sn-1"><span class="sidenote-num">1.</span><strong>Exact 253-token inputs:</strong> The global state token (a BERT/ViT-style <code>[CLS]</code> token) projects 10 public scalars (scores, lead, bag count, <code>bag==0</code>, <code>bag&ge;7</code>, rack sizes, consecutive passes, turn&nbsp;#). Each of the 225 board tokens sums tile, bonus, row, col, and 2D position embeddings with a projection of 62 rule features (blank/occupied flags, H/V anchors, cross-scores, and 54+2 cross-check bits/popcounts). Each of the 27 tile-type tokens encodes 7 scalars (rack counts, unseen counts, point value, and initial tile count).</span></span>
+          blank and <code>A–Z</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-2">2</button><span class="sidenote" id="sn-2"><span class="sidenote-num">2.</span><strong>Exact 253-token inputs:</strong> The global state token (a BERT/ViT-style <code>[CLS]</code> token) projects 10 public scalars (scores, lead, bag count, <code>bag==0</code>, <code>bag&ge;7</code>, rack sizes, consecutive passes, turn&nbsp;#). Each of the 225 board tokens sums tile, bonus, row, col, and 2D position embeddings with a projection of 62 rule features (blank/occupied flags, H/V anchors, cross-scores, and 54+2 cross-check bits/popcounts). Each of the 27 tile-type tokens encodes 7 scalars (rack counts, unseen counts, point value, and initial tile count).</span></span>
         </p>
 
         <p>
@@ -687,7 +689,7 @@
           which letters form valid perpendicular words in the dictionary—for instance, the square
           directly below <code>O</code> in Figure&nbsp;1 can only accept letters that make a legal
           two-letter word like <code>OB</code>, <code>OD</code>, or <code>OE</code>. Since we can
-          compute these cross-checks efficiently on the CPU,<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-2">2</button><span class="sidenote" id="sn-2"><span class="sidenote-num">2.</span><strong>MAGPIE &amp; GADDAGs:</strong> We wrap <a href="https://github.com/jvc56/MAGPIE" target="_blank" rel="noopener">MAGPIE</a>, an open-source C move generator that stores the dictionary as a GADDAG (Gordon, 1994)—a finite automaton over reversed word prefixes enabling fast bidirectional traversal from any anchor square. Because MAGPIE computes exact per-square cross-checks and cross-scores in microseconds during move generation, exposing them as input features is essentially free.</span></span>
+          compute these cross-checks efficiently on the CPU,<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>MAGPIE &amp; GADDAGs:</strong> We wrap <a href="https://github.com/jvc56/MAGPIE" target="_blank" rel="noopener">MAGPIE</a>, an open-source C move generator that stores the dictionary as a GADDAG (Gordon, 1994)—a finite automaton over reversed word prefixes enabling fast bidirectional traversal from any anchor square. Because MAGPIE computes exact per-square cross-checks and cross-scores in microseconds during move generation, exposing them as input features is essentially free.</span></span>
           feeding them straight into each board token spares a compact Transformer from having to
           memorize a ~200,000-word dictionary just to spot valid hooks.
         </p>
@@ -705,7 +707,7 @@
           learned embeddings of the placed tiles, a representation of the tiles left on the rack
           (the <strong>leave</strong>), the global state vector, and scalar move features like the
           immediate score. The same small 2-layer MLP evaluates all ~500 move inputs in one
-          parallel batch.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong><code>Zeroberry-Q</code> specs:</strong> <code>1,784,809</code> params (4 layers, <code>d=192</code>, 6 heads, <code>d_ff=576</code>). Per-move inputs combine mean/max pooled placed-square vectors (<code>2&times;64</code>) with a multiplicative letter&times;square interaction (<code>d=32</code>), static leave (<code>128</code>), contextual leave pooled from the 27 tile output vectors (<code>32</code>), and 9 scalar move features, added to a factored projection of the global state vector inside a <code>d=256</code> 2-layer MLP.</span></span>
+          parallel batch.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-4">4</button><span class="sidenote" id="sn-4"><span class="sidenote-num">4.</span><strong><code>Zeroberry-Q</code> specs:</strong> <code>1,784,809</code> params (4 layers, <code>d=192</code>, 6 heads, <code>d_ff=576</code>). Per-move inputs combine mean/max pooled placed-square vectors (<code>2&times;64</code>) with a multiplicative letter&times;square interaction (<code>d=32</code>), static leave (<code>128</code>), contextual leave pooled from the 27 tile output vectors (<code>32</code>), and 9 scalar move features, added to a factored projection of the global state vector inside a <code>d=256</code> 2-layer MLP.</span></span>
         </p>
 
         <p>
@@ -717,7 +719,7 @@
           225 square representations, so during training we attach four <strong>auxiliary spatial
           heads</strong> directly to the square outputs—asking them to predict where we will play
           and where the opponent will reply next turn. That dense per-square supervision sharpens
-          defensive board awareness and is dropped completely at inference time.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-4">4</button><span class="sidenote" id="sn-4"><span class="sidenote-num">4.</span><strong>Inspiration — KataGo:</strong> Directly inspired by David Wu&rsquo;s <a href="https://arxiv.org/abs/1902.10565" target="_blank" rel="noopener">KataGo</a> (2019), which added auxiliary targets (per-square board ownership, final score, and the opponent&rsquo;s next move)—among several techniques that together cut self-play compute roughly 50&times;.</span></span>
+          defensive board awareness and is dropped completely at inference time.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-5">5</button><span class="sidenote" id="sn-5"><span class="sidenote-num">5.</span><strong>Inspiration — KataGo:</strong> Directly inspired by David Wu&rsquo;s <a href="https://arxiv.org/abs/1902.10565" target="_blank" rel="noopener">KataGo</a> (2019), which added auxiliary targets (per-square board ownership, final score, and the opponent&rsquo;s next move)—among several techniques that together cut self-play compute roughly 50&times;.</span></span>
         </p>
 
         <figure class="column-figure" id="fig-threat-map">
@@ -762,7 +764,7 @@
           new board and cross-checks, the network sees every newly opened hook directly—and because
           it evaluates the position right <em>before</em> the random tile draw, a single forward
           pass implicitly averages over future draws, letting the engine pick a move via
-          <code>argmax V(after-state)</code> without enumerating possible refills.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-5">5</button><span class="sidenote" id="sn-5"><span class="sidenote-num">5.</span><strong><code>Zeroberry-AS</code> specs &amp; pedigree:</strong> Our baseline Stage&nbsp;2 model has <code>4,501,893</code> params (6 layers, <code>d=256</code>, 8 heads, <code>d_ff=768</code>) over 253 post-move tokens; in our final configuration we widen reranking to top-24 and scale to 10 layers (<code>7.15M</code> params) once deeper training rollouts unlock extra depth. The after-state formulation follows <a href="https://incompleteideas.net/book/the-book-2nd.html" target="_blank" rel="noopener">Sutton &amp; Barto</a> (&sect;6.8) and Tesauro&rsquo;s TD-Gammon, evaluating deterministic states right before the random chance event.</span></span>
+          <code>argmax V(after-state)</code> without enumerating possible refills.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-6">6</button><span class="sidenote" id="sn-6"><span class="sidenote-num">6.</span><strong><code>Zeroberry-AS</code> specs &amp; pedigree:</strong> Our baseline Stage&nbsp;2 model has <code>4,501,893</code> params (6 layers, <code>d=256</code>, 8 heads, <code>d_ff=768</code>) over 253 post-move tokens; in our final configuration we widen reranking to top-24 and scale to 10 layers (<code>7.15M</code> params) once deeper training rollouts unlock extra depth. The after-state formulation follows <a href="https://incompleteideas.net/book/the-book-2nd.html" target="_blank" rel="noopener">Sutton &amp; Barto</a> (&sect;6.8) and Tesauro&rsquo;s TD-Gammon, evaluating deterministic states right before the random chance event.</span></span>
         </p>
 
         <p>
@@ -790,7 +792,7 @@
           also without an endgame solver—at a <strong>51.7%</strong> win rate over 8,000 games.
           Pairing these models with lookahead search, exact solvers for the last 0, 1, or 2 tiles
           in the bag, and a learned opponent-rack belief model then beats
-          <code>bestbot-infer</code>—Macondo&rsquo;s strongest engine, running with no binding time
+          <code>BestBot + infer</code>—Macondo&rsquo;s strongest engine, running with no binding time
           limit—at a <strong>51.6%</strong> win rate over 8,192 games.
         </p>
       </section>
@@ -1024,7 +1026,7 @@
         <p>
           Attaching the four <strong>auxiliary spatial heads</strong> (predicting where we play
           and where the opponent replies next turn, as in Figure&nbsp;2) on the exact same 3.2M
-          dataset confirmed that hypothesis, lifting test win rate to <strong>49.4%</strong>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-6">6</button><span class="sidenote" id="sn-6"><span class="sidenote-num">6.</span><strong>Dense supervision stats:</strong> Outcome-only self-play reached <code>47.86% &plusmn; 0.56%</code> (<code>&minus;6.26</code> pt margin). Adding the four spatial auxiliary heads on identical data gained <code>+0.97</code> pp win rate (+2.4&sigma;) and <code>+3.55</code> pts margin (+5.1&sigma;) on validation, reaching <code>49.40% &plusmn; 0.56%</code> on test. Adding diagonal-transpose augmentation and an opponent-reply auxiliary target later reached validation parity (<code>50.38% &plusmn; 0.55%</code>).</span></span>
+          dataset confirmed that hypothesis, lifting test win rate to <strong>49.4%</strong>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-7">7</button><span class="sidenote" id="sn-7"><span class="sidenote-num">7.</span><strong>Dense supervision stats:</strong> Outcome-only self-play reached <code>47.86% &plusmn; 0.56%</code> (<code>&minus;6.26</code> pt margin). Adding the four spatial auxiliary heads on identical data gained <code>+0.97</code> pp win rate (+2.4&sigma;) and <code>+3.55</code> pts margin (+5.1&sigma;) on validation, reaching <code>49.40% &plusmn; 0.56%</code> on test. Adding diagonal-transpose augmentation and an opponent-reply auxiliary target later reached validation parity (<code>50.38% &plusmn; 0.55%</code>).</span></span>
           Even though those heads are discarded at inference time, they inject dense, low-variance
           per-square gradients into the board Transformer every turn. Almost the entire gain came
           from defense: in a controlled A/B on identical data, the spatial heads cut
@@ -1038,7 +1040,7 @@
         <p>
           Even with dense spatial supervision, a played game still labels only <em>one</em> move
           per turn and leaves the other ~499 alternatives untouched. The core idea behind AlphaZero
-          (also known in RL as <strong>Expert Iteration</strong><span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-7">7</button><span class="sidenote" id="sn-7"><span class="sidenote-num">7.</span><strong>Expert Iteration:</strong> Formalized in <a href="https://arxiv.org/abs/1705.08439" target="_blank" rel="noopener">Anthony et al. (2017)</a> alongside AlphaZero&rsquo;s self-play loop: alternate between a slow search-based &ldquo;expert&rdquo; and supervised distillation back into a fast neural &ldquo;apprentice.&rdquo;</span></span>)
+          (also known in RL as <strong>Expert Iteration</strong><span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-8">8</button><span class="sidenote" id="sn-8"><span class="sidenote-num">8.</span><strong>Expert Iteration:</strong> Formalized in <a href="https://arxiv.org/abs/1705.08439" target="_blank" rel="noopener">Anthony et al. (2017)</a> alongside AlphaZero&rsquo;s self-play loop: alternate between a slow search-based &ldquo;expert&rdquo; and supervised distillation back into a fast neural &ldquo;apprentice.&rdquo;</span></span>)
           is to turn the neural network into its own teacher: pair the fast network with a slower
           lookahead search that evaluates multiple candidate moves from the same position, distill
           those sharper search estimates back into the single-pass network, and then plug the
@@ -1052,7 +1054,7 @@
           quality. If Candidate&nbsp;A happens to face a lucky opponent rack while Candidate&nbsp;B
           faces a weak one, the random draw gap (~37 points of pairwise standard deviation) easily
           buries a real 3-point strategic edge. The classic variance-reduction fix is <strong>Common
-          Random Numbers (CRN)</strong><span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-8">8</button><span class="sidenote" id="sn-8"><span class="sidenote-num">8.</span><strong>Prior work — CRN:</strong> Sharing random opponent racks across candidate moves is a staple variance-reduction trick in crossword engines such as Brian Sheppard&rsquo;s Maven (2002) and <a href="https://github.com/domino14/macondo" target="_blank" rel="noopener">Macondo</a>.</span></span>:
+          Random Numbers (CRN)</strong><span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Prior work — CRN:</strong> Sharing random opponent racks across candidate moves is a staple variance-reduction trick in crossword engines such as Brian Sheppard&rsquo;s Maven (2002) and <a href="https://github.com/domino14/macondo" target="_blank" rel="noopener">Macondo</a>.</span></span>:
           sample a shared <strong>world</strong>—one concrete realization of the opponent&rsquo;s
           hidden rack and the shuffled bag order—and deal that <em>exact same world</em> to every
           candidate move. Because both moves experience the same tile luck, their outcomes become
@@ -1195,7 +1197,7 @@
           <code>Zeroberry-Q</code>&rsquo;s top <em>K</em> candidates, deals them the same
           <em>R</em> sampled worlds, and plays each forward <strong>two plies</strong>—our move,
           the opponent&rsquo;s reply, and our value estimate on our next turn—extending to four
-          plies near the endgame.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Why 2-ply instead of 1-ply:</strong> A 1-ply rollout stops on the opponent&rsquo;s turn—whose observation hides our kept tiles in the unseen pool, erasing leave equity. Stopping at 2 plies (our next turn) sees both the opponent&rsquo;s reply and our kept leave plus drawn tiles. Scoring 6 candidates across 12 shared worlds (extending to 4-ply near the endgame) reached <code>52.64% &plusmn; 0.57%</code> after one round and <code>53.16% &plusmn; 0.57%</code> (<code>+6.56</code> pt margin) after two.</span></span>
+          plies near the endgame.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-10">10</button><span class="sidenote" id="sn-10"><span class="sidenote-num">10.</span><strong>Why 2-ply instead of 1-ply:</strong> A 1-ply rollout stops on the opponent&rsquo;s turn—whose observation hides our kept tiles in the unseen pool, erasing leave equity. Stopping at 2 plies (our next turn) sees both the opponent&rsquo;s reply and our kept leave plus drawn tiles. Scoring 6 candidates across 12 shared worlds (extending to 4-ply near the endgame) reached <code>52.64% &plusmn; 0.57%</code> after one round and <code>53.16% &plusmn; 0.57%</code> (<code>+6.56</code> pt margin) after two.</span></span>
           Individual worlds remain noisy, so we average across <em>R</em> worlds. Because CRN
           cancels tile luck in the <em>differences</em> between moves rather than in any single
           move&rsquo;s raw score, we train the network not only to predict each move&rsquo;s
@@ -1255,7 +1257,7 @@
           training round, we used <code>Zeroberry-AS</code> to relabel millions of positions with
           stronger post-move predictions and distilled them back into the fast single-pass
           <code>Zeroberry-Q</code>, lifting single-pass win rate to <strong>55.4%</strong>—which
-          in turn proposed better top-12 candidates for Stage&nbsp;2.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-10">10</button><span class="sidenote" id="sn-10"><span class="sidenote-num">10.</span><strong>Scaling &amp; flywheel details:</strong> Adding a small multiplicative square&times;letter interaction inside Stage&nbsp;1&rsquo;s per-move head gave a <code>+3.8&sigma;</code> head-to-head win-rate gain, pointing directly at the head bottleneck. On identical 2-ply rollout data, scaling <code>Zeroberry-Q</code> from <code>1.78M</code> to <code>4.30M</code> tied (<code>55.07%</code> vs. <code>54.93%</code>), while scaling <code>Zeroberry-AS</code> from 4 layers to 6 layers jumped <code>+1.15</code> pp (<code>54.91% &rarr; 56.06%</code>; <code>+5.2&sigma;</code> head-to-head vs. Q). Distilling <code>Zeroberry-AS</code> back into single-pass <code>Zeroberry-Q</code> reached <code>55.43% &plusmn; 0.55%</code> on test.</span></span>
+          in turn proposed better top-12 candidates for Stage&nbsp;2.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-11">11</button><span class="sidenote" id="sn-11"><span class="sidenote-num">11.</span><strong>Scaling &amp; flywheel details:</strong> Adding a small multiplicative square&times;letter interaction inside Stage&nbsp;1&rsquo;s per-move head gave a <code>+3.8&sigma;</code> head-to-head win-rate gain, pointing directly at the head bottleneck. On identical 2-ply rollout data, scaling <code>Zeroberry-Q</code> from <code>1.78M</code> to <code>4.30M</code> tied (<code>55.07%</code> vs. <code>54.93%</code>), while scaling <code>Zeroberry-AS</code> from 4 layers to 6 layers jumped <code>+1.15</code> pp (<code>54.91% &rarr; 56.06%</code>; <code>+5.2&sigma;</code> head-to-head vs. Q). Distilling <code>Zeroberry-AS</code> back into single-pass <code>Zeroberry-Q</code> reached <code>55.43% &plusmn; 0.55%</code> on test.</span></span>
         </p>
 
         <!-- Subsection 4.2 -->
@@ -1289,7 +1291,7 @@
           those finished-game outcomes alongside CRN distillation, placing extra emphasis on
           late-game positions. That lifted single-pass <code>Zeroberry-Q</code> to
           <strong>55.9%</strong> and sharpened close-game conversion on <code>Zeroberry-AS</code>—trading
-          a slight, within-noise dip against HastyBot in Figure&nbsp;3 for stronger late-game play.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-11">11</button><span class="sidenote" id="sn-11"><span class="sidenote-num">11.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on test, while late-game outcome weighting traded some raw HastyBot margin on top-12 <code>Zeroberry-AS</code> (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise) for sharper close-game conversion.</span></span>
+          a slight, within-noise dip against HastyBot in Figure&nbsp;3 for stronger late-game play.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-12">12</button><span class="sidenote" id="sn-12"><span class="sidenote-num">12.</span><strong>Calibration details:</strong> Co-training on 4M finished-game outcomes lifted single-pass Q from <code>55.43%</code> to <code>55.92% &plusmn; 0.55%</code> on test, while late-game outcome weighting traded some raw HastyBot margin on top-12 <code>Zeroberry-AS</code> (<code>+11.35 &rarr; +9.97</code> pts; win rate <code>57.16% &rarr; 56.77%</code>, within noise) for sharper close-game conversion.</span></span>
         </p>
 
         <!-- Subsection 4.3 -->
@@ -1301,7 +1303,7 @@
           those rollout endpoints to <code>Zeroberry-AS</code>—and widening inference reranking
           from top-12 to top-24—nudged test win rate against HastyBot to <strong>56.5%</strong>
           for single-pass <code>Zeroberry-Q</code> and <strong>57.6%</strong> for the two-stage
-          pair.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-12">12</button><span class="sidenote" id="sn-12"><span class="sidenote-num">12.</span><strong>Stronger rollout scorer:</strong> <code>56.46% &plusmn; 0.56%</code> for single-pass Q and <code>57.60% &plusmn; 0.56%</code> (<code>+11.35</code> pt margin) for the compact top-24 pair over 20,000 test games vs. HastyBot with zero search and zero endgame solver—bundling the after-state rollout scorer with top-24 reranking.</span></span>
+          pair.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-13">13</button><span class="sidenote" id="sn-13"><span class="sidenote-num">13.</span><strong>Stronger rollout scorer:</strong> <code>56.46% &plusmn; 0.56%</code> for single-pass Q and <code>57.60% &plusmn; 0.56%</code> (<code>+11.35</code> pt margin) for the compact top-24 pair over 20,000 test games vs. HastyBot with zero search and zero endgame solver—bundling the after-state rollout scorer with top-24 reranking.</span></span>
         </p>
 
         <p>
@@ -1310,7 +1312,7 @@
           <code>Zeroberry-Q</code> from 4 to 8 layers and extended <code>Zeroberry-AS</code> from 6
           to 10 layers, initializing every added layer as a pass-through so each deeper model
           started identical to its smaller parent. Trained on the exact same 2-ply rollout targets,
-          neither deeper model improved win rate.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-13">13</button><span class="sidenote" id="sn-13"><span class="sidenote-num">13.</span><strong>Depth scaling check (validation):</strong> Starting from pass-through identity on identical 2-ply targets (zero search, zero endgame solver vs. HastyBot), 8-layer Q (<code>3.28M</code>) scored <code>56.9%</code> vs. <code>57.4%</code> for its 4-layer parent (<code>1.78M</code>), and 10-layer AS (<code>7.14M</code>, before adding playable cross-sets) scored <code>58.1%</code> vs. <code>58.5%</code> for its 6-layer parent (<code>4.50M</code>). Repeating the same 2-ply teacher also stayed flat at <code>58.2%</code>.</span></span>
+          neither deeper model improved win rate.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-14">14</button><span class="sidenote" id="sn-14"><span class="sidenote-num">14.</span><strong>Depth scaling check (validation):</strong> Starting from pass-through identity on identical 2-ply targets (zero search, zero endgame solver vs. HastyBot), 8-layer Q (<code>3.28M</code>) scored <code>56.9%</code> vs. <code>57.4%</code> for its 4-layer parent (<code>1.78M</code>), and 10-layer AS (<code>7.14M</code>, before adding playable cross-sets) scored <code>58.1%</code> vs. <code>58.5%</code> for its 6-layer parent (<code>4.50M</code>). Repeating the same 2-ply teacher also stayed flat at <code>58.2%</code>.</span></span>
           Our hypothesis shifted from capacity to the <strong>teacher&rsquo;s 2-ply
           horizon</strong>: stopping after a single opponent reply is too shallow to expose
           multi-turn midgame setups or delicate pre-endgames with only a few tiles left in the bag,
@@ -1338,7 +1340,7 @@
           those changes pushed test win rate against HastyBot to <strong>58.3%</strong> with no
           search and no endgame solver, and a three-model ensemble beat <code>macondo-tf</code> at
           <strong>51.7%</strong> over 8,000 games with <em>both</em> engines running without an
-          endgame solver.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-14">14</button><span class="sidenote" id="sn-14"><span class="sidenote-num">14.</span><strong>Final zero-search results:</strong> The deeper teacher, playable cross-sets, refreshed proposal network, 10-layer model (<code>7.15M</code>), and diagonal mirror averaging were bundled rather than isolated as separate A/Bs (the earlier 57.6% benchmark had no mirror averaging). Over 20,000 test games vs. HastyBot (zero search, zero endgame solver), this bundle hit <code>58.27% &plusmn; 0.55%</code> (<code>+0.67</code> pp WR; stronger signal on margin, <code>+11.35 &rarr; +13.48</code> pts) and <code>73.37%</code> vs. Greedy. Against <code>macondo-tf</code> with <em>both</em> engines running zero search and zero endgame solver (8,000 games), our three-model 10-layer ensemble won <code>51.69% &plusmn; 0.83%</code> (+3.98&sigma; WR; <code>+3.87</code> pt margin). Scaling further to 16 layers (<code>11.1M</code>) did not beat 10 layers on validation.</span></span>
+          endgame solver.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-15">15</button><span class="sidenote" id="sn-15"><span class="sidenote-num">15.</span><strong>Final zero-search results:</strong> The deeper teacher, playable cross-sets, refreshed proposal network, 10-layer model (<code>7.15M</code>), and diagonal mirror averaging were bundled rather than isolated as separate A/Bs (the earlier 57.6% benchmark had no mirror averaging). Over 20,000 test games vs. HastyBot (zero search, zero endgame solver), this bundle hit <code>58.27% &plusmn; 0.55%</code> (<code>+0.67</code> pp WR; stronger signal on margin, <code>+11.35 &rarr; +13.48</code> pts) and <code>73.37%</code> vs. Greedy. Against <code>macondo-tf</code> with <em>both</em> engines running zero search and zero endgame solver (8,000 games), our three-model 10-layer ensemble won <code>51.69% &plusmn; 0.83%</code> (+3.98&sigma; WR; <code>+3.87</code> pt margin). Scaling further to 16 layers (<code>11.1M</code>) did not beat 10 layers on validation.</span></span>
         </p>
       </section>
 
@@ -1346,13 +1348,13 @@
            SECTION 5: TEST-TIME SEARCH, RACK BELIEF & DEBIASING
            ================================================================= -->
       <section id="search-and-belief">
-        <h2>Test-Time Search, Learned Rack Belief &amp; Debiasing</h2>
+        <h2>Test-Time Search, Learned Rack Belief &amp; Shrinkage</h2>
 
         <p>
           Everything so far evaluates a position without lookahead search or an endgame solver at
           move time. To take on Macondo&rsquo;s full searching engine—<code>BestBot</code>, which
           runs deep Monte Carlo simulation alongside exact pre-endgame and endgame solving, and its
-          strongest mode, <code>bestbot-infer</code>, which adds Bayesian opponent-rack
+          strongest mode, <code>BestBot + infer</code>, which adds Bayesian opponent-rack
           inference—we layered three inference-time components on top of our trained networks.
         </p>
 
@@ -1366,13 +1368,13 @@
           network learns from both good and bad moves, test-time search only needs to find the
           single best move on the current board. We therefore progressively prune candidates across
           stages: running cheaper rollouts on ~16&ndash;18 candidates to drop clear losers, then
-          concentrating deeper rollouts across hundreds of shared worlds on the top few contenders.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-15">15</button><span class="sidenote" id="sn-15"><span class="sidenote-num">15.</span><strong>Sequential Halving:</strong> This progressive-pruning funnel follows Sequential Halving (Karnin, Koren &amp; Somekh, 2013; also used at the search root in <a href="https://openreview.net/forum?id=bERaNdoegnO" target="_blank" rel="noopener">Gumbel MuZero</a>)—a best-arm identification method that shrinks the candidate set across rounds (<code>~16&ndash;18 &rarr; 6 &rarr; 3</code>) while increasing the world budget and evaluator fidelity on the surviving contenders.</span></span>
+          concentrating deeper rollouts across hundreds of shared worlds on the top few contenders.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-16">16</button><span class="sidenote" id="sn-16"><span class="sidenote-num">16.</span><strong>Sequential Halving:</strong> This progressive-pruning funnel follows Sequential Halving (Karnin, Koren &amp; Somekh, 2013; also used at the search root in <a href="https://openreview.net/forum?id=bERaNdoegnO" target="_blank" rel="noopener">Gumbel MuZero</a>)—a best-arm identification method that shrinks the candidate set across rounds (<code>~16&ndash;18 &rarr; 6 &rarr; 3</code>) while increasing the world budget and evaluator fidelity on the surviving contenders.</span></span>
         </p>
 
         <p>
           With our trained neural evaluators plugged into that search loop, Zeroberry beat
           <code>BestBot</code> on validation, yet hovered near 50% against
-          <code>bestbot-infer</code>. Since we were trying to beat a bot that used rack inference,
+          <code>BestBot + infer</code>. Since we were trying to beat a bot that used rack inference,
           the natural next step was for us to implement that in Zeroberry.
         </p>
 
@@ -1383,11 +1385,11 @@
           which tiles were on the opponent's rack, how much better could it do? That edge turned out
           to be about 2%, confirming that this was a worthwhile addition to our engine. <span
           class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false"
-        aria-controls="sn-16">16</button><span class="sidenote" id="sn-16"><span
-          class="sidenote-num">16.</span><strong>Rack-inference headroom (validation):</strong>
+        aria-controls="sn-17">17</button><span class="sidenote" id="sn-17"><span
+          class="sidenote-num">17.</span><strong>Rack-inference headroom (validation):</strong>
         Without rack inference, our 4-ply-trained search beat <code>BestBot</code> (<code>52.4%
           &plusmn; 2.2%</code>, 1,024 games) while hovering near <code>50.3%</code> against
-        <code>bestbot-infer</code>; peeking at the opponent&rsquo;s true kept tiles gained
+        <code>BestBot + infer</code>; peeking at the opponent&rsquo;s true kept tiles gained
         <code>+2.2 &plusmn; 1.7</code> pp.</span></span>
         </p>
 
@@ -1673,45 +1675,71 @@
           </figcaption>
         </figure>
 
-        <h3 id="search-calibration">3. Debiasing Search &amp; Beating <code>bestbot-infer</code></h3>
+        <h3 id="search-calibration">3. Empirical-Bayes Shrinkage &amp; Beating <code>BestBot + infer</code></h3>
 
         <p>
-          Auditing our search loop turned up three final statistical improvements that replaced
-          fragile heuristics with cleaner estimation:
+          Even with Common Random Numbers and learned rack belief, a finite batch of \(R\)
+          simulated worlds is still noisy. At the same time, we already have a
+          strong, zero-variance static estimate for every candidate from <code>Zeroberry-AS</code>
+          before search even runs. How much should we trust the noisy rollout mean versus the
+          static neural network?
         </p>
 
-        <ul class="editorial-list">
-          <li>
-            <strong>Double-evaluation against winner&rsquo;s curse:</strong> When a single network
-            both <em>picks</em> the opponent&rsquo;s best reply and <em>evaluates</em> it, it
-            systematically overestimates whichever reply happened to get lucky in its own noise
-            (the same maximization-bias issue behind Double Q-Learning). In our deepest search
-            stage, one ensemble member selects the opponent&rsquo;s reply while the <em>other</em>
-            members evaluate the resulting board.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-17">17</button><span class="sidenote" id="sn-17"><span class="sidenote-num">17.</span><strong>Double-evaluation credit:</strong> Decoupling action selection from value evaluation mirrors Double Q-Learning (van Hasselt, 2010). In head-to-head validation, this single change gave our largest suggestive gain (<code>+1.79&sigma;</code> WR), though no bullet here was individually significant at <code>p &lt; 0.05</code>.</span></span>
-          </li>
-          <li>
-            <strong>Empirical-Bayes shrinkage calibrated from self-play:</strong> Blending a fast
-            neural prior with a finite batch of noisy rollouts requires knowing how uncertain the
-            neural prior really is. An audit caught a hand-picked pre-endgame shrinkage constant
-            that was over four times too tight, quietly drowning out our rollouts. Estimating the
-            prior&rsquo;s error scale directly by splitting self-play rollouts in half let search
-            trust the neural prior early when rollouts are noisy, and trust search late when exact
-            tactics dominate.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Calibrated error scales:</strong> Measuring win-probability RMS error from split-half self-play yielded phase scales <code>(0.010, 0.018, 0.034, 0.086)</code> from early game to <code>bag &le; 7</code>—showing why our old hand-picked <code>0.02</code> pre-endgame clamp was 4.3&times; too tight and put ~80% weight on the static network. (One statistical caveat we caught later: split-half covariance removes Monte Carlo noise, but still counts systematic 2-ply rollout bias as signal.)</span></span>
-          </li>
-          <li>
-            <strong>All-legal pre-endgame evaluation:</strong> Once seven or fewer tiles remain in
-            the bag, low-scoring defensive plays can easily fall outside a top-<em>K</em>
-            shortlist. Scoring <em>every</em> legal move directly with <code>Zeroberry-AS</code>
-            before running exact-endgame rollouts closed those recall blind spots.
-          </li>
-        </ul>
+        <p>
+          We combine the two via <strong>Empirical-Bayes shrinkage</strong>. Letting \(a_0\) be
+          <code>Zeroberry-AS</code>&rsquo;s top static pick, each challenger move \(a_k\) has a static
+          prior gap \(\mu_0(k) = V_{\mathrm{AS}}(a_k) - V_{\mathrm{AS}}(a_0)\) and a paired CRN
+          rollout gap \(\bar{d}_k = \frac{1}{R}\sum_{r=1}^{R}(Y_r(a_k) - Y_r(a_0))\) with measured
+          sampling variance \(s_k^2 = \operatorname{Var}(Y(a_k) - Y(a_0)) / R\). Letting
+          \(\tau^2\) be the variance of how much infinite-world search (\(d_{\mathrm{search}}\))
+          actually differs from the static prior \(\mu_0\), the Bayesian posterior estimate blends
+          search and prior by their inverse variances:
+        </p>
+
+        <div class="math-display">
+          $$\hat{d}_k = w_k\,\bar{d}_k + (1 - w_k)\,\mu_0(k), \qquad w_k = \frac{\tau^2}{\tau^2 + s_k^2}$$
+        </div>
 
         <p>
-          Over <strong>8,192 test games</strong> against single-threaded
-          <code>MacondoZig v1.0.2 bestbot-infer</code>—after first auditing and removing a silent
-          20-second default inference timeout in the Macondo bridge so no time limit ever triggered
-          (0 of Macondo&rsquo;s 68,486 rack inferences were cut short)—Zeroberry won
-          <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-19">19</button><span class="sidenote" id="sn-19"><span class="sidenote-num">19.</span><strong>Match stats &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games, 600&nbsp;s move / 180&nbsp;s inference ceilings with 0 truncations), Zeroberry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games vs. 1 CPU thread), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini, this full <code>v1.0</code> search averaged <code>65.5&nbsp;s</code> mean / <code>87.3&nbsp;s</code> median per move vs. <code>2.0&ndash;10.7&nbsp;s</code> for 1-to-8-thread CPU <code>bestbot-infer</code>.</span></span>
+          When \(R\) is small or a position is volatile (\(s_k^2 \gg \tau^2\)), \(w_k \to 0\) and
+          the estimate shrinks safely back toward <code>Zeroberry-AS</code>. As more worlds
+          accumulate or in sharp tactical endgames where search routinely overturns the static
+          network (\(\tau^2 \gg s_k^2\)), \(w_k \to 1\) and search overrides the prior.
+        </p>
+
+        <p>
+          We measure \(\tau\) from self-play using a <strong>split-half estimator</strong>: split
+          each position&rsquo;s CRN worlds into two independent halves \(A\) and \(B\), writing
+          each half&rsquo;s noisy rollout mean as \(\bar{d}_A = d_{\mathrm{search}} + \epsilon_A\)
+          and \(\bar{d}_B = d_{\mathrm{search}} + \epsilon_B\), and multiply their deviations
+          from the prior:
+        </p>
+
+        <div class="math-display">
+          $$\mathbb{E}\!\big[(\bar{d}_A - \mu_0)(\bar{d}_B - \mu_0)\big] = \mathbb{E}\!\big[(d_{\mathrm{search}} - \mu_0)^2\big] + \mathbb{E}[\epsilon_A \epsilon_B] = \tau^2$$
+        </div>
+
+        <p>
+          Unlike squaring a single noisy batch (where \(\epsilon^2 &gt; 0\) inflates the estimate),
+          independent rollout noise in halves \(A\) and \(B\) is uncorrelated, so
+          \(\mathbb{E}[\epsilon_A \epsilon_B] = 0\) vanishes in expectation—isolating the true
+          search-vs-prior disagreement scale \(\tau\).
+        </p>
+
+        <p>
+          Measuring \(\hat{\tau}\) directly from self-play revealed an <strong>8.6&times;
+          jump</strong> from the opening to the pre-endgame—rising from <code>0.010</code> with
+          35+ tiles in the bag (where 2-ply rollouts barely shift <code>Zeroberry-AS</code>) to
+          <code>0.086</code> with 3&ndash;7 tiles left (where exact endgame playouts routinely
+          overturn static estimates)—automatically telling search to lean on the neural prior early
+          and trust rollouts late.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Calibrated phase scales &amp; caveat:</strong> Self-play split-half estimation yielded \(\hat{\tau} = (0.010,\, 0.018,\, 0.034,\, 0.086)\) across bag buckets <code>&ge;35</code>, <code>15&ndash;34</code>, <code>8&ndash;14</code>, and <code>3&ndash;7</code>. One statistical subtlety we noted later: split-half covariance cancels independent Monte Carlo noise, though any systematic 2-ply rollout bias shared by both halves still shows up inside \(\hat{\tau}\).</span></span>
+        </p>
+
+        <p>
+          Putting everything together—our 10-layer neural evaluators, Sequential Halving CRN search
+          with exact 0/1/2-tile endgames, learned rack belief, and split-half Empirical-Bayes
+          shrinkage—we ran <strong>8,192 test games</strong> against single-threaded
+          <code>MacondoZig v1.0.2 BestBot + infer</code>. Zeroberry won <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-19">19</button><span class="sidenote" id="sn-19"><span class="sidenote-num">19.</span><strong>Match stats &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games, 600&nbsp;s move / 180&nbsp;s inference ceilings with 0 truncations), Zeroberry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games vs. 1 CPU thread), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini, this full <code>v1.0</code> search averaged <code>65.5&nbsp;s</code> mean / <code>87.3&nbsp;s</code> median per move vs. <code>2.0&ndash;10.7&nbsp;s</code> for 1-to-8-thread CPU <code>BestBot + infer</code>.</span></span>
           Most of that edge emerged late: both engines reached an empty bag roughly tied, and
           Zeroberry then converted <strong>91.2%</strong> of games where it led at empty bag versus
           Macondo&rsquo;s <strong>87.7%</strong>.
@@ -1721,7 +1749,7 @@
           That proved pure zero-prior self-play could beat Macondo&rsquo;s strongest engine—at a
           steep compute price. On an entry-level Apple M4 Mac Mini, evaluating thousands of
           lookahead positions through a 10-layer Transformer ensemble took roughly <strong>87
-          seconds</strong> median per move, far slower than CPU <code>bestbot-infer</code>.
+          seconds</strong> median per move, far slower than CPU <code>BestBot + infer</code>.
           Cutting that latency down without giving back strength required one more round of RL and
           distillation tricks.
         </p>
@@ -1757,7 +1785,7 @@
           <code>macondo-tf</code> on CoreML and <strong>473&nbsp;ms</strong> on CPU. Full search is
           another story: evaluating tens of thousands of simulated positions with a three-model
           ensemble averages roughly <strong>66&nbsp;seconds per move</strong> on the M4&rsquo;s
-          10-core GPU, far slower than multi-threaded CPU <code>bestbot-infer</code> at
+          10-core GPU, far slower than multi-threaded CPU <code>BestBot + infer</code> at
           <strong>2&ndash;3&nbsp;seconds</strong> on 4&ndash;8 threads.
         </p>
 
@@ -1848,6 +1876,6 @@
     </main>
   </div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

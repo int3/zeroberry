@@ -200,7 +200,7 @@
       edges: ["edge-decision-next"],
       neighbors: ["node-decision"],
       html:
-        "In the full engine, these networks power GPU lookahead search, exact solvers for the last 0/1/2 tiles in the bag, and a learned zero-prior rack-belief model — beating uncapped <code>bestbot-infer</code> (<code>51.6% &plusmn; 0.8%</code> over 8,192 pre-registered held-out games).",
+        "In the full engine, these networks power lookahead search, exact solvers for the last 0/1/2 tiles in the bag, and a learned rack-belief model — beating uncapped <code>BestBot + infer</code> (<code>51.6% &plusmn; 0.8%</code> over 8,192 test games).",
     },
   };
 

@@ -1,13 +1,13 @@
 # Zeroberry Write-Up — RL Concepts Outline
 
-**Scope & Positioning:** Focus on the model architecture and the highest-leverage reinforcement learning / ML concepts behind **Zeroberry**—how a zero-prior engine climbed from a 33% greedy baseline to beating Macondo's `bestbot-infer`, and then compressed its test-time compute ~4.5× without losing strength. Low-level systems/infra engineering (C/pthread MAGPIE wrapper, CSR ragged batching, multi-GPU orchestration) is intentionally deferred to a separate post.
+**Scope & Positioning:** Focus on the model architecture and the highest-leverage reinforcement learning / ML concepts behind **Zeroberry**—how a zero-prior engine climbed from a 33% greedy baseline to beating Macondo's `BestBot + infer`, and then compressed its test-time compute ~4.5× without losing strength. Low-level systems/infra engineering (C/pthread MAGPIE wrapper, CSR ragged batching, multi-GPU orchestration) is intentionally deferred to a separate post.
 
 **Workflow:** Draft and refine one section at a time, confirming clear intuition (and interview-ready mastery of every mechanism) before moving on.
 
 ---
 
 ## 1. Introduction *(Drafted)*
-- **Hook:** AlphaZero-style AI for crossword board games (such as Scrabble), built as an RL learning exercise with a team of coding and research agents—trained from scratch with no precomputed tile-leave tables or hand-crafted heuristics to beat Macondo's `bestbot-infer`.
+- **Hook:** AlphaZero-style AI for crossword board games (such as Scrabble), built as an RL learning exercise with a team of coding and research agents—trained from scratch with no precomputed tile-leave tables or hand-crafted heuristics to beat Macondo's `BestBot + infer`.
 - **Why this game is a revealing RL testbed:** Combines three hard properties at once—large combinatorial action spaces (~300–1,000+ legal moves/turn), heavy environmental stochasticity (blind tile draws), and hidden information (the opponent's rack).
 - **Roadmap & scope:** Covers the two-stage neural architecture and the highest-leverage RL ideas; defers the C/GPU systems stack and concept-emergence probes to future posts.
 
@@ -62,7 +62,7 @@
 
 ## 7. Asymmetric Test-Time Compute: Distilling Search Back Into Speed
 - **Core RL/ML concepts (incorporating Rung 8 results):**
-  - **The compute problem:** Initial full search beat `bestbot-infer` (`51.6%` over 8,192 games), but took `~87 s` median per move on an Apple M4 Mac Mini (96% of time running the 10-layer Transformer ensemble across thousands of rollout boards).
+  - **The compute problem:** Initial full search beat `BestBot + infer` (`51.6%` over 8,192 games), but took `~87 s` median per move on an Apple M4 Mac Mini (96% of time running the 10-layer Transformer ensemble across thousands of rollout boards).
   - **Asymmetric compute allocation inside search:** Distilling a tiny `1.3M` 4-layer model (`~10 ms` single-pass on M4) to play fast, accurate replies *inside* lookahead rollouts while reserving the heavy `10L` model for the final leaves.
   - **Board-cached late-fusion world evaluation (`CachedVLeaf`):** Running the frozen `10L` trunk *once* per candidate board, caching its K/V projections, and scoring `256` sampled hidden-information worlds in milliseconds with a tiny 2-layer cross-attention residual head—enabling fast Stage-1 screening with completely fresh, unpooled Stage-2 rollouts.
   - **Result:** Cut M4 median latency **4.5×** (`~87 s → ~20 s` p50) while matching full strength (`51.57% ± 0.81%`, `z = +3.78`, `0/68,453` truncations) over an 8,192-game test match.
