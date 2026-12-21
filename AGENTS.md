@@ -18,14 +18,16 @@ zeroberry/
 │   └── dashboard.py                # FastAPI + Plotly local experiment dashboard
 ├── scripts/                        # Setup, data-gen, DDP training, eval_paired.py, eval_vs_macondo.py, HF download
 ├── runs/                           # Append-only index.jsonl + per-run configs, metrics, evals & notes
-├── notes/                          # Chronological index (notes/README.md) & rung reports
+├── notes/                          # Agent-facing chronological index (notes/README.md), deep dives & rung reports
+├── reports/                        # Human-facing technical reports published to zeroberry.jezng.com/reports/ (see reports/AGENTS.md)
 ├── tests/                          # Unit tests (C ABI, CSR parity, zero-prior, CRN, afterstate, belief, redactor)
 └── artifacts/ & third_party/       # Gitignored checkpoints, weights, selfplay_data, tmp, MAGPIE, Macondo
 ```
 
 - `runs/index.jsonl`: append-only 1-line-per-run ledger (`run_id`, `rung`, `gen`, `git_sha`, `parent_run`, eval stats, `gpu_hours`, `status`, 1-line `takeaway`). Every real training/eval run appends a row—including rejected ideas and dead ends.
 - `runs/<run_id>/`: `config.yaml`, `metrics.jsonl`, `eval.json`, and short `notes.md` (<=50 lines: hypothesis, result, diagnosed cause). Commit `runs/` to git; never commit giant binaries/checkpoints.
-- `notes/`: durable deep dives only when warranted (e.g. `notes/rung7-report.md`).
+- `notes/`: **agent-facing** durable deep dives, methodology logs, ablations, and rung reports storing full technical context (e.g. `notes/rung7-report.md`).
+- `reports/`: **human-facing** technical reports published to `zeroberry.jezng.com/reports/` (see [reports/AGENTS.md](reports/AGENTS.md)). Draft reports can be committed freely to `master` and remain unpublished until marked `"published": true` in `reports/manifest.json`.
 - `artifacts/` (gitignored): `checkpoints/`, `weights/`, `selfplay_data/`, `tmp/`. Put ephemeral agent scratch in `artifacts/tmp/`, never in git.
 - `SCRATCHPAD.md` (gitignored): lightweight message relay file where external agents (e.g., Jez's local MacBook agent) can leave messages or thoughts for you. Read it when Jez tells you to, and clear its contents once you're done acting on it.
 - **Git workflow:** Prefer rebasing (`git pull --rebase` / `git rebase`) over merge commits to keep history linear.
