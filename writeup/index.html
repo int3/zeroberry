@@ -10,7 +10,23 @@
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+    crossorigin="anonymous"
+  />
+  <script
+    defer
+    src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"
+    crossorigin="anonymous"
+  ></script>
+  <script
+    defer
+    src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+    crossorigin="anonymous"
+    onload="renderMathInElement(document.body, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });"
+  ></script>
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <nav class="site-nav" aria-label="Site navigation">
@@ -67,16 +83,19 @@
           </ul>
         </li>
         <li>
-          <a href="#search-and-belief">Search, Endgames &amp; Belief</a>
+          <a href="#search-and-belief">Search, Belief &amp; Debiasing</a>
           <ul class="toc-sublist">
-            <li><a href="#search-exact-eg">Search &amp; Exact Endgames</a></li>
+            <li><a href="#search-exact-eg">Lookahead &amp; Exact Endgames</a></li>
             <li><a href="#search-rack-belief">Learned Rack Belief</a></li>
-            <li><a href="#search-calibration">Calibration &amp; Final Match</a></li>
+            <li><a href="#search-calibration">Debiasing Search</a></li>
           </ul>
         </li>
         <hr class="toc-divider" />
         <li>
           <a href="#future-work">What Comes Next</a>
+        </li>
+        <li>
+          <a href="#appendix-belief-dp">Appendix: Rack-Belief DP</a>
         </li>
       </ul>
     </aside>
@@ -1324,100 +1343,387 @@
       </section>
 
       <!-- =================================================================
-           SECTION 3: SEARCH, EXACT ENDGAMES & LEARNED RACK BELIEF
+           SECTION 5: TEST-TIME SEARCH, RACK BELIEF & DEBIASING
            ================================================================= -->
       <section id="search-and-belief">
-        <h2>Adding Search, Exact Endgames, and Learned Rack Belief</h2>
+        <h2>Test-Time Search, Learned Rack Belief &amp; Debiasing</h2>
 
         <p>
-          Everything above evaluates a position without lookahead search or an endgame solver at
+          Everything so far evaluates a position without lookahead search or an endgame solver at
           move time. To take on Macondo&rsquo;s full searching engine—<code>BestBot</code>, which
           runs deep Monte Carlo simulation alongside exact pre-endgame and endgame solving, and its
           strongest mode, <code>bestbot-infer</code>, which adds Bayesian opponent-rack
-          inference—we layered three inference-time additions on top of our trained networks, none
-          using human priors or static leave tables.
+          inference—we layered three inference-time components on top of our trained networks.
         </p>
 
-        <h3 id="search-exact-eg">1. GPU Lookahead Search &amp; Exact Endgames</h3>
+        <h3 id="search-exact-eg">1. Lookahead Search &amp; Exact Endgames</h3>
 
         <p>
-          At move time, Zeroberry uses the same Common Random Numbers idea that powered its
-          training teacher: scoring top candidate plays across hundreds of shared random worlds via
-          multi-stage GPU lookahead, and switching to exact rules-only solvers once the bag empties
-          or has only one or two tiles left. With our 2-ply-trained models, that search loop
-          already reached <strong>50% parity</strong> against both <code>BestBot</code> and
-          <code>bestbot-infer</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-15">15</button><span class="sidenote" id="sn-15"><span class="sidenote-num">15.</span><strong>Diagnosing the rack-inference gap:</strong> With our 2-ply-trained models and zero rack inference, search reached parity on held-out test against <code>BestBot</code> (<code>50.22% &plusmn; 1.70%</code>, 2,048 games) and <code>bestbot-infer</code> (<code>49.73% &plusmn; 1.68%</code>, 2,048 games, run under Macondo&rsquo;s upstream 20&nbsp;s inference / 180&nbsp;s move defaults before our timeout fix). Plugging in our 4-ply-trained models beat <code>BestBot</code> on validation (<code>52.4% &plusmn; 2.2%</code>, 1,024 games) while hovering near <code>50.3%</code> against <code>bestbot-infer</code>; peeking at the opponent&rsquo;s true kept tiles gained <code>+2.2 &plusmn; 1.7</code> pp.</span></span>
-          Once we plugged in our 4-ply-trained models, search beat <code>BestBot</code> on
-          validation yet still hovered near 50% against <code>bestbot-infer</code>. We suspected
-          the missing piece was hidden information: <code>bestbot-infer</code> was inferring what
-          tiles we held from our past plays, while Zeroberry still sampled opponent racks uniformly
-          at random. A privileged oracle test—briefly letting Zeroberry peek at the opponent&rsquo;s
-          true kept tiles—suggested a ceiling of roughly two percentage points of win rate.
+          At move time, Zeroberry reuses the same Common Random Numbers idea that powered its
+          training teacher—evaluating candidate plays across shared sampled worlds—and switches to
+          exact rules-only solvers once the bag empties or has only one or two tiles left. Unlike
+          training, where a flat grid gives every candidate the same small batch of worlds so the
+          network learns from both good and bad moves, test-time search only needs to find the
+          single best move on the current board. We therefore progressively prune candidates across
+          stages: running cheaper rollouts on ~16&ndash;18 candidates to drop clear losers, then
+          concentrating deeper rollouts across hundreds of shared worlds on the top few contenders.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-15">15</button><span class="sidenote" id="sn-15"><span class="sidenote-num">15.</span><strong>Sequential Halving:</strong> This progressive-pruning funnel follows Sequential Halving (Karnin, Koren &amp; Somekh, 2013; also used at the search root in <a href="https://openreview.net/forum?id=bERaNdoegnO" target="_blank" rel="noopener">Gumbel MuZero</a>)—a best-arm identification method that shrinks the candidate set across rounds (<code>~16&ndash;18 &rarr; 6 &rarr; 3</code>) while increasing the world budget and evaluator fidelity on the surviving contenders.</span></span>
         </p>
 
-        <h3 id="search-rack-belief">2. Learned Zero-Prior Rack Belief</h3>
-
         <p>
-          Rather than rely on a static leave table to infer opponent racks, we trained a compact
-          <code>3.8M</code>-parameter neural belief model, <code>Zeroberry-Belief</code>, purely on
-          Zeroberry&rsquo;s own self-play games. Given the public board, the opponent&rsquo;s recent
-          moves, and quick counterfactual checks of what plays each unseen letter <em>could</em>
-          have enabled, it predicts a weighted mixture of legal tile-count distributions over the
-          opponent&rsquo;s kept rack. A tiny dynamic program—one step per tile type,
-          <code>A&ndash;Z</code> plus blank—normalizes each component exactly over the remaining
-          bag counts, so every sampled rack is legal without discarding invalid draws.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-16">16</button><span class="sidenote" id="sn-16"><span class="sidenote-num">16.</span><strong>Belief design:</strong> When its learned weights are zero, the dynamic-program decoder reduces exactly to the uniform hypergeometric deal. During training, one mixture component emerged as a flatter, more uncertain distribution whose weight rises from 36% in the early game (<code>&ge;35</code> tiles left) to over 50% near the endgame.</span></span>
-          Two bugs caught during a codebase audit also mattered: sampling a without-replacement pool
-          of worlds so successive search stages never double-count the same opponent racks, and
-          keeping the helper model that scores those counterfactual plays frozen to the exact
-          version used during belief training so later policy updates cannot throw off its inputs.
-          Because <code>Zeroberry-Belief</code> shipped alongside our pre-endgame search upgrades,
-          its standalone online contribution has not yet been isolated in an on/off ablation.
+          With our trained neural evaluators plugged into that search loop, Zeroberry beat
+          <code>BestBot</code> on validation, yet hovered near 50% against
+          <code>bestbot-infer</code>. Since we were trying to beat a bot that used rack inference,
+          the natural next step was for us to implement that in Zeroberry.
         </p>
 
-        <h3 id="search-calibration">3. Search Calibration &amp; Pre-Registered Match Against <code>bestbot-infer</code></h3>
+        <h3 id="search-rack-belief">2. Learned Rack Belief</h3>
 
         <p>
-          Auditing our search loop turned up three final improvements that replaced fragile
-          heuristics with better statistics:
+          Before embarking on this, we did a quick oracle check: assuming Zeroberry knew exactly
+          which tiles were on the opponent's rack, how much better could it do? That edge turned out
+          to be about 2%, confirming that this was a worthwhile addition to our engine. <span
+          class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false"
+        aria-controls="sn-16">16</button><span class="sidenote" id="sn-16"><span
+          class="sidenote-num">16.</span><strong>Rack-inference headroom (validation):</strong>
+        Without rack inference, our 4-ply-trained search beat <code>BestBot</code> (<code>52.4%
+          &plusmn; 2.2%</code>, 1,024 games) while hovering near <code>50.3%</code> against
+        <code>bestbot-infer</code>; peeking at the opponent&rsquo;s true kept tiles gained
+        <code>+2.2 &plusmn; 1.7</code> pp.</span></span>
+        </p>
+
+        <p>
+          We trained a compact <code>3.8M</code>-parameter neural belief model,
+          <code>Zeroberry-Belief</code>, purely on Zeroberry&rsquo;s own self-play games. Its
+          inputs are strictly public: the current board, the opponent&rsquo;s recent moves, and
+          per-letter counterfactual move features—built by adding each unseen letter one at a time
+          onto the tiles the opponent just played and computing features like how many extra points
+          (or a missed bingo) they could have scored with that tile. Its job is to output a
+          weighted hypergeometric probability distribution over the opponent&rsquo;s kept
+          \(k\)-tile leave, from which we sample realistic opponent racks for CRN rollouts (see the
+          <a href="#appendix-belief-dp">Appendix</a> for the exact formulation and
+          dynamic-programming sampler).
+        </p>
+
+        <p>
+          To capture correlations <em>across</em> letters—such as holding <code>E</code>,
+          <code>R</code>, and <code>D</code> together—<code>Zeroberry-Belief</code> actually
+          outputs a <strong>mixture of four</strong> such distributions alongside mixture weights
+          \(\pi_1, \dots, \pi_4\); sampling picks a component \(m \sim \pi\) first and draws a
+          legal leave from it.
+        </p>
+
+        <p>
+          Probing that 4-component mixture across 3,961 validation positions reveals clean,
+          unprompted specialization (Figure&nbsp;5). One component learned to stay
+          <strong>smooth</strong>—roughly half the log-weight amplitude of the other three, peaking
+          on rare or awkward tiles like blanks and <code>Q</code>—while the remaining three
+          <strong>spiky</strong> components separated into classic English crossword leave
+          archetypes: an <strong><code>-ING</code></strong> cluster, an
+          <strong><code>-ER / -ED</code></strong> cluster, and an
+          <strong><code>S</code>-heavy</strong> cluster. Early in the game, when strong players
+          fish cleanly for seven-letter bingo stems, the three spiky archetypes carry two-thirds of
+          the weight; as the bag empties and tactical scrambles replace clean leaves, the smooth
+          component climbs steadily from <strong>33.5%</strong> to <strong>48.2%</strong>.
+        </p>
+
+        <!-- Figure 5: Real-Data Probe of Zeroberry-Belief's 4 Mixture Components -->
+        <figure class="wide-figure" id="fig-belief-dp">
+          <div class="figure-box">
+            <div class="diagram-scroll">
+              <svg
+                class="model-diagram-svg"
+                viewBox="0 0 960 374"
+                role="img"
+                aria-label="Two-panel real-data probe of Zeroberry-Belief across 3,961 validation positions. Left panel shows mixture weights across bag sizes from opening (55-86 tiles) to endgame (1-7 tiles): the smooth low-RMS component climbs from 33.5% to 48.2% while the three spiky leave-stem archetypes (-ER/-ED, S-heavy, -ING) decline from 66.5% combined to 51.8%. Right panel shows mean learned per-letter log-weights f(1)-f(0) across 10 diagnostic tiles (E, R, D, N, I, G, S, O, Q, blank), highlighting each component's learned specialty."
+              >
+                <!-- =========================================================
+                     LEFT PANEL: MIXTURE WEIGHTS ACROSS THE GAME (REAL DATA)
+                     ========================================================= -->
+                <rect x="12" y="12" width="402" height="350" rx="6" fill="#FAFAF8" stroke="#E0E0DC" stroke-width="1" />
+                <text x="26" y="34" font-size="10.8" font-weight="700" letter-spacing="0.03em" fill="#282828">MIXTURE WEIGHTS ACROSS THE GAME</text>
+                <text x="26" y="50" font-size="9.4" fill="#676767">Mean component weight &pi;&#8344; across 3,961 validation positions</text>
+
+                <!-- Plot background -->
+                <rect x="54" y="68" width="276" height="224" rx="3" fill="#FFFFFF" stroke="#E5E5E0" stroke-width="0.9" />
+
+                <!-- Horizontal gridlines (y = 292 - pct * 3.9273; 0%..55%) -->
+                <g stroke="#F0F0EC" stroke-width="1">
+                  <line x1="54" y1="252.7" x2="330" y2="252.7" />
+                  <line x1="54" y1="213.5" x2="330" y2="213.5" />
+                  <line x1="54" y1="174.2" x2="330" y2="174.2" />
+                  <line x1="54" y1="134.9" x2="330" y2="134.9" />
+                  <line x1="54" y1="95.6" x2="330" y2="95.6" />
+                </g>
+
+                <!-- Y-axis labels -->
+                <g font-size="9" fill="#676767" text-anchor="end">
+                  <text x="48" y="295">0%</text>
+                  <text x="48" y="256">10%</text>
+                  <text x="48" y="217">20%</text>
+                  <text x="48" y="177">30%</text>
+                  <text x="48" y="138">40%</text>
+                  <text x="48" y="99">50%</text>
+                </g>
+
+                <!-- Vertical guides for 5 bag buckets: x = 74, 135, 196, 257, 318 -->
+                <g stroke="#F5F5F1" stroke-width="1">
+                  <line x1="74" y1="68" x2="74" y2="292" />
+                  <line x1="135" y1="68" x2="135" y2="292" />
+                  <line x1="196" y1="68" x2="196" y2="292" />
+                  <line x1="257" y1="68" x2="257" y2="292" />
+                  <line x1="318" y1="68" x2="318" y2="292" />
+                </g>
+
+                <!-- X-axis bucket labels -->
+                <g font-size="8.8" fill="#504945" text-anchor="middle">
+                  <text x="74" y="308">55&ndash;86</text>
+                  <text x="135" y="308">35&ndash;54</text>
+                  <text x="196" y="308">20&ndash;34</text>
+                  <text x="257" y="308">8&ndash;19</text>
+                  <text x="318" y="308">1&ndash;7</text>
+                </g>
+                <text x="192" y="325" text-anchor="middle" font-size="9" font-weight="600" fill="#676767">Tiles remaining in bag (opening &rarr; endgame)</text>
+
+                <!-- Line 1: Smooth (Amber #C4780A): 33.5, 38.5, 44.0, 46.2, 48.2 -->
+                <polyline points="74,160.4 135,140.8 196,119.2 257,110.6 318,102.7" fill="none" stroke="#C4780A" stroke-width="2.4" stroke-linejoin="round" />
+                <g fill="#C4780A" stroke="#FFFFFF" stroke-width="1.3">
+                  <circle cx="74" cy="160.4" r="3.8" />
+                  <circle cx="135" cy="140.8" r="3.8" />
+                  <circle cx="196" cy="119.2" r="3.8" />
+                  <circle cx="257" cy="110.6" r="3.8" />
+                  <circle cx="318" cy="102.7" r="4.2" />
+                </g>
+                <text x="74" y="151" text-anchor="middle" font-size="8.6" font-weight="700" fill="#A66200">33.5%</text>
+                <text x="336" y="100" font-size="9.4" font-weight="700" fill="#A66200">48.2%</text>
+                <text x="336" y="112" font-size="8.5" fill="#A66200">Smooth</text>
+
+                <!-- Line 2: S-heavy (Emerald #0E9972): 23.6, 23.5, 22.8, 21.7, 20.2 -->
+                <polyline points="74,199.3 135,199.7 196,202.5 257,206.8 318,212.7" fill="none" stroke="#0E9972" stroke-width="2.1" stroke-linejoin="round" />
+                <g fill="#0E9972" stroke="#FFFFFF" stroke-width="1.2">
+                  <circle cx="74" cy="199.3" r="3.4" />
+                  <circle cx="135" cy="199.7" r="3.4" />
+                  <circle cx="196" cy="202.5" r="3.4" />
+                  <circle cx="257" cy="206.8" r="3.4" />
+                  <circle cx="318" cy="212.7" r="3.8" />
+                </g>
+                <text x="336" y="208" font-size="9" font-weight="700" fill="#0E9972">20.2% <tspan font-weight="500" font-size="8.2">S-heavy</tspan></text>
+
+                <!-- Line 3: -ER / -ED (Cobalt #0155BF): 25.6, 22.9, 19.3, 18.2, 16.8 -->
+                <polyline points="74,191.5 135,202.1 196,216.2 257,220.5 318,226.0" fill="none" stroke="#0155BF" stroke-width="2.1" stroke-linejoin="round" />
+                <g fill="#0155BF" stroke="#FFFFFF" stroke-width="1.2">
+                  <circle cx="74" cy="191.5" r="3.4" />
+                  <circle cx="135" cy="202.1" r="3.4" />
+                  <circle cx="196" cy="216.2" r="3.4" />
+                  <circle cx="257" cy="220.5" r="3.4" />
+                  <circle cx="318" cy="226.0" r="3.8" />
+                </g>
+                <text x="336" y="229" font-size="9" font-weight="700" fill="#0155BF">16.8% <tspan font-weight="500" font-size="8.2">-ER/-ED</tspan></text>
+
+                <!-- Line 4: -ING (Crimson #BF2A1A): 17.4, 15.2, 13.8, 13.9, 14.9 -->
+                <polyline points="74,223.7 135,232.3 196,237.8 257,237.4 318,233.5" fill="none" stroke="#BF2A1A" stroke-width="2.1" stroke-linejoin="round" />
+                <g fill="#BF2A1A" stroke="#FFFFFF" stroke-width="1.2">
+                  <circle cx="74" cy="223.7" r="3.4" />
+                  <circle cx="135" cy="232.3" r="3.4" />
+                  <circle cx="196" cy="237.8" r="3.4" />
+                  <circle cx="257" cy="237.4" r="3.4" />
+                  <circle cx="318" cy="233.5" r="3.8" />
+                </g>
+                <text x="336" y="248" font-size="9" font-weight="700" fill="#BF2A1A">14.9% <tspan font-weight="500" font-size="8.2">-ING</tspan></text>
+
+                <text x="26" y="348" font-size="8.8" fill="#504945">3 spiky stem archetypes lead early (~67%); smooth rises late.</text>
+
+                <!-- =========================================================
+                     RIGHT PANEL: PER-LETTER LOG-WEIGHT PROFILES (REAL DATA)
+                     10 diagnostic letters: E, R, D, N, I, G, S, O, Q, ?
+                     Bar centers: x = 573 + 38*i (bar x = center - 12, width 24)
+                     Scale: 10px per log-weight unit (max 4.0 -> 40px)
+                     ========================================================= -->
+                <rect x="430" y="12" width="518" height="350" rx="6" fill="#FAFAF8" stroke="#E0E0DC" stroke-width="1" />
+                <text x="444" y="34" font-size="10.8" font-weight="700" letter-spacing="0.03em" fill="#282828">LEARNED PER-LETTER LOG-WEIGHTS BY COMPONENT</text>
+                <text x="444" y="50" font-size="9.4" fill="#676767">Mean f(1) &minus; f(0) on 10 diagnostic tiles (higher = stronger keep affinity)</text>
+
+                <!-- Row 1: Smooth (RMS 1.29), y=66..126, baseline y=118 -->
+                <rect x="444" y="66" width="490" height="60" rx="4" fill="#FFFFFF" stroke="#E5E5E0" stroke-width="0.9" />
+                <rect x="444" y="66" width="3.5" height="60" rx="1.5" fill="#C4780A" />
+                <text x="456" y="86" font-size="9.8" font-weight="700" fill="#A66200">Smooth</text>
+                <text x="456" y="100" font-size="8.5" fill="#676767">RMS 1.29 (flat)</text>
+                <text x="456" y="114" font-size="8.3" fill="#A66200">Peaks: ? &amp; Q</text>
+                <line x1="556" y1="118" x2="928" y2="118" stroke="#E5E5E0" stroke-width="0.9" />
+                <!-- Bars: E:0.43 R:0.67 D:0.55 N:0.50 I:0.44 G:0.23 S:0.67 O:0.26 Q:1.11* ?:1.76* -->
+                <g fill="#DDDCD7">
+                  <rect x="561" y="113.7" width="24" height="4.3" rx="1.5" />
+                  <rect x="599" y="111.3" width="24" height="6.7" rx="1.5" />
+                  <rect x="637" y="112.5" width="24" height="5.5" rx="1.5" />
+                  <rect x="675" y="113.0" width="24" height="5.0" rx="1.5" />
+                  <rect x="713" y="113.6" width="24" height="4.4" rx="1.5" />
+                  <rect x="751" y="115.7" width="24" height="2.3" rx="1.5" />
+                  <rect x="789" y="111.3" width="24" height="6.7" rx="1.5" />
+                  <rect x="827" y="115.4" width="24" height="2.6" rx="1.5" />
+                </g>
+                <g fill="#C4780A">
+                  <rect x="865" y="106.9" width="24" height="11.1" rx="1.5" />
+                  <rect x="903" y="100.4" width="24" height="17.6" rx="1.5" />
+                </g>
+                <text x="877" y="103" text-anchor="middle" font-size="8" font-weight="700" fill="#A66200">1.1</text>
+                <text x="915" y="96.5" text-anchor="middle" font-size="8" font-weight="700" fill="#A66200">1.8</text>
+
+                <!-- Row 2: S-heavy (RMS 2.42), y=134..194, baseline y=186 -->
+                <rect x="444" y="134" width="490" height="60" rx="4" fill="#FFFFFF" stroke="#E5E5E0" stroke-width="0.9" />
+                <rect x="444" y="134" width="3.5" height="60" rx="1.5" fill="#0E9972" />
+                <text x="456" y="154" font-size="9.8" font-weight="700" fill="#0E9972">S-heavy</text>
+                <text x="456" y="168" font-size="8.5" fill="#676767">RMS 2.42 (spiky)</text>
+                <text x="456" y="182" font-size="8.3" fill="#0E9972">Peaks: S, R, O</text>
+                <line x1="556" y1="186" x2="928" y2="186" stroke="#E5E5E0" stroke-width="0.9" />
+                <!-- Bars: E:1.85 R:2.46* D:1.56 N:2.01 I:1.84 G:0.86 S:3.09* O:1.76* Q:1.02 ?:0.75 -->
+                <g fill="#CDECE2">
+                  <rect x="561" y="167.5" width="24" height="18.5" rx="1.5" />
+                  <rect x="637" y="170.4" width="24" height="15.6" rx="1.5" />
+                  <rect x="675" y="165.9" width="24" height="20.1" rx="1.5" />
+                  <rect x="713" y="167.6" width="24" height="18.4" rx="1.5" />
+                  <rect x="751" y="177.4" width="24" height="8.6" rx="1.5" />
+                  <rect x="865" y="175.8" width="24" height="10.2" rx="1.5" />
+                  <rect x="903" y="178.5" width="24" height="7.5" rx="1.5" />
+                </g>
+                <g fill="#0E9972">
+                  <rect x="599" y="161.4" width="24" height="24.6" rx="1.5" />
+                  <rect x="789" y="155.1" width="24" height="30.9" rx="1.5" />
+                  <rect x="827" y="168.4" width="24" height="17.6" rx="1.5" />
+                </g>
+                <text x="611" y="157.5" text-anchor="middle" font-size="8" font-weight="700" fill="#0E9972">2.5</text>
+                <text x="801" y="151" text-anchor="middle" font-size="8" font-weight="700" fill="#0E9972">3.1</text>
+                <text x="839" y="164.5" text-anchor="middle" font-size="8" font-weight="700" fill="#0E9972">1.8</text>
+
+                <!-- Row 3: -ING stem (RMS 2.36), y=202..262, baseline y=254 -->
+                <rect x="444" y="202" width="490" height="60" rx="4" fill="#FFFFFF" stroke="#E5E5E0" stroke-width="0.9" />
+                <rect x="444" y="202" width="3.5" height="60" rx="1.5" fill="#BF2A1A" />
+                <text x="456" y="222" font-size="9.8" font-weight="700" fill="#BF2A1A">&minus;ING stem</text>
+                <text x="456" y="236" font-size="8.5" fill="#676767">RMS 2.36 (spiky)</text>
+                <text x="456" y="250" font-size="8.3" fill="#BF2A1A">Peaks: N, I, G</text>
+                <line x1="556" y1="254" x2="928" y2="254" stroke="#E5E5E0" stroke-width="0.9" />
+                <!-- Bars: E:2.16 R:2.26 D:1.97 N:3.74* I:3.26* G:2.71* S:2.59 O:1.52 Q:0.38 ?:1.76 -->
+                <g fill="#F4D3CE">
+                  <rect x="561" y="232.4" width="24" height="21.6" rx="1.5" />
+                  <rect x="599" y="231.4" width="24" height="22.6" rx="1.5" />
+                  <rect x="637" y="234.3" width="24" height="19.7" rx="1.5" />
+                  <rect x="789" y="228.1" width="24" height="25.9" rx="1.5" />
+                  <rect x="827" y="238.8" width="24" height="15.2" rx="1.5" />
+                  <rect x="865" y="250.2" width="24" height="3.8" rx="1.5" />
+                  <rect x="903" y="236.4" width="24" height="17.6" rx="1.5" />
+                </g>
+                <g fill="#BF2A1A">
+                  <rect x="675" y="216.6" width="24" height="37.4" rx="1.5" />
+                  <rect x="713" y="221.4" width="24" height="32.6" rx="1.5" />
+                  <rect x="751" y="226.9" width="24" height="27.1" rx="1.5" />
+                </g>
+                <text x="687" y="213" text-anchor="middle" font-size="8" font-weight="700" fill="#BF2A1A">3.7</text>
+                <text x="725" y="217.5" text-anchor="middle" font-size="8" font-weight="700" fill="#BF2A1A">3.3</text>
+                <text x="763" y="223" text-anchor="middle" font-size="8" font-weight="700" fill="#BF2A1A">2.7</text>
+
+                <!-- Row 4: -ER / -ED stem (RMS 2.31), y=270..330, baseline y=322 -->
+                <rect x="444" y="270" width="490" height="60" rx="4" fill="#FFFFFF" stroke="#E5E5E0" stroke-width="0.9" />
+                <rect x="444" y="270" width="3.5" height="60" rx="1.5" fill="#0155BF" />
+                <text x="456" y="290" font-size="9.8" font-weight="700" fill="#0155BF">&minus;ER / &minus;ED</text>
+                <text x="456" y="304" font-size="8.5" fill="#676767">RMS 2.31 (spiky)</text>
+                <text x="456" y="318" font-size="8.3" fill="#0155BF">Peaks: E, R, D</text>
+                <line x1="556" y1="322" x2="928" y2="322" stroke="#E5E5E0" stroke-width="0.9" />
+                <!-- Bars: E:3.81* R:3.01* D:2.40* N:2.06 I:1.79 G:1.13 S:2.76 O:1.23 Q:0.45 ?:1.06 -->
+                <g fill="#CFE0F7">
+                  <rect x="675" y="301.4" width="24" height="20.6" rx="1.5" />
+                  <rect x="713" y="304.1" width="24" height="17.9" rx="1.5" />
+                  <rect x="751" y="310.7" width="24" height="11.3" rx="1.5" />
+                  <rect x="789" y="294.4" width="24" height="27.6" rx="1.5" />
+                  <rect x="827" y="309.7" width="24" height="12.3" rx="1.5" />
+                  <rect x="865" y="317.5" width="24" height="4.5" rx="1.5" />
+                  <rect x="903" y="311.4" width="24" height="10.6" rx="1.5" />
+                </g>
+                <g fill="#0155BF">
+                  <rect x="561" y="283.9" width="24" height="38.1" rx="1.5" />
+                  <rect x="599" y="291.9" width="24" height="30.1" rx="1.5" />
+                  <rect x="637" y="298.0" width="24" height="24.0" rx="1.5" />
+                </g>
+                <text x="573" y="280" text-anchor="middle" font-size="8" font-weight="700" fill="#0155BF">3.8</text>
+                <text x="611" y="288" text-anchor="middle" font-size="8" font-weight="700" fill="#0155BF">3.0</text>
+                <text x="649" y="294" text-anchor="middle" font-size="8" font-weight="700" fill="#0155BF">2.4</text>
+
+                <!-- Shared X-axis tile labels -->
+                <g font-family="JetBrains Mono, ui-monospace, monospace" font-size="10.2" font-weight="700" fill="#282828" text-anchor="middle">
+                  <text x="573" y="349">E</text>
+                  <text x="611" y="349">R</text>
+                  <text x="649" y="349">D</text>
+                  <text x="687" y="349">N</text>
+                  <text x="725" y="349">I</text>
+                  <text x="763" y="349">G</text>
+                  <text x="801" y="349">S</text>
+                  <text x="839" y="349">O</text>
+                  <text x="877" y="349">Q</text>
+                  <text x="915" y="349">?</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Figure 5:</strong> Empirical probe of <code>Zeroberry-Belief</code>&rsquo;s
+            four learned mixture components across 3,961 validation positions. Left: the smooth,
+            lower-amplitude component rises from 33.5% in the opening to 48.2% near the endgame as
+            clean bingo leaves give way to tactical scrambles. Right: mean learned log-weights
+            <code>f(1)&nbsp;&minus;&nbsp;f(0)</code> show the three spiky components spontaneously
+            separating into classic English leave archetypes (<code>S</code>-heavy,
+            <code>-ING</code>, and <code>-ER/-ED</code>), while the smooth component stays flat
+            across common letters and peaks on blanks and <code>Q</code>.
+          </figcaption>
+        </figure>
+
+        <h3 id="search-calibration">3. Debiasing Search &amp; Beating <code>bestbot-infer</code></h3>
+
+        <p>
+          Auditing our search loop turned up three final statistical improvements that replaced
+          fragile heuristics with cleaner estimation:
         </p>
 
         <ul class="editorial-list">
           <li>
-            <strong>Disjoint double-evaluation:</strong> In the deepest search stage, one ensemble
-            model selects the opponent&rsquo;s best reply while the <em>other</em> ensemble members
-            evaluate the resulting board—suppressing selection bias, the tendency for a single
-            network to overestimate whichever reply happened to get lucky in its own estimate.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-17">17</button><span class="sidenote" id="sn-17"><span class="sidenote-num">17.</span><strong>Double-evaluation credit:</strong> Decoupling action selection from value evaluation mirrors Double Q-Learning (van Hasselt, 2010). In head-to-head validation, this single change gave our largest suggestive gain (<code>+1.79&sigma;</code> WR), though no bullet here was individually significant at <code>p &lt; 0.05</code>.</span></span>
+            <strong>Double-evaluation against winner&rsquo;s curse:</strong> When a single network
+            both <em>picks</em> the opponent&rsquo;s best reply and <em>evaluates</em> it, it
+            systematically overestimates whichever reply happened to get lucky in its own noise
+            (the same maximization-bias issue behind Double Q-Learning). In our deepest search
+            stage, one ensemble member selects the opponent&rsquo;s reply while the <em>other</em>
+            members evaluate the resulting board.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-17">17</button><span class="sidenote" id="sn-17"><span class="sidenote-num">17.</span><strong>Double-evaluation credit:</strong> Decoupling action selection from value evaluation mirrors Double Q-Learning (van Hasselt, 2010). In head-to-head validation, this single change gave our largest suggestive gain (<code>+1.79&sigma;</code> WR), though no bullet here was individually significant at <code>p &lt; 0.05</code>.</span></span>
           </li>
           <li>
-            <strong>Self-play calibrated blending:</strong> When combining a fast neural estimate
-            with a finite batch of noisy rollouts, you need to know how uncertain the neural
-            estimate really is. An audit caught a hand-picked pre-endgame blending constant that
-            was over four times too tight, quietly drowning out our rollouts. Replacing every
-            hand-picked shrinkage constant with an error estimate measured directly by splitting
-            self-play rollouts in half let search trust rollouts in the exact phases where static
-            predictions are least certain.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Calibrated error scales:</strong> Measuring win-probability RMS error directly from split-half self-play yielded phase scales <code>(0.010, 0.018, 0.034, 0.086)</code> from early game to <code>bag &le; 7</code>—showing why our old hand-picked <code>0.02</code> pre-endgame clamp was 4.3&times; too tight and put ~80% weight on the static network.</span></span>
+            <strong>Empirical-Bayes shrinkage calibrated from self-play:</strong> Blending a fast
+            neural prior with a finite batch of noisy rollouts requires knowing how uncertain the
+            neural prior really is. An audit caught a hand-picked pre-endgame shrinkage constant
+            that was over four times too tight, quietly drowning out our rollouts. Estimating the
+            prior&rsquo;s error scale directly by splitting self-play rollouts in half let search
+            trust the neural prior early when rollouts are noisy, and trust search late when exact
+            tactics dominate.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-18">18</button><span class="sidenote" id="sn-18"><span class="sidenote-num">18.</span><strong>Calibrated error scales:</strong> Measuring win-probability RMS error from split-half self-play yielded phase scales <code>(0.010, 0.018, 0.034, 0.086)</code> from early game to <code>bag &le; 7</code>—showing why our old hand-picked <code>0.02</code> pre-endgame clamp was 4.3&times; too tight and put ~80% weight on the static network. (One statistical caveat we caught later: split-half covariance removes Monte Carlo noise, but still counts systematic 2-ply rollout bias as signal.)</span></span>
           </li>
           <li>
             <strong>All-legal pre-endgame evaluation:</strong> Once seven or fewer tiles remain in
-            the bag, subtle defensive plays that score few points can easily fall outside a
-            shortlist. Dropping hand-crafted candidate buckets and scoring <em>every</em> legal move
-            directly with <code>Zeroberry-AS</code> before running exact-endgame rollouts closed
-            those recall blind spots.
+            the bag, low-scoring defensive plays can easily fall outside a top-<em>K</em>
+            shortlist. Scoring <em>every</em> legal move directly with <code>Zeroberry-AS</code>
+            before running exact-endgame rollouts closed those recall blind spots.
           </li>
         </ul>
 
         <p>
-          We froze this full <code>v1.0</code> engine in advance and ran a pre-registered match of
-          <strong>8,192 fresh held-out games</strong> against single-threaded
+          Over <strong>8,192 test games</strong> against single-threaded
           <code>MacondoZig v1.0.2 bestbot-infer</code>—after first auditing and removing a silent
           20-second default inference timeout in the Macondo bridge so no time limit ever triggered
-          (0 of Macondo&rsquo;s 68,486 rack inferences were cut short). Zeroberry won
-          <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-19">19</button><span class="sidenote" id="sn-19"><span class="sidenote-num">19.</span><strong>Pre-registered held-out match &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games, 600&nbsp;s move / 180&nbsp;s inference ceilings with 0 truncations), Zeroberry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games vs. 1 CPU thread), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini (4 games / 45 moves), full search averages <code>65.5&nbsp;s</code> mean per move vs. <code>2.0&ndash;10.7&nbsp;s</code> mean for 1-to-8-thread CPU <code>bestbot-infer</code>.</span></span>
+          (0 of Macondo&rsquo;s 68,486 rack inferences were cut short)—Zeroberry won
+          <strong>51.6%</strong> of the games.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-19">19</button><span class="sidenote" id="sn-19"><span class="sidenote-num">19.</span><strong>Match stats &amp; hardware caveat:</strong> Across 4,096 fresh paired seeds (8,192 games, 600&nbsp;s move / 180&nbsp;s inference ceilings with 0 truncations), Zeroberry won <code>51.61% &plusmn; 0.83%</code> (+3.78&sigma; WR, <code>p = 0.00015</code>, <code>+11.2</code> Elo) and <code>+1.65 &plusmn; 1.42</code> pts margin (+2.28&sigma;). On the 8&times;H100 cluster (192 concurrent games vs. 1 CPU thread), median move time was <code>8.2&nbsp;s</code> vs. <code>41.6&nbsp;s</code>—an asymmetric GPU-vs-1-core ratio where 192-way CPU contention also slowed Macondo ~3.8&times; vs. uncontended play. On a single consumer M4 Mac Mini, this full <code>v1.0</code> search averaged <code>65.5&nbsp;s</code> mean / <code>87.3&nbsp;s</code> median per move vs. <code>2.0&ndash;10.7&nbsp;s</code> for 1-to-8-thread CPU <code>bestbot-infer</code>.</span></span>
           Most of that edge emerged late: both engines reached an empty bag roughly tied, and
           Zeroberry then converted <strong>91.2%</strong> of games where it led at empty bag versus
-          Macondo&rsquo;s <strong>87.7%</strong>. That clears a decisive statistical bar for pure
-          zero-prior self-play—though as the hardware caveat in the margin makes clear, beating
-          Macondo on strength and beating it on consumer speed are two very different problems.
+          Macondo&rsquo;s <strong>87.7%</strong>.
+        </p>
+
+        <p>
+          That proved pure zero-prior self-play could beat Macondo&rsquo;s strongest engine—at a
+          steep compute price. On an entry-level Apple M4 Mac Mini, evaluating thousands of
+          lookahead positions through a 10-layer Transformer ensemble took roughly <strong>87
+          seconds</strong> median per move, far slower than CPU <code>bestbot-infer</code>.
+          Cutting that latency down without giving back strength required one more round of RL and
+          distillation tricks.
         </p>
       </section>
 
@@ -1481,6 +1787,57 @@
           <em>board-conditional</em> leave strategy, and using counterfactual board edits to isolate
           the concrete tactical patterns Zeroberry discovered that static leave tables cannot
           express.
+        </p>
+      </section>
+
+      <!-- =================================================================
+           APPENDIX: RACK-BELIEF FORMULATION & DP SAMPLER
+           ================================================================= -->
+      <section class="future-section" id="appendix-belief-dp">
+        <h2>Appendix: Weighted Hypergeometric Rack Belief &amp; DP Sampler</h2>
+
+        <p>
+          We use the <strong>multivariate hypergeometric distribution</strong> as our starting
+          point: if the opponent picked their \(k\)-tile leave \(L\) entirely at random without
+          replacement from the remaining unseen tile counts \(U\), the probability of any legal
+          leave would be proportional to \(\prod_{t=0}^{26} \binom{U_t}{L_t}\). We ask
+          <code>Zeroberry-Belief</code> to re-weight that naive prior by outputting a compact
+          \(27 \times 8\) table of learned log-weights \(f_t(c)\) for holding
+          \(c \in \{0,\dots,7\}\) copies of letter \(t\):
+        </p>
+
+        <div class="math-display">
+          $$P(L \mid U, k) = \frac{1}{Z(k)} \prod_{t=0}^{26} \binom{U_t}{L_t}\, e^{f_t(L_t)} \qquad \left(\sum_{t=0}^{26} L_t = k,\;\; 0 \le L_t \le U_t\right)$$
+        </div>
+
+        <p>
+          Zero-initializing the final layer sets \(f_t(c) = 0\) at step&nbsp;0, so training begins
+          from exact uniform random dealing—letting the network focus purely on strategic
+          deviations rather than re-learning without-replacement combinatorics.
+        </p>
+
+        <p>
+          To train by maximizing exact log-likelihood—and to sample legal leaves directly without
+          rejection sampling—we need the normalizing constant \(Z(k)\), the sum of unnormalized
+          leave weights over all valid \(k\)-tile combinations. Moving to log-space turns the
+          product into a sum of per-letter log-weights \(w(t, c) = \log \binom{U_t}{c} + f_t(c)\)
+          (with \(-\infty\) if \(c &gt; U_t\)), so the unnormalized log-weight of any leave \(L\)
+          is \(\sum_{t=0}^{26} w(t, L_t)\). Defining \(\mathrm{dp}[t, j]\) as the log total weight
+          of all \(j\)-tile partial leaves using the first \(t\) tile types (starting from
+          \(\mathrm{dp}[0, 0] = 0\)), we compute \(\log Z(k) = \mathrm{dp}[27, k]\) via a
+          \(28 \times 8\) dynamic program (running in &lt;0.2&nbsp;ms):
+        </p>
+
+        <div class="math-display">
+          $$\mathrm{dp}[t + 1,\, j] = \operatorname{logsumexp}_{c = 0}^{\min(j,\, U_t)} \Big(\mathrm{dp}[t,\, j - c] + w(t, c)\Big)$$
+        </div>
+
+        <p>
+          Walking backward from \(t = 26\) down to \(0\) through the same table samples
+          guaranteed-legal \(k\)-tile leaves letter by letter with exact conditional probabilities.
+          To model correlations across letters, <code>Zeroberry-Belief</code> predicts a mixture of
+          four such tables with weights \(\pi_1, \dots, \pi_4\); sampling picks a component
+          \(m \sim \pi\) first and runs the backward pass on its table.
         </p>
       </section>
 

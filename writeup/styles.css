@@ -627,6 +627,25 @@ body {
   display: none;
 }
 
+/* KaTeX display math integration */
+.math-display {
+  margin: 1.25rem 0 1.35rem;
+  padding: 0.75rem 1rem;
+  background: var(--plate-soft);
+  border: 1px solid var(--hairline-soft);
+  border-radius: 4px;
+  overflow-x: auto;
+  text-align: center;
+}
+
+.math-display .katex-display {
+  margin: 0.15rem 0;
+}
+
+.article-body .katex {
+  font-size: 1.02em;
+}
+
 .figure-caption {
   margin-top: 0.72rem;
   font-family: var(--font-sans);
