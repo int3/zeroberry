@@ -125,7 +125,7 @@
           scratch—with no precomputed tile-leave tables or hand-crafted strategy heuristics—that
           beats the strongest existing crossword engine I could find, Macondo&rsquo;s
           <code>BestBot</code> with rack inference enabled (hereafter referred to as
-          <code>BestBot + infer</code>),<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-1">1</button><span class="sidenote" id="sn-1"><span class="sidenote-num">1.</span><strong>Inference budget:</strong> Run with <code>inferbudget=200</code>, Macondo&rsquo;s default configuration. We are currently re-running the match at <code>inferbudget=1000</code> to verify whether the strength delta holds up.</span></span>
+          <code>BestBot + infer</code>),<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-1">1</button><span class="sidenote" id="sn-1"><span class="sidenote-num">1.</span><strong>Inference budget:</strong> The <code>BestBot + infer</code> numbers in this report were run with <code>inferbudget=200</code>, Macondo&rsquo;s default. Re-running at <code>inferbudget=1000</code> over 8,192 test games (using our strength-neutral faster <code>v1.1</code> search over the same <code>v1.0</code> weights) still held up cleanly at <code>51.32% &plusmn; 0.83%</code> (+3.11&sigma;).</span></span>
           over an 8,192-game test match.
         </p>
 
