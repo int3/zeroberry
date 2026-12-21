@@ -1,6 +1,6 @@
-# Zeroberry `v1.0` — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
+# Zeroberry (`v1.0` & Rung 8) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
 
-**Date:** 2026-12-17  
+**Date:** 2026-12-17 *(updated 2026-12-20 with Rung 8 native M4 verification & `ZeroBerry-Q` MPS speedup)*  
 **Hardware:** Apple M4 Mac Mini (`$599` base model) — 10-core CPU (4P + 6E), 10-core GPU, 16 GB unified memory  
 **Software:** macOS ARM64, Apple Clang 21 (`build/libmagpie_rl.dylib`), Python 3.13.5, PyTorch 2.16.0 (MPS), ONNX Runtime 1.32.0 (CoreML MLProgram + CPU), `MacondoZig v1.0.2` (native ARM64, `NWL23.kwg`, `NWL23.wmp`, `NWL23.klv2`)  
 **Raw JSONs:** `runs/m4-mini-bench/`
@@ -158,3 +158,76 @@ Because GPU forward is **96.4%** of full move time, we implemented exact `ZeroBe
 Full `v1.0` search is **GPU compute-bound** (not memory-bandwidth- or dispatch-bound): `ZeroBerry-AS` at `bs=128` transfers ~2.0–2.3 GB (~19 ms at M4's 120 GB/s unified memory bandwidth) vs. 185 ms actual runtime (~2.8 TFLOPS sustained), with flat per-item latency from `bs=24` (`1.451 ms/item`) to `bs=128` (`1.445 ms/item`). Meaningful consumer-GPU speedups therefore require **reducing FLOPs per move**:
 1. **Distilling the 3-model `ZeroBerry-AS` ensemble + transpose TTA (`6×` multiplier)** back into a single fast student model (especially for inner lookahead leaves).
 2. **Smaller/shallower leaf evaluators** and/or tighter adaptive stopping / Stage-3 candidate pruning.
+
+---
+
+## 7. Rung 8 Native Apple M4 Verification & `ZeroBerry-Q` MPS Optimization (2026-12-20)
+
+Rung 8 ([rung8-report.md](rung8-report.md)) implemented the FLOP-reduction levers above in **`R8-Champ-Z4a`** (`+8.7 MB` auxiliary weights on top of `v1.0`: `r8-cached-vleaf-10L` `3.5 MB` + `r8-as-4L160-leaf-distill` `5.2 MB`), retaining the full `v1.0` edge over uncapped `MacondoZig v1.0.2 bestbot-infer` on pre-registered held-out `TEST` (`51.57% ± 0.81%, +3.78σ`, `4,096p = 8,192g`, `trunc=0`) at a modelled M4 latency of `22.24 s` mean / `19.84 s` p50. Native verification on this M4 Mac Mini confirmed Rung 8 MPS parity, uncovered a major `ZeroBerry-Q` MPS bottleneck once `AS-10L` shrank `16.6×`, and landed a **`2.50×`** (`2.43×` whole-game) `ZeroBerry-Q` MPS speedup — pushing native M4 latency to **`13.74 s` mean / `10.02 s` p50 / `23.94 s` p95** (`10.38 s` mean / `8.93 s` p50 on our `VAL_SEED + 500` reference game, **`5.98×` faster than `v1.0`**).
+
+### 7.1 Native M4 Single-Stream Benchmarks (`--workers 1`, MPS FP16)
+
+All runs use `--device mps --workers 1 --search-threads 4` on `VAL_SEED=100_000` (`pair_offset=0`), executed on `0f9d8e3` + the `ZeroBerry-Q` MPS optimization below (`r8_z4a_vs_bestbot_t4_4p` ran prior to enabling the `max_move_len` slice in §7.3, which cuts another `~5%` off total move time). `R8-Champ-Z4a` ran directly against `MacondoZig v1.0.2 bestbot-infer` (`--macondo-threads 4`, `leaves=NWL23`, `trunc=0`, same-run Macondo `3.67 s` mean / `3.13 s` p50). *Sample-size note: the 8-game (`97`-move) search run carries higher tail variance (`p95`) than the 48-game single-pass runs.*
+
+| Rung 8 Mode (MPS FP16, `4` C threads) | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS | MPS Driver | Raw JSON |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **Single-Pass `4L160` (no-TTA)** (`1.30M` AS; `57.00%` vs Hasty) | `48g` (`24p`) | **`14.7 ms`** | **`13.3 ms`** | `17.1 ms` | `592 MB` | `1,124 MB` | `r8_singlepass_4L160_notta_mps_fp16_24p.json` |
+| **Single-Pass `6L192 + TTA`** (`2.53M` AS; `57.22%` vs Hasty) | `48g` (`24p`) | **`34.1 ms`** | **`33.2 ms`** | `37.6 ms` | `602 MB` | `1,132 MB` | `r8_singlepass_6L192_tta_mps_fp16_24p.json` |
+| **Single-Pass `4L160 + 6L192 + TTA`** (`3.83M` AS; `50.02% / +2.75` vs `macondo-tf`) | `48g` (`24p`) | **`52.1 ms`** | **`51.2 ms`** | `54.8 ms` | `613 MB` | `1,236 MB` | `r8_singlepass_4L6L_tta_mps_fp16_24p.json` |
+| **`R8-Champ-Z4a` Full Search + Belief** (`51.57%` vs `bestbot-infer`) | `8g` (`4p`, `97mv`) | **`13.74 s`** | **`10.02 s`** | **`23.94 s`** | `3,569 MB` | `2,354 MB` | `r8_z4a_vs_bestbot_t4_4p.json` |
+
+- **vs. `v1.0` flagship (`65.5 s` mean / `87.3 s` p50 / `104.3 s` p95 across 4g):** **`4.76×` faster mean, `8.71×` faster median, `4.36×` faster p95** across these VAL slices (and **`5.98×` faster** on the exact same `VAL_SEED + 500` reference game in §7.3). Beating Rung 8's `22.24 s / 19.84 s` op-count cost model (`1.62×` mean / `1.98×` p50) is largely driven by the `ZeroBerry-Q` MPS optimization below, which the model predates.
+- **vs. `MacondoZig v1.0.2 bestbot-infer` on the same M4:** `R8-Champ-Z4a` median (`10.02 s`) is essentially tied with 1-thread `bestbot-infer` (`9.68 s`, from the separate §3 `8g` run); against 4-thread `bestbot-infer`, the median gap narrowed from `32×` down to **`3.2×`** on the exact same `8g` (`3.13 s` p50; mean `3.7×` vs `3.67 s`) or **`3.6×`** vs the larger §3 `24g` baseline (`2.77 s` p50; mean `5.0×` vs `2.72 s`).
+- **Single-pass vs. `macondo-tf` CoreML (`236.4 / 265.0 ms`):** `4L160 + 6L192 + TTA` (`50.02%` WR, `+2.75` spread parity vs. `macondo-tf`) is **`4.5×` faster mean / `5.2×` faster median**; `4L160` (no-TTA) is **`16.1×` faster mean / `19.9×` faster median**.
+
+### 7.2 Rung 8 Model MPS Parity & Batch-Size Sweep
+
+Isolated CPU FP32 parity across 24 midgame positions (`VAL_SEED + 10..12`, `0` NaN/Inf across all models):
+
+| Model (MPS FP32 / MPS FP16 native `.half()` + FP32 heads) | `max \|Δwp\|` vs CPU FP32 | Top-1 Agreement | Notes |
+|---|---:|---:|---|
+| **`ZeroBerry-AS 4L160`** (`1.30M`) | `1.19e-7` / `2.40e-4` | `24/24` / `24/24` | `0.356 ms/item` at `bs=128` (`0.446` at `bs>=192`, `+25%` cliff) |
+| **`ZeroBerry-AS 6L192`** (`2.53M`) | `2.38e-7` / `2.70e-4` | `24/24` / `24/24` | `0.572 ms/item` at `bs=128` (`0.740` at `bs>=192`, `+29%` cliff) |
+| **`ZeroBerryCachedVLeaf-10L`** (`M=18, R=256 = 4,608` worlds) | `6.56e-7` / `8.39e-4` *(mean `2.70e-4`)* | `24/24` / `24/24` | **`6.00/6` identical Stage-1 top-6 survivor sets**; **`53.6 ms` total** (`30.4 ms` trunk + `19.6 ms` `score_worlds` + `2.4 ms` sampling + `1.2 ms` `encode_cache`) |
+
+All three `ZeroBerry-AS` sizes (`4L160`, `6L192`, `10L256`) and `ZeroBerry-Q.encode_board_with_perim` (`0.382 ms/env` at `bs=128` → `0.495 ms/env` at `bs>=160`, `+29.4%` cliff) share the exact same M4 MPS cache-spill threshold above `bs=128`.
+
+### 7.3 `ZeroBerry-Q` MPS Optimization (`2.50×`) & Stage-by-Stage Profile (`VAL_SEED + 500`, 12 turns)
+
+Profiling `R8-Champ-Z4a` on our Section 4 reference game (`VAL_SEED + 500`, 12 turns) revealed that once `AS-10L` dropped `16.6×` (`541.7 s → 32.7 s`), **`ZeroBerry-Q` inner search plies jumped to 54.6% (`101.2 s`) of total wall time**. Microbenchmarking a real 256-env (`266,180`-move) search call (`651.1 ms` total: `127.0 ms` `encode` + `524.1 ms` `_score_moves_chunk`) exposed four inference-equivalent MPS fixes landed in `zeroberry/models/qnet.py` and `zeroberry/models/policy.py`:
+
+1. **`torch.where(...).amax(dim=1)` replacing `masked_fill(...).max(dim=1).values`:** `9.49 ms → 0.95 ms` per 16k-move chunk (**`10.0×` faster** on MPS).
+2. **1D `index_select` replacing 2D/1D fancy indexing** (`sq_q`, `sq_inter`, `tile_ctx`, `cls_out`, `cur_lead`, `sq_perim`, `board_empty`): `3.35 → 0.31 ms` (**`10.8×`**) on `sq_q`, `3.10 → 0.73 ms` (**`4.2×`**) on `leave_ctx`, `0.80 → 0.08 ms` (**`10.0×`**) on `cls_out`.
+3. **Precomputed move tables + exact chunk `max_move_len` slice:** Precomputed `sq_inter_proj(sq_q)` once per board (`[B, 225, 32]`) and fused `27×2` `placed_tile_emb + placed_blank_emb` (+ `tile_inter_proj`) LUTs once per encode, and trimmed trailing zero-padded word slots (`L = max(1, min(15, tiles_length.max()))` from CPU NumPy, zero GPU sync; `303.5 ms → 260.2 ms` on 256 envs, verified exact in `tests/test_qnet_and_replay.py`).
+4. **Chunked MPS `encode_batch_size = 128`** in `NeuralQPolicy`: avoided the `+29.4%` MPS cliff above `bs=128` (`127 ms → 98 ms` on `B=256`, bit-identical `0.00` diff in FP32) and cut peak Metal driver memory `3.2×` (`4,375 MB → 1,361 MB` on the profiled game).
+
+Combined, `ZeroBerry-Q` sped up **`2.50×`** on the 256-env microbenchmark (`651.1 ms → 260.2 ms`) and **`2.43×`** across the whole-game `ZeroBerry-Q` stage (`101.18 s → 41.60 s`, slightly lower due to smaller late-game batches). Parity vs CPU FP32 across 64 real midgame envs (`99,627` moves including `23,370` exchanges and `256` passes): **`64/64` (`100%`) top-1 agreement** in both MPS FP32 (`max |Δwp| = 3.87e-7`) and MPS FP16 (`max |Δwp| = 5.25e-4`). End-to-end latency on `VAL_SEED + 500` fell from `15.44 s → 10.38 s` mean (**`5.98×` faster than `v1.0`** on the exact same game):
+
+| Stage (`VAL_SEED + 500`, 12 turns) | `v1.0` Tuned MPS | `R8-Champ-Z4a` (before Q fix) | `R8-Champ-Z4a` (after Q fix) | % of Tuned `Z4a` |
+|---|---:|---:|---:|---:|
+| **`ZeroBerry-Q` GPU/MPS (root + inner)** | `176.99 s` | `101.18 s` | **`41.60 s`** (`2.43×` faster) | **`33.4%`** |
+| **`ZeroBerry-AS 10L` GPU/MPS (root + leaves)** | `541.65 s` | `32.71 s` | **`32.62 s`** (`16.6×` vs `v1.0`) | **`26.2%`** |
+| **`ZeroBerry-AS 4L160` rollout GPU/MPS** | — | `27.21 s` | **`26.56 s`** (`74.3k` items) | **`21.3%`** |
+| **CPU C exact endgame solver (`bag 0/1/2`)** | `20.40 s` | `19.93 s` | `19.90 s` | **`16.0%`** |
+| **CPU C MAGPIE movegen / fork / afterstate** | `3.36 s` | `1.99 s` | `2.00 s` | **`1.6%`** |
+| **Python / NumPy / tensor-transfer glue** | `2.22 s` | `1.16 s` | `1.06 s` | **`0.8%`** |
+| **`ZeroBerry-Belief v2` (FP32)** | `0.57 s` | `0.57 s` | `0.48 s` | **`0.4%`** |
+| **`CachedVLeaf-10L` Stage-1 (`8` turns)** | — | `0.48 s` | **`0.33 s`** (`41 ms/turn`) | **`0.3%`** |
+| **Total game agent wall time (12 turns)** | **`745.18 s`** (`62.1 s` mean) | **`185.23 s`** (`15.44 s` mean) | **`124.55 s`** (**`10.38 s` mean / `8.93 s` p50**) | **`100.0%` (`5.98×` vs `v1.0`)** |
+
+### 7.4 Exact `R8-Champ-Z4a` Apple Silicon Command
+```bash
+.venv/bin/python scripts/eval_vs_macondo.py \
+  --weights-dir artifacts/weights/v1.0/nwl23 \
+  --search-m 18 --search-r1 256 --search-halve-m2 6 --search-r2 384 \
+  --search-halve-m3 3 --search-r3 384 \
+  --search-stage1-leaf-mode cached_vleaf \
+  --search-leaf-mode as_ply2_k1 \
+  --search-stage3-leaf-mode as_sym_de_ply2 \
+  --cached-vleaf-checkpoint artifacts/checkpoints/r8-cached-vleaf-10L/ckpt_best.pt \
+  --rollout-as-checkpoint artifacts/checkpoints/r8-as-4L160-leaf-distill/ckpt_final.pt \
+  --search-leaf-fast-single --search-adaptive-halve-z 2.0 \
+  --search-opp-as-k 4 --search-rollout-as-min-bag 3 --search-late-rollout-as-k 8 \
+  --macondo-bot bestbot-infer --macondo-threads 4 \
+  --device mps --workers 1 --search-threads 4 --split val --pairs 4
+```

@@ -468,6 +468,21 @@ class ZeroBerryQNet(nn.Module):
         with torch.amp.autocast(device_type=sq_tokens.device.type, enabled=False):
             return self.spatial_aux_head(sq_tokens.float())
 
+    def precompute_move_tables(
+        self,
+        sq_q: torch.Tensor,
+    ) -> tuple[torch.Tensor | None, torch.Tensor, torch.Tensor | None]:
+        """Precompute per-board interaction projections and 27x2 tile+blank LUTs once per encode."""
+        tb_base_lut = (
+            self.placed_tile_emb.weight.unsqueeze(1) + self.placed_blank_emb.weight.unsqueeze(0)
+        ).reshape(-1, self.placed_tile_emb.weight.shape[-1]).to(sq_q.dtype)
+        if self.config.use_sq_tile_interaction:
+            assert self.sq_inter_proj is not None and self.tile_inter_proj is not None
+            sq_inter_flat = self.sq_inter_proj(sq_q).reshape(-1, self.sq_inter_proj.out_features)
+            tb_inter_lut = self.tile_inter_proj(tb_base_lut).to(sq_inter_flat.dtype)
+            return sq_inter_flat, tb_base_lut, tb_inter_lut
+        return None, tb_base_lut, None
+
     def score_moves_csr(
         self,
         cls_out: torch.Tensor,        # [B, d_model]
@@ -501,6 +516,7 @@ class ZeroBerryQNet(nn.Module):
             empty_s = cls_out.new_empty((0,))
             return empty_w, empty_s
 
+        sq_inter_flat, tb_base_lut, tb_inter_lut = self.precompute_move_tables(sq_q)
         if total <= chunk_size or self.training:
             return self._score_moves_chunk(
                 cls_out,
@@ -521,6 +537,9 @@ class ZeroBerryQNet(nn.Module):
                 cur_lead=cur_lead,
                 sq_perim=sq_perim,
                 board_empty=board_empty,
+                sq_inter_flat=sq_inter_flat,
+                tb_base_lut=tb_base_lut,
+                tb_inter_lut=tb_inter_lut,
             )
 
         wdl_chunks: list[torch.Tensor] = []
@@ -546,6 +565,9 @@ class ZeroBerryQNet(nn.Module):
                 cur_lead=cur_lead,
                 sq_perim=sq_perim,
                 board_empty=board_empty,
+                sq_inter_flat=sq_inter_flat,
+                tb_base_lut=tb_base_lut,
+                tb_inter_lut=tb_inter_lut,
             )
             wdl_chunks.append(w)
             sp_chunks.append(sp)
@@ -571,6 +593,10 @@ class ZeroBerryQNet(nn.Module):
         cur_lead: torch.Tensor | None = None,
         sq_perim: torch.Tensor | None = None,
         board_empty: torch.Tensor | None = None,
+        sq_inter_flat: torch.Tensor | None = None,
+        tb_base_lut: torch.Tensor | None = None,
+        tb_inter_lut: torch.Tensor | None = None,
+        max_move_len: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         wdl_logits, spread_pred, _ = self._score_moves_chunk_with_h32(
             cls_out=cls_out,
@@ -591,6 +617,10 @@ class ZeroBerryQNet(nn.Module):
             cur_lead=cur_lead,
             sq_perim=sq_perim,
             board_empty=board_empty,
+            sq_inter_flat=sq_inter_flat,
+            tb_base_lut=tb_base_lut,
+            tb_inter_lut=tb_inter_lut,
+            max_move_len=max_move_len,
         )
         return wdl_logits, spread_pred
 
@@ -614,48 +644,72 @@ class ZeroBerryQNet(nn.Module):
         cur_lead: torch.Tensor | None = None,
         sq_perim: torch.Tensor | None = None,
         board_empty: torch.Tensor | None = None,
+        sq_inter_flat: torch.Tensor | None = None,
+        tb_base_lut: torch.Tensor | None = None,
+        tb_inter_lut: torch.Tensor | None = None,
+        max_move_len: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Same as `_score_moves_chunk`, also returning the FP32 `h32` Q-head hidden vector."""
         dtype = cls_out.dtype
+        # Keep t_n symbolic (no int()) so torch.compile(dynamic=True) does not specialize per chunk size.
+        t_n = move_env_idx.shape[0]
         env_idx = move_env_idx.long()
         mtype = move_type.long()
         r0 = row.long()
         c0 = col.long()
         d0 = dir_.long()
-        t_long = tiles.long()
-        tb_long = tile_is_blank.long()
+
+        # Trim trailing zero-padded word positions when caller supplies an exact chunk max_move_len.
+        use_slice = (
+            max_move_len is not None
+            and (not self.config.use_move_perimeter)
+            and 1 <= int(max_move_len) < 15
+        )
+        win_len = int(max_move_len) if use_slice else 15
+        t_long = tiles[:, :win_len].long() if use_slice else tiles.long()
+        tb_long = tile_is_blank[:, :win_len].long() if use_slice else tile_is_blank.long()
 
         is_place = mtype == 0
         is_exch = mtype == 1
         is_pass = mtype == 2
 
-        k = self.move_k.unsqueeze(0)
+        k = (self.move_k[:win_len] if use_slice else self.move_k).unsqueeze(0)
         rr = (r0.unsqueeze(1) + k * d0.unsqueeze(1)).clamp(0, BOARD_DIM - 1)
         cc = (c0.unsqueeze(1) + k * (1 - d0).unsqueeze(1)).clamp(0, BOARD_DIM - 1)
         sq_idx = rr * BOARD_DIM + cc
 
         valid = is_place.unsqueeze(1) & (t_long > 0)
-        valid_f = valid.to(dtype).unsqueeze(-1)
 
-        gathered = sq_q[env_idx.unsqueeze(1), sq_idx]
-        tile_h = self.placed_tile_emb(t_long)
-        blank_h = self.placed_blank_emb(tb_long)
-        sq_comb = gathered + tile_h + blank_h
+        if tb_base_lut is None or (self.config.use_sq_tile_interaction and (sq_inter_flat is None or tb_inter_lut is None)):
+            sq_inter_flat, tb_base_lut, tb_inter_lut = self.precompute_move_tables(sq_q)
+
+        # 1D index_select avoids PyTorch MPS's slow 2D fancy-indexing gather path (~10x faster on Apple Silicon).
+        d_sq = sq_q.shape[-1]
+        flat_idx = (env_idx.unsqueeze(1) * BOARD_SQUARES + sq_idx).reshape(-1)
+        comb_idx = (t_long * 2 + tb_long).reshape(-1)
+        gathered = sq_q.reshape(-1, d_sq).index_select(0, flat_idx).view(t_n, win_len, d_sq)
+        tb_h = tb_base_lut.index_select(0, comb_idx).view(t_n, win_len, d_sq)
         if self.config.use_sq_tile_interaction:
             assert (
-                self.sq_inter_proj is not None
-                and self.tile_inter_proj is not None
+                sq_inter_flat is not None
+                and tb_inter_lut is not None
                 and self.sq_inter_out is not None
             )
-            inter = self.sq_inter_proj(gathered) * self.tile_inter_proj(tile_h + blank_h)
-            sq_comb = sq_comb + self.sq_inter_out(inter)
+            d_inter = sq_inter_flat.shape[-1]
+            sq_i = sq_inter_flat.index_select(0, flat_idx).view(t_n, win_len, d_inter)
+            tb_i = tb_inter_lut.index_select(0, comb_idx).view(t_n, win_len, d_inter)
+            sq_comb = gathered + tb_h + self.sq_inter_out(sq_i * tb_i)
+        else:
+            sq_comb = gathered + tb_h
 
-        denom = valid_f.sum(dim=1).clamp(min=1.0)
-        sq_mean = (sq_comb * valid_f).sum(dim=1) / denom
+        valid_f = valid.to(sq_comb.dtype)
+        denom = valid_f.sum(dim=1, keepdim=True).clamp(min=1.0)
+        sq_mean = (torch.bmm(valid_f.unsqueeze(1), sq_comb).squeeze(1) / denom).to(dtype)
 
         has_any = valid.any(dim=1, keepdim=True).to(dtype)
-        sq_masked = sq_comb.masked_fill(~valid.unsqueeze(-1), -1e4)
-        sq_max = sq_masked.max(dim=1).values * has_any
+        neg_fill = sq_comb.new_tensor(-1e4)
+        # torch.where + amax avoids MPS's slow masked_fill + argmax reduction (~10x faster on Apple Silicon).
+        sq_max = torch.where(valid.unsqueeze(-1), sq_comb, neg_fill).amax(dim=1).to(dtype) * has_any
 
         perim_feats: list[torch.Tensor] = []
         if self.config.use_move_perimeter:
@@ -690,23 +744,33 @@ class ZeroBerryQNet(nn.Module):
             # Combine all 32 perimeter candidate squares: [T, 32]
             p_idx = torch.cat([idx_a, idx_b, idx_fc.unsqueeze(1), idx_bc.unsqueeze(1)], dim=1)
             p_in = torch.cat([in_a, in_b, in_fc.unsqueeze(1), in_bc.unsqueeze(1)], dim=1)
-            p_empty = board_empty[env_idx.unsqueeze(1), p_idx]
+            p_flat_idx = (env_idx.unsqueeze(1) * BOARD_SQUARES + p_idx).reshape(-1)
+            p_empty = board_empty.reshape(-1).index_select(0, p_flat_idx).view(t_n, 32)
             p_valid = p_in & p_empty  # [T, 32]
 
             # Pair side neighbors with the newly placed letter adjacent to them (0 for end-caps)
-            zeros_cap = torch.zeros((env_idx.shape[0], 2), device=env_idx.device, dtype=torch.long)
+            zeros_cap = env_idx.new_zeros((t_n, 2), dtype=torch.long)
             p_tiles = torch.cat([t_long, t_long, zeros_cap], dim=1)  # [T, 32]
-            p_comb = sq_perim[env_idx.unsqueeze(1), p_idx] + self.perim_tile_emb(p_tiles)
+            d_perim = sq_perim.shape[-1]
+            p_sq = sq_perim.reshape(-1, d_perim).index_select(0, p_flat_idx).view(t_n, 32, d_perim)
+            p_comb = p_sq + self.perim_tile_emb(p_tiles)
 
-            p_valid_f = p_valid.to(dtype).unsqueeze(-1)
-            p_mean = (p_comb * p_valid_f).sum(dim=1) / p_valid_f.sum(dim=1).clamp(min=1.0)
+            p_valid_f = p_valid.to(p_comb.dtype)
+            p_mean = (
+                torch.bmm(p_valid_f.unsqueeze(1), p_comb).squeeze(1)
+                / p_valid_f.sum(dim=1, keepdim=True).clamp(min=1.0)
+            ).to(dtype)
             p_has_any = p_valid.any(dim=1, keepdim=True).to(dtype)
-            p_max = p_comb.masked_fill(~p_valid.unsqueeze(-1), -1e4).max(dim=1).values * p_has_any
+            p_neg_fill = p_comb.new_tensor(-1e4)
+            p_max = torch.where(p_valid.unsqueeze(-1), p_comb, p_neg_fill).amax(dim=1).to(dtype) * p_has_any
             perim_feats = [p_mean, p_max]
 
         leave_f = leave_counts.to(dtype) / 7.0
         leave_static = self.leave_static_proj(leave_f)
-        leave_ctx = torch.einsum("tk,tkd->td", leave_f, tile_ctx[env_idx])
+        leave_ctx = torch.bmm(
+            leave_f.to(tile_ctx.dtype).unsqueeze(1),
+            tile_ctx.index_select(0, env_idx),
+        ).squeeze(1).to(dtype)
 
         blanks_used = (
             (tb_long > 0)
@@ -731,7 +795,7 @@ class ZeroBerryQNet(nn.Module):
             [sq_mean, sq_max, *perim_feats, leave_static, leave_ctx, move_scalars],
             dim=-1,
         )
-        h = F.gelu(self.q_ln1(cls_out[env_idx] + self.q_move_fc1(move_feat)))
+        h = F.gelu(self.q_ln1(cls_out.index_select(0, env_idx) + self.q_move_fc1(move_feat)))
 
         with torch.amp.autocast(device_type=h.device.type, enabled=False):
             h32 = h.float()
@@ -741,7 +805,7 @@ class ZeroBerryQNet(nn.Module):
             if self.config.residual_spread:
                 if cur_lead is None:
                     raise ValueError("cur_lead is required when residual_spread=True")
-                spread_pred = spread_pred + (cur_lead[env_idx].float() + score.float()) / 100.0
+                spread_pred = spread_pred + (cur_lead.index_select(0, env_idx).float() + score.float()) / 100.0
         return wdl_logits, spread_pred, h32
 
     def forward_played(self, batch: dict[str, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:

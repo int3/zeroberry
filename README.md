@@ -11,9 +11,9 @@ On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.0`** beats
 
 - **Interactive browser demo & game analyzer (100% client-side):** [int3.github.io/zeroberry](https://int3.github.io/zeroberry/)
 - **Pre-trained weights (`v1.0` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
-- **Full Rung 7 report & methodology:** [notes/rung7-report.md](notes/rung7-report.md)
+- **Full Rung 7 (`v1.0`) & Rung 8 (speedup) reports:** [notes/rung7-report.md](notes/rung7-report.md) · [notes/rung8-report.md](notes/rung8-report.md)
 - **Apple Silicon (M4 Mac Mini) benchmark & profiling report:** [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)
-- **Chronological progression (Rung 0 → Rung 7) & notes index:** [notes/README.md](notes/README.md)
+- **Chronological progression (Rung 0 → Rung 9) & notes index:** [notes/README.md](notes/README.md)
 - **Future improvements roadmap (Rung 8+ audit):** [notes/future-improvements-audit.md](notes/future-improvements-audit.md)
 
 Note that the browser demo isn't running the full-strength bot yet; I'm working on speeding it up first.
@@ -39,15 +39,16 @@ All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`
 
 ## Consumer Hardware Latency (Apple M4 Mac Mini, 16 GB)
 
-Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16 GB unified memory), comparing Zeroberry `v1.0` (PyTorch MPS) against `macondo-tf` and `bestbot-infer` from `Macondo v1.0.2` on the same machine:
+Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16 GB unified memory), comparing Zeroberry (PyTorch MPS) against `macondo-tf` and `bestbot-infer` from `Macondo v1.0.2` on the same machine:
 
-| Zeroberry `v1.0` Mode | Latency (mean / p50) | Same-Machine Comparison (mean / p50) |
+| Zeroberry Mode | Latency (mean / p50) | Same-Machine Comparison (mean / p50) |
 |---|---:|---|
-| **Single-Pass Primary** (`Q + AS-a + TTA`, zero search) | **`76 ms / 75 ms`** | `268 ms / 272 ms` on 4-thread CPU *(no GPU)* |
-| **Single-Pass Ensemble** (`Q + AS ens3 + TTA`, beats `macondo-tf`) | **`221 ms / 218 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
-| **Full Search + Belief (`v1.0`)** *(beats `bestbot-infer`)* | **`65.5 s / 87.3 s`** | vs. `bestbot-infer`: `10.7 s / 9.7 s` *(1t)* · `2.7 s / 2.8 s` *(4t)* · `2.0 s / 2.0 s` *(8t)* |
+| **Single-Pass Compact** *(Rung 8, matches `macondo-tf`)* | **`52 ms / 51 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
+| **Single-Pass Ensemble** *(`v1.0`, beats `macondo-tf`)* | **`221 ms / 218 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
+| **Full Search + Belief** *(Rung 8, beats `bestbot-infer`)* | **`13.7 s / 10.0 s`** | vs. `bestbot-infer`: `10.7 s / 9.7 s` *(1t)* · `2.7 s / 2.8 s` *(4t)* · `2.0 s / 2.0 s` *(8t)* |
+| **Full Search + Belief** *(`v1.0` baseline)* | `65.5 s / 87.3 s` | `6.0×` slower on the same reference game at comparable strength (`51.6%` WR) |
 
-In single-pass neural play, Zeroberry runs at ~0.2 s/move — slightly faster than `macondo-tf` even when `macondo-tf` uses Apple CoreML. Full `v1.0` search is currently much slower than `bestbot-infer` on consumer hardware because it is GPU compute-bound (~96% of move time evaluating a 10-layer Transformer ensemble across thousands of lookahead leaves). We intend to optimize search latency substantially in future work — e.g., by distilling the 3-model ensemble and transpose TTA back into a single fast model, alongside smaller leaf evaluators and tighter pruning. See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full profiling breakdown, fast single-model search preview (`~7.5 s/move`), FP32/CPU/MLX comparisons, memory footprint, and exact commands.
+In single-pass neural play, Zeroberry `v1.0` beats `macondo-tf` at ~0.2 s/move (slightly faster than `macondo-tf` on CoreML), while Rung 8's compact 2-model ensemble matches `macondo-tf` at ~52 ms/move (`4.5×–5.2×` faster). For full search, Rung 8 cuts M4 latency ~5× at the same `51.6%` held-out win rate over uncapped `bestbot-infer` — median move time (`10.0 s`) now matches single-threaded `bestbot-infer` (`9.7 s`), narrowing the median gap to 4-thread `bestbot-infer` from `32×` to `~3.6×` (Rung 8 weights will ship in `v1.1`). See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full profiling breakdown, `15 ms` instant single-pass tier, FP32/CPU/MLX comparisons, memory footprint, and exact commands.
 
 ---
 

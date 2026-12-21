@@ -79,11 +79,13 @@ class NeuralQPolicy:
         self.exchange_boost = float(exchange_boost)
         self.random_opening_plies = int(random_opening_plies)
         self.tie_tol = float(tie_tol)
-        # Bound peak Metal working set on unified-memory MPS devices (blank turns can exceed 350k CSR moves).
+        # Bound peak Metal working set on unified-memory MPS devices (blank turns can exceed 350k CSR moves),
+        # and chunk Transformer board encoding at bs=128 to avoid the >128 MPS cache-spill cliff (+29% at bs>=160).
         if chunk_size is None:
             self.chunk_size = 16384 if self.device.type == "mps" else 262144
         else:
             self.chunk_size = int(chunk_size)
+        self.encode_batch_size = 128 if self.device.type == "mps" else 0
         self.rng = np.random.default_rng(seed)
         self._torch_gen = torch.Generator(device=self.device)
         self._torch_gen.manual_seed(int(seed) + 12345)
@@ -91,11 +93,13 @@ class NeuralQPolicy:
         if compile_model and self.device.type == "cuda":
             torch.set_float32_matmul_precision("high")
             torch._dynamo.config.cache_size_limit = max(64, int(torch._dynamo.config.cache_size_limit))
+            self._compiled_score = True
             self._encode_fn = torch.compile(self.model.encode_board_with_perim, dynamic=True)
             self._score_chunk_fn = torch.compile(self.model._score_moves_chunk, dynamic=True)
         else:
             if self.device.type == "cuda":
                 torch.set_float32_matmul_precision("high")
+            self._compiled_score = False
             self._encode_fn = self.model.encode_board_with_perim
             self._score_chunk_fn = self.model._score_moves_chunk
 
@@ -187,6 +191,7 @@ class NeuralQPolicy:
             sc_t = _t(obs.scalars[live_envs, :6])
 
         if all_valid:
+            tl_np = csr.tiles_length
             ei = _t(env_idx_compact)
             mt = _t(csr.move_type)
             rw = _t(csr.row)
@@ -201,12 +206,13 @@ class NeuralQPolicy:
             bg = _t(csr.is_bingo)
         else:
             sel = valid_move_mask
+            tl_np = csr.tiles_length[sel]
             ei = _t(env_idx_compact[sel])
             mt = _t(csr.move_type[sel])
             rw = _t(csr.row[sel])
             cl = _t(csr.col[sel])
             dr = _t(csr.dir[sel])
-            tl = _t(csr.tiles_length[sel])
+            tl = _t(tl_np)
             tp = _t(csr.tiles_played[sel])
             ti = _t(csr.tiles[sel])
             tb = _t(csr.tile_is_blank[sel])
@@ -235,28 +241,75 @@ class NeuralQPolicy:
                 dtype=self.amp_dtype,
                 enabled=self.use_amp,
             ):
-                enc_fn = self._encode_fn if b_tiles.shape[0] >= 2 else self.model.encode_board_with_perim
-                cls_h, sq_q, tile_ctx, sq_perim, board_empty = enc_fn(
-                    board_tiles=b_tiles,
-                    board_is_blank=b_blank,
-                    cross_sets=b_cs,
-                    cross_scores=b_csc,
-                    anchors=b_anc,
-                    my_rack=rack_t,
-                    unseen_counts=unseen_t,
-                    scalars=sc_t,
+                b_cnt = int(b_tiles.shape[0])
+                if self.encode_batch_size > 0 and b_cnt > self.encode_batch_size:
+                    cls_parts: list[torch.Tensor] = []
+                    sq_parts: list[torch.Tensor] = []
+                    tc_parts: list[torch.Tensor] = []
+                    sp_parts: list[torch.Tensor] = []
+                    be_parts: list[torch.Tensor] = []
+                    for bs_s in range(0, b_cnt, self.encode_batch_size):
+                        bs_e = min(bs_s + self.encode_batch_size, b_cnt)
+                        enc_fn = self._encode_fn if (bs_e - bs_s) >= 2 else self.model.encode_board_with_perim
+                        c_i, sq_i, tc_i, sp_i, be_i = enc_fn(
+                            board_tiles=b_tiles[bs_s:bs_e],
+                            board_is_blank=b_blank[bs_s:bs_e],
+                            cross_sets=b_cs[bs_s:bs_e],
+                            cross_scores=b_csc[bs_s:bs_e],
+                            anchors=b_anc[bs_s:bs_e],
+                            my_rack=rack_t[bs_s:bs_e],
+                            unseen_counts=unseen_t[bs_s:bs_e],
+                            scalars=sc_t[bs_s:bs_e],
+                        )
+                        cls_parts.append(c_i)
+                        sq_parts.append(sq_i)
+                        tc_parts.append(tc_i)
+                        if sp_i is not None:
+                            sp_parts.append(sp_i)
+                        if be_i is not None:
+                            be_parts.append(be_i)
+                    cls_h = torch.cat(cls_parts, dim=0)
+                    sq_q = torch.cat(sq_parts, dim=0)
+                    tile_ctx = torch.cat(tc_parts, dim=0)
+                    sq_perim = torch.cat(sp_parts, dim=0) if sp_parts else None
+                    board_empty = torch.cat(be_parts, dim=0) if be_parts else None
+                else:
+                    enc_fn = self._encode_fn if b_cnt >= 2 else self.model.encode_board_with_perim
+                    cls_h, sq_q, tile_ctx, sq_perim, board_empty = enc_fn(
+                        board_tiles=b_tiles,
+                        board_is_blank=b_blank,
+                        cross_sets=b_cs,
+                        cross_scores=b_csc,
+                        anchors=b_anc,
+                        my_rack=rack_t,
+                        unseen_counts=unseen_t,
+                        scalars=sc_t,
+                    )
+                sq_inter_flat, tb_base_lut, tb_inter_lut = self.model.precompute_move_tables(sq_q)
+                can_slice_len = (
+                    (not self._compiled_score)
+                    and (not self.model.config.use_move_perimeter)
                 )
                 if n_sel <= self.chunk_size:
                     sc_fn = (
                         self._score_chunk_fn
-                        if (b_tiles.shape[0] >= 2 and n_sel >= 2)
+                        if (b_cnt >= 2 and n_sel >= 2)
                         else self.model._score_moves_chunk
+                    )
+                    max_ml = (
+                        max(1, min(15, int(tl_np.max())))
+                        if (can_slice_len and tl_np.size > 0)
+                        else None
                     )
                     return sc_fn(
                         cls_h, sq_q, tile_ctx, ei, mt, m_row, m_col, m_dir, tl, tp, ti, tb, sc, lv, bg,
                         cur_lead=cur_lead_t,
                         sq_perim=sq_perim,
                         board_empty=board_empty,
+                        sq_inter_flat=sq_inter_flat,
+                        tb_base_lut=tb_base_lut,
+                        tb_inter_lut=tb_inter_lut,
+                        max_move_len=max_ml,
                     )
                 w_chunks: list[torch.Tensor] = []
                 s_chunks: list[torch.Tensor] = []
@@ -264,9 +317,10 @@ class NeuralQPolicy:
                     e = min(s + self.chunk_size, n_sel)
                     sc_fn = (
                         self._score_chunk_fn
-                        if (b_tiles.shape[0] >= 2 and (e - s) >= 2)
+                        if (b_cnt >= 2 and (e - s) >= 2)
                         else self.model._score_moves_chunk
                     )
+                    max_ml = max(1, min(15, int(tl_np[s:e].max()))) if can_slice_len else None
                     wc, sc_c = sc_fn(
                         cls_h, sq_q, tile_ctx,
                         ei[s:e], mt[s:e], m_row[s:e], m_col[s:e], m_dir[s:e],
@@ -274,6 +328,10 @@ class NeuralQPolicy:
                         cur_lead=cur_lead_t,
                         sq_perim=sq_perim,
                         board_empty=board_empty,
+                        sq_inter_flat=sq_inter_flat,
+                        tb_base_lut=tb_base_lut,
+                        tb_inter_lut=tb_inter_lut,
+                        max_move_len=max_ml,
                     )
                     w_chunks.append(wc)
                     s_chunks.append(sc_c)

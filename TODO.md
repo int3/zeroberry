@@ -21,5 +21,5 @@ Living queue for `zeroberry`. Keep this file short (<100 lines); full chronologi
 ## Next — Rung 10 Queue
 
 - [ ] **Fresh Pre-Registered `TEST_SEED=42` (`offset 50000`) vs. `bestbot-infer (inferbudget=1000)`:** Run untouched `offset 50000` (`4,096`–`8,192` pairs, `trunc=0`) to formally settle `> 50%` vs `inferbudget=1000`.
-- [ ] **Native Apple M4 Verification & `v1.1` Release:** Measure pinned `R8-Champ-Z4a` (`r8-cached-vleaf-10L` + `4L160`) natively on Apple M4 Mac Mini (and separately H2H-evaluate `r9-vleaf-V001-opp1` before any swap).
+- [ ] **`v1.1` Release (Rung 8 Weights Upload):** Native Apple M4 verification of `R8-Champ-Z4a` is complete (**`13.74 s` mean / `10.02 s` p50 / `23.94 s` p95** across 8g/97mv + `2.50×` `ZeroBerry-Q` MPS speedup, `6.0×` faster than `v1.0` on the reference game; [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)); upload `+8.7 MB` auxiliary weights (`r8-cached-vleaf-10L` + `4L160`) to HF (and separately H2H-evaluate `r9-vleaf-V001-opp1` before any swap).
 - [ ] **Next-Paradigm Rung 10 Architecture:** Evaluate end-to-end RL / full-`Z4a`-game training, multi-turn sequential particle-filter belief (preserving history), and longitudinal Rung 1→8 concept-emergence interpretability probes.

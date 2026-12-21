@@ -714,6 +714,102 @@ def test_sq_tile_interaction_warmstart_binding_and_ddp_sharding(ctx: GameContext
     assert inter_m.tile_inter_proj.weight.grad.norm().item() > 0.0
 
 
+def test_score_moves_chunk_empty_and_trimmed_parity(ctx: GameContext):
+    """Verify `_score_moves_chunk` handles empty chunks (`t_n == 0`) and matches untrimmed outputs when sliced."""
+    from zeroberry._lib import Policy
+
+    for use_perim in (False, True):
+        cfg = ModelConfig(
+            d_model=64, n_heads=4, n_layers=2, d_ff=128,
+            d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
+            residual_spread=True, use_sq_tile_interaction=True, d_sq_interact=16,
+            use_move_perimeter=use_perim,
+        )
+        m = ZeroBerryQNet(config=cfg).eval()
+        with torch.inference_mode():
+            cls_h, sq_q, tile_ctx, sq_perim, board_empty = m.encode_board_with_perim(
+                board_tiles=torch.zeros((2, 225), dtype=torch.uint8),
+                board_is_blank=torch.zeros((2, 225), dtype=torch.uint8),
+                cross_sets=torch.zeros((2, 225, 2), dtype=torch.int32),
+                cross_scores=torch.zeros((2, 225, 2), dtype=torch.int16),
+                anchors=torch.zeros((2, 225, 2), dtype=torch.uint8),
+                my_rack=torch.zeros((2, 27), dtype=torch.uint8),
+                unseen_counts=torch.ones((2, 27), dtype=torch.uint8),
+                scalars=torch.zeros((2, 6), dtype=torch.int16),
+            )
+            empty_i = torch.empty((0,), dtype=torch.long)
+            w0, s0 = m._score_moves_chunk(
+                cls_h, sq_q, tile_ctx,
+                empty_i, empty_i, empty_i, empty_i, empty_i, empty_i, empty_i,
+                torch.empty((0, 15), dtype=torch.long),
+                torch.empty((0, 15), dtype=torch.long),
+                torch.empty((0,), dtype=torch.int16),
+                torch.empty((0, 27), dtype=torch.uint8),
+                torch.empty((0,), dtype=torch.uint8),
+                cur_lead=torch.zeros((2,), dtype=torch.float32),
+                sq_perim=sq_perim,
+                board_empty=board_empty,
+            )
+            assert w0.shape == (0, 3) and s0.shape == (0,)
+
+    # Real midgame moves (placements, play-throughs, exchanges, passes): verify padding invariant & trimmed parity.
+    cfg = ModelConfig(
+        d_model=64, n_heads=4, n_layers=2, d_ff=128,
+        d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
+        residual_spread=True, use_sq_tile_interaction=True, d_sq_interact=16,
+    )
+    m = ZeroBerryQNet(config=cfg).eval()
+    assert m.sq_inter_out is not None
+    torch.nn.init.normal_(m.sq_inter_out.weight, std=0.2)
+    with VecGameEnv(ctx, batch_size=8, num_threads=2) as vec:
+        vec.reset_paired(np.arange(9001, 9009, dtype=np.uint64), np.zeros((8,), dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_by_equity=False, sort_moves=False)
+        for _ in range(5):
+            acts = np.array(
+                [int(np.argmax(csr.score[csr.move_offsets[i] : csr.move_offsets[i + 1]])) for i in range(8)],
+                dtype=np.int32,
+            )
+            obs, csr = vec.step_obs_gen_csr(acts, auto_reply_policy=Policy.NONE, sort_by_equity=False, sort_moves=False)
+        pos_idx = np.arange(15)[None, :]
+        assert not np.any((pos_idx >= csr.tiles_length[:, None]) & (csr.tiles > 0))
+        assert not np.any((pos_idx >= csr.tiles_length[:, None]) & (csr.tile_is_blank > 0))
+        max_ml = max(1, min(15, int(csr.tiles_length.max())))
+        assert max_ml < 15
+
+        with torch.inference_mode():
+            cls_h, sq_q, tile_ctx, _, _ = m.encode_board_with_perim(
+                torch.from_numpy(obs.board_tiles).reshape(8, 225),
+                torch.from_numpy(obs.board_is_blank).reshape(8, 225),
+                torch.from_numpy(obs.cross_sets.astype(np.int32, copy=False)).reshape(8, 225, 2),
+                torch.from_numpy(obs.cross_scores).reshape(8, 225, 2),
+                torch.from_numpy(obs.anchors).reshape(8, 225, 2),
+                torch.from_numpy(obs.my_rack),
+                torch.from_numpy(obs.unseen_counts),
+                torch.from_numpy(obs.scalars[:, :6]),
+            )
+            cur_lead = torch.from_numpy((obs.my_score - obs.opp_score).astype(np.float32))
+            common = (
+                cls_h, sq_q, tile_ctx,
+                torch.from_numpy(csr.move_env_idx),
+                torch.from_numpy(csr.move_type),
+                torch.from_numpy(csr.row),
+                torch.from_numpy(csr.col),
+                torch.from_numpy(csr.dir),
+                torch.from_numpy(csr.tiles_length),
+                torch.from_numpy(csr.tiles_played),
+                torch.from_numpy(csr.tiles),
+                torch.from_numpy(csr.tile_is_blank),
+                torch.from_numpy(csr.score),
+                torch.from_numpy(csr.leave_counts),
+                torch.from_numpy(csr.is_bingo),
+            )
+            w_full, s_full = m._score_moves_chunk(*common, cur_lead=cur_lead, max_move_len=None)
+            w_trim, s_trim = m._score_moves_chunk(*common, cur_lead=cur_lead, max_move_len=max_ml)
+            assert torch.allclose(w_full, w_trim, atol=1e-6)
+            assert torch.allclose(s_full, s_trim, atol=1e-6)
+
+
+
 
 
 
