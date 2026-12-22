@@ -1,0 +1,5 @@
+# r13-val-h2h-retry-vs-v12
+
+- **Hypothesis:** Full-game paired `VAL` H2H (`256` pairs = `512` games, `VAL_SEED=100_000, pair_offset=90000`, `peg_prefix=0`) testing isolated `search_late_eg_retry=True` (`A`) vs. exact pinned `Zeroberry v1.2` (`B`, `search_late_eg_retry=False`).
+- **Result:** **`WR = 51.17% ± 1.04% (z = +2.21, p = 0.027, ~+8.1 Elo)`**, **`Spread = +0.92 ± 1.52 pts (z = +1.18)`**, **`bag == 0` lead `+1.04 pts`**. Zero crashes across 512 complete games.
+- **Latency Mechanism Diagnosed:** At `search_threads=1` (40 workers), `p50` slightly improved (`1,658 → 1,625 ms`) while `mean` rose (`9,628 → 11,928 ms`). Uncontended per-stage H100 profiling (`search_threads=8`) isolated the exact mechanism: `bag 1–2` is **`1.98×` faster** (`7,960 → 4,029 ms`), `bag 8..14` Stage 2b/2c (`allow_late_as=True`) are **`1.03–1.04×` faster**, while `Stage 2a` Q-only screens (`bag 3..7 s21`: `8,437 → 11,445 ms`, `0.74×`; `bag 8..14 s21`: `3,513 → 4,625 ms`, `0.76×`) pay extra CPU retries across `1,152–2,048` worlds where Q-only GPU rollouts are already ~2 ms/ply on H100.

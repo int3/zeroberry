@@ -173,6 +173,7 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 late_eg_soft_sec=float(cfg["search_late_eg_soft_ms"]) / 1000.0,
                 late_eg_hard_sec=float(cfg["search_late_eg_hard_ms"]) / 1000.0,
                 late_eg_movegen_budget=int(cfg.get("search_late_eg_movegen_budget", 8_000)),
+                late_eg_retry=bool(cfg.get("search_late_eg_retry", False)),
                 use_exact_bag1=bool(cfg["search_exact_bag1"]),
                 bag1_m=int(cfg["search_bag1_m"]),
                 bag1_eg_soft_sec=float(cfg["search_bag1_eg_soft_ms"]) / 1000.0,

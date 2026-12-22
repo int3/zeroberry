@@ -165,6 +165,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             late_eg_soft_sec=float(spec.get("search_late_eg_soft_ms", 25.0)) / 1000.0,
             late_eg_hard_sec=float(spec.get("search_late_eg_hard_ms", 80.0)) / 1000.0,
             late_eg_movegen_budget=int(spec.get("search_late_eg_movegen_budget", 0)),
+            late_eg_retry=bool(spec.get("search_late_eg_retry", False)),
             use_exact_bag1=bool(spec.get("search_exact_bag1", True)),
             bag1_m=int(spec.get("search_bag1_m", 12)),
             bag1_eg_soft_sec=float(spec.get("search_bag1_eg_soft_ms", 80.0)) / 1000.0,

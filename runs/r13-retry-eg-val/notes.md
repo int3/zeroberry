@@ -1,0 +1,8 @@
+# r13-retry-eg-val
+
+- **Hypothesis:** Removing the permanent `~tried_eg` lockout (`late_eg_retry=True` in `zeroberry/search.py`) lets worlds that cap on ply 0 solve to exact on ply 1–2 as racks shrink, improving exactness AND cutting neural rollout plies. Separately ablated `late_eg_faillow_fallback`.
+- **Result (`report.json` + warmed/rotated `bank_b_clean.json`):**
+  - **Bank A (`bag 1–2`, 210 non-decided turns: 103 fresh unsampled + 107 regression, `1M` `retry=False` ref):** `eventual_exact_pct` jumped `63.97% → 97.57%`; proven-exact `1M` regret fell to **`0.00 bps`** across all `178` proven-exact turns (vs `26.84 bps` fresh / `13.11 bps` pooled on `v12_current`, CI `[-12.3, +38.5]`); `p50` `12.78 → 8.85 s` (`-30.8%`), `mean` `19.88 → 18.31 s` (`-7.9%`), `p95` `61.61 → 66.75 s` (`+8.3%`). `late_eg_faillow_fallback` gave `0.0 bps` proven-exact gain and was `1.34×` slower in Bank B → **dropped**.
+  - **Bank B (`bag 3..14`, 128 fresh roots, 16,384 worlds, warmed + rotated arm order + unbiased `256k retry=False late_max_plies=20` ref in `bank_b_clean.json`):** **`2.12×` faster mean** (`9,268 → 4,367 ms`, saved `4,901 ms [+4,209, +5,592]`, `13.9σ`; `p50: 2.16×`, `p95: 1.99×`; `bag 3..7: 2.30×`, `bag 8..14: 1.92×`), while cutting world WDL flips by **`-26.4%`** (`2.008% → 1.477%`, paired `-0.531 pp [-0.828, -0.234]`, `3.5σ`).
+  - **Bank C (Phase 1 `bag 3..14` sensitivity with `late_eg_retry=True`):** confirmed Phase 1 verdict (`bag 3..7`: `-1.089` signed / `+0.106` fixable pp/game; `bag 8..14`: `-0.396` / `+0.077`).
+- **Mechanism:** At `8k` movegen budget in `bag 3..14`, ply-0 `bag == 0` solves often cap with 5–7 tiles per rack; retrying 1–2 plies later solves exact in `<1 ms` CPU instead of running 6–12 GPU `Rollout-AS` plies.

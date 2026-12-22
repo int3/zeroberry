@@ -1363,3 +1363,103 @@ def test_eoc_early_exit_zero_parity_and_world_saving():
         finally:
             as_pol.close()
 
+
+def test_late_eg_retry_exact_parity_and_interrupted_retry():
+    """R13 `late_eg_retry`:
+      1. Bit-identical to `late_eg_retry=False` when every world finishes exact on ply 0.
+      2. When ply-0 hits a tight MovegenBudget (`is_exact == False`), `late_eg_retry=True` retries
+         on subsequent `bag==0` plies and resolves worlds to exact (`bag1_retry_exact_worlds > 0`).
+    """
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.tie_tol = 0.0
+        as_pol.proposal_policy.tie_tol = 0.0
+        try:
+            # Find a real bag==1 position from VAL_SEED
+            found = False
+            for seed in range(100_000, 100_080):
+                vec.reset_paired(np.array([seed], dtype=np.uint64), np.array([0], dtype=np.int32))
+                obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > 1:
+                    lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                    bsz = int(obs.bag_size[0])
+                    hit = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] == (bsz - 1)))
+                    pick = int(hit[0]) if (bsz <= 8 and hit.size > 0) else int(np.argmax(csr.score[lo:hi]))
+                    obs, csr = vec.step_obs_gen_csr(np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+                if not bool(obs.game_over[0]) and int(obs.bag_size[0]) == 1 and int(csr.num_moves[0]) >= 4:
+                    found = True
+                    break
+            assert found
+
+            _, cloc, cwp, csp, nc = as_pol.score_top_k(obs, csr, np.array([True]), top_k=4)
+            k = int(nc[0])
+            mover = int(obs.player_on_turn[0])
+
+            # 1. Generous budget (all worlds exact on first try -> bit-identical WP & zero retry_exact)
+            kw_hi = dict(
+                prop_k=4, use_exact_bag1=True, bag1_m=4, bag1_eg_movegen_budget=64_000,
+                bag12_branch_and_bound=False, late_rollout_as_k=0, num_threads=1,
+            )
+            o_off, o_on = {}, {}
+            with OnlineASSearchPolicy(ctx, as_pol, SearchConfig(**kw_hi, late_eg_retry=False)) as s_off, \
+                 OnlineASSearchPolicy(ctx, as_pol, SearchConfig(**kw_hi, late_eg_retry=True)) as s_on:
+                m_off = s_off._solve_bag1_exact(vec, obs, mover, cloc[0, :k], cwp[0, :k], csp[0, :k], out_exact_wp=o_off)
+                m_on = s_on._solve_bag1_exact(vec, obs, mover, cloc[0, :k], cwp[0, :k], csp[0, :k], out_exact_wp=o_on)
+                if s_off.bag1_fallback_worlds == 0:
+                    assert m_off == m_on
+                    np.testing.assert_array_equal(o_off["exact_wp"], o_on["exact_wp"])
+                    assert s_on.bag1_retry_exact_worlds == 0
+
+            # 2. Tight budget (forces ply-0 cap -> retry must resolve subsequent plies!)
+            kw_lo = dict(
+                prop_k=4, use_exact_bag1=True, bag1_m=4, bag1_eg_movegen_budget=50,
+                bag12_branch_and_bound=False, late_rollout_as_k=0, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, SearchConfig(**kw_lo, late_eg_retry=True)) as s_lo:
+                _ = s_lo._solve_bag1_exact(vec, obs, mover, cloc[0, :k], cwp[0, :k], csp[0, :k])
+                assert s_lo.bag1_fallback_worlds > 0
+                assert s_lo.bag1_retry_exact_worlds > 0
+        finally:
+            as_pol.close()
+
+
+def test_crn_sim_late_eg_retry_parity():
+    """Verify CRN2PlyEvaluator(..., late_eg_retry=True/False) runs cleanly and matches when exact."""
+    from zeroberry.crn_sim import CRN2PlyEvaluator
+
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        q_pol = as_pol.proposal_policy
+        q_pol.tie_tol = 0.0
+        try:
+            vec.reset_paired(np.array([100_021], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            while not bool(obs.game_over[0]) and (
+                int(obs.bag_size[0]) > 0 or int(obs.my_rack[0].sum()) + int(obs.opp_rack_size[0]) > 10
+            ):
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                pick = int(np.argmax(csr.score[lo:hi]))
+                obs, csr = vec.step_obs_gen_csr(np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+            assert not bool(obs.game_over[0]) and int(obs.bag_size[0]) == 0
+
+            common = dict(
+                ctx=ctx, policy=q_pol, top_k=3, num_worlds=2, sim_batch_size=16, num_threads=1,
+                seed=777, late_terminal_bag_thresh=14, late_num_worlds=2, late_max_plies=16,
+                late_eg_solve=True, late_eg_movegen_budget=500_000,
+            )
+            with CRN2PlyEvaluator(**common, late_eg_retry=False) as g_off, \
+                 CRN2PlyEvaluator(**common, late_eg_retry=True) as g_on:
+                b_off = g_off.evaluate_batch(vec, obs, csr, np.array([True]))
+                b_on = g_on.evaluate_batch(vec, obs, csr, np.array([True]))
+                assert b_off.sim_wdl.shape == b_on.sim_wdl.shape
+                np.testing.assert_allclose(b_off.sim_wdl, b_on.sim_wdl, atol=1e-6)
+                np.testing.assert_allclose(b_off.sim_spread, b_on.sim_spread, atol=1e-5)
+
+            # Tight budget path exercises retry without error
+            with CRN2PlyEvaluator(**{**common, "late_eg_movegen_budget": 50}, late_eg_retry=True) as g_lo:
+                b_lo = g_lo.evaluate_batch(vec, obs, csr, np.array([True]))
+                assert np.all(np.isfinite(b_lo.sim_wdl)) and np.all(np.isfinite(b_lo.sim_spread))
+        finally:
+            as_pol.close()
+
+

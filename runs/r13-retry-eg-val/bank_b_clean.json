@@ -1,0 +1,196 @@
+{
+  "git_sha": "75e5fc3",
+  "ref_budget": 1000000,
+  "only_bank_b": true,
+  "elapsed_sec": 200.36,
+  "bank_a_bag12": {
+    "fresh_unsampled_split": {},
+    "regression_sampled": {},
+    "pooled_all_512p": {}
+  },
+  "bank_b_bag3_14": {
+    "ALL_3_14": {
+      "n_roots": 128,
+      "total_worlds": 16384,
+      "arms": {
+        "v12_current": {
+          "mean_ms": 9268.1,
+          "p50_ms": 8406.1,
+          "p95_ms": 17312.7,
+          "world_flip_pct": 2.008,
+          "mae_bps": 107.9,
+          "mean_diff_err_bps": 88.63
+        },
+        "retry_only": {
+          "mean_ms": 4367.3,
+          "p50_ms": 3897.2,
+          "p95_ms": 8701.4,
+          "world_flip_pct": 1.477,
+          "mae_bps": 103.26,
+          "mean_diff_err_bps": 104.93
+        }
+      },
+      "paired_v12_minus_retry": {
+        "ms_saved": {
+          "mean": 4900.724,
+          "se": 352.785,
+          "ci95": [
+            4209.267,
+            5592.182
+          ]
+        },
+        "speedup_ratio_mean": 2.122,
+        "flip_pct_reduction": {
+          "mean": 0.531,
+          "se": 0.151,
+          "ci95": [
+            0.234,
+            0.828
+          ]
+        },
+        "mae_bps_reduction": {
+          "mean": 4.636,
+          "se": 7.861,
+          "ci95": [
+            -10.771,
+            20.043
+          ]
+        },
+        "mean_diff_err_bps_reduction": {
+          "mean": -16.298,
+          "se": 11.595,
+          "ci95": [
+            -39.025,
+            6.428
+          ]
+        }
+      }
+    },
+    "bag_3_7": {
+      "n_roots": 64,
+      "total_worlds": 8192,
+      "arms": {
+        "v12_current": {
+          "mean_ms": 10591.2,
+          "p50_ms": 9493.4,
+          "p95_ms": 19076.7,
+          "world_flip_pct": 1.953,
+          "mae_bps": 107.71,
+          "mean_diff_err_bps": 88.25
+        },
+        "retry_only": {
+          "mean_ms": 4596.9,
+          "p50_ms": 3747.0,
+          "p95_ms": 9656.6,
+          "world_flip_pct": 1.44,
+          "mae_bps": 104.59,
+          "mean_diff_err_bps": 96.31
+        }
+      },
+      "paired_v12_minus_retry": {
+        "ms_saved": {
+          "mean": 5994.255,
+          "se": 540.367,
+          "ci95": [
+            4935.135,
+            7053.374
+          ]
+        },
+        "speedup_ratio_mean": 2.304,
+        "flip_pct_reduction": {
+          "mean": 0.513,
+          "se": 0.242,
+          "ci95": [
+            0.039,
+            0.987
+          ]
+        },
+        "mae_bps_reduction": {
+          "mean": 3.126,
+          "se": 11.079,
+          "ci95": [
+            -18.589,
+            24.841
+          ]
+        },
+        "mean_diff_err_bps_reduction": {
+          "mean": -8.069,
+          "se": 15.888,
+          "ci95": [
+            -39.21,
+            23.072
+          ]
+        }
+      }
+    },
+    "bag_8_14": {
+      "n_roots": 64,
+      "total_worlds": 8192,
+      "arms": {
+        "v12_current": {
+          "mean_ms": 7944.9,
+          "p50_ms": 7271.4,
+          "p95_ms": 14613.2,
+          "world_flip_pct": 2.063,
+          "mae_bps": 108.09,
+          "mean_diff_err_bps": 89.01
+        },
+        "retry_only": {
+          "mean_ms": 4137.7,
+          "p50_ms": 3944.6,
+          "p95_ms": 6779.8,
+          "world_flip_pct": 1.514,
+          "mae_bps": 101.94,
+          "mean_diff_err_bps": 113.54
+        }
+      },
+      "paired_v12_minus_retry": {
+        "ms_saved": {
+          "mean": 3807.194,
+          "se": 414.512,
+          "ci95": [
+            2994.751,
+            4619.637
+          ]
+        },
+        "speedup_ratio_mean": 1.92,
+        "flip_pct_reduction": {
+          "mean": 0.549,
+          "se": 0.184,
+          "ci95": [
+            0.189,
+            0.91
+          ]
+        },
+        "mae_bps_reduction": {
+          "mean": 6.145,
+          "se": 11.239,
+          "ci95": [
+            -15.882,
+            28.173
+          ]
+        },
+        "mean_diff_err_bps_reduction": {
+          "mean": -24.528,
+          "se": 16.954,
+          "ci95": [
+            -57.759,
+            8.703
+          ]
+        }
+      }
+    }
+  },
+  "bank_c_phase1_sensitivity": {
+    "bag_3_7": {
+      "n_disagree": 0,
+      "retry_ref_signed_pp_per_game": 0.0,
+      "retry_ref_fixable_pp_per_game": 0.0
+    },
+    "bag_8_14": {
+      "n_disagree": 0,
+      "retry_ref_signed_pp_per_game": 0.0,
+      "retry_ref_fixable_pp_per_game": 0.0
+    }
+  }
+}

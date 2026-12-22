@@ -40,8 +40,16 @@ Living queue for `zeroberry`. Keep this file short (<100 lines); full chronologi
 - [x] **Pre-Registered `2,048`-Pair (`4,096`-Game) `Zeroberry v1.2` vs. Pinned `v1.1` Confirmation (`runs/r12-val-h2h-v12-vs-v11/`):** **`WR = 50.22% ± 0.74% (z=+0.58)`**, **`Spread = +1.63 ± 1.18 pts (z=+2.72)`**, `bag == 0` lead `+1.52 pts`; uncontended 8t H100 `p50` `1.42×`, matched `bag 4..12` `1.36×`, `bag == 0` `2.57×`.
 - [x] **Gate G0 H100 Strip/Row-Col Mixer Bench (`scripts/bench_strip_mixer_g0.py`):** Confirmed `15×15` mixers (`0.69–0.86×`) and `k=29` strips (`0.50–0.85×`) are slower than fused global SDPA on H100; ready for native M4 `--device mps` timing.
 
-## Next — Rung 13 Queue
+## Completed — Rung 13 (`v1.2` Release, `0–2` Autopsy, `late_eg_retry` Bug Fix & VOI Kill-Gate)
 
-- [ ] **Optional `v1.2` Release & Held-Out `TEST` Confirmation:** Publish `v1.2` (`+27 KB` `CoarseQHead`) to HF after native M4 timing; optionally run `4,096`-pair `TEST` (`offset 60000`, `~19 h` Macondo-CPU-bound) vs. `bestbot-infer (inferbudget=1000)` if desired.
-- [ ] **R13-A (INTELLECT-4 §3.4.2 Transfer):** Offline prefix-replay kill-gate for slope-matched paired-Dirichlet late-game (`bag 3..14`) VOI stopping & Stage 2/3 unified allocation (`~8–18%` mean H100 / `~10–22%` M4 latency ceiling at constant strength).
+- [x] **Published `Zeroberry v1.2` (`int3/zeroberry@v1.2`, commit `75e5fc3`):** Uploaded & verified `10/10` files on Hugging Face and updated repo defaults (`106` tests passing at push).
+- [x] **Phase 1 (`0–2` Loss-Pair Autopsy vs. `bestbot-infer`, `VAL offset 80000`, `512p = 1,024g`, [notes/rung13-report.md](notes/rung13-report.md)):** `v1.2` won **`51.90% ± 2.43% (+1.54σ), +1.70 ± 4.02 pts`** (`trunc=0`). Weighted `225`-pair (`5,617`-turn) autopsy proved tile-draw luck drives `0–2` (`AIVAT` `-9.84` vs. `+8.59 pp`, `z=8.94`), `0/675` `bag==0` solver errors, `+0.7370 nats` `Belief v2`, and calibrated `decided_wp_thresh = 0.99` (`0.9977` pred vs. realized).
+- [x] **Caught & Fixed `tried_eg` Lockout Bug (`late_eg_retry`, `zeroberry/search.py`):** Removing permanent `solve_endgame` lockout raised `bag 1–2` eventual exact solves **`63.97% → 97.57%`** (`0.00 bps` proven-exact regret), sped up warmed/rotated Bank B (`bag 3..14`) **`2.12×` (`13.9σ`)** with **`-26.4%` (`3.5σ`)** fewer flips, and beat pinned `v1.2` in full-game `VAL` H2H (`256p = 512g`, `offset 90000`) by **`51.17% ± 1.04% (z = +2.21, ~+8.1 Elo), +0.92 ± 1.52 pts`** (opt-in flag wired across all runtime surfaces).
+- [x] **Phase 2 (Offline Paired-Dirichlet VOI Kill-Gate, `601` uncensored `bag 3..14` roots):** Decisively **KILLED** (`Gate V0` slope `0.291/0.069`; `Gate V1` lost `-4.49%`/`-6.45%` to fixed `r_cap=160`).
+- [x] **Phase 3 (Strip Convs / `15×15` Mixers):** Closed at `0 GPU-h` by Fable + Astra 6.3 consensus.
+
+## Next — Post-Rung 13 Queue
+
+- [ ] **Optional `v1.2.1` Promotion of `late_eg_retry`:** Run native Apple M4 timing of `v1.2` vs. `v1.2 + --search-late-eg-retry` (and optionally test restricting retries to `allow_late_as=True` / `bag 1–2` if Stage 2a CPU overhead matters), then bump manifest if clean.
 - [ ] **Native Apple M4 Verification:** Run `scripts/bench_strip_mixer_g0.py --device mps` and native M4 timing of `Zeroberry v1.2`.
+

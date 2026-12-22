@@ -1,0 +1,7 @@
+# r13-phase2-voi-gate
+
+- **Hypothesis:** Pre-registered offline prefix-replay kill-gate (INTELLECT-4 §3.4.2 transfer) testing whether swap-symmetric 9-cell Paired-Dirichlet EOC or Knowledge-Gradient `VOI / Δcost` improves late-game (`bag 3..14`) stopping over fixed truncation and R11 EB-Normal EOC on `601` uncensored roots (`309` tune / `292` confirm split by pair; `R_ref=512`; post-`late_eg_retry` baseline).
+- **Result (DECISIVE KILL — `promote_to_online: false`):**
+  - **Gate V0 (Calibration) FAILED:** `bag 3..7` (`n=142`) `dir_eoc` `143.8` pred vs `63.8` realized bps, slope `0.291 [0.129, 0.467]` (`eb_eoc` `0.287 [0.068, 0.542]`); `bag 8..14` (`n=150`) `dir_eoc` `136.8` pred vs `17.6` realized bps, slope `0.069 [-0.115, 0.380]`.
+  - **Gate V1 (Pareto) FAILED for all rules:** On `confirm`, `r11_eb_eoc` saved `15.2%` (`-1.17 bps`); `dirichlet_eoc` saved `18.3%` (`-2.24 bps, UCB +0.51`, **`-4.49% [-8.06%, -0.89%]` worse than fixed `r_cap=160`**); `dirichlet_voi_kg` saved `16.3%` (`+2.34 bps, UCB +7.35`, **`-6.45% [-9.93%, -2.87%]` worse than fixed `r_cap=160`**). Across the full confirm Pareto sweep (`20–70%` savings), `dirichlet_voi_kg` never beats simple EOC or fixed truncation.
+- **Diagnosed Cause:** (1) Union-bound summation over `M2 - 1 = 5` correlated challengers and (2) an exchangeable symmetric Dirichlet prior (`conc_mle = 2.56–3.09`) blind to the strong Stage-1 `AS` prior (`v0`) over-predict expected regret by `2.3–7.8×`, preventing early stopping until too late while losing to `late_eg_retry`'s free `2.12×` late-game speedup.

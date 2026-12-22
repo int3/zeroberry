@@ -75,6 +75,7 @@ class CRN2PlyEvaluator:
         late_eg_soft_sec: float = 0.010,
         late_eg_hard_sec: float = 0.025,
         late_eg_movegen_budget: int = 0,
+        late_eg_retry: bool = False,
         peg_diverse_bag_thresh: int = -1,
         rollout_as_k: int = 0,
         preserve_opp_leave: bool = False,
@@ -120,6 +121,7 @@ class CRN2PlyEvaluator:
         self.late_eg_soft_sec = float(late_eg_soft_sec)
         self.late_eg_hard_sec = float(late_eg_hard_sec)
         self.late_eg_movegen_budget = int(late_eg_movegen_budget)
+        self.late_eg_retry = bool(late_eg_retry)
         self.peg_diverse_bag_thresh = int(peg_diverse_bag_thresh)
         self.rollout_as_k = int(rollout_as_k)
         self.preserve_opp_leave = bool(preserve_opp_leave)
@@ -557,7 +559,9 @@ class CRN2PlyEvaluator:
                     # 1. Exact minimax endgame solving (1-shot per slot) for late-terminal worlds reaching bag==0.
                     # Uses first_win=False so both exact final spread AND exact WDL are preserved for training!
                     if self.late_eg_solve:
-                        eg_m = live_cur & slot_want_late & (obs_cur.bag_size == 0) & (~tried_eg)
+                        eg_m = live_cur & slot_want_late & (obs_cur.bag_size == 0) & (
+                            True if self.late_eg_retry else (~tried_eg)
+                        )
                         if np.any(eg_m):
                             tried_eg[eg_m] = True
                             if self.late_eg_movegen_budget > 0:

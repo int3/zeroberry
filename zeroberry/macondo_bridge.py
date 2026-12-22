@@ -405,6 +405,7 @@ class MacondoSIUClient:
             "ml_calls": 0,
             "ml_cands_sum": 0,
         }
+        self.last_turn_diag: dict[str, Any] = {}
 
     def close(self) -> None:
         if self.proc.poll() is None:
@@ -444,38 +445,55 @@ class MacondoSIUClient:
 
     def _record_auto_diag(self, lines: list[str]) -> None:
         """Parse and accumulate SIU provenance, phase mode, and inference diagnostics."""
+        td: dict[str, Any] = {
+            "mode": "",
+            "infer_ran": False,
+            "infer_skipped": "",
+            "infer_trunc": False,
+            "infer_sims": 0,
+            "infer_measured": 0,
+            "infer_bits": None,
+        }
         for ln in lines:
             if ln.startswith("info string provenance "):
                 self.diag["provenance"] = ln[len("info string provenance "):].strip()
             elif ln.startswith("info string mode "):
                 m = ln[len("info string mode "):].strip()
+                td["mode"] = m
                 modes = self.diag["modes"]
                 modes[m if m in modes else "other"] += 1
             elif ln.startswith("info infer status movetime"):
                 self.diag["infer_movetime_trunc"] += 1
+                td["infer_trunc"] = True
             elif ln.startswith("info infer skipped "):
                 reason = ln[len("info infer skipped "):].strip()
+                td["infer_skipped"] = reason
                 if reason == "NoInformation":
                     self.diag["infer_skipped_noinfo"] += 1
                 else:
                     self.diag["infer_skipped_other"] += 1
             elif ln.startswith("info infer leaves "):
                 self.diag["infer_ran"] += 1
+                td["infer_ran"] = True
                 toks = ln.split()
                 for idx in range(len(toks) - 1):
                     k, v = toks[idx], toks[idx + 1]
                     if k == "sims":
                         self.diag["infer_sims_sum"] += int(v)
+                        td["infer_sims"] = int(v)
                     elif k == "measured":
                         self.diag["infer_measured_sum"] += int(v)
+                        td["infer_measured"] = int(v)
                     elif k == "bits":
                         try:
                             bval = float(v)
                             if math.isfinite(bval):
                                 self.diag["infer_bits_sum"] += bval
                                 self.diag["infer_bits_count"] += 1
+                                td["infer_bits"] = bval
                         except ValueError:
                             pass
+        self.last_turn_diag = td
 
     def new_game(self) -> None:
         self._send("siunewgame")

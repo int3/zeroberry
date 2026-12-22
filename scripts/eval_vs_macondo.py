@@ -34,6 +34,7 @@ from zeroberry.macondo_bridge import (
     MacondoSIUClient,
     csr_move_to_siu,
     obs_to_cgp,
+    rack_counts_to_str,
     siu_move_to_csr_idx,
 )
 
@@ -368,6 +369,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 late_eg_soft_sec=float(cfg["search_late_eg_soft_ms"]) / 1000.0,
                 late_eg_hard_sec=float(cfg["search_late_eg_hard_ms"]) / 1000.0,
                 late_eg_movegen_budget=int(cfg.get("search_late_eg_movegen_budget", 0)),
+                late_eg_retry=bool(cfg.get("search_late_eg_retry", False)),
                 use_exact_bag1=bool(cfg["search_exact_bag1"]),
                 bag1_m=int(cfg["search_bag1_m"]),
                 bag1_eg_soft_sec=float(cfg["search_bag1_eg_soft_ms"]) / 1000.0,
@@ -471,6 +473,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
         eg_margin = int(cfg.get("eg_margin", 0))
 
         live1 = np.array([True], dtype=np.bool_)
+        save_traces = bool(cfg.get("save_traces", False))
 
         mac_diag: dict[str, Any] = {}
         try:
@@ -510,6 +513,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                     p_sp_sum = 0.0
                     p_game_wins = []
                     p_game_sps = []
+                    p_game_traces: list[dict[str, Any]] = []
 
                     # Player 0 is always Agent (ZeroBerry), Player 1 is always Macondo.
                     # start_seat=0 -> Agent goes first; start_seat=1 -> Macondo goes first (same bag/racks swapped).
@@ -535,6 +539,8 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                         last_opp_board_before = None
                         last_opp_score = 0
                         last_opp_spread_before = 0
+                        last_opp_true_leave_counts: np.ndarray | None = None
+                        game_turns_trace: list[dict[str, Any]] = []
                         prev_opp_post = None
                         prev_opp_unseen = None
                         opp_hist_tracker = None
@@ -561,12 +567,43 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
 
                             board_before = obs.board_tiles[0].copy()
                             blank_before = obs.board_is_blank[0].copy()
+                            cgp_before = (
+                                obs_to_cgp(
+                                    obs,
+                                    0,
+                                    lexicon=spec.lexicon,
+                                    last_move_siu=last_move_siu,
+                                    last_move_score=last_move_score,
+                                )
+                                if (save_traces or (not is_agent))
+                                else ""
+                            )
+                            turn_rec: dict[str, Any] | None = None
+                            if save_traces:
+                                turn_rec = {
+                                    "ply": int(ply),
+                                    "mover": int(mover),
+                                    "bag_before": int(bag_sz_now),
+                                    "my_score": int(obs.my_score[0]),
+                                    "opp_score": int(obs.opp_score[0]),
+                                    "scoreless_before": int(obs.consecutive_scoreless[0]),
+                                    "n_legal": int(hi - lo),
+                                    "rack_before": rack_counts_to_str(obs.my_rack[0]),
+                                    "cgp_before": cgp_before,
+                                    "last_move_siu_before": last_move_siu,
+                                    "last_move_score_before": last_move_score,
+                                    "turns_since_bingo_before": list(turns_since_bingo),
+                                }
 
                             if is_agent:
                                 t0 = time.perf_counter()
+                                zb_details: dict[str, Any] | None = {} if save_traces else None
+                                belief_params: dict[str, Any] | None = {} if save_traces else None
+                                det_s_log: int | None = None
                                 if search_ctx is not None:
                                     # Independent reproducible one-way search RNG stream
                                     det_s = _derived_seed("zb_search", base_seed, p_idx, start_seat, ply)
+                                    det_s_log = det_s
                                     opp_post = None
                                     if (
                                         belief_ctx is not None
@@ -586,6 +623,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                                             last_opp_score,
                                             opp_hist_tracker.copy_array(),
                                             np.random.default_rng(inf_s),
+                                            out_params=belief_params,
                                         )
                                     elif (
                                         inferrer_ctx is not None
@@ -607,7 +645,8 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                                         prev_opp_post = opp_post
                                         prev_opp_unseen = obs.unseen_counts[0].copy() if opp_post is not None else None
                                     move_local = search_ctx.choose_move(
-                                        vec, obs, csr, det_seed=det_s, opp_posterior=opp_post
+                                        vec, obs, csr, det_seed=det_s, opp_posterior=opp_post,
+                                        out_details=zb_details,
                                     )
                                     has_prev_opp = False
                                     last_public_opp_move = None
@@ -650,15 +689,96 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                                     agent_exchanges += 1
                                     prev_opp_post = None
                                     prev_opp_unseen = None
+                                if turn_rec is not None:
+                                    turn_rec["lat_ms"] = round(float(pol_ms + last_movegen_ms), 2)
+                                    turn_rec["policy_ms"] = round(float(pol_ms), 2)
+                                    if det_s_log is not None:
+                                        turn_rec["zb_det_seed"] = int(det_s_log)
+                                    if zb_details:
+                                        turn_rec["zb_mode"] = zb_details.get("mode", "")
+                                        turn_rec["zb_stages_run"] = int(zb_details.get("stages_run", 0))
+                                        turn_rec["zb_worlds_evaluated"] = int(zb_details.get("worlds_evaluated", 0))
+                                        turn_rec["zb_finalist_worlds"] = int(zb_details.get("finalist_worlds", 0))
+                                        turn_rec["zb_used_belief"] = bool(zb_details.get("used_belief", False))
+                                        if "stage_timings_ms" in zb_details:
+                                            turn_rec["zb_stage_timings_ms"] = {
+                                                k: round(float(v), 2)
+                                                for k, v in zb_details["stage_timings_ms"].items()
+                                            }
+                                        if "stage1_locs" in zb_details:
+                                            s1_locs = zb_details["stage1_locs"]
+                                            s1_wp = zb_details["stage1_wp"]
+                                            s1_sp = zb_details["stage1_sp"]
+                                            lim = min(int(s1_locs.size), 48)
+                                            turn_rec["zb_all_legal_peg"] = bool(zb_details.get("all_legal_peg", False))
+                                            turn_rec["zb_stage1_n"] = int(s1_locs.size)
+                                            turn_rec["zb_stage1_cands"] = [
+                                                [
+                                                    csr_move_to_siu(
+                                                        board_before, blank_before, csr, lo + int(s1_locs[i]),
+                                                        is_opponent_last_move=False,
+                                                    ),
+                                                    round(float(s1_wp[i]), 5),
+                                                    round(float(s1_sp[i]), 2),
+                                                ]
+                                                for i in range(lim)
+                                            ]
+                                        if "searched_locs" in zb_details:
+                                            slocs = zb_details["searched_locs"]
+                                            stiers = zb_details.get("cand_stage_tier")
+                                            spost = zb_details.get("final_post_val")
+                                            sse = zb_details.get("final_se")
+                                            sw = zb_details.get("final_worlds")
+                                            turn_rec["zb_searched_cands"] = [
+                                                [
+                                                    csr_move_to_siu(
+                                                        board_before, blank_before, csr, lo + int(slocs[i]),
+                                                        is_opponent_last_move=False,
+                                                    ),
+                                                    int(stiers[i]) if stiers is not None else 0,
+                                                    round(float(spost[i]), 5) if spost is not None else None,
+                                                    round(float(sse[i]), 5) if sse is not None else None,
+                                                    int(sw[i]) if sw is not None else 0,
+                                                ]
+                                                for i in range(int(slocs.size))
+                                            ]
+                                        if "exact_solve" in zb_details:
+                                            turn_rec["zb_exact_solve"] = zb_details["exact_solve"]
+                                        if "exact_bag_out" in zb_details and zb_details["exact_bag_out"]:
+                                            eb = zb_details["exact_bag_out"]
+                                            eb_locs = eb["cand_locals"]
+                                            eb_wp = eb["exact_wp"]
+                                            ord_eb = np.argsort(-eb_wp)[:16]
+                                            turn_rec["zb_exact_bag_top"] = [
+                                                [
+                                                    csr_move_to_siu(
+                                                        board_before, blank_before, csr, lo + int(eb_locs[i]),
+                                                        is_opponent_last_move=False,
+                                                    ),
+                                                    round(float(eb_wp[i]), 6),
+                                                ]
+                                                for i in ord_eb
+                                            ]
+                                            turn_rec["zb_exact_bag_worlds"] = int(eb.get("worlds", 0))
+                                    if (
+                                        belief_ctx is not None
+                                        and belief_params
+                                        and int(belief_params.get("k_keep", 0)) > 0
+                                        and last_opp_true_leave_counts is not None
+                                        and int(last_opp_true_leave_counts.sum()) == int(belief_params["k_keep"])
+                                        and bool(np.all(obs.unseen_counts[0] >= last_opp_true_leave_counts))
+                                    ):
+                                        ba = belief_ctx.score_leave_exact(
+                                            belief_params,
+                                            obs.unseen_counts[0],
+                                            last_opp_true_leave_counts,
+                                        )
+                                        ba["true_leave"] = rack_counts_to_str(last_opp_true_leave_counts)
+                                        turn_rec["zb_belief_audit"] = ba
+                                    last_opp_true_leave_counts = None
                             else:
                                 opp_seat = 1 - mover
-                                cgp = obs_to_cgp(
-                                    obs,
-                                    0,
-                                    lexicon=spec.lexicon,
-                                    last_move_siu=last_move_siu,
-                                    last_move_score=last_move_score,
-                                )
+                                cgp = cgp_before
                                 spread_now = int(obs.my_score[0]) - int(obs.opp_score[0])
                                 bag_sz = int(obs.bag_size[0])
                                 det_sim_seed = _derived_seed("macondo_sim", base_seed, p_idx, start_seat, ply)
@@ -679,6 +799,12 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                                     mac_bingos += 1
                                 if int(csr.move_type[move_idx]) == 1:
                                     mac_exchanges += 1
+                                if save_traces:
+                                    last_opp_true_leave_counts = csr.leave_counts[move_idx].copy()
+                                if turn_rec is not None:
+                                    turn_rec["lat_ms"] = round(float(dt_ms), 2)
+                                    turn_rec["mac_sim_seed"] = int(det_sim_seed)
+                                    turn_rec["mac_turn_diag"] = dict(mac.last_turn_diag)
                                 if (inferrer_ctx is not None or belief_ctx is not None) and prev_opp_vec is not None:
                                     from zeroberry.rack_infer import extract_public_opp_move
 
@@ -690,6 +816,21 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                                     last_opp_score = int(csr.score[move_idx])
                                     last_opp_spread_before = spread_now
                                     has_prev_opp = True
+
+                            if turn_rec is not None:
+                                turn_rec["siu_move"] = csr_move_to_siu(
+                                    board_before,
+                                    blank_before,
+                                    csr,
+                                    move_idx,
+                                    is_opponent_last_move=False,
+                                )
+                                turn_rec["move_type"] = int(csr.move_type[move_idx])
+                                turn_rec["tiles_played"] = int(csr.tiles_played[move_idx])
+                                turn_rec["score"] = int(csr.score[move_idx])
+                                turn_rec["is_bingo"] = bool(csr.is_bingo[move_idx])
+                                turn_rec["leave_after"] = rack_counts_to_str(csr.leave_counts[move_idx])
+                                game_turns_trace.append(turn_rec)
 
                             # Record public last move & turns-since-bingo before stepping
                             last_move_siu = csr_move_to_siu(
@@ -745,21 +886,34 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                         p_sp_sum += float(sp)
                         p_game_wins.append(w)
                         p_game_sps.append(float(sp))
+                        if save_traces:
+                            p_game_traces.append(
+                                {
+                                    "start_seat": int(start_seat),
+                                    "agent_score": int(a_sc),
+                                    "macondo_score": int(m_sc),
+                                    "spread": int(sp),
+                                    "win": float(w),
+                                    "bag0_lead": game_bag0_lead,
+                                    "turns": game_turns_trace,
+                                }
+                            )
 
                     pair_wins.append(0.5 * p_win_sum)
                     pair_spreads.append(0.5 * p_sp_sum)
                     if res_q is not None:
-                        res_q.put(
-                            {
-                                "kind": "pair",
-                                "pair_idx": int(p_idx),
-                                "seed": int(seed),
-                                "pair_win": 0.5 * p_win_sum,
-                                "pair_spread": 0.5 * p_sp_sum,
-                                "game_wins": p_game_wins,
-                                "game_spreads": p_game_sps,
-                            }
-                        )
+                        pair_msg: dict[str, Any] = {
+                            "kind": "pair",
+                            "pair_idx": int(p_idx),
+                            "seed": int(seed),
+                            "pair_win": 0.5 * p_win_sum,
+                            "pair_spread": 0.5 * p_sp_sum,
+                            "game_wins": p_game_wins,
+                            "game_spreads": p_game_sps,
+                        }
+                        if save_traces:
+                            pair_msg["games"] = p_game_traces
+                        res_q.put(pair_msg)
                 mac_diag = dict(mac.diag)
         finally:
             if belief_ctx is not None:
@@ -960,6 +1114,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-late-eg-soft-ms", type=float, default=8.0, help="Soft ms for late_eg_solve.")
     p.add_argument("--search-late-eg-hard-ms", type=float, default=25.0, help="Hard ms for late_eg_solve.")
     p.add_argument("--search-late-eg-movegen-budget", type=int, default=8000, help="If >0, deterministic MovegenBudget for late_eg_solve (0 = legacy timers).")
+    p.add_argument("--search-late-eg-retry", action=argparse.BooleanOptionalAction, default=False, help="Retry solve_endgame on subsequent bag==0 plies after a budget cap (R13 fix).")
     p.add_argument("--search-exact-bag1", action="store_true", help="Enable exact pure-rules bag==1 hypergeometric PEG solver.")
     p.add_argument("--search-bag1-m", type=int, default=10, help="Top-M AS candidates (+ PASS) evaluated in exact bag==1 solver.")
     p.add_argument("--search-bag1-eg-soft-ms", type=float, default=30.0, help="Soft ms per bag==0 solve inside exact bag==1.")
@@ -1037,6 +1192,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--macondo-infer-budget", type=int, default=200)
     p.add_argument("--macondo-infer-time-ms", type=int, default=0, help="Optional inference time cap in ms for auto (0 = uncapped 180s ceiling).")
     p.add_argument("--macondo-threads", type=int, default=1)
+    p.add_argument("--save-traces", default=None, help="Optional JSONL path to stream full per-pair turn-by-turn traces and search/belief telemetry.")
     p.add_argument("--out", default=None, help="Optional output JSON path.")
 
     manifest_defaults: dict[str, Any] = {}
@@ -1192,6 +1348,7 @@ def main(argv: list[str] | None = None) -> int:
                 "search_late_eg_soft_ms": args.search_late_eg_soft_ms,
                 "search_late_eg_hard_ms": args.search_late_eg_hard_ms,
                 "search_late_eg_movegen_budget": int(args.search_late_eg_movegen_budget),
+                "search_late_eg_retry": bool(args.search_late_eg_retry),
                 "search_exact_bag1": args.search_exact_bag1,
                 "search_bag1_m": args.search_bag1_m,
                 "search_bag1_eg_soft_ms": args.search_bag1_eg_soft_ms,
@@ -1234,6 +1391,7 @@ def main(argv: list[str] | None = None) -> int:
                 "macondo_spec": spec.__dict__,
                 "macondo_dir": args.macondo_dir,
                 "base_seed": base_seed,
+                "save_traces": bool(args.save_traces),
                 "pair_indices": [],
             })
 
@@ -1251,6 +1409,11 @@ def main(argv: list[str] | None = None) -> int:
             out_p_sc = Path(args.out)
             out_p_sc.parent.mkdir(parents=True, exist_ok=True)
             sidecar_f = out_p_sc.with_suffix(".pairs.jsonl").open("w", encoding="utf-8")
+        traces_f = None
+        if args.save_traces:
+            tr_p = Path(args.save_traces)
+            tr_p.parent.mkdir(parents=True, exist_ok=True)
+            traces_f = tr_p.open("w", encoding="utf-8")
 
         procs = []
         for w in range(n_workers):
@@ -1293,6 +1456,29 @@ def main(argv: list[str] | None = None) -> int:
                         )
                         if pairs_done % 32 == 0:
                             sidecar_f.flush()
+                    if traces_f is not None and "games" in msg:
+                        gw = msg["game_wins"]
+                        arm = (
+                            "2-0"
+                            if (gw[0] == 1.0 and gw[1] == 1.0)
+                            else ("0-2" if (gw[0] == 0.0 and gw[1] == 0.0) else "split")
+                        )
+                        traces_f.write(
+                            json.dumps(
+                                {
+                                    "pair_idx": msg["pair_idx"],
+                                    "seed": msg["seed"],
+                                    "pair_win": msg["pair_win"],
+                                    "pair_spread": msg["pair_spread"],
+                                    "game_wins": msg["game_wins"],
+                                    "game_spreads": msg["game_spreads"],
+                                    "arm": arm,
+                                    "games": msg["games"],
+                                }
+                            )
+                            + "\n"
+                        )
+                        traces_f.flush()
                 else:
                     workers_done += 1
                     results.append(msg)
@@ -1310,6 +1496,8 @@ def main(argv: list[str] | None = None) -> int:
                     pr.join()
             if sidecar_f is not None:
                 sidecar_f.close()
+            if traces_f is not None:
+                traces_f.close()
         elapsed = time.perf_counter() - t0
 
         pair_wins = np.concatenate([np.asarray(r["pair_wins"], dtype=np.float64) for r in results])

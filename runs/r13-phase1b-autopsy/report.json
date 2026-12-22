@@ -1,0 +1,1113 @@
+{
+  "population_meta": {
+    "n_total_pairs": 512,
+    "arm_counts_pop": {
+      "0-2": 71,
+      "2-0": 90,
+      "split": 351
+    },
+    "arm_counts_sampled": {
+      "0-2": 71,
+      "2-0": 90,
+      "split": 64
+    },
+    "arm_weights": {
+      "0-2": 1.0,
+      "2-0": 1.0,
+      "split": 5.484375
+    }
+  },
+  "overall_zb_turns_belief_ref": {
+    "turns_raw": 5617,
+    "disagree_raw": 1572,
+    "turns_per_game_pop": 12.457,
+    "disagree_rate_pop": 0.2902,
+    "signed_pp_per_game": -2.0908,
+    "signed_se_pp": 0.7323,
+    "signed_ci95_pp": [
+      -3.6902,
+      -0.8865
+    ],
+    "fixable_pp_per_game": 0.3479,
+    "fixable_se_pp": 0.2815,
+    "fixable_ci95_pp": [
+      -0.2173,
+      0.877
+    ],
+    "fixable_p_one": 0.1155
+  },
+  "overall_zb_turns_nobelief_ref": {
+    "turns_raw": 5617,
+    "disagree_raw": 1572,
+    "turns_per_game_pop": 12.457,
+    "disagree_rate_pop": 0.2902,
+    "signed_pp_per_game": -2.1486,
+    "signed_se_pp": 0.4942,
+    "signed_ci95_pp": [
+      -3.1685,
+      -1.2327
+    ],
+    "fixable_pp_per_game": 0.0435,
+    "fixable_se_pp": 0.2552,
+    "fixable_ci95_pp": [
+      -0.4655,
+      0.5415
+    ],
+    "fixable_p_one": 0.43975
+  },
+  "phase_breakdown_holm": {
+    "opening_ply0": {
+      "turns_raw": 225,
+      "disagree_raw": 58,
+      "turns_per_game_pop": 0.5,
+      "disagree_rate_pop": 0.2534,
+      "signed_pp_per_game": 0.1066,
+      "signed_se_pp": 0.0718,
+      "signed_ci95_pp": [
+        -0.035,
+        0.2485
+      ],
+      "fixable_pp_per_game": 0.0319,
+      "fixable_se_pp": 0.0607,
+      "fixable_ci95_pp": [
+        -0.0833,
+        0.1539
+      ],
+      "fixable_p_one": 0.30625,
+      "nb_fixable_pp_per_game": 0.0319,
+      "nb_signed_pp_per_game": 0.1066,
+      "fixable_p_holm": 1.0,
+      "fixable_bonf_lcb_pp": -0.1244,
+      "triggers_080_gate": false
+    },
+    "bag_ge35": {
+      "turns_raw": 2634,
+      "disagree_raw": 552,
+      "turns_per_game_pop": 5.743,
+      "disagree_rate_pop": 0.2144,
+      "signed_pp_per_game": 0.0585,
+      "signed_se_pp": 0.268,
+      "signed_ci95_pp": [
+        -0.4764,
+        0.5677
+      ],
+      "fixable_pp_per_game": -0.0088,
+      "fixable_se_pp": 0.2274,
+      "fixable_ci95_pp": [
+        -0.4573,
+        0.4456
+      ],
+      "fixable_p_one": 0.531,
+      "nb_fixable_pp_per_game": -0.3417,
+      "nb_signed_pp_per_game": -0.4614,
+      "fixable_p_holm": 1.0,
+      "fixable_bonf_lcb_pp": -0.6334,
+      "triggers_080_gate": false
+    },
+    "bag_15_34": {
+      "turns_raw": 1122,
+      "disagree_raw": 353,
+      "turns_per_game_pop": 2.545,
+      "disagree_rate_pop": 0.354,
+      "signed_pp_per_game": -0.3169,
+      "signed_se_pp": 0.1366,
+      "signed_ci95_pp": [
+        -0.5855,
+        -0.0484
+      ],
+      "fixable_pp_per_game": 0.0293,
+      "fixable_se_pp": 0.1043,
+      "fixable_ci95_pp": [
+        -0.1693,
+        0.2347
+      ],
+      "fixable_p_one": 0.392,
+      "nb_fixable_pp_per_game": 0.0257,
+      "nb_signed_pp_per_game": -0.271,
+      "fixable_p_holm": 1.0,
+      "fixable_bonf_lcb_pp": -0.2445,
+      "triggers_080_gate": false
+    },
+    "bag_8_14": {
+      "turns_raw": 432,
+      "disagree_raw": 224,
+      "turns_per_game_pop": 0.961,
+      "disagree_rate_pop": 0.5378,
+      "signed_pp_per_game": -0.3727,
+      "signed_se_pp": 0.1572,
+      "signed_ci95_pp": [
+        -0.7163,
+        -0.1121
+      ],
+      "fixable_pp_per_game": 0.0733,
+      "fixable_se_pp": 0.0809,
+      "fixable_ci95_pp": [
+        -0.0804,
+        0.2386
+      ],
+      "fixable_p_one": 0.176,
+      "nb_fixable_pp_per_game": 0.0992,
+      "nb_signed_pp_per_game": -0.2565,
+      "fixable_p_holm": 0.88,
+      "fixable_bonf_lcb_pp": -0.1311,
+      "triggers_080_gate": false
+    },
+    "bag_3_7": {
+      "turns_raw": 289,
+      "disagree_raw": 176,
+      "turns_per_game_pop": 0.659,
+      "disagree_rate_pop": 0.5932,
+      "signed_pp_per_game": -1.0743,
+      "signed_se_pp": 0.2757,
+      "signed_ci95_pp": [
+        -1.6646,
+        -0.5998
+      ],
+      "fixable_pp_per_game": 0.1032,
+      "fixable_se_pp": 0.0471,
+      "fixable_ci95_pp": [
+        0.0152,
+        0.202
+      ],
+      "fixable_p_one": 0.00775,
+      "nb_fixable_pp_per_game": 0.107,
+      "nb_signed_pp_per_game": -0.9541,
+      "fixable_p_holm": 0.0465,
+      "fixable_bonf_lcb_pp": -0.011,
+      "triggers_080_gate": false
+    },
+    "bag_1_2": {
+      "turns_raw": 213,
+      "disagree_raw": 127,
+      "turns_per_game_pop": 0.471,
+      "disagree_rate_pop": 0.5797,
+      "signed_pp_per_game": -0.492,
+      "signed_se_pp": 0.3059,
+      "signed_ci95_pp": [
+        -1.1918,
+        -0.0373
+      ],
+      "fixable_pp_per_game": 0.1188,
+      "fixable_se_pp": 0.0475,
+      "fixable_ci95_pp": [
+        0.0355,
+        0.2225
+      ],
+      "fixable_p_one": 0.00024993751562109475,
+      "nb_fixable_pp_per_game": 0.1214,
+      "nb_signed_pp_per_game": -0.3122,
+      "fixable_p_holm": 0.00175,
+      "fixable_bonf_lcb_pp": 0.017,
+      "triggers_080_gate": false
+    },
+    "bag_0": {
+      "turns_raw": 702,
+      "disagree_raw": 82,
+      "turns_per_game_pop": 1.579,
+      "disagree_rate_pop": 0.1117,
+      "signed_pp_per_game": 0.0,
+      "signed_se_pp": 0.0,
+      "signed_ci95_pp": [
+        0.0,
+        0.0
+      ],
+      "fixable_pp_per_game": 0.0,
+      "fixable_se_pp": 0.0,
+      "fixable_ci95_pp": [
+        0.0,
+        0.0
+      ],
+      "fixable_p_one": 1.0,
+      "nb_fixable_pp_per_game": 0.0,
+      "nb_signed_pp_per_game": 0.0,
+      "fixable_p_holm": 1.0,
+      "fixable_bonf_lcb_pp": 0.0,
+      "triggers_080_gate": false
+    }
+  },
+  "recall_exit_breakdown_holm": {
+    "not_in_q24": {
+      "turns_raw": 76,
+      "disagree_raw": 76,
+      "turns_per_game_pop": 0.144,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": 0.0459,
+      "signed_se_pp": 0.0847,
+      "signed_ci95_pp": [
+        -0.1189,
+        0.2133
+      ],
+      "fixable_pp_per_game": 0.1858,
+      "fixable_se_pp": 0.0733,
+      "fixable_ci95_pp": [
+        0.062,
+        0.3484
+      ],
+      "fixable_p_one": 0.00025,
+      "fixable_p_holm": 0.0025,
+      "fixable_bonf_lcb_pp": 0.0329,
+      "triggers_080_gate": false
+    },
+    "not_in_searched": {
+      "turns_raw": 48,
+      "disagree_raw": 48,
+      "turns_per_game_pop": 0.091,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.3862,
+      "signed_se_pp": 0.1645,
+      "signed_ci95_pp": [
+        -0.7516,
+        -0.1153
+      ],
+      "fixable_pp_per_game": 0.022,
+      "fixable_se_pp": 0.0151,
+      "fixable_ci95_pp": [
+        -0.0044,
+        0.0535
+      ],
+      "fixable_p_one": 0.06475,
+      "fixable_p_holm": 0.3885,
+      "fixable_bonf_lcb_pp": -0.0132,
+      "triggers_080_gate": false
+    },
+    "early_exit_gap": {
+      "turns_raw": 4,
+      "disagree_raw": 4,
+      "turns_per_game_pop": 0.008,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.0431,
+      "signed_se_pp": 0.0302,
+      "signed_ci95_pp": [
+        -0.1104,
+        0.0033
+      ],
+      "fixable_pp_per_game": -0.0176,
+      "fixable_se_pp": 0.0211,
+      "fixable_ci95_pp": [
+        -0.0628,
+        0.0099
+      ],
+      "fixable_p_one": 0.7615,
+      "fixable_p_holm": 1.0,
+      "fixable_bonf_lcb_pp": -0.1013,
+      "triggers_080_gate": false
+    },
+    "early_exit_decided": {
+      "turns_raw": 174,
+      "disagree_raw": 174,
+      "turns_per_game_pop": 0.547,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": 0.1945,
+      "signed_se_pp": 0.0557,
+      "signed_ci95_pp": [
+        0.093,
+        0.3136
+      ],
+      "fixable_pp_per_game": 0.1661,
+      "fixable_se_pp": 0.0527,
+      "fixable_ci95_pp": [
+        0.0744,
+        0.2823
+      ],
+      "fixable_p_one": 0.00024993751562109475,
+      "fixable_p_holm": 0.0025,
+      "fixable_bonf_lcb_pp": 0.0519,
+      "triggers_080_gate": false
+    },
+    "cut_at_s1": {
+      "turns_raw": 141,
+      "disagree_raw": 141,
+      "turns_per_game_pop": 0.335,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.5575,
+      "signed_se_pp": 0.2683,
+      "signed_ci95_pp": [
+        -1.1367,
+        -0.0955
+      ],
+      "fixable_pp_per_game": 0.1292,
+      "fixable_se_pp": 0.0877,
+      "fixable_ci95_pp": [
+        -0.043,
+        0.2984
+      ],
+      "fixable_p_one": 0.07025,
+      "fixable_p_holm": 0.3885,
+      "fixable_bonf_lcb_pp": -0.1116,
+      "triggers_080_gate": false
+    },
+    "cut_at_s2": {
+      "turns_raw": 131,
+      "disagree_raw": 131,
+      "turns_per_game_pop": 0.294,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.2313,
+      "signed_se_pp": 0.1025,
+      "signed_ci95_pp": [
+        -0.4438,
+        -0.0432
+      ],
+      "fixable_pp_per_game": -0.0776,
+      "fixable_se_pp": 0.0761,
+      "fixable_ci95_pp": [
+        -0.2275,
+        0.0677
+      ],
+      "fixable_p_one": 0.85,
+      "fixable_p_holm": 1.0,
+      "fixable_bonf_lcb_pp": -0.3064,
+      "triggers_080_gate": false
+    },
+    "lost_final": {
+      "turns_raw": 789,
+      "disagree_raw": 789,
+      "turns_per_game_pop": 1.747,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.6211,
+      "signed_se_pp": 0.2816,
+      "signed_ci95_pp": [
+        -1.1814,
+        -0.0749
+      ],
+      "fixable_pp_per_game": -0.1788,
+      "fixable_se_pp": 0.2159,
+      "fixable_ci95_pp": [
+        -0.6102,
+        0.2434
+      ],
+      "fixable_p_one": 0.812,
+      "fixable_p_holm": 1.0,
+      "fixable_bonf_lcb_pp": -0.7683,
+      "triggers_080_gate": false
+    },
+    "exact_bag12_pruned": {
+      "turns_raw": 85,
+      "disagree_raw": 85,
+      "turns_per_game_pop": 0.219,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.085,
+      "signed_se_pp": 0.0787,
+      "signed_ci95_pp": [
+        -0.2651,
+        0.0411
+      ],
+      "fixable_pp_per_game": 0.0436,
+      "fixable_se_pp": 0.0194,
+      "fixable_ci95_pp": [
+        0.0107,
+        0.0851
+      ],
+      "fixable_p_one": 0.00025,
+      "fixable_p_holm": 0.0025,
+      "fixable_bonf_lcb_pp": 0.0018,
+      "triggers_080_gate": false
+    },
+    "exact_bag12_lost": {
+      "turns_raw": 42,
+      "disagree_raw": 42,
+      "turns_per_game_pop": 0.054,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.4071,
+      "signed_se_pp": 0.2962,
+      "signed_ci95_pp": [
+        -1.0824,
+        0.0024
+      ],
+      "fixable_pp_per_game": 0.0753,
+      "fixable_se_pp": 0.0433,
+      "fixable_ci95_pp": [
+        0.0003,
+        0.1718
+      ],
+      "fixable_p_one": 0.00625,
+      "fixable_p_holm": 0.04375,
+      "fixable_bonf_lcb_pp": 0.0,
+      "triggers_080_gate": false
+    },
+    "exact_bag0_path": {
+      "turns_raw": 82,
+      "disagree_raw": 82,
+      "turns_per_game_pop": 0.176,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": 0.0,
+      "signed_se_pp": 0.0,
+      "signed_ci95_pp": [
+        0.0,
+        0.0
+      ],
+      "fixable_pp_per_game": 0.0,
+      "fixable_se_pp": 0.0,
+      "fixable_ci95_pp": [
+        0.0,
+        0.0
+      ],
+      "fixable_p_one": 1.0,
+      "fixable_p_holm": 1.0,
+      "fixable_bonf_lcb_pp": 0.0,
+      "triggers_080_gate": false
+    }
+  },
+  "exact_bag0_1_2_audit": {
+    "bag0_total_zb_turns": 702,
+    "bag0_verified_exact_2m": 675,
+    "bag0_proven_wdl_flips": 0,
+    "bag0_proven_bugs_claimed_exact": 0,
+    "bag0_flip_rate_ci95": [
+      0.0,
+      0.00545
+    ],
+    "bag0_bug_examples": [],
+    "bag12_total_zb_turns": 213,
+    "bag12_disagree_audited": 127,
+    "bag12_mac_better_bel": 11,
+    "bag12_flip_rate_ci95": [
+      0.02606,
+      0.09052
+    ],
+    "bag12_exceeds_gate3_059": true
+  },
+  "belief_v2_unconditional_calibration": {
+    "ALL_512_PAIRS": {
+      "n_turns": 8793,
+      "mean_ll_gain_pure_nats": 0.7523,
+      "mean_ll_gain_def_nats": 0.737,
+      "se_ll_gain_def_nats": 0.0118,
+      "mean_bits_gain_def": 1.0632
+    },
+    "bag_15_34": {
+      "n_turns": 2155,
+      "mean_ll_gain_pure_nats": 0.7334,
+      "mean_ll_gain_def_nats": 0.7215,
+      "se_ll_gain_def_nats": 0.0241,
+      "mean_bits_gain_def": 1.0409
+    },
+    "bag_1_2": {
+      "n_turns": 439,
+      "mean_ll_gain_pure_nats": 0.1771,
+      "mean_ll_gain_def_nats": 0.2684,
+      "se_ll_gain_def_nats": 0.0449,
+      "mean_bits_gain_def": 0.3872
+    },
+    "bag_3_7": {
+      "n_turns": 606,
+      "mean_ll_gain_pure_nats": 0.4277,
+      "mean_ll_gain_def_nats": 0.4758,
+      "se_ll_gain_def_nats": 0.0438,
+      "mean_bits_gain_def": 0.6864
+    },
+    "bag_8_14": {
+      "n_turns": 858,
+      "mean_ll_gain_pure_nats": 0.5611,
+      "mean_ll_gain_def_nats": 0.5735,
+      "se_ll_gain_def_nats": 0.0372,
+      "mean_bits_gain_def": 0.8274
+    },
+    "bag_ge35": {
+      "n_turns": 4735,
+      "mean_ll_gain_pure_nats": 0.8904,
+      "mean_ll_gain_def_nats": 0.8505,
+      "se_ll_gain_def_nats": 0.0159,
+      "mean_bits_gain_def": 1.227
+    }
+  },
+  "arm_comparison": {
+    "0-2": {
+      "n_pairs": 71,
+      "signed_pp_per_game": -3.2368,
+      "fixable_pp_per_game": 0.499,
+      "disagree_rate": 0.291
+    },
+    "2-0": {
+      "n_pairs": 90,
+      "signed_pp_per_game": -3.0858,
+      "fixable_pp_per_game": 0.7249,
+      "disagree_rate": 0.2582
+    },
+    "split": {
+      "n_pairs": 64,
+      "signed_pp_per_game": -1.6039,
+      "fixable_pp_per_game": 0.2206,
+      "disagree_rate": 0.2984
+    }
+  },
+  "enrichment_02_vs_20": {
+    "late_close": {
+      "n_02": 319,
+      "n_20": 400,
+      "fixable_bps_per_turn_02": 21.93,
+      "fixable_bps_per_turn_20": 17.59,
+      "ratio_02_over_20": 1.247
+    },
+    "late_decided": {
+      "n_02": 176,
+      "n_20": 268,
+      "fixable_bps_per_turn_02": 21.53,
+      "fixable_bps_per_turn_20": 9.91,
+      "ratio_02_over_20": 2.173
+    },
+    "mid_close": {
+      "n_02": 1010,
+      "n_20": 1168,
+      "fixable_bps_per_turn_02": -4.28,
+      "fixable_bps_per_turn_20": 2.94,
+      "ratio_02_over_20": -1.454
+    },
+    "mid_decided": {
+      "n_02": 258,
+      "n_20": 426,
+      "fixable_bps_per_turn_02": 2.42,
+      "fixable_bps_per_turn_20": -0.18,
+      "ratio_02_over_20": null
+    }
+  },
+  "referee_validity_logistic": {
+    "n_games": 450,
+    "coef": [
+      0.1812,
+      0.4659,
+      4.4426
+    ],
+    "se": [
+      0.1131,
+      0.6785,
+      0.4969
+    ],
+    "z": [
+      1.602,
+      0.687,
+      8.94
+    ],
+    "features": [
+      "intercept",
+      "net_regret_diff_mac_minus_zb_wp",
+      "aivat_net_wp"
+    ]
+  },
+  "aivat_draw_luck_512_pairs": {
+    "0-2": {
+      "n_pairs": 71,
+      "mean_pair_net_luck_pp": -9.841,
+      "se_pp": 1.402
+    },
+    "2-0": {
+      "n_pairs": 90,
+      "mean_pair_net_luck_pp": 8.592,
+      "se_pp": 1.164
+    },
+    "split": {
+      "n_pairs": 351,
+      "mean_pair_net_luck_pp": -0.411,
+      "se_pp": 0.505
+    },
+    "ALL": {
+      "n_pairs": 512,
+      "mean_pair_net_luck_pp": -0.137,
+      "se_pp": 0.5
+    }
+  },
+  "first_divergence_512_pairs": {
+    "n_pairs_with_div_bag_ge3": 459,
+    "signed_mac_minus_zb_bps": 16.37,
+    "signed_se_bps": 18.77,
+    "fixable_bps": 23.01,
+    "fixable_se_bps": 15.65
+  },
+  "exploratory_move_types": {
+    "exchange_or_pass": {
+      "turns_raw": 184,
+      "disagree_raw": 112,
+      "turns_per_game_pop": 0.421,
+      "disagree_rate_pop": 0.5725,
+      "signed_pp_per_game": -0.2295,
+      "signed_se_pp": 0.3084,
+      "signed_ci95_pp": [
+        -0.9222,
+        0.236
+      ],
+      "fixable_pp_per_game": 0.1649,
+      "fixable_se_pp": 0.0819,
+      "fixable_ci95_pp": [
+        0.0199,
+        0.3409
+      ],
+      "fixable_p_one": 0.0115
+    },
+    "bingo_7tiles": {
+      "turns_raw": 931,
+      "disagree_raw": 162,
+      "turns_per_game_pop": 2.122,
+      "disagree_rate_pop": 0.1984,
+      "signed_pp_per_game": -0.3183,
+      "signed_se_pp": 0.2029,
+      "signed_ci95_pp": [
+        -0.7558,
+        0.0486
+      ],
+      "fixable_pp_per_game": -0.0397,
+      "fixable_se_pp": 0.0917,
+      "fixable_ci95_pp": [
+        -0.2117,
+        0.1424
+      ],
+      "fixable_p_one": 0.6875
+    },
+    "blank_play_vs_keep": {
+      "turns_raw": 64,
+      "disagree_raw": 64,
+      "turns_per_game_pop": 0.146,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.458,
+      "signed_se_pp": 0.187,
+      "signed_ci95_pp": [
+        -0.8645,
+        -0.1358
+      ],
+      "fixable_pp_per_game": 0.0201,
+      "fixable_se_pp": 0.0166,
+      "fixable_ci95_pp": [
+        -0.011,
+        0.0552
+      ],
+      "fixable_p_one": 0.1085
+    },
+    "zb_lower_score_than_mac": {
+      "turns_raw": 553,
+      "disagree_raw": 553,
+      "turns_per_game_pop": 1.289,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -1.2666,
+      "signed_se_pp": 0.4839,
+      "signed_ci95_pp": [
+        -2.3389,
+        -0.459
+      ],
+      "fixable_pp_per_game": 0.1995,
+      "fixable_se_pp": 0.15,
+      "fixable_ci95_pp": [
+        -0.1038,
+        0.4816
+      ],
+      "fixable_p_one": 0.1005
+    },
+    "zb_higher_score_than_mac": {
+      "turns_raw": 1019,
+      "disagree_raw": 1019,
+      "turns_per_game_pop": 2.326,
+      "disagree_rate_pop": 1.0,
+      "signed_pp_per_game": -0.8242,
+      "signed_se_pp": 0.3601,
+      "signed_ci95_pp": [
+        -1.5664,
+        -0.1634
+      ],
+      "fixable_pp_per_game": 0.1483,
+      "fixable_se_pp": 0.2154,
+      "fixable_ci95_pp": [
+        -0.2822,
+        0.5624
+      ],
+      "fixable_p_one": 0.2495
+    }
+  },
+  "search_seed_luck_and_forced_inclusion": {
+    "n_audited": 40,
+    "mean_frac_picked_logged": 0.5719,
+    "mean_frac_picked_mac": 0.2125,
+    "n_unstable_lt50pct": 14,
+    "forced_inclusion_tested": 10,
+    "forced_inclusion_flipped_to_mac": 6,
+    "examples": [
+      {
+        "kind": "item",
+        "pair_idx": 80203,
+        "g_idx": 0,
+        "ply": 20,
+        "arm": "2-0",
+        "bag": 11,
+        "recall_exit": "not_in_q24",
+        "zb_siu": "K10.YOU",
+        "mac_siu": "K8.OOT",
+        "delta": 0.1875,
+        "replay_picks": [
+          "N6.LO(C)O",
+          "K10.YOU",
+          "N6.LO(C)O",
+          "N6.LO(C)O",
+          "K10.YOU",
+          "K10.YOU",
+          "K10.YOU",
+          "K10.YOU"
+        ],
+        "frac_picked_logged": 0.625,
+        "frac_picked_mac": 0.0,
+        "forced_pick": "K8.OOT",
+        "forced_flipped_to_mac": true
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80174,
+        "g_idx": 0,
+        "ply": 16,
+        "arm": "2-0",
+        "bag": 15,
+        "recall_exit": "cut_at_s1",
+        "zb_siu": "J5.(B)OA(R)",
+        "mac_siu": "9F.(N)A(W)",
+        "delta": 0.161458,
+        "replay_picks": [
+          "J5.(B)OA(R)",
+          "9F.(N)A(W)",
+          "J5.(B)OA(R)",
+          "J5.(B)OA(R)",
+          "J5.(B)OA(R)",
+          "J5.(B)OA(R)",
+          "J5.(B)OA(R)",
+          "9F.(N)A(W)"
+        ],
+        "frac_picked_logged": 0.75,
+        "frac_picked_mac": 0.25,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80170,
+        "g_idx": 0,
+        "ply": 2,
+        "arm": "2-0",
+        "bag": 79,
+        "recall_exit": "lost_final",
+        "zb_siu": "J6.N(AE)S",
+        "mac_siu": "K5.NESS",
+        "delta": 0.119792,
+        "replay_picks": [
+          "J6.N(AE)S",
+          "J6.N(AE)S",
+          "J6.N(AE)S",
+          "J6.N(AE)S",
+          "J6.N(AE)S",
+          "K5.NESS",
+          "J6.N(AE)S",
+          "K5.NESS"
+        ],
+        "frac_picked_logged": 0.75,
+        "frac_picked_mac": 0.25,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80248,
+        "g_idx": 0,
+        "ply": 20,
+        "arm": "0-2",
+        "bag": 6,
+        "recall_exit": "early_exit_decided",
+        "zb_siu": "4A.ZIBET",
+        "mac_siu": "4C.BOITE",
+        "delta": 0.114583,
+        "replay_picks": [
+          "4A.ZIBET",
+          "4A.ZIBET",
+          "4A.ZIBET",
+          "4A.ZIBET",
+          "4A.ZIBET",
+          "4A.ZIBET",
+          "4A.ZIBET",
+          "4A.ZIBET"
+        ],
+        "frac_picked_logged": 1.0,
+        "frac_picked_mac": 0.0,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80226,
+        "g_idx": 1,
+        "ply": 11,
+        "arm": "2-0",
+        "bag": 41,
+        "recall_exit": "lost_final",
+        "zb_siu": "J7.(I)FFY",
+        "mac_siu": "G3.FE",
+        "delta": 0.114583,
+        "replay_picks": [
+          "G3.YE",
+          "J7.(I)FFY",
+          "L1.RYES",
+          "J7.(I)FFY",
+          "J7.(I)FFY",
+          "G3.YE",
+          "G3.FE",
+          "J7.(I)FFY"
+        ],
+        "frac_picked_logged": 0.5,
+        "frac_picked_mac": 0.125,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80212,
+        "g_idx": 1,
+        "ply": 13,
+        "arm": "2-0",
+        "bag": 37,
+        "recall_exit": "not_in_q24",
+        "zb_siu": "8A.JU(N)",
+        "mac_siu": "15H.(D)UO",
+        "delta": 0.111979,
+        "replay_picks": [
+          "5J.UDO",
+          "5J.UDO",
+          "8A.JU(N)",
+          "5J.UDO",
+          "5J.UDO",
+          "5J.UDO",
+          "8A.JU(N)",
+          "8A.JU(N)"
+        ],
+        "frac_picked_logged": 0.375,
+        "frac_picked_mac": 0.0,
+        "forced_pick": "8A.JU(N)",
+        "forced_flipped_to_mac": false
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80365,
+        "g_idx": 1,
+        "ply": 27,
+        "arm": "split",
+        "bag": 11,
+        "recall_exit": "not_in_q24",
+        "zb_siu": "ex.ILNOU",
+        "mac_siu": "C7.(Z)IN",
+        "delta": 0.108073,
+        "replay_picks": [
+          "ex.ILNOU",
+          "ex.ILNOU",
+          "ex.ILNOU",
+          "ex.ILNOU",
+          "ex.ILNU",
+          "ex.ILNOU",
+          "ex.ILNOU",
+          "ex.ILNOU"
+        ],
+        "frac_picked_logged": 0.875,
+        "frac_picked_mac": 0.0,
+        "forced_pick": "C7.(Z)IN",
+        "forced_flipped_to_mac": true
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80207,
+        "g_idx": 0,
+        "ply": 12,
+        "arm": "2-0",
+        "bag": 34,
+        "recall_exit": "lost_final",
+        "zb_siu": "8K.(F)ICIN",
+        "mac_siu": "J10.BI",
+        "delta": 0.104167,
+        "replay_picks": [
+          "8K.(F)ICIN",
+          "8K.(F)ICIN",
+          "8K.(F)ICIN",
+          "8K.(F)ICIN",
+          "J10.BICE",
+          "8K.(F)ICIN",
+          "8K.(F)ICIN",
+          "J10.BICE"
+        ],
+        "frac_picked_logged": 0.75,
+        "frac_picked_mac": 0.0,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80216,
+        "g_idx": 0,
+        "ply": 10,
+        "arm": "2-0",
+        "bag": 39,
+        "recall_exit": "lost_final",
+        "zb_siu": "M10.SEGO",
+        "mac_siu": "M12.GO",
+        "delta": 0.101562,
+        "replay_picks": [
+          "M10.SEGO",
+          "M10.SEGO",
+          "M10.SEGO",
+          "M10.SEGO",
+          "M12.GO",
+          "M12.GO",
+          "M12.GO",
+          "M12.GO"
+        ],
+        "frac_picked_logged": 0.5,
+        "frac_picked_mac": 0.5,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80162,
+        "g_idx": 1,
+        "ply": 19,
+        "arm": "0-2",
+        "bag": 4,
+        "recall_exit": "lost_final",
+        "zb_siu": "8A.KEP",
+        "mac_siu": "6L.(L)EV",
+        "delta": 0.10026,
+        "replay_picks": [
+          "8A.KEP",
+          "8A.PAK",
+          "6L.(L)EV",
+          "8A.KEP",
+          "6L.(L)EV",
+          "6L.(L)EV",
+          "8A.KEP",
+          "8A.KEP"
+        ],
+        "frac_picked_logged": 0.5,
+        "frac_picked_mac": 0.375,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80229,
+        "g_idx": 0,
+        "ply": 8,
+        "arm": "0-2",
+        "bag": 47,
+        "recall_exit": "not_in_searched",
+        "zb_siu": "4H.HUN(G)ER",
+        "mac_siu": "11I.H(ArE)",
+        "delta": 0.096354,
+        "replay_picks": [
+          "4H.HUN(G)ER",
+          "4H.HUN(G)ER",
+          "4H.HUN(G)ER",
+          "4H.HUN(G)ER",
+          "4H.HUN(G)ER",
+          "4H.HUN(G)ER",
+          "4H.HUN(G)ER",
+          "4H.HUN(G)ER"
+        ],
+        "frac_picked_logged": 1.0,
+        "frac_picked_mac": 0.0,
+        "forced_pick": "4H.HUN(G)ER",
+        "forced_flipped_to_mac": false
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80128,
+        "g_idx": 0,
+        "ply": 6,
+        "arm": "split",
+        "bag": 72,
+        "recall_exit": "lost_final",
+        "zb_siu": "J3.ONLIEST",
+        "mac_siu": "J2.ENTOILS",
+        "delta": 0.09375,
+        "replay_picks": [
+          "J2.ENTOILS",
+          "J2.ENTOILS",
+          "J3.ONLIEST",
+          "J3.ONLIEST",
+          "J2.ENTOILS",
+          "J2.ENTOILS",
+          "J3.ONLIEST",
+          "J3.ONLIEST"
+        ],
+        "frac_picked_logged": 0.5,
+        "frac_picked_mac": 0.5,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80016,
+        "g_idx": 1,
+        "ply": 15,
+        "arm": "2-0",
+        "bag": 17,
+        "recall_exit": "lost_final",
+        "zb_siu": "3C.JE(U)",
+        "mac_siu": "10E.JANE",
+        "delta": 0.09375,
+        "replay_picks": [
+          "3C.JE(U)",
+          "3C.JE(U)",
+          "3C.JE(U)",
+          "3C.JE(U)",
+          "3C.JE(U)",
+          "3C.JE(U)",
+          "3C.JE(U)",
+          "3C.JE(U)"
+        ],
+        "frac_picked_logged": 1.0,
+        "frac_picked_mac": 0.0,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80387,
+        "g_idx": 0,
+        "ply": 16,
+        "arm": "2-0",
+        "bag": 21,
+        "recall_exit": "lost_final",
+        "zb_siu": "K3.YER",
+        "mac_siu": "15L.(K)ORI",
+        "delta": 0.085938,
+        "replay_picks": [
+          "K3.YER",
+          "K3.YER",
+          "K3.YER",
+          "K3.YER",
+          "K3.YER",
+          "K3.YER",
+          "K3.YER",
+          "K3.YER"
+        ],
+        "frac_picked_logged": 1.0,
+        "frac_picked_mac": 0.0,
+        "forced_pick": null,
+        "forced_flipped_to_mac": null
+      },
+      {
+        "kind": "item",
+        "pair_idx": 80380,
+        "g_idx": 1,
+        "ply": 3,
+        "arm": "0-2",
+        "bag": 70,
+        "recall_exit": "not_in_q24",
+        "zb_siu": "ex.AIOOQ",
+        "mac_siu": "7I.OI",
+        "delta": 0.085938,
+        "replay_picks": [
+          "ex.AIOOQ",
+          "ex.IOOQ",
+          "ex.IOOQ",
+          "ex.AIOOQ",
+          "ex.IOOQ",
+          "ex.AIOOQ",
+          "ex.IOOQ",
+          "ex.AIOOQ"
+        ],
+        "frac_picked_logged": 0.5,
+        "frac_picked_mac": 0.0,
+        "forced_pick": "7I.OI",
+        "forced_flipped_to_mac": true
+      }
+    ]
+  },
+  "elapsed_sec": 1901.02
+}

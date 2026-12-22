@@ -797,6 +797,7 @@ class NeuralRackBeliefPolicy:
         last_score: int,
         hist_array: np.ndarray,
         rng: np.random.Generator,
+        out_params: dict[str, Any] | None = None,
     ) -> RackPosterior | None:
         """Return exact sampled `RackPosterior` (or None if bag out of range / k_keep == 0)."""
         bag_sz = int(obs_after.bag_size[0])
@@ -870,6 +871,13 @@ class NeuralRackBeliefPolicy:
         # phase-dependent hedging is learned end-to-end via component 0 when use_unif_component=True!)
         eps = float(np.clip(self.defensive_eps, 0.0, 1.0))
         eff_scale = float(self.logit_scale)
+        if out_params is not None:
+            out_params["pi_logits"] = pi_logits_t.detach().cpu()
+            out_params["f_keep"] = f_keep_t.detach().cpu()
+            out_params["k_keep"] = int(k_keep)
+            out_params["k_exch"] = int(k_exch)
+            out_params["eps"] = float(eps)
+            out_params["eff_scale"] = float(eff_scale)
         n_unif = int(round(eps * N))
         ess_val = float(N)
 
@@ -991,3 +999,42 @@ class NeuralRackBeliefPolicy:
             regrets=np.zeros((N,), dtype=np.float64),
             ess=ess_val,
         )
+
+    def score_leave_exact(
+        self,
+        out_params: dict[str, Any],
+        unseen_counts: np.ndarray,
+        true_leave_counts: np.ndarray,
+    ) -> dict[str, float]:
+        """Pure audit-only helper: exact DP multiset log-probs of a leave under public posterior params."""
+        k_keep = int(out_params["k_keep"])
+        eps = float(out_params["eps"])
+        eff_scale = float(out_params["eff_scale"])
+        with torch.inference_mode():
+            pi_t = out_params["pi_logits"].unsqueeze(0).float()
+            fk_t = (out_params["f_keep"] * eff_scale).unsqueeze(0).float()
+            u_t = torch.from_numpy(np.asarray(unseen_counts, dtype=np.int64)[None, :])
+            lv_t = torch.from_numpy(np.asarray(true_leave_counts, dtype=np.int64)[None, :])
+            k_t = torch.tensor([k_keep], dtype=torch.long)
+            lct = self.model.log_comb_table.detach().cpu()
+            lp_m_t, lp_u_t = dp_multiset_log_prob(pi_t, fk_t, u_t, lv_t, k_t, lct)
+            lp_m = float(lp_m_t[0].item())
+            lp_u = float(lp_u_t[0].item())
+        if eps <= 0.0:
+            lp_def = lp_m
+        elif eps >= 1.0:
+            lp_def = lp_u
+        else:
+            a = math.log(1.0 - eps) + lp_m
+            b = math.log(eps) + lp_u
+            m_ab = max(a, b)
+            lp_def = m_ab + math.log(math.exp(a - m_ab) + math.exp(b - m_ab))
+        return {
+            "k_keep": k_keep,
+            "k_exch": int(out_params.get("k_exch", 0)),
+            "lp_model_pure": lp_m,
+            "lp_model_def": lp_def,
+            "lp_unif": lp_u,
+            "ll_gain_pure": lp_m - lp_u,
+            "ll_gain_def": lp_def - lp_u,
+        }

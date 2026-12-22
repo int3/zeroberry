@@ -107,6 +107,7 @@ class SearchConfig:
     late_eg_soft_sec: float = 0.008
     late_eg_hard_sec: float = 0.025
     late_eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget for late_eg_solve
+    late_eg_retry: bool = False  # if True, retry solve_endgame on subsequent bag==0 plies after a budget cap
     use_exact_bag1: bool = False  # exact pure-rules hypergeometric enumeration over all <=8 bag tiles when bag==1!
     bag1_m: int = 10
     bag1_eg_soft_sec: float = 0.030
@@ -292,11 +293,13 @@ class OnlineASSearchPolicy:
         self.bag1_solved_moves = 0
         self.bag1_exact_worlds = 0
         self.bag1_fallback_worlds = 0
+        self.bag1_retry_exact_worlds = 0
         self.bag1_pruned_worlds = 0
         self.bag1_bnb_total_worlds = 0
         self.bag2_solved_moves = 0
         self.bag2_exact_worlds = 0
         self.bag2_fallback_worlds = 0
+        self.bag2_retry_exact_worlds = 0
         self.bag2_pruned_worlds = 0
         self.bag2_bnb_total_worlds = 0
         self._exact_bnb_pruning = bool(cfg.bag12_branch_and_bound)
@@ -1118,16 +1121,22 @@ class OnlineASSearchPolicy:
         """Roll out `live_cur` worlds to terminal with exact `bag==0` solves overlapped with GPU/ANE rollouts."""
         S = self.sim_batch_size
         tried_eg = np.zeros((S,), dtype=bool)
+        retry_eg = bool(self.cfg.late_eg_retry)
         for _ply in range(self.cfg.late_max_plies):
             if not np.any(live_cur):
                 break
             acts_cur = np.full((S,), -1, dtype=np.int32)
-            eg_m = (live_cur & (obs_cur.bag_size == 0) & (~tried_eg)) if run_eg else None
+            eg_m = (
+                (live_cur & (obs_cur.bag_size == 0) & (True if retry_eg else (~tried_eg)))
+                if run_eg
+                else None
+            )
             has_eg = (eg_m is not None) and bool(np.any(eg_m))
             gpu_m = (live_cur & (~eg_m)) if has_eg else live_cur
             has_gpu = bool(np.any(gpu_m))
 
             eb_res: tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]] | None = None
+            first_try_m = (eg_m & (~tried_eg)) if has_eg else None
             if has_eg and has_gpu and self._overlap_eg_gpu:
                 # Overlap C endgame solver threads on `eg_m` with GPU/ANE neural rollout on `gpu_m`!
                 # `solve_endgame` releases the GIL and only touches `self._sim_vec.games[eg_m]`,
@@ -1187,19 +1196,18 @@ class OnlineASSearchPolicy:
                 eb_i, eb_sp, eb_d, eb_st = eb_res
                 for b_i in np.flatnonzero(eg_m):
                     bi = int(b_i)
+                    is_first = bool(first_try_m[bi]) if first_try_m is not None else True
                     if int(eb_i[bi]) < 0:
-                        if stats_bag == 1:
-                            self.bag1_fallback_worlds += 1
-                        elif stats_bag == 2:
-                            self.bag2_fallback_worlds += 1
+                        if is_first:
+                            if stats_bag == 1:
+                                self.bag1_fallback_worlds += 1
+                            elif stats_bag == 2:
+                                self.bag2_fallback_worlds += 1
                         fb_m[bi] = True
                         continue
+                    lead_m = int(obs_cur.my_score[bi]) - int(obs_cur.opp_score[bi])
+                    fin_mover_sp = lead_m + int(eb_sp[bi])
                     if bool(eb_st["is_exact"][bi]):
-                        fin_mover_sp = (
-                            int(obs_cur.my_score[bi])
-                            - int(obs_cur.opp_score[bi])
-                            + int(eb_sp[bi])
-                        )
                         root_sp = (
                             fin_mover_sp
                             if int(obs_cur.player_on_turn[bi]) == root_mover
@@ -1208,14 +1216,21 @@ class OnlineASSearchPolicy:
                         wp_chunk[bi] = 1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
                         live_cur[bi] = False
                         if stats_bag == 1:
-                            self.bag1_exact_worlds += 1
+                            if is_first:
+                                self.bag1_exact_worlds += 1
+                            else:
+                                self.bag1_retry_exact_worlds += 1
                         elif stats_bag == 2:
-                            self.bag2_exact_worlds += 1
+                            if is_first:
+                                self.bag2_exact_worlds += 1
+                            else:
+                                self.bag2_retry_exact_worlds += 1
                     else:
-                        if stats_bag == 1:
-                            self.bag1_fallback_worlds += 1
-                        elif stats_bag == 2:
-                            self.bag2_fallback_worlds += 1
+                        if is_first:
+                            if stats_bag == 1:
+                                self.bag1_fallback_worlds += 1
+                            elif stats_bag == 2:
+                                self.bag2_fallback_worlds += 1
                         if int(eb_d[bi]) >= 2:
                             acts_cur[bi] = int(eb_i[bi])
                         else:
