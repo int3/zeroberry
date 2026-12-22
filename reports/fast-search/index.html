@@ -73,7 +73,7 @@
         <li>
           <a href="#algorithmic-cuts">Eliminating 70% of FLOPs</a>
           <ul class="toc-sublist">
-            <li><a href="#cached-vleaf">Board-Cached Late Fusion</a></li>
+            <li><a href="#cached-vleaf">Learned Screening Surrogate</a></li>
             <li><a href="#asymmetric-distill">Asymmetric Distillation</a></li>
           </ul>
         </li>
@@ -312,30 +312,48 @@
           evaluation untouched.
         </p>
 
-        <h3 id="cached-vleaf">1. Board-Cached Late Fusion for First-Round Screening</h3>
+        <h3 id="cached-vleaf">1. A Learned Surrogate for First-Round Screening (<code>CachedVLeaf</code>)</h3>
 
         <p>
-          Look closely at what happens during first-round screening. For a given candidate move,
-          every one of the 128 simulated worlds starts from the <strong>exact same post-move
-          board</strong>; only the sampled opponent rack and our replacement tiles change from world
-          to world. Running the 10-layer Transformer from scratch on all <code>18 &times; 128</code>
-          rollouts meant re-encoding essentially the same board geometry thousands of times.
+          In our 3-round Sequential Halving search (<code>18 &rarr; 6 &rarr; 3</code>),
+          Round&nbsp;1 does not need to pick the #1 move—it only needs high <strong>top-6
+          recall</strong> so the true best move survives into Rounds&nbsp;2 and&nbsp;3. Yet
+          <code>v1.0</code> burned ~14&nbsp;seconds per turn running 2,304 full 2-ply rollouts
+          (move generation, opponent reply, and 10-layer leaf evaluation) just to eliminate 12
+          contenders. Notice also that for a given candidate move, all simulated worlds start from
+          the <strong>exact same post-move board</strong>—only the opponent&rsquo;s sampled rack
+          and our drawn tiles vary across worlds.
         </p>
 
         <p>
-          The fix is <strong>encoder&ndash;decoder KV caching</strong> (as in T5 or Whisper)
-          fanned out in parallel across all sampled worlds. Our lightweight
-          <code>CachedVLeaf</code> head (<code>0.88M</code> parameters, 3.5&nbsp;MB) runs the
-          frozen 10-layer <code>Zeroberry-AS</code> trunk as a bidirectional encoder <strong>once
-          per root candidate</strong> (18 times total) and pre-projects its final 253 board and
-          tile tokens into cached <code>K</code>/<code>V</code> tensors. Rather than passing each
-          world back through the 10-layer trunk, we encode all <strong>256</strong> belief-sampled
-          worlds into 4 rack/context query tokens each (1,024 queries total) and score them in one
-          parallel 2-layer cross-attention pass against the same cached <code>K</code>/<code>V</code>
-          tensors—zero-initialized as a residual on top of the static win probability.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>Board-cached leaf accuracy:</strong> Trained on 1.28M self-play positions (with exact empty-bag rollouts) to predict world-conditioned terminal win probability given the cached 10L board tokens plus sampled racks, <code>CachedVLeaf</code> cut validation cross-entropy by <code>0.030&nbsp;nats</code> (<code>0.4155 &rarr; 0.3856</code>) over the blind static evaluation while running in ~3&nbsp;ms for 256 worlds on M4.</span></span>
+          Rather than paying for explicit move generation and 2-ply rollouts in Round&nbsp;1, we
+          replaced them with a <strong>learned, movegen-free surrogate</strong>
+          (<code>CachedVLeaf</code>, <code>0.88M</code> parameters, 3.5&nbsp;MB) bolted onto the
+          frozen 10-layer <code>Zeroberry-AS</code> trunk. We tap off the 253 final board and tile
+          tokens that <code>Zeroberry-AS</code> already computes once per candidate (18 times
+          total), project them once into cached <code>K</code>/<code>V</code> matrices, and score
+          <strong>256</strong> belief-sampled worlds in parallel via a tiny 2-layer
+          cross-attention head (4 query tokens per world for the sampled racks and state). Unlike
+          <code>Zeroberry-Q</code>&rsquo;s lookup MLP—which only inspects the ~4 squares a move
+          touches—cross-attention lets a sampled opponent rack scan all 253 board tokens
+          (including playable cross-checks and open bonus squares) without generating a single
+          opponent move.
         </p>
 
-        <!-- Wide Figure 2: Board-Cached Late Fusion -->
+        <p>
+          Crucially, this is a <em>coarser approximation</em>, not an algebraically identical
+          speedup—so we tested how much accuracy it gives up. Used <strong>on its own</strong> to
+          replace all rollouts, <code>CachedVLeaf</code> ran in 58&nbsp;ms but lost
+          <strong>&minus;0.40 percentage points per move</strong> against <code>v1.0</code>
+          (confirming that skipping move generation misses concrete dictionary tactics). Restricted
+          strictly to <strong>Round&nbsp;1 screening</strong> (<code>18 &rarr; 6</code>, always
+          force-keeping <code>Zeroberry-AS</code>&rsquo;s #1 static pick) and followed by
+          <strong>384 completely fresh</strong> 2-ply rollouts on the 6 finalists, decision regret
+          against <code>v1.0</code> collapsed to <strong>0.00&nbsp;&plusmn;&nbsp;0.035&nbsp;pp</strong>
+          across 1,024 midgame positions.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>Surrogate sensitivity audit:</strong> Trained on 1.28M self-play positions, <code>CachedVLeaf</code> cut validation cross-entropy by <code>0.030&nbsp;nats</code> (<code>0.4155 &rarr; 0.3856</code>) over the blind static evaluation. On a 512-position midgame regret bank, standalone <code>CachedVLeaf</code> lost <code>-0.40 &plusmn; 0.23</code> pp/move (<code>z = -3.36</code>, 75.4% top-1 agreement). Used strictly as a Round&nbsp;1 filter with 384 fresh Round-2 worlds on 1,024 positions, regret matched <code>v1.0</code> identically (<code>+0.0004 &plusmn; 0.035</code> pp; cutting Round&nbsp;2 to 256 fresh worlds slipped to <code>-0.019</code> pp).</span></span>
+        </p>
+
+        <!-- Wide Figure 2: Board-Cached Surrogate Screening -->
         <figure class="wide-figure" id="fig-cached-vleaf">
           <div class="figure-box">
             <div class="diagram-scroll">
@@ -343,7 +361,7 @@
                 class="model-diagram-svg"
                 viewBox="0 0 960 286"
                 role="img"
-                aria-label="Comparison of v1.0 brute-force first-round screening versus Board-Cached Late Fusion. On the left, v1.0 runs 18 candidates times 128 worlds equals 2,304 full 2-ply rollouts through Zeroberry-Q and 10-layer Zeroberry-AS, taking about 14 seconds on M4. On the right, Board-Cached Late Fusion runs the frozen 10-layer trunk once per candidate (18 times), caches the 253 board tokens, and scores 256 belief-sampled worlds in parallel via a tiny 0.88M 2-layer cross-attention head in about 40 milliseconds."
+                aria-label="Comparison of v1.0 brute-force first-round screening versus CachedVLeaf surrogate screening. On the left, v1.0 runs 18 candidates times 128 worlds equals 2,304 full 2-ply rollouts through MAGPIE movegen, Zeroberry-Q, and 10-layer Zeroberry-AS, taking about 14 seconds on M4. On the right, CachedVLeaf reuses the frozen 10-layer Zeroberry-AS tokens once per candidate (18 times), caches their K/V projections, and scores 256 belief-sampled worlds in parallel via a tiny 0.88M 2-layer cross-attention head with zero movegen in about 40 milliseconds, leaving Rounds 2 and 3 to resolve exact tactics on 384 fresh worlds."
               >
                 <defs>
                   <marker id="cv-arrow-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -357,7 +375,7 @@
                 <!-- Left Panel: v1.0 Brute-Force Screening -->
                 <rect x="14" y="12" width="446" height="262" rx="6" fill="#FAF7F6" stroke="#E5D8D5" stroke-width="1" />
                 <text x="30" y="36" font-size="10.6" font-weight="700" letter-spacing="0.03em" fill="#BF2A1A">BEFORE (v1.0): FULL 2-PLY SCREENING</text>
-                <text x="30" y="52" font-size="9.2" fill="#676767">Re-runs full 10-layer Transformer on every simulated world</text>
+                <text x="30" y="52" font-size="9.2" fill="#676767">Runs movegen + full 10-layer Transformer on every world</text>
 
                 <rect x="30" y="72" width="114" height="54" rx="5" fill="#FFFFFF" stroke="#E5D8D5" stroke-width="1.1" />
                 <text x="87" y="95" text-anchor="middle" font-size="10" font-weight="700" fill="#282828">18 Candidates</text>
@@ -367,7 +385,7 @@
 
                 <rect x="172" y="72" width="154" height="54" rx="5" fill="#FDF0EE" stroke="#F0BBB3" stroke-width="1.1" />
                 <text x="249" y="94" text-anchor="middle" font-size="9.8" font-weight="700" fill="#BF2A1A">2,304 Full Rollouts</text>
-                <text x="249" y="110" text-anchor="middle" font-size="8.5" fill="#504945">Q reply + 10L AS leaf</text>
+                <text x="249" y="110" text-anchor="middle" font-size="8.5" fill="#504945">movegen + Q + 10L AS</text>
 
                 <line x1="326" y1="99" x2="350" y2="99" stroke="#BF2A1A" stroke-width="1.4" marker-end="url(#cv-arrow-red)" />
 
@@ -383,20 +401,20 @@
                 <text x="46" y="225" font-size="9.2" fill="#504945">  selection bias into the finalists&rsquo; estimates</text>
                 <text x="46" y="244" font-size="9.2" fill="#676767">&bull; Limited to R = 128 screening worlds by GPU cost</text>
 
-                <!-- Right Panel: Board-Cached Late Fusion -->
+                <!-- Right Panel: Learned KV-Cached Surrogate -->
                 <rect x="484" y="12" width="462" height="262" rx="6" fill="#ECF7F3" stroke="#B2DFD2" stroke-width="1" />
-                <text x="500" y="36" font-size="10.6" font-weight="700" letter-spacing="0.03em" fill="#0E9972">AFTER: BOARD-CACHED LATE FUSION</text>
-                <text x="500" y="52" font-size="9.2" fill="#504945">Encode each post-move board once; cross-attend 256 worlds in parallel</text>
+                <text x="500" y="36" font-size="10.6" font-weight="700" letter-spacing="0.03em" fill="#0E9972">AFTER: LEARNED KV-CACHED SURROGATE</text>
+                <text x="500" y="52" font-size="9.2" fill="#504945">Skip movegen in Round 1; cross-attend 256 worlds against cached K/V</text>
 
                 <rect x="500" y="72" width="122" height="54" rx="5" fill="#FFFFFF" stroke="#9AC2F0" stroke-width="1.2" />
-                <text x="561" y="94" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0155BF">18 Board Prefills</text>
-                <text x="561" y="110" text-anchor="middle" font-size="8.4" fill="#504945">Frozen 10L trunk (1&times;)</text>
+                <text x="561" y="94" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0155BF">18 Board Encodes</text>
+                <text x="561" y="110" text-anchor="middle" font-size="8.4" fill="#504945">Frozen 10L AS &rarr; K/V</text>
 
                 <line x1="622" y1="99" x2="644" y2="99" stroke="#0E9972" stroke-width="1.4" marker-end="url(#cv-arrow-green)" />
 
                 <rect x="648" y="72" width="174" height="54" rx="5" fill="#FFFFFF" stroke="#0E9972" stroke-width="1.3" />
                 <text x="735" y="94" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0E9972">2-Layer Cross-Attn</text>
-                <text x="735" y="110" text-anchor="middle" font-size="8.4" fill="#504945">0.88M · 256 worlds in parallel</text>
+                <text x="735" y="110" text-anchor="middle" font-size="8.4" fill="#504945">0.88M · 256 worlds (no movegen)</text>
 
                 <line x1="822" y1="99" x2="844" y2="99" stroke="#0E9972" stroke-width="1.4" marker-end="url(#cv-arrow-green)" />
 
@@ -407,28 +425,28 @@
                 <rect x="500" y="148" width="430" height="108" rx="5" fill="#FFFFFF" stroke="#B2DFD2" stroke-width="1" />
                 <rect x="500" y="148" width="4" height="108" rx="2" fill="#0E9972" />
                 <text x="516" y="172" font-size="10.2" font-weight="700" fill="#0E9972">~40 milliseconds / turn (&gt;300&times; faster screening)</text>
-                <text x="516" y="192" font-size="9.2" fill="#504945">&bull; Reuses the 253 cached K/V board tokens across all 256 worlds</text>
-                <text x="516" y="210" font-size="9.2" fill="#504945">&bull; Doubles first-round worlds (128 &rarr; 256) at 1/300th the cost</text>
-                <text x="516" y="228" font-size="9.2" fill="#504945">&bull; Round 2 evaluates the 6 finalists on 384 completely fresh worlds,</text>
+                <text x="516" y="192" font-size="9.2" fill="#504945">&bull; Too coarse alone (&minus;0.40 pp), but sharp enough for top-6 recall</text>
+                <text x="516" y="210" font-size="9.2" fill="#504945">&bull; Reuses cached 10L K/V across 256 worlds in ~3 ms</text>
+                <text x="516" y="228" font-size="9.2" fill="#504945">&bull; Rounds 2 &amp; 3 run full movegen + 2-ply rollouts on fresh worlds,</text>
                 <text x="516" y="243" font-size="9.2" fill="#504945">  eliminating Round-1 winner&rsquo;s-curse pooling bias</text>
               </svg>
             </div>
           </div>
           <figcaption class="figure-caption">
-            <strong>Figure 2:</strong> Encoder&ndash;decoder KV caching for game-tree screening.
-            Pre-projecting each candidate&rsquo;s 10-layer board tokens into cached
-            <code>K</code>/<code>V</code> tensors collapses first-round screening from ~14&nbsp;s
-            to ~40&nbsp;ms while doubling the world count and keeping Round&nbsp;2 completely free
-            of selection bias.
+            <strong>Figure 2:</strong> Replacing Round&nbsp;1&rsquo;s 2,304 explicit rollouts with a
+            learned, movegen-free surrogate (<code>CachedVLeaf</code>). Caching each
+            candidate&rsquo;s frozen 10-layer <code>K</code>/<code>V</code> projections collapses
+            screening from ~14&nbsp;s to ~40&nbsp;ms while keeping top-6 recall intact for fresh
+            Round&nbsp;2 and Round&nbsp;3 rollouts.
           </figcaption>
         </figure>
 
         <p>
-          There is a nice statistical side benefit too: because screening now costs 40&nbsp;ms
-          instead of 14&nbsp;seconds, we can afford to throw away the screening scores once the top
-          6 finalists are picked and evaluate all 6 on <strong>384 completely fresh worlds</strong>
-          in Round&nbsp;2—eliminating the selection bias (&ldquo;winner&rsquo;s curse&rdquo;) you
-          normally incur when pooling screening worlds into the next round.
+          That also gave us a clean statistical bonus: because Round&nbsp;1 now costs 40&nbsp;ms
+          instead of 14&nbsp;seconds, we discard the surrogate&rsquo;s scores once the top 6
+          finalists are picked and spend all <strong>384 Round&nbsp;2 worlds</strong> fresh—avoiding
+          the selection bias (&ldquo;winner&rsquo;s curse&rdquo;) you incur when pooling
+          first-round worlds into the next round.
         </p>
 
         <h3 id="asymmetric-distill">2. Asymmetric Distillation: Decoupling Move Selection from Leaf Evaluation</h3>
