@@ -51,6 +51,8 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
         tta_transpose=bool(spec.get("tta_transpose", False)),
         compile_models=bool(spec.get("compile", False)),
         num_threads=2,
+        coarse_head_ckpt=spec.get("coarse_q_checkpoint"),
+        coarse_filter_k=int(spec.get("coarse_q_k", 0)),
     )
     leaf_as_pol = None
     if spec.get("leaf_as_checkpoint"):
@@ -67,6 +69,10 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             tta_transpose=bool(spec.get("leaf_tta_transpose", False)),
             compile_models=bool(spec.get("compile", False)),
             num_threads=2,
+            coarse_head_ckpt=spec.get("leaf_coarse_q_checkpoint") or (
+                spec.get("coarse_q_checkpoint") if not spec.get("leaf_q_checkpoint") else None
+            ),
+            coarse_filter_k=int(spec.get("coarse_q_k", 0)) if not spec.get("leaf_q_checkpoint") else 0,
         )
 
     rollout_as_pol = None
@@ -144,6 +150,8 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             early_exit_wp_gap=float(spec.get("search_early_gap", 0.12)),
             prune_wp_gap=float(spec.get("search_prune_gap", 0.10)),
             adaptive_halve_z=float(spec.get("search_adaptive_halve_z", 2.5)),
+            eoc_stop_eps=float(spec.get("search_eoc_stop_eps", 0.0)),
+            eoc_chunk_worlds=int(spec.get("search_eoc_chunk_worlds", 96)),
             use_endgame_solver=bool(spec.get("endgame_solver", True)),
             eg_plies=int(spec.get("eg_plies", 0)),
             eg_soft_sec=float(spec.get("eg_soft_ms", 100.0)) / 1000.0,

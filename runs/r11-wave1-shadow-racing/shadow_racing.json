@@ -1,0 +1,282 @@
+{
+  "n_total_records": 1452,
+  "n_tune": 714,
+  "n_confirm": 738,
+  "swor_eb_s2_mid": {
+    "alpha=0.001": {
+      "tune": {
+        "n_turns": 631,
+        "worlds_saved_pct": 0.19,
+        "top1_flip_pct": 0.0,
+        "top3_miss_top1_pct": 0.0,
+        "mean_eb_regret_bps": 0.0
+      },
+      "confirm": {
+        "n_turns": 652,
+        "worlds_saved_pct": 0.15,
+        "top1_flip_pct": 0.0,
+        "top3_miss_top1_pct": 0.0,
+        "mean_eb_regret_bps": 0.0
+      }
+    },
+    "alpha=0.01": {
+      "tune": {
+        "n_turns": 631,
+        "worlds_saved_pct": 1.38,
+        "top1_flip_pct": 0.0,
+        "top3_miss_top1_pct": 0.0,
+        "mean_eb_regret_bps": 0.0
+      },
+      "confirm": {
+        "n_turns": 652,
+        "worlds_saved_pct": 1.39,
+        "top1_flip_pct": 0.0,
+        "top3_miss_top1_pct": 0.0,
+        "mean_eb_regret_bps": 0.0
+      }
+    },
+    "alpha=0.05": {
+      "tune": {
+        "n_turns": 631,
+        "worlds_saved_pct": 3.79,
+        "top1_flip_pct": 0.0,
+        "top3_miss_top1_pct": 0.0,
+        "mean_eb_regret_bps": 0.0
+      },
+      "confirm": {
+        "n_turns": 652,
+        "worlds_saved_pct": 3.58,
+        "top1_flip_pct": 0.0,
+        "top3_miss_top1_pct": 0.0,
+        "mean_eb_regret_bps": 0.0
+      }
+    }
+  },
+  "eoc_whole_stage": {
+    "s2_mid": {
+      "eps=0.5bps": {
+        "tune": {
+          "n_turns": 631,
+          "worlds_saved_pct": 34.44,
+          "flip_pct": 0.158,
+          "mean_eb_regret_bps": 0.001
+        },
+        "confirm": {
+          "n_turns": 652,
+          "worlds_saved_pct": 33.4,
+          "flip_pct": 0.307,
+          "mean_eb_regret_bps": 0.019
+        }
+      },
+      "eps=1.0bps": {
+        "tune": {
+          "n_turns": 631,
+          "worlds_saved_pct": 37.31,
+          "flip_pct": 0.317,
+          "mean_eb_regret_bps": 0.015
+        },
+        "confirm": {
+          "n_turns": 652,
+          "worlds_saved_pct": 36.72,
+          "flip_pct": 0.46,
+          "mean_eb_regret_bps": 0.049
+        }
+      },
+      "eps=2.0bps": {
+        "tune": {
+          "n_turns": 631,
+          "worlds_saved_pct": 41.18,
+          "flip_pct": 0.634,
+          "mean_eb_regret_bps": 0.024
+        },
+        "confirm": {
+          "n_turns": 652,
+          "worlds_saved_pct": 40.87,
+          "flip_pct": 0.92,
+          "mean_eb_regret_bps": 0.081
+        }
+      },
+      "eps=5.0bps": {
+        "tune": {
+          "n_turns": 631,
+          "worlds_saved_pct": 48.63,
+          "flip_pct": 2.06,
+          "mean_eb_regret_bps": 0.217
+        },
+        "confirm": {
+          "n_turns": 652,
+          "worlds_saved_pct": 47.71,
+          "flip_pct": 2.454,
+          "mean_eb_regret_bps": 0.378
+        }
+      },
+      "eps=10.0bps": {
+        "tune": {
+          "n_turns": 631,
+          "worlds_saved_pct": 55.5,
+          "flip_pct": 3.803,
+          "mean_eb_regret_bps": 0.544
+        },
+        "confirm": {
+          "n_turns": 652,
+          "worlds_saved_pct": 54.67,
+          "flip_pct": 6.135,
+          "mean_eb_regret_bps": 1.103
+        }
+      }
+    },
+    "s3_mid": {
+      "eps=0.5bps": {
+        "tune": {
+          "n_turns": 317,
+          "worlds_saved_pct": 17.1,
+          "flip_pct": 0.315,
+          "mean_eb_regret_bps": 0.027
+        },
+        "confirm": {
+          "n_turns": 348,
+          "worlds_saved_pct": 16.84,
+          "flip_pct": 0.862,
+          "mean_eb_regret_bps": 0.009
+        }
+      },
+      "eps=1.0bps": {
+        "tune": {
+          "n_turns": 317,
+          "worlds_saved_pct": 22.09,
+          "flip_pct": 0.631,
+          "mean_eb_regret_bps": 0.055
+        },
+        "confirm": {
+          "n_turns": 348,
+          "worlds_saved_pct": 20.69,
+          "flip_pct": 1.437,
+          "mean_eb_regret_bps": 0.034
+        }
+      },
+      "eps=2.0bps": {
+        "tune": {
+          "n_turns": 317,
+          "worlds_saved_pct": 27.46,
+          "flip_pct": 1.577,
+          "mean_eb_regret_bps": 0.227
+        },
+        "confirm": {
+          "n_turns": 348,
+          "worlds_saved_pct": 25.31,
+          "flip_pct": 3.736,
+          "mean_eb_regret_bps": 0.354
+        }
+      },
+      "eps=5.0bps": {
+        "tune": {
+          "n_turns": 317,
+          "worlds_saved_pct": 38.32,
+          "flip_pct": 4.416,
+          "mean_eb_regret_bps": 0.548
+        },
+        "confirm": {
+          "n_turns": 348,
+          "worlds_saved_pct": 36.41,
+          "flip_pct": 5.747,
+          "mean_eb_regret_bps": 0.594
+        }
+      },
+      "eps=10.0bps": {
+        "tune": {
+          "n_turns": 317,
+          "worlds_saved_pct": 49.1,
+          "flip_pct": 9.464,
+          "mean_eb_regret_bps": 1.42
+        },
+        "confirm": {
+          "n_turns": 348,
+          "worlds_saved_pct": 47.76,
+          "flip_pct": 12.931,
+          "mean_eb_regret_bps": 2.102
+        }
+      }
+    },
+    "s2_late": {
+      "eps=0.5bps": {
+        "tune": {
+          "n_turns": 83,
+          "worlds_saved_pct": 14.45,
+          "flip_pct": 4.819,
+          "mean_eb_regret_bps": 4.025
+        },
+        "confirm": {
+          "n_turns": 86,
+          "worlds_saved_pct": 13.27,
+          "flip_pct": 2.326,
+          "mean_eb_regret_bps": 1.1
+        }
+      },
+      "eps=1.0bps": {
+        "tune": {
+          "n_turns": 83,
+          "worlds_saved_pct": 16.54,
+          "flip_pct": 4.819,
+          "mean_eb_regret_bps": 4.025
+        },
+        "confirm": {
+          "n_turns": 86,
+          "worlds_saved_pct": 15.33,
+          "flip_pct": 2.326,
+          "mean_eb_regret_bps": 1.1
+        }
+      },
+      "eps=2.0bps": {
+        "tune": {
+          "n_turns": 83,
+          "worlds_saved_pct": 18.99,
+          "flip_pct": 4.819,
+          "mean_eb_regret_bps": 4.025
+        },
+        "confirm": {
+          "n_turns": 86,
+          "worlds_saved_pct": 17.23,
+          "flip_pct": 2.326,
+          "mean_eb_regret_bps": 1.1
+        }
+      },
+      "eps=5.0bps": {
+        "tune": {
+          "n_turns": 83,
+          "worlds_saved_pct": 21.79,
+          "flip_pct": 6.024,
+          "mean_eb_regret_bps": 5.634
+        },
+        "confirm": {
+          "n_turns": 86,
+          "worlds_saved_pct": 19.58,
+          "flip_pct": 3.488,
+          "mean_eb_regret_bps": 2.422
+        }
+      },
+      "eps=10.0bps": {
+        "tune": {
+          "n_turns": 83,
+          "worlds_saved_pct": 24.24,
+          "flip_pct": 6.024,
+          "mean_eb_regret_bps": 5.634
+        },
+        "confirm": {
+          "n_turns": 86,
+          "worlds_saved_pct": 22.65,
+          "flip_pct": 3.488,
+          "mean_eb_regret_bps": 2.422
+        }
+      }
+    }
+  },
+  "elapsed_sec": 655.5,
+  "args": {
+    "weights_dir": "artifacts/weights/v1.1/nwl23",
+    "games": 160,
+    "seed_start": 1620000,
+    "workers": 28,
+    "gpus": "1,2,3,4,5,6,7",
+    "out": "runs/r11-wave1-shadow-racing/shadow_racing.json"
+  }
+}

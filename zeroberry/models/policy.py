@@ -10,13 +10,16 @@ import torch
 
 from zeroberry.env import CSRMovesView, ObsView, GameContext
 from zeroberry.models.qnet import (
+    CoarseQHead,
     ModelConfig,
     ZeroBerryQNet,
     compute_rank_score,
     compute_rank_score_from_wp,
     encode_bonus_types,
     get_transpose_sq_perm,
+    q_trunk_fingerprint,
     resolve_amp_dtype,
+    select_coarse_topk,
 )
 
 
@@ -47,11 +50,17 @@ class NeuralQPolicy:
         seed: int = 0,
         chunk_size: int | None = None,
         compile_model: bool = False,
+        coarse_head: CoarseQHead | None = None,
+        coarse_filter_k: int = 0,
     ) -> None:
         if rank_mode not in ("wp", "spread", "hybrid"):
             raise ValueError(f"Unknown rank_mode {rank_mode!r}; expected 'wp', 'spread', or 'hybrid'")
         self.device = torch.device(device)
         self.model = model.to(self.device).eval()
+        self.coarse_head: CoarseQHead | None = (
+            coarse_head.to(self.device).eval() if coarse_head is not None else None
+        )
+        self.coarse_filter_k = int(coarse_filter_k)
         self.use_amp, self.amp_dtype = resolve_amp_dtype(self.device, use_bf16=use_bf16, amp_dtype=amp_dtype)
         # On MPS FP16, pre-casting the trunk to float16 (with FP32 final heads) avoids per-step
         # autocast weight-casting overhead (~1.2x faster), tightens parity vs CPU FP32 (<5e-4),
@@ -69,6 +78,9 @@ class NeuralQPolicy:
                 sub = getattr(self.model, head_name, None)
                 if sub is not None:
                     sub.float()
+            if self.coarse_head is not None:
+                self.coarse_head.half()
+                self.coarse_head.fc2.float()
             self.use_amp = False
         self.use_bf16 = self.use_amp and self.amp_dtype == torch.bfloat16
         self.temperature = float(temperature)
@@ -138,6 +150,20 @@ class NeuralQPolicy:
             tile_scores=tile_scores,
         )
         model.load_state_dict(payload["model_state_dict"])
+        coarse_ckpt = kwargs.pop("coarse_head_ckpt", None)
+        if coarse_ckpt and kwargs.get("coarse_head") is None:
+            c_pl = torch.load(str(coarse_ckpt), map_location="cpu", weights_only=False)
+            exp_fp = c_pl.get("q_trunk_sha256")
+            if exp_fp:
+                got_fp = q_trunk_fingerprint(model)
+                if got_fp != exp_fp:
+                    raise ValueError(
+                        f"CoarseQHead checkpoint {coarse_ckpt} paired with Q trunk {exp_fp}, "
+                        f"but loaded Q model has trunk fingerprint {got_fp}!"
+                    )
+            c_head = CoarseQHead(**c_pl["coarse_config"])
+            c_head.load_state_dict(c_pl["state_dict"])
+            kwargs["coarse_head"] = c_head
         return cls(model=model, device=device, **kwargs)
 
     def _score_csr_tensors(
@@ -145,13 +171,18 @@ class NeuralQPolicy:
         obs: ObsView,
         csr: CSRMovesView,
         live_envs: np.ndarray,
+        *,
+        use_coarse_filter: bool = False,
+        min_coarse_k: int = 0,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray | None]:
         """Run encode-once trunk + CSR Q-head on GPU for `live_envs`.
 
         Returns `(rank_t, wp_t, sp_pts_t, compact_env_idx_t, valid_move_mask_np_or_None)`.
         """
         rank_t, wp_t, sp_pts_t, _, ei_compact, valid_mask = self._score_csr_tensors_with_probs(
-            obs, csr, live_envs
+            obs, csr, live_envs,
+            use_coarse_filter=use_coarse_filter,
+            min_coarse_k=min_coarse_k,
         )
         return rank_t, wp_t, sp_pts_t, ei_compact, valid_mask
 
@@ -160,6 +191,9 @@ class NeuralQPolicy:
         obs: ObsView,
         csr: CSRMovesView,
         live_envs: np.ndarray,
+        *,
+        use_coarse_filter: bool = False,
+        min_coarse_k: int = 0,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, np.ndarray | None]:
         """Like `_score_csr_tensors`, also returning FP32 `[N_sel, 3]` calibrated WDL probs."""
         b_all = int(obs.board_tiles.shape[0])
@@ -246,10 +280,28 @@ class NeuralQPolicy:
         )
         env_move_offs = np.zeros((int(live_envs.size) + 1,), dtype=np.int64)
         np.cumsum(env_move_counts, out=env_move_offs[1:])
+        eff_coarse_k = (
+            max(int(self.coarse_filter_k), int(min_coarse_k))
+            if (
+                use_coarse_filter
+                and self.coarse_head is not None
+                and self.coarse_filter_k > 0
+                and (not self.tta_transpose)
+                and (not self.model.config.use_move_perimeter)
+            )
+            else 0
+        )
+        use_coarse_here = (
+            eff_coarse_k > 0
+            and n_sel > int(live_envs.size) * eff_coarse_k
+            and bool(np.all(obs.bag_size[live_envs] >= 1))
+        )
+        coarse_surv_mask: torch.Tensor | None = None
         can_pipeline_ane = (
             self._ane_runner is not None
             and (not self.model.config.use_move_perimeter)
             and (not self._compiled_score)
+            and (not use_coarse_here)
             and (int(live_envs.size) >= max(64, 2 * self._ane_runner.bs))
             and (all_live or bool(np.all(live_envs[:-1] < live_envs[1:])))
             and int(env_move_offs[-1]) == n_sel
@@ -487,6 +539,77 @@ class NeuralQPolicy:
                         scalars=sc_t,
                     )
                 sq_inter_flat, tb_base_lut, tb_inter_lut = self.model.precompute_move_tables(sq_q)
+                if use_coarse_here and self.coarse_head is not None:
+                    nonlocal coarse_surv_mask
+                    max_ml_c = max(1, min(15, int(tl_np.max()))) if tl_np.size > 0 else 15
+                    pre_c = self.coarse_head.precompute_board_tables(cls_h, sq_q, tile_ctx)
+                    if n_sel <= self.chunk_size:
+                        c_sc = self.coarse_head(
+                            cls_h, sq_q, tile_ctx, ei, mt, m_row, m_col, m_dir,
+                            tl, tp, ti, tb, sc, lv, bg, max_move_len=max_ml_c, precomputed=pre_c,
+                        )
+                    else:
+                        c_parts: list[torch.Tensor] = []
+                        for s_c in range(0, n_sel, self.chunk_size):
+                            e_c = min(s_c + self.chunk_size, n_sel)
+                            ml_c = max(1, min(15, int(tl_np[s_c:e_c].max())))
+                            c_parts.append(
+                                self.coarse_head(
+                                    cls_h, sq_q, tile_ctx,
+                                    ei[s_c:e_c], mt[s_c:e_c], m_row[s_c:e_c], m_col[s_c:e_c], m_dir[s_c:e_c],
+                                    tl[s_c:e_c], tp[s_c:e_c], ti[s_c:e_c], tb[s_c:e_c], sc[s_c:e_c], lv[s_c:e_c], bg[s_c:e_c],
+                                    max_move_len=ml_c, precomputed=pre_c,
+                                )
+                            )
+                        c_sc = torch.cat(c_parts, dim=0)
+                    # Always force-retain legal pass (1 slot/board) so coarse pruning never drops pass!
+                    c_key = torch.where(mt == 2, c_sc.new_tensor(1e9), c_sc)
+                    sel_idx = select_coarse_topk(c_key, ei, b_cnt, eff_coarse_k)
+                    coarse_surv_mask = torch.zeros((n_sel,), dtype=torch.bool, device=self.device)
+                    coarse_surv_mask[sel_idx] = True
+                    # Run exact frozen Q11-S head ONLY on top-K survivors!
+                    ei_s = ei.index_select(0, sel_idx)
+                    mt_s = mt.index_select(0, sel_idx)
+                    rw_s = m_row.index_select(0, sel_idx)
+                    cl_s = m_col.index_select(0, sel_idx)
+                    dr_s = m_dir.index_select(0, sel_idx)
+                    tl_s = tl.index_select(0, sel_idx)
+                    tp_s = tp.index_select(0, sel_idx)
+                    ti_s = ti.index_select(0, sel_idx)
+                    tb_s = tb.index_select(0, sel_idx)
+                    sc_s = sc.index_select(0, sel_idx)
+                    lv_s = lv.index_select(0, sel_idx)
+                    bg_s = bg.index_select(0, sel_idx)
+                    n_surv = int(sel_idx.shape[0])
+                    if n_surv <= self.chunk_size:
+                        w_s, sp_s = self.model._score_moves_chunk(
+                            cls_h, sq_q, tile_ctx, ei_s, mt_s, rw_s, cl_s, dr_s,
+                            tl_s, tp_s, ti_s, tb_s, sc_s, lv_s, bg_s,
+                            cur_lead=cur_lead_t, sq_inter_flat=sq_inter_flat,
+                            tb_base_lut=tb_base_lut, tb_inter_lut=tb_inter_lut,
+                            max_move_len=max_ml_c,
+                        )
+                    else:
+                        ws_p, sps_p = [], []
+                        for s_c in range(0, n_surv, self.chunk_size):
+                            e_c = min(s_c + self.chunk_size, n_surv)
+                            wc, scc = self.model._score_moves_chunk(
+                                cls_h, sq_q, tile_ctx,
+                                ei_s[s_c:e_c], mt_s[s_c:e_c], rw_s[s_c:e_c], cl_s[s_c:e_c], dr_s[s_c:e_c],
+                                tl_s[s_c:e_c], tp_s[s_c:e_c], ti_s[s_c:e_c], tb_s[s_c:e_c], sc_s[s_c:e_c], lv_s[s_c:e_c], bg_s[s_c:e_c],
+                                cur_lead=cur_lead_t, sq_inter_flat=sq_inter_flat,
+                                tb_base_lut=tb_base_lut, tb_inter_lut=tb_inter_lut,
+                                max_move_len=max_ml_c,
+                            )
+                            ws_p.append(wc); sps_p.append(scc)
+                        w_s, sp_s = torch.cat(ws_p, dim=0), torch.cat(sps_p, dim=0)
+                    w_full = w_s.new_zeros((n_sel, 3))
+                    w_full[:, 0] = 50.0
+                    w_full[sel_idx] = w_s
+                    sp_full = sp_s.new_full((n_sel,), -1e4)
+                    sp_full[sel_idx] = sp_s
+                    return w_full, sp_full
+
                 can_slice_len = (
                     (not self._compiled_score)
                     and (not self.model.config.use_move_perimeter)
@@ -564,6 +687,10 @@ class NeuralQPolicy:
         wp_t = probs[:, 2] + 0.5 * probs[:, 1]
         rank_t = compute_rank_score_from_wp(wp_t, sp_norm_t)
         sp_pts_t = sp_norm_t * 100.0
+        if coarse_surv_mask is not None:
+            neg_inf = rank_t.new_tensor(-1e9)
+            rank_t = torch.where(coarse_surv_mask, rank_t, neg_inf)
+            sp_pts_t = torch.where(coarse_surv_mask, sp_pts_t, neg_inf)
         return rank_t, wp_t, sp_pts_t, probs, ei.long(), (None if all_valid else valid_move_mask)
 
     @torch.inference_mode()
@@ -572,6 +699,8 @@ class NeuralQPolicy:
         obs: ObsView,
         csr: CSRMovesView,
         live_mask: np.ndarray,
+        *,
+        use_coarse_filter: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return `(best_actions [B], best_wdl_probs [B, 3], best_spread_pts [B])` for `live_mask`."""
         b_all = len(live_mask)
@@ -584,7 +713,7 @@ class NeuralQPolicy:
             return actions, wdl_out, sp_out
 
         rank_t, _, sp_pts_t, probs_t, ei_compact, valid_mask = self._score_csr_tensors_with_probs(
-            obs, csr, live_envs
+            obs, csr, live_envs, use_coarse_filter=use_coarse_filter, min_coarse_k=1
         )
         n_sel = int(ei_compact.shape[0])
         if n_sel == 0:
@@ -639,6 +768,9 @@ class NeuralQPolicy:
         obs: ObsView,
         csr: CSRMovesView,
         live_mask: np.ndarray,
+        *,
+        use_coarse_filter: bool = False,
+        min_coarse_k: int = 0,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Evaluate `Q(s, a)` for all packed CSR moves in live envs (CPU float32 arrays)."""
         total = int(csr.total_moves)
@@ -651,7 +783,9 @@ class NeuralQPolicy:
             empty = np.zeros((total,), dtype=np.float32)
             return empty, empty, empty
 
-        rank_t, wp_t, sp_pts_t, _, valid_mask = self._score_csr_tensors(obs, csr, live_envs)
+        rank_t, wp_t, sp_pts_t, _, valid_mask = self._score_csr_tensors(
+            obs, csr, live_envs, use_coarse_filter=use_coarse_filter, min_coarse_k=min_coarse_k
+        )
         if valid_mask is None:
             return rank_t.cpu().numpy(), wp_t.cpu().numpy(), sp_pts_t.cpu().numpy()
 
@@ -669,6 +803,8 @@ class NeuralQPolicy:
         obs: ObsView,
         csr: CSRMovesView,
         live_mask: np.ndarray,
+        *,
+        use_coarse_filter: bool = False,
     ) -> np.ndarray:
         """Select a local move index in `[0, num_moves[b])` for each live env `b` (GPU argmax)."""
         b_all = len(live_mask)
@@ -707,7 +843,9 @@ class NeuralQPolicy:
         if neural_envs.size == 0:
             return actions
 
-        rank_t, wp_t, sp_pts_t, ei_compact, valid_mask = self._score_csr_tensors(obs, csr, neural_envs)
+        rank_t, wp_t, sp_pts_t, ei_compact, valid_mask = self._score_csr_tensors(
+            obs, csr, neural_envs, use_coarse_filter=use_coarse_filter, min_coarse_k=1
+        )
         n_sel = int(ei_compact.shape[0])
         if n_sel == 0:
             return actions

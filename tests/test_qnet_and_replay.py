@@ -809,6 +809,88 @@ def test_score_moves_chunk_empty_and_trimmed_parity(ctx: GameContext):
             assert torch.allclose(s_full, s_trim, atol=1e-6)
 
 
+def test_coarse_q_head_permutation_invariance_optin_isolation_and_pass_retention(ctx: GameContext):
+    """Verify A2 CoarseQHead: exact opt-in isolation, permutation invariance of logits & survivors,
+    pass force-retention, skewed blank-board CSR top-K, and zero-prior hygiene."""
+    from zeroberry.models.qnet import CoarseQHead, select_coarse_topk
+
+    torch.manual_seed(101)
+    mcfg = ModelConfig(
+        d_model=64, n_heads=4, n_layers=2, d_ff=128,
+        d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
+        use_sq_tile_interaction=True,
+    )
+    model = ZeroBerryQNet(
+        config=mcfg,
+        bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
+        tile_counts=ctx.tile_counts,
+        tile_scores=ctx.tile_scores,
+    )
+    coarse = CoarseQHead(d_q_hidden=64, d_sq=32, d_tc=16, r_sq=8, n_lv=4, d_h=16)
+    pol_plain = NeuralQPolicy(model=model, device="cpu", use_bf16=False, seed=0, tie_tol=0.0)
+    pol_a2 = NeuralQPolicy(
+        model=model, device="cpu", use_bf16=False, seed=0, tie_tol=0.0,
+        coarse_head=coarse, coarse_filter_k=16,
+    )
+
+    with VecGameEnv(ctx, batch_size=6, num_threads=2, include_diagnostics=False) as vec:
+        vec.reset_paired(np.arange(9200, 9206, dtype=np.uint64), np.zeros((6,), dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_by_equity=False, sort_moves=False)
+        rng = np.random.default_rng(77)
+        for _ in range(4):
+            acts = np.array([int(rng.integers(0, max(1, n))) for n in csr.num_moves], dtype=np.int32)
+            obs, csr = vec.step_obs_gen_csr(acts, sort_by_equity=False, sort_moves=False)
+        live = obs.game_over == 0
+
+        # 1) Strict opt-in isolation: default use_coarse_filter=False is bit-identical to plain Q!
+        r_plain, w_plain, s_plain = pol_plain.score_all_moves(obs, csr, live)
+        r_iso, w_iso, s_iso = pol_a2.score_all_moves(obs, csr, live, use_coarse_filter=False)
+        assert np.array_equal(r_plain, r_iso)
+        assert np.array_equal(w_plain, w_iso)
+        assert np.array_equal(s_plain, s_iso)
+
+        # 2) Coarse filter retains exact Q11-S scores on survivors, masks pruned moves to -1e9,
+        #    and ALWAYS retains legal pass (move_type == 2)!
+        r_c, w_c, s_c = pol_a2.score_all_moves(obs, csr, live, use_coarse_filter=True)
+        surv = r_c > -1e8
+        assert np.any(surv)
+        assert np.allclose(r_c[surv], r_plain[surv], atol=1e-5)
+        assert np.allclose(w_c[surv], w_plain[surv], atol=1e-5)
+        assert np.allclose(s_c[surv], s_plain[surv], atol=1e-4)
+        pass_mask = csr.move_type == 2
+        assert np.all(surv[pass_mask]), "Legal pass was pruned by CoarseQHead!"
+
+        # 3) Exact permutation invariance of BOTH coarse-filtered scores AND survivor identities!
+        csr_perm, perm, _ = _permute_csr_within_envs(csr, rng)
+        r_cp, w_cp, s_cp = pol_a2.score_all_moves(obs, csr_perm, live, use_coarse_filter=True)
+        surv_p = r_cp > -1e8
+        assert np.array_equal(surv[perm], surv_p), "Survivor set changed under move permutation!"
+        assert np.allclose(r_c[perm][surv_p], r_cp[surv_p], atol=1e-5)
+        assert np.allclose(w_c[perm][surv_p], w_cp[surv_p], atol=1e-5)
+
+        # 4) select_coarse_topk handles skewed board counts (1 huge board + tiny boards + <K boards)
+        scores_skew = torch.arange(520, dtype=torch.float32)
+        env_skew = torch.cat([
+            torch.full((500,), 0, dtype=torch.long),
+            torch.full((5,), 1, dtype=torch.long),
+            torch.full((15,), 3, dtype=torch.long),  # env 2 has 0 moves!
+        ])
+        sel_skew = select_coarse_topk(scores_skew, env_skew, b_cnt=4, k=10)
+        assert int(sel_skew.numel()) == 10 + 5 + 10
+        assert set(sel_skew.tolist()) == set(range(490, 500)) | set(range(500, 505)) | set(range(510, 520))
+
+        # 5) bag==0 safety guard: CoarseQHead (trained on bag>=1) must fall back to exact Q when bag==0!
+        sc_b0 = obs.scalars.copy()
+        sc_b0[:, 2] = 0
+        obs_bag0 = replace(obs, scalars=sc_b0)
+        r_p0, w_p0, _ = pol_plain.score_all_moves(obs_bag0, csr, live)
+        r_b0, w_b0, _ = pol_a2.score_all_moves(obs_bag0, csr, live, use_coarse_filter=True)
+        assert np.array_equal(r_b0, r_p0)
+        assert np.array_equal(w_b0, w_p0)
+
+
+
+
 
 
 

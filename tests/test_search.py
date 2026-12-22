@@ -1322,3 +1322,44 @@ def test_movegen_budget_bnb_and_overlap_parity():
                     assert mv_bnb == mv_exh, f"MovegenBudget bag=={target_bag} BnB mismatch: {mv_bnb} != {mv_exh}"
         finally:
             as_pol.close()
+
+
+def test_eoc_early_exit_zero_parity_and_world_saving():
+    """C1 EB EOC early exit: eps=0 is bit-identical to fixed-R; eps>0 stops early cleanly on midgame."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.tie_tol = 0.0
+        as_pol.proposal_policy.tie_tol = 0.0
+        try:
+            vec.reset_paired(np.array([100_321], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            for _ in range(4):
+                pick = int(np.argmax(csr.score[csr.move_offsets[0] : csr.move_offsets[1]]))
+                obs, csr = vec.step_obs_gen_csr(np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+            assert int(obs.bag_size[0]) >= 35
+
+            base_kw = dict(
+                prop_k=8, search_m=4, worlds_r1=16, halve_m2=4, worlds_r2=64,
+                halve_m3=2, worlds_r3=64, leaf_mode="q_ply2", stage1_leaf_mode="q_ply2",
+                early_exit_wp_gap=0.0, prune_wp_gap=1.0, adaptive_halve_z=0.0,
+                calibrated_tau=(0.0098, 0.0176, 0.0341, 0.0861),
+                num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, SearchConfig(**base_kw, eoc_stop_eps=0.0, eoc_chunk_worlds=16)) as s0:
+                mv0 = s0.choose_move(vec, obs, csr, det_seed=5555)
+                assert s0.eoc_early_exits == 0
+                assert s0.eoc_worlds_saved == 0
+            # With huge eps=1.0, EOC must trigger immediately after first 16-world chunk!
+            with OnlineASSearchPolicy(ctx, as_pol, SearchConfig(**base_kw, eoc_stop_eps=1.0, eoc_chunk_worlds=16)) as s1:
+                mv1 = s1.choose_move(vec, obs, csr, det_seed=5555)
+                assert s1.eoc_early_exits >= 1
+                assert s1.eoc_worlds_saved > 0
+                assert 0 <= mv1 < int(csr.num_moves[0])
+            # With tiny eps=1e-12, EOC never triggers and must match mv0 identically (exact RNG parity!)
+            with OnlineASSearchPolicy(ctx, as_pol, SearchConfig(**base_kw, eoc_stop_eps=1e-12, eoc_chunk_worlds=16)) as s2:
+                mv2 = s2.choose_move(vec, obs, csr, det_seed=5555)
+                assert s2.eoc_early_exits == 0
+                assert mv2 == mv0
+        finally:
+            as_pol.close()
+

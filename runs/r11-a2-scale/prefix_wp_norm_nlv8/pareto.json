@@ -1,0 +1,245 @@
+{
+  "n_train_boards": 32482,
+  "n_val_boards": 4121,
+  "args": {
+    "weights_dir": "artifacts/weights/v1.1/nwl23",
+    "train_games": 1536,
+    "val_games": 192,
+    "seed_start": 1660000,
+    "epochs": 8,
+    "batch_size": 64,
+    "lr": 0.003,
+    "losses": "prefix_wp_norm",
+    "n_lv_list": "8",
+    "r_sq": 16,
+    "d_h": 32,
+    "out_dir": "runs/r11-a2-scale/prefix_wp_norm_nlv8",
+    "ckpt_dir": "artifacts/checkpoints/r11-a2-coarse-q-scale"
+  },
+  "runs": {
+    "prefix_wp_norm_nlv8": {
+      "loss_type": "prefix_wp_norm",
+      "n_lv": 8,
+      "params": 13383,
+      "train_sec": 134.2,
+      "pareto": {
+        "8": {
+          "n": 4121,
+          "top1_miss_pct": 4.441,
+          "top4_recall_pct": 87.703,
+          "top8_recall_pct": 71.494,
+          "L_Q_wp_bps": 2.396,
+          "L_Q_rk_bps": 2.588,
+          "as4_mid_k4_miss_pct": 3.477,
+          "as4_late_k8_miss_pct": 16.845,
+          "by_type": {
+            "place": {
+              "n": 4003,
+              "top1_miss_pct": 4.022,
+              "L_Q_wp_bps": 1.825
+            },
+            "exch": {
+              "n": 112,
+              "top1_miss_pct": 14.286,
+              "L_Q_wp_bps": 6.981
+            },
+            "pass": {
+              "n": 6,
+              "top1_miss_pct": 100.0,
+              "L_Q_wp_bps": 297.812
+            }
+          }
+        },
+        "12": {
+          "n": 4121,
+          "top1_miss_pct": 2.888,
+          "top4_recall_pct": 93.005,
+          "top8_recall_pct": 83.994,
+          "L_Q_wp_bps": 1.387,
+          "L_Q_rk_bps": 1.493,
+          "as4_mid_k4_miss_pct": 1.792,
+          "as4_late_k8_miss_pct": 13.235,
+          "by_type": {
+            "place": {
+              "n": 4003,
+              "top1_miss_pct": 2.598,
+              "L_Q_wp_bps": 0.886
+            },
+            "exch": {
+              "n": 112,
+              "top1_miss_pct": 8.036,
+              "L_Q_wp_bps": 3.408
+            },
+            "pass": {
+              "n": 6,
+              "top1_miss_pct": 100.0,
+              "L_Q_wp_bps": 297.812
+            }
+          }
+        },
+        "16": {
+          "n": 4121,
+          "top1_miss_pct": 2.184,
+          "top4_recall_pct": 95.323,
+          "top8_recall_pct": 89.723,
+          "L_Q_wp_bps": 0.928,
+          "L_Q_rk_bps": 1.048,
+          "as4_mid_k4_miss_pct": 0.963,
+          "as4_late_k8_miss_pct": 11.096,
+          "by_type": {
+            "place": {
+              "n": 4003,
+              "top1_miss_pct": 1.974,
+              "L_Q_wp_bps": 0.482
+            },
+            "exch": {
+              "n": 112,
+              "top1_miss_pct": 4.464,
+              "L_Q_wp_bps": 0.942
+            },
+            "pass": {
+              "n": 6,
+              "top1_miss_pct": 100.0,
+              "L_Q_wp_bps": 297.812
+            }
+          }
+        },
+        "24": {
+          "n": 4121,
+          "top1_miss_pct": 1.626,
+          "top4_recall_pct": 97.137,
+          "top8_recall_pct": 94.437,
+          "L_Q_wp_bps": 0.744,
+          "L_Q_rk_bps": 0.855,
+          "as4_mid_k4_miss_pct": 0.562,
+          "as4_late_k8_miss_pct": 7.888,
+          "by_type": {
+            "place": {
+              "n": 4003,
+              "top1_miss_pct": 1.449,
+              "L_Q_wp_bps": 0.294
+            },
+            "exch": {
+              "n": 112,
+              "top1_miss_pct": 2.679,
+              "L_Q_wp_bps": 0.716
+            },
+            "pass": {
+              "n": 6,
+              "top1_miss_pct": 100.0,
+              "L_Q_wp_bps": 301.253
+            }
+          }
+        },
+        "32": {
+          "n": 4121,
+          "top1_miss_pct": 1.335,
+          "top4_recall_pct": 97.919,
+          "top8_recall_pct": 96.302,
+          "L_Q_wp_bps": 0.608,
+          "L_Q_rk_bps": 0.601,
+          "as4_mid_k4_miss_pct": 0.374,
+          "as4_late_k8_miss_pct": 6.016,
+          "by_type": {
+            "place": {
+              "n": 4003,
+              "top1_miss_pct": 1.199,
+              "L_Q_wp_bps": 0.161
+            },
+            "exch": {
+              "n": 112,
+              "top1_miss_pct": 1.786,
+              "L_Q_wp_bps": 0.211
+            },
+            "pass": {
+              "n": 6,
+              "top1_miss_pct": 83.333,
+              "L_Q_wp_bps": 306.745
+            }
+          }
+        },
+        "48": {
+          "n": 4121,
+          "top1_miss_pct": 0.898,
+          "top4_recall_pct": 98.665,
+          "top8_recall_pct": 97.795,
+          "L_Q_wp_bps": 0.519,
+          "L_Q_rk_bps": 0.525,
+          "as4_mid_k4_miss_pct": 0.241,
+          "as4_late_k8_miss_pct": 4.011,
+          "by_type": {
+            "place": {
+              "n": 4003,
+              "top1_miss_pct": 0.824,
+              "L_Q_wp_bps": 0.08
+            },
+            "exch": {
+              "n": 112,
+              "top1_miss_pct": 0.0,
+              "L_Q_wp_bps": 0.0
+            },
+            "pass": {
+              "n": 6,
+              "top1_miss_pct": 66.667,
+              "L_Q_wp_bps": 303.304
+            }
+          }
+        },
+        "64": {
+          "n": 4121,
+          "top1_miss_pct": 0.801,
+          "top4_recall_pct": 99.041,
+          "top8_recall_pct": 98.489,
+          "L_Q_wp_bps": 0.485,
+          "L_Q_rk_bps": 0.487,
+          "as4_mid_k4_miss_pct": 0.08,
+          "as4_late_k8_miss_pct": 3.476,
+          "by_type": {
+            "place": {
+              "n": 4003,
+              "top1_miss_pct": 0.749,
+              "L_Q_wp_bps": 0.053
+            },
+            "exch": {
+              "n": 112,
+              "top1_miss_pct": 0.0,
+              "L_Q_wp_bps": 0.0
+            },
+            "pass": {
+              "n": 6,
+              "top1_miss_pct": 50.0,
+              "L_Q_wp_bps": 297.646
+            }
+          }
+        },
+        "96": {
+          "n": 4121,
+          "top1_miss_pct": 0.558,
+          "top4_recall_pct": 99.345,
+          "top8_recall_pct": 99.011,
+          "L_Q_wp_bps": 0.454,
+          "L_Q_rk_bps": 0.455,
+          "as4_mid_k4_miss_pct": 0.053,
+          "as4_late_k8_miss_pct": 2.674,
+          "by_type": {
+            "place": {
+              "n": 4003,
+              "top1_miss_pct": 0.5,
+              "L_Q_wp_bps": 0.022
+            },
+            "exch": {
+              "n": 112,
+              "top1_miss_pct": 0.0,
+              "L_Q_wp_bps": 0.0
+            },
+            "pass": {
+              "n": 6,
+              "top1_miss_pct": 50.0,
+              "L_Q_wp_bps": 297.646
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,92 @@
+{
+  "a0_and_a2_microbench": {
+    "B_live": 256,
+    "total_moves": 302011,
+    "mean_moves_per_env": 1179.7,
+    "max_move_len": 12,
+    "encode_ms": 3.632,
+    "base_csr_ms": 31.738,
+    "chunk64k_csr_ms": 17.987,
+    "a0_csr_ms": 8.698,
+    "a0_speedup_csr": 3.65,
+    "a0_max_wdl_diff": 0.021345138549804688,
+    "a0_max_sp_diff": 0.0033856630325317383,
+    "a2_by_K": {
+      "8": {
+        "ms": 2.419,
+        "speedup_vs_base_csr": 13.12,
+        "speedup_vs_total_q": 5.84
+      },
+      "16": {
+        "ms": 2.429,
+        "speedup_vs_base_csr": 13.07,
+        "speedup_vs_total_q": 5.84
+      },
+      "24": {
+        "ms": 2.486,
+        "speedup_vs_base_csr": 12.77,
+        "speedup_vs_total_q": 5.78
+      },
+      "32": {
+        "ms": 2.562,
+        "speedup_vs_base_csr": 12.39,
+        "speedup_vs_total_q": 5.71
+      },
+      "48": {
+        "ms": 2.72,
+        "speedup_vs_base_csr": 11.67,
+        "speedup_vs_total_q": 5.57
+      },
+      "64": {
+        "ms": 2.867,
+        "speedup_vs_base_csr": 11.07,
+        "speedup_vs_total_q": 5.44
+      }
+    }
+  },
+  "h100_profile": {
+    "n_games": 6,
+    "n_moves": 76,
+    "mean_ms": 5261.4,
+    "p50_ms": 1909.0,
+    "p95_ms": 38102.8,
+    "mid_mean_ms": 2411.4,
+    "late_mean_ms": 12256.9,
+    "timers_inclusive_sec": {
+      "q_total": 60.485,
+      "as_10l_total": 18.823,
+      "as_4l160_total": 53.315,
+      "vleaf_total": 12.147,
+      "belief_total": 14.345,
+      "eg_solver_total": 197.516,
+      "choose_move_total": 399.868
+    },
+    "timers_exclusive_sec": {
+      "q_total": 60.485,
+      "as_10l_total": 16.731,
+      "as_4l160_total": 31.456,
+      "vleaf_total": 12.147,
+      "belief_total": 14.345,
+      "eg_solver_total": 197.516,
+      "choose_move_total": 0.0
+    },
+    "pct_exclusive_of_choose_move": {
+      "q_total": 15.1,
+      "as_10l_total": 4.2,
+      "as_4l160_total": 7.9,
+      "vleaf_total": 3.0,
+      "belief_total": 3.6,
+      "eg_solver_total": 49.4,
+      "choose_move_total": 0.0
+    },
+    "call_counts": {
+      "q_total": 704,
+      "as_10l_total": 248,
+      "as_4l160_total": 210,
+      "vleaf_total": 48,
+      "belief_total": 58,
+      "eg_solver_total": 74,
+      "choose_move_total": 76
+    }
+  }
+}

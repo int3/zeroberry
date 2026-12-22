@@ -938,6 +938,8 @@ class AfterStateRerankerPolicy:
         compile_models: bool = False,
         extra_as_ckpts: list[str | Path] | None = None,
         proposal_policy: NeuralQPolicy | None = None,
+        coarse_head_ckpt: str | Path | None = None,
+        coarse_filter_k: int = 0,
     ) -> AfterStateRerankerPolicy:
         prop = (
             proposal_policy
@@ -952,6 +954,8 @@ class AfterStateRerankerPolicy:
                 hybrid_bag_threshold=hybrid_bag_threshold,
                 seed=seed + 13,
                 compile_model=compile_models,
+                coarse_head_ckpt=coarse_head_ckpt,
+                coarse_filter_k=coarse_filter_k,
             )
         )
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
@@ -1003,6 +1007,7 @@ class AfterStateRerankerPolicy:
         model_idx: int | None = None,
         proposal_policy: Any | None = None,
         chunk_cb: Any | None = None,
+        use_coarse_filter: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
 
@@ -1025,8 +1030,18 @@ class AfterStateRerankerPolicy:
             return live_envs, cand_local, cand_wp, cand_sp, num_cands
 
         prop_pol = self.proposal_policy if proposal_policy is None else proposal_policy
+        can_coarse = (
+            bool(use_coarse_filter)
+            and (include_per_tp_k == 0)
+            and (force_include_local is None)
+            and (q_early_exit_wp_gap <= 0.0)
+        )
         rank_t, wp_t, sp_pts_t, _, ei_compact, valid_mask = (
-            prop_pol._score_csr_tensors_with_probs(obs, csr, live_envs)
+            prop_pol._score_csr_tensors_with_probs(
+                obs, csr, live_envs,
+                use_coarse_filter=can_coarse,
+                min_coarse_k=K,
+            )
         )
         n_sel = int(ei_compact.shape[0])
         if n_sel == 0:

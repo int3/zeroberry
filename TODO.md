@@ -26,6 +26,13 @@ Living queue for `zeroberry`. Keep this file short (<100 lines); full chronologi
 - [x] **Rung 10 Pillar 2 (Definitive Continuous $\tau(b)$ Study):** `16,363`-row (`632`-game) 5-fold game-grouped CV + `200`-game (`3,396`-turn) independent `VAL` decision-regret bank proved **keep frozen 4 buckets (`M2_frozen`)** ([notes/rung10-report.md](notes/rung10-report.md), [notes/tau-modeling-audit.md](notes/tau-modeling-audit.md)).
 - [x] **Rung 10 Pillar 3 (Adaptive-`k_min` `bag 1/2` BnB + Combined `VAL` Proof):** Merged `76277e9` Anchor Wave 0 + CPU/GPU overlap with zero-magic-constant adaptive-`k_min` Phase-2 BnB (`2.00×` faster on `bag == 1`) and verified exact neutrality on `1,024` paired `VAL` games (`WR = 49.88% ± 0.44%`, `Spread = -0.04 ± 0.48 pts`; `runs/r10-val-h2h-det-bnb/`).
 
-## Optional Future Work (Post-Writeup)
+## Completed — Rung 11 (Zero-Regression Speedups + Strength Diagnostics)
 
-- [ ] **New Neural Generation / Deeper Search (Rung 11+):** Any further Elo jump beyond `v1.1` (`+9.2 Elo` vs. uncapped `bestbot-infer inferbudget=1000`) requires a new neural training generation (e.g., larger/deeper AS or multi-turn sequence belief) rather than search micro-tuning.
+- [x] **A0 Exact Deterministic `Q` + CUDA EG/GPU Overlap:** Deterministic collision-free per-slot CUDA sparse gather (`3.58e-7` FP32 parity, `25.42 → 17.18 ms`), `B==1` direct leave matmul, and bit-identical CUDA EG/GPU overlap.
+- [x] **A2 Frozen-Trunk `CoarseQHead` (`ce_top1_nlv8`, `13.4K` params):** 6-arm sweep (`32.5k` train / `4.1k` val boards) → `K=64` hits `99.93%` top-1, `112/112` (`100%`) exchanges, `0.04 bps` `L_Q_wp`, `18.5×` fewer fine-head FLOPs for M4; strictly opt-in (`use_coarse_filter`), `bag >= 1` guard, pass force-retained, `q_trunk_sha256` verified.
+- [x] **C1 (Midgame EB EOC `2.0 bps`) + B1 (`opp_as_k=2`, `late_rollout_as_k=4`):** Shadow-racing (`40.9%` S2 / `25.3%` S3 worlds saved at `0.08/0.35 bps`; late disabled) + 227-root CRN decision bank (`-0.20 ± 0.85 bps` mid, `+15.29 ± 15.52 bps` late) + pre-registered `512p = 1,024g` full-game `VAL` H2H confirmation (**`49.85% ± 1.43%`, `+0.80 ± 2.35 pts`**, H100 steady-state `p50 1.67 → 0.83 s` [`2.01×`], `mid 2.02 → 0.94 s` [`2.15×`], `mean 8.70 → 4.78 s` [`1.82×`]; [notes/rung11-report.md](notes/rung11-report.md)).
+- [x] **Wave 1 Strength Diagnostics (`256g`):** `#1` AIVAT `m=16` gives exact zero-mean `1.48×` SP / `1.40×` WP variance reduction; `#2A` `AS-10L` carries `+3.15% WP / +6.6 pt` midgame mover optimism even under independent `Q-only`; killed `#2B` (`Q` top-24 `≤ 0.46 bps/turn`) and `#3` (residual cov).
+
+## Active — Rung 12 (Strength Guided by Measured Ceilings)
+
+- [ ] **Ceiling Diagnostic (`scripts/r12_ceiling_diagnostic.py`, `128g` `VAL`):** Measure exact `true_dWP` / `pub_dWP` headroom across Stage-1 bypass, Stage-2 `as_sym_de_ply2`, `4×` worlds, and true-rack belief ceiling before funding Rung 12 training or compute reinvestment.
