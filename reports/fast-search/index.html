@@ -323,13 +323,16 @@
         </p>
 
         <p>
-          We borrowed the exact same insight that powers KV caching in LLM serving: <strong>prefill
-          the board once, then decode across all worlds cheaply</strong>. Our
-          <code>ZeroBerryCachedVLeaf</code> module (<code>0.88M</code> parameters, 3.5&nbsp;MB) runs
-          the frozen 10-layer <code>Zeroberry-AS</code> trunk <strong>once per root
-          candidate</strong> (18 times total), caches its 253 contextual board and tile tokens, and
-          evaluates <strong>256</strong> belief-sampled worlds in parallel using a tiny 2-layer
-          cross-attention residual head zero-initialized on top of the static win probability.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>Board-cached leaf accuracy:</strong> Trained on 1.28M self-play positions (with exact empty-bag rollouts) to predict world-conditioned terminal win probability given the cached 10L board tokens plus sampled racks, <code>ZeroBerryCachedVLeaf</code> cut validation cross-entropy by <code>0.030&nbsp;nats</code> (<code>0.4155 &rarr; 0.3856</code>) over the blind static evaluation while running in ~3&nbsp;ms for 256 worlds on M4.</span></span>
+          The fix is <strong>encoder&ndash;decoder KV caching</strong> (as in T5 or Whisper)
+          fanned out in parallel across all sampled worlds. Our lightweight
+          <code>CachedVLeaf</code> head (<code>0.88M</code> parameters, 3.5&nbsp;MB) runs the
+          frozen 10-layer <code>Zeroberry-AS</code> trunk as a bidirectional encoder <strong>once
+          per root candidate</strong> (18 times total) and pre-projects its final 253 board and
+          tile tokens into cached <code>K</code>/<code>V</code> tensors. Rather than passing each
+          world back through the 10-layer trunk, we encode all <strong>256</strong> belief-sampled
+          worlds into 4 rack/context query tokens each (1,024 queries total) and score them in one
+          parallel 2-layer cross-attention pass against the same cached <code>K</code>/<code>V</code>
+          tensors—zero-initialized as a residual on top of the static win probability.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-3">3</button><span class="sidenote" id="sn-3"><span class="sidenote-num">3.</span><strong>Board-cached leaf accuracy:</strong> Trained on 1.28M self-play positions (with exact empty-bag rollouts) to predict world-conditioned terminal win probability given the cached 10L board tokens plus sampled racks, <code>CachedVLeaf</code> cut validation cross-entropy by <code>0.030&nbsp;nats</code> (<code>0.4155 &rarr; 0.3856</code>) over the blind static evaluation while running in ~3&nbsp;ms for 256 worlds on M4.</span></span>
         </p>
 
         <!-- Wide Figure 2: Board-Cached Late Fusion -->
@@ -412,10 +415,11 @@
             </div>
           </div>
           <figcaption class="figure-caption">
-            <strong>Figure 2:</strong> Applying KV-cache-style prefill/decode splitting to game-tree
-            screening. Caching each candidate&rsquo;s 10-layer board tokens collapses first-round
-            screening from ~14&nbsp;s to ~40&nbsp;ms while doubling the world count and keeping
-            Round&nbsp;2 completely free of selection bias.
+            <strong>Figure 2:</strong> Encoder&ndash;decoder KV caching for game-tree screening.
+            Pre-projecting each candidate&rsquo;s 10-layer board tokens into cached
+            <code>K</code>/<code>V</code> tensors collapses first-round screening from ~14&nbsp;s
+            to ~40&nbsp;ms while doubling the world count and keeping Round&nbsp;2 completely free
+            of selection bias.
           </figcaption>
         </figure>
 
