@@ -1065,13 +1065,14 @@
         </p>
 
         <p>
-          In deterministic games like chess or Go, tree search gives clean lookahead targets out of
-          the box. In a crossword game, however, every lookahead branch must sample hidden opponent
-          racks and future tile draws—and under naive independent rollouts, tile luck swamps move
-          quality. If Candidate&nbsp;A happens to face a lucky opponent rack while Candidate&nbsp;B
-          faces a weak one, the random draw gap (~37 points of pairwise standard deviation) easily
-          buries a real 3-point strategic edge. The classic variance-reduction fix is <strong>Common
-          Random Numbers (CRN)</strong> (Figure&nbsp;4)<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Prior work — CRN:</strong> Sharing random opponent racks across candidate moves is a staple variance-reduction trick in crossword engines such as Brian Sheppard&rsquo;s Maven (2002) and <a href="https://github.com/domino14/macondo" target="_blank" rel="noopener">Macondo</a>.</span></span>:
+          In deterministic games like chess or Go, AlphaZero&rsquo;s <strong>Monte Carlo Tree
+          Search (MCTS)</strong> gives clean lookahead targets out of the box. In a crossword game,
+          however, hidden opponent racks and random tile draws make deep tree search explode across
+          chance nodes—and under naive independent rollouts, tile luck swamps move quality. If
+          Candidate&nbsp;A happens to face a lucky opponent rack while Candidate&nbsp;B faces a
+          weak one, the random draw gap (~37 points of pairwise standard deviation) easily buries a
+          real 3-point strategic edge. Instead of MCTS, we use shallow lookahead paired with
+          <strong>Common Random Numbers (CRN)</strong> (Figure&nbsp;4)<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-9">9</button><span class="sidenote" id="sn-9"><span class="sidenote-num">9.</span><strong>Prior work — CRN:</strong> Sharing random opponent racks across candidate moves is a staple variance-reduction trick in crossword engines such as Brian Sheppard&rsquo;s Maven (2002) and <a href="https://github.com/domino14/macondo" target="_blank" rel="noopener">Macondo</a>.</span></span>:
           sample a shared <strong>world</strong>—one concrete realization of the opponent&rsquo;s
           hidden rack and the shuffled bag order—and deal that <em>exact same world</em> to every
           candidate move. Because both moves experience the same tile luck, their outcomes become
