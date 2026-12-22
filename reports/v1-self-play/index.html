@@ -155,9 +155,9 @@
         </p>
 
         <p>
-          We deal with this using a two-stage retrieval strategy that&rsquo;s common in search and
-          recommendation systems. Since running a deep Transformer separately on 500 candidate
-          boards is far too slow, we first run a lightweight encode-once network
+          We deal with this using a retrieve-and-rerank pattern. Since running a deep Transformer
+          separately on 500 candidate boards is far too slow, we first run a lightweight
+          encode-once network
           (<code>Zeroberry-Q</code>) that scores all ~500 legal moves in a single pass over the
           current board. However, looking only at the <em>pre-move</em> board leaves
           <code>Zeroberry-Q</code> guessing what new cross-word opportunities its own tiles will
