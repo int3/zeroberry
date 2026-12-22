@@ -1,0 +1,5746 @@
+{
+  "summary": {
+    "elapsed_sec": 762.8,
+    "n_roots": 229,
+    "strata": {
+      "mid": {
+        "n": 123,
+        "variants": {
+          "ceil_s1_bypass": {
+            "flip_pct": 2.44,
+            "n_flips": 3,
+            "true_dWP_bps": -3.62,
+            "true_ci95_bps": 7.78,
+            "pub_dWP_bps": -0.1,
+            "pub_ci95_bps": 0.96,
+            "lat_mean_s": 3.934
+          },
+          "ceil_s2_symde": {
+            "flip_pct": 9.76,
+            "n_flips": 12,
+            "true_dWP_bps": -11.67,
+            "true_ci95_bps": 23.41,
+            "pub_dWP_bps": 3.64,
+            "pub_ci95_bps": 3.75,
+            "lat_mean_s": 2.958
+          },
+          "ceil_4x_worlds": {
+            "flip_pct": 10.57,
+            "n_flips": 13,
+            "true_dWP_bps": -12.74,
+            "true_ci95_bps": 27.18,
+            "pub_dWP_bps": 4.92,
+            "pub_ci95_bps": 4.04,
+            "lat_mean_s": 6.156
+          },
+          "ceil_true_rack": {
+            "flip_pct": 44.72,
+            "n_flips": 55,
+            "true_dWP_bps": 166.14,
+            "true_ci95_bps": 72.27,
+            "pub_dWP_bps": -73.86,
+            "pub_ci95_bps": 25.66,
+            "lat_mean_s": 1.333
+          }
+        }
+      },
+      "late": {
+        "n": 106,
+        "variants": {
+          "ceil_s1_bypass": {
+            "flip_pct": 0.0,
+            "n_flips": 0,
+            "true_dWP_bps": 0.0,
+            "true_ci95_bps": 0.0,
+            "pub_dWP_bps": 0.0,
+            "pub_ci95_bps": 0.0,
+            "lat_mean_s": 31.69
+          },
+          "ceil_s2_symde": {
+            "flip_pct": 0.0,
+            "n_flips": 0,
+            "true_dWP_bps": 0.0,
+            "true_ci95_bps": 0.0,
+            "pub_dWP_bps": 0.0,
+            "pub_ci95_bps": 0.0,
+            "lat_mean_s": 31.69
+          },
+          "ceil_4x_worlds": {
+            "flip_pct": 3.77,
+            "n_flips": 4,
+            "true_dWP_bps": -7.86,
+            "true_ci95_bps": 15.41,
+            "pub_dWP_bps": 0.98,
+            "pub_ci95_bps": 6.56,
+            "lat_mean_s": 41.438
+          },
+          "ceil_true_rack": {
+            "flip_pct": 35.85,
+            "n_flips": 38,
+            "true_dWP_bps": 434.92,
+            "true_ci95_bps": 199.88,
+            "pub_dWP_bps": -127.69,
+            "pub_ci95_bps": 93.2,
+            "lat_mean_s": 33.077
+          }
+        }
+      }
+    }
+  },
+  "records": [
+    {
+      "seed": 135028,
+      "ply": 18,
+      "bag": 15,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 305,
+        "ceil_s1_bypass": 305,
+        "ceil_4x_worlds": 305,
+        "ceil_true_rack": 305,
+        "base": 305
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 71.06953498441726,
+        "ceil_s1_bypass": 61.43062101909891,
+        "ceil_4x_worlds": 36.20166698237881,
+        "ceil_true_rack": 35.777158045675606,
+        "base": 36.30592598346993
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135028,
+      "ply": 21,
+      "bag": 5,
+      "stratum": "late",
+      "choices": {
+        "base": 137,
+        "ceil_4x_worlds": 137,
+        "ceil_true_rack": 137,
+        "ceil_s1_bypass": 137,
+        "ceil_s2_symde": 137
+      },
+      "lat_ms": {
+        "base": 449.7243100195192,
+        "ceil_4x_worlds": 62.07429798087105,
+        "ceil_true_rack": 66.68315001297742,
+        "ceil_s1_bypass": 449.7243100195192,
+        "ceil_s2_symde": 449.7243100195192
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135060,
+      "ply": 13,
+      "bag": 32,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 257,
+        "base": 257,
+        "ceil_4x_worlds": 257,
+        "ceil_true_rack": 257,
+        "ceil_s1_bypass": 257
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 37.4964700313285,
+        "base": 36.926909000612795,
+        "ceil_4x_worlds": 36.70663700904697,
+        "ceil_true_rack": 36.354973970446736,
+        "ceil_s1_bypass": 42.4316399730742
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135092,
+      "ply": 9,
+      "bag": 36,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 3071,
+        "base": 3071,
+        "ceil_true_rack": 3135,
+        "ceil_s2_symde": 3071,
+        "ceil_4x_worlds": 3071
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 5423.346141993534,
+        "base": 2712.9116429714486,
+        "ceil_true_rack": 1556.6718659829348,
+        "ceil_s2_symde": 4375.080356025137,
+        "ceil_4x_worlds": 7470.350546995178
+      },
+      "true_wp": {
+        "3071": 0.07922873252340423,
+        "3135": 0.23794262056230764
+      },
+      "pub_wp": {
+        "3071": 0.26493382564948575,
+        "3135": 0.20127050391583
+      }
+    },
+    {
+      "seed": 135092,
+      "ply": 14,
+      "bag": 5,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 351,
+        "base": 351,
+        "ceil_4x_worlds": 351,
+        "ceil_s1_bypass": 351,
+        "ceil_s2_symde": 351
+      },
+      "lat_ms": {
+        "ceil_true_rack": 594.0206600353122,
+        "base": 147.7749950136058,
+        "ceil_4x_worlds": 150.01664200099185,
+        "ceil_s1_bypass": 147.7749950136058,
+        "ceil_s2_symde": 147.7749950136058
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135124,
+      "ply": 10,
+      "bag": 40,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 297,
+        "ceil_s2_symde": 511,
+        "ceil_true_rack": 287,
+        "ceil_s1_bypass": 297,
+        "base": 297
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 7300.463090010453,
+        "ceil_s2_symde": 2994.929409993347,
+        "ceil_true_rack": 568.3289630105719,
+        "ceil_s1_bypass": 3845.520981994923,
+        "base": 1143.0643139756285
+      },
+      "true_wp": {
+        "287": 0.8985059943235001,
+        "297": 0.8579633286445016,
+        "511": 0.8453770250475827
+      },
+      "pub_wp": {
+        "287": 0.7612383879451556,
+        "297": 0.7827516897443445,
+        "511": 0.7806127533172571
+      }
+    },
+    {
+      "seed": 135124,
+      "ply": 20,
+      "bag": 5,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 335,
+        "ceil_true_rack": 335,
+        "base": 335,
+        "ceil_s1_bypass": 335,
+        "ceil_s2_symde": 335
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 488.0671019782312,
+        "ceil_true_rack": 122.82259995117784,
+        "base": 153.112932050135,
+        "ceil_s1_bypass": 153.112932050135,
+        "ceil_s2_symde": 153.112932050135
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135031,
+      "ply": 5,
+      "bag": 61,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 487,
+        "ceil_s2_symde": 663,
+        "ceil_true_rack": 439,
+        "ceil_s1_bypass": 663,
+        "base": 663
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 14858.38417999912,
+        "ceil_s2_symde": 5287.967276992276,
+        "ceil_true_rack": 1400.3171260119416,
+        "ceil_s1_bypass": 6032.171697006561,
+        "base": 3744.230479001999
+      },
+      "true_wp": {
+        "439": 0.7236247304608696,
+        "487": 0.7020449472081509,
+        "663": 0.7440369818395993
+      },
+      "pub_wp": {
+        "439": 0.6390927963982449,
+        "487": 0.6504039018850563,
+        "663": 0.6507821245684227
+      }
+    },
+    {
+      "seed": 135031,
+      "ply": 17,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 291,
+        "ceil_true_rack": 291,
+        "base": 291,
+        "ceil_s1_bypass": 291,
+        "ceil_s2_symde": 291
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 479.093573987484,
+        "ceil_true_rack": 165.016911982093,
+        "base": 190.65154198324308,
+        "ceil_s1_bypass": 190.65154198324308,
+        "ceil_s2_symde": 190.65154198324308
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135063,
+      "ply": 13,
+      "bag": 22,
+      "stratum": "mid",
+      "choices": {
+        "base": 407,
+        "ceil_s1_bypass": 407,
+        "ceil_4x_worlds": 407,
+        "ceil_s2_symde": 407,
+        "ceil_true_rack": 407
+      },
+      "lat_ms": {
+        "base": 73.69319099234417,
+        "ceil_s1_bypass": 46.04080005083233,
+        "ceil_4x_worlds": 38.91883103642613,
+        "ceil_s2_symde": 44.599402986932546,
+        "ceil_true_rack": 40.45496799517423
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135063,
+      "ply": 16,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 383,
+        "ceil_4x_worlds": 383,
+        "base": 383,
+        "ceil_s1_bypass": 383,
+        "ceil_s2_symde": 383
+      },
+      "lat_ms": {
+        "ceil_true_rack": 40.57436197763309,
+        "ceil_4x_worlds": 47.473216021899134,
+        "base": 63.99659998714924,
+        "ceil_s1_bypass": 63.99659998714924,
+        "ceil_s2_symde": 63.99659998714924
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135095,
+      "ply": 4,
+      "bag": 67,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 1535,
+        "ceil_true_rack": 1551,
+        "ceil_4x_worlds": 1535,
+        "ceil_s2_symde": 1535,
+        "base": 1535
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 3995.4918709699996,
+        "ceil_true_rack": 1878.355736960657,
+        "ceil_4x_worlds": 7529.244214005303,
+        "ceil_s2_symde": 2593.155985989142,
+        "base": 1643.2443810044788
+      },
+      "true_wp": {
+        "1535": 0.7006554535208807,
+        "1551": 0.6987154864621061
+      },
+      "pub_wp": {
+        "1535": 0.5784682900172129,
+        "1551": 0.5759993328102837
+      }
+    },
+    {
+      "seed": 135095,
+      "ply": 19,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 3295,
+        "base": 3295,
+        "ceil_4x_worlds": 3295,
+        "ceil_s1_bypass": 3295,
+        "ceil_s2_symde": 3295
+      },
+      "lat_ms": {
+        "ceil_true_rack": 49682.26913700346,
+        "base": 31666.271359019447,
+        "ceil_4x_worlds": 14183.405585994478,
+        "ceil_s1_bypass": 31666.271359019447,
+        "ceil_s2_symde": 31666.271359019447
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135127,
+      "ply": 15,
+      "bag": 29,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 775,
+        "base": 775,
+        "ceil_s1_bypass": 775,
+        "ceil_4x_worlds": 775,
+        "ceil_true_rack": 775
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 2321.282171003986,
+        "base": 1707.7015129616484,
+        "ceil_s1_bypass": 1090.0194220012054,
+        "ceil_4x_worlds": 3773.198325012345,
+        "ceil_true_rack": 152.63110399246216
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135127,
+      "ply": 20,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 383,
+        "base": 383,
+        "ceil_4x_worlds": 383,
+        "ceil_s1_bypass": 383,
+        "ceil_s2_symde": 383
+      },
+      "lat_ms": {
+        "ceil_true_rack": 39.72733597038314,
+        "base": 41.24873498221859,
+        "ceil_4x_worlds": 37.43055899394676,
+        "ceil_s1_bypass": 41.24873498221859,
+        "ceil_s2_symde": 41.24873498221859
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135010,
+      "ply": 13,
+      "bag": 38,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 767,
+        "ceil_4x_worlds": 767,
+        "ceil_s1_bypass": 767,
+        "ceil_true_rack": 767,
+        "base": 767
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 84.77991900872439,
+        "ceil_4x_worlds": 67.3466160078533,
+        "ceil_s1_bypass": 48.019371984992176,
+        "ceil_true_rack": 39.0094059985131,
+        "base": 38.3277460350655
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135010,
+      "ply": 19,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 567,
+        "ceil_4x_worlds": 567,
+        "base": 567,
+        "ceil_s1_bypass": 567,
+        "ceil_s2_symde": 567
+      },
+      "lat_ms": {
+        "ceil_true_rack": 48.33224299363792,
+        "ceil_4x_worlds": 40.69469100795686,
+        "base": 38.376350014004856,
+        "ceil_s1_bypass": 38.376350014004856,
+        "ceil_s2_symde": 38.376350014004856
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135042,
+      "ply": 16,
+      "bag": 19,
+      "stratum": "mid",
+      "choices": {
+        "base": 791,
+        "ceil_4x_worlds": 571,
+        "ceil_s2_symde": 571,
+        "ceil_true_rack": 459,
+        "ceil_s1_bypass": 791
+      },
+      "lat_ms": {
+        "base": 5039.804263971746,
+        "ceil_4x_worlds": 8441.829184943344,
+        "ceil_s2_symde": 4172.983383003157,
+        "ceil_true_rack": 1663.6406820034608,
+        "ceil_s1_bypass": 3873.8175579928793
+      },
+      "true_wp": {
+        "459": 0.9941208588095203,
+        "571": 0.9917087260250177,
+        "791": 0.9459413064819522
+      },
+      "pub_wp": {
+        "459": 0.9854737591314826,
+        "571": 0.989033067479133,
+        "791": 0.9887087974656805
+      }
+    },
+    {
+      "seed": 135042,
+      "ply": 20,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 447,
+        "ceil_4x_worlds": 447,
+        "base": 447,
+        "ceil_s1_bypass": 447,
+        "ceil_s2_symde": 447
+      },
+      "lat_ms": {
+        "ceil_true_rack": 500.2906739828177,
+        "ceil_4x_worlds": 136.40465500066057,
+        "base": 137.3105669626966,
+        "ceil_s1_bypass": 137.3105669626966,
+        "ceil_s2_symde": 137.3105669626966
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135074,
+      "ply": 12,
+      "bag": 31,
+      "stratum": "mid",
+      "choices": {
+        "base": 767,
+        "ceil_s2_symde": 767,
+        "ceil_4x_worlds": 767,
+        "ceil_true_rack": 767,
+        "ceil_s1_bypass": 767
+      },
+      "lat_ms": {
+        "base": 39.622209034860134,
+        "ceil_s2_symde": 38.78908802289516,
+        "ceil_4x_worlds": 38.64961600629613,
+        "ceil_true_rack": 38.64576603518799,
+        "ceil_s1_bypass": 38.65362302167341
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135074,
+      "ply": 18,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 255,
+        "ceil_4x_worlds": 223,
+        "base": 223,
+        "ceil_s1_bypass": 223,
+        "ceil_s2_symde": 223
+      },
+      "lat_ms": {
+        "ceil_true_rack": 18665.183350036386,
+        "ceil_4x_worlds": 51715.319473005366,
+        "base": 24789.3313029781,
+        "ceil_s1_bypass": 24789.3313029781,
+        "ceil_s2_symde": 24789.3313029781
+      },
+      "true_wp": {
+        "223": 0.0,
+        "255": 0.0
+      },
+      "pub_wp": {
+        "223": 0.4609375,
+        "255": 0.3958333333333333
+      }
+    },
+    {
+      "seed": 135106,
+      "ply": 14,
+      "bag": 27,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 8191,
+        "ceil_s2_symde": 8191,
+        "base": 8191,
+        "ceil_s1_bypass": 8191,
+        "ceil_true_rack": 8191
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 13108.179219008889,
+        "ceil_s2_symde": 5561.690494010691,
+        "base": 2036.1632099957205,
+        "ceil_s1_bypass": 11918.047211016528,
+        "ceil_true_rack": 1875.1114260521717
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135106,
+      "ply": 18,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 63,
+        "ceil_4x_worlds": 63,
+        "base": 63,
+        "ceil_s1_bypass": 63,
+        "ceil_s2_symde": 63
+      },
+      "lat_ms": {
+        "ceil_true_rack": 40.41894600959495,
+        "ceil_4x_worlds": 38.86210598284379,
+        "base": 38.79687300650403,
+        "ceil_s1_bypass": 38.79687300650403,
+        "ceil_s2_symde": 38.79687300650403
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135013,
+      "ply": 3,
+      "bag": 73,
+      "stratum": "mid",
+      "choices": {
+        "base": 213,
+        "ceil_s2_symde": 213,
+        "ceil_4x_worlds": 213,
+        "ceil_true_rack": 213,
+        "ceil_s1_bypass": 213
+      },
+      "lat_ms": {
+        "base": 6261.436334985774,
+        "ceil_s2_symde": 5822.921690007206,
+        "ceil_4x_worlds": 7939.402438991237,
+        "ceil_true_rack": 636.6865439922549,
+        "ceil_s1_bypass": 5117.075168993324
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135045,
+      "ply": 15,
+      "bag": 20,
+      "stratum": "mid",
+      "choices": {
+        "base": 1023,
+        "ceil_4x_worlds": 1023,
+        "ceil_s2_symde": 1023,
+        "ceil_true_rack": 1023,
+        "ceil_s1_bypass": 1023
+      },
+      "lat_ms": {
+        "base": 37.79099101666361,
+        "ceil_4x_worlds": 36.17128700716421,
+        "ceil_s2_symde": 49.99280901392922,
+        "ceil_true_rack": 46.01256601745263,
+        "ceil_s1_bypass": 36.50117403594777
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135077,
+      "ply": 5,
+      "bag": 62,
+      "stratum": "mid",
+      "choices": {
+        "base": 387,
+        "ceil_4x_worlds": 387,
+        "ceil_s2_symde": 387,
+        "ceil_true_rack": 387,
+        "ceil_s1_bypass": 387
+      },
+      "lat_ms": {
+        "base": 1464.865391026251,
+        "ceil_4x_worlds": 1783.070272009354,
+        "ceil_s2_symde": 722.5260420236737,
+        "ceil_true_rack": 144.81211104430258,
+        "ceil_s1_bypass": 504.22209402313456
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135109,
+      "ply": 11,
+      "bag": 35,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 383,
+        "base": 383,
+        "ceil_s1_bypass": 383,
+        "ceil_true_rack": 383,
+        "ceil_s2_symde": 383
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 41.247454995755106,
+        "base": 42.224442993756384,
+        "ceil_s1_bypass": 36.30310099106282,
+        "ceil_true_rack": 37.56625601090491,
+        "ceil_s2_symde": 36.57011204631999
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135109,
+      "ply": 16,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 5535,
+        "ceil_4x_worlds": 4463,
+        "base": 4463,
+        "ceil_s1_bypass": 4463,
+        "ceil_s2_symde": 4463
+      },
+      "lat_ms": {
+        "ceil_true_rack": 50060.63149403781,
+        "ceil_4x_worlds": 52513.98942997912,
+        "base": 41701.32046495564,
+        "ceil_s1_bypass": 41701.32046495564,
+        "ceil_s2_symde": 41701.32046495564
+      },
+      "true_wp": {
+        "4463": 0.984375,
+        "5535": 0.9947916666666666
+      },
+      "pub_wp": {
+        "4463": 0.984375,
+        "5535": 0.9765625
+      }
+    },
+    {
+      "seed": 135014,
+      "ply": 5,
+      "bag": 64,
+      "stratum": "mid",
+      "choices": {
+        "base": 233,
+        "ceil_s2_symde": 233,
+        "ceil_4x_worlds": 233,
+        "ceil_s1_bypass": 233,
+        "ceil_true_rack": 151
+      },
+      "lat_ms": {
+        "base": 6119.440087000839,
+        "ceil_s2_symde": 6093.098432989791,
+        "ceil_4x_worlds": 8336.215829011053,
+        "ceil_s1_bypass": 4116.387007001322,
+        "ceil_true_rack": 2085.3846429963596
+      },
+      "true_wp": {
+        "151": 0.5811376957419725,
+        "233": 0.568972918491454
+      },
+      "pub_wp": {
+        "151": 0.4757757127804325,
+        "233": 0.5052522911837514
+      }
+    },
+    {
+      "seed": 135014,
+      "ply": 19,
+      "bag": 10,
+      "stratum": "late",
+      "choices": {
+        "base": 778,
+        "ceil_4x_worlds": 778,
+        "ceil_true_rack": 778,
+        "ceil_s1_bypass": 778,
+        "ceil_s2_symde": 778
+      },
+      "lat_ms": {
+        "base": 62287.950913014356,
+        "ceil_4x_worlds": 49777.678911050316,
+        "ceil_true_rack": 44275.92554601142,
+        "ceil_s1_bypass": 62287.950913014356,
+        "ceil_s2_symde": 62287.950913014356
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135046,
+      "ply": 13,
+      "bag": 22,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 535,
+        "base": 535,
+        "ceil_s2_symde": 535,
+        "ceil_s1_bypass": 535,
+        "ceil_true_rack": 535
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 36.516103020403534,
+        "base": 36.36967996135354,
+        "ceil_s2_symde": 35.70451901759952,
+        "ceil_s1_bypass": 35.98997398512438,
+        "ceil_true_rack": 35.980599001049995
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135078,
+      "ply": 12,
+      "bag": 31,
+      "stratum": "mid",
+      "choices": {
+        "base": 3231,
+        "ceil_s1_bypass": 3231,
+        "ceil_true_rack": 6143,
+        "ceil_4x_worlds": 3231,
+        "ceil_s2_symde": 3231
+      },
+      "lat_ms": {
+        "base": 2284.682952973526,
+        "ceil_s1_bypass": 4311.694939038716,
+        "ceil_true_rack": 1161.7399020469747,
+        "ceil_4x_worlds": 5606.442639022134,
+        "ceil_s2_symde": 1840.625696000643
+      },
+      "true_wp": {
+        "3231": 0.942567354690798,
+        "6143": 0.9555230933572494
+      },
+      "pub_wp": {
+        "3231": 0.9904252405573779,
+        "6143": 0.985115262537918
+      }
+    },
+    {
+      "seed": 135110,
+      "ply": 10,
+      "bag": 32,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 527,
+        "base": 527,
+        "ceil_true_rack": 527,
+        "ceil_4x_worlds": 527,
+        "ceil_s2_symde": 527
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 3764.8348869988695,
+        "base": 363.0198239698075,
+        "ceil_true_rack": 586.5782180335373,
+        "ceil_4x_worlds": 4905.3712749737315,
+        "ceil_s2_symde": 1995.9633109974675
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135110,
+      "ply": 15,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 269,
+        "ceil_4x_worlds": 269,
+        "base": 269,
+        "ceil_s1_bypass": 269,
+        "ceil_s2_symde": 269
+      },
+      "lat_ms": {
+        "ceil_true_rack": 36.64221701910719,
+        "ceil_4x_worlds": 35.49579600803554,
+        "base": 35.58017499744892,
+        "ceil_s1_bypass": 35.58017499744892,
+        "ceil_s2_symde": 35.58017499744892
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135002,
+      "ply": 15,
+      "bag": 24,
+      "stratum": "mid",
+      "choices": {
+        "base": 387,
+        "ceil_s2_symde": 387,
+        "ceil_true_rack": 387,
+        "ceil_s1_bypass": 387,
+        "ceil_4x_worlds": 387
+      },
+      "lat_ms": {
+        "base": 3116.01703701308,
+        "ceil_s2_symde": 3642.697197967209,
+        "ceil_true_rack": 362.67329996917397,
+        "ceil_s1_bypass": 1981.4702410367317,
+        "ceil_4x_worlds": 4187.893928959966
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135002,
+      "ply": 20,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 393,
+        "ceil_4x_worlds": 388,
+        "base": 388,
+        "ceil_s1_bypass": 388,
+        "ceil_s2_symde": 388
+      },
+      "lat_ms": {
+        "ceil_true_rack": 50527.53737202147,
+        "ceil_4x_worlds": 71806.10633298056,
+        "base": 49720.94509698218,
+        "ceil_s1_bypass": 49720.94509698218,
+        "ceil_s2_symde": 49720.94509698218
+      },
+      "true_wp": {
+        "388": 0.0,
+        "393": 0.0
+      },
+      "pub_wp": {
+        "388": 0.3802083333333333,
+        "393": 0.2630208333333333
+      }
+    },
+    {
+      "seed": 135034,
+      "ply": 6,
+      "bag": 64,
+      "stratum": "mid",
+      "choices": {
+        "base": 271,
+        "ceil_s1_bypass": 271,
+        "ceil_4x_worlds": 271,
+        "ceil_s2_symde": 271,
+        "ceil_true_rack": 271
+      },
+      "lat_ms": {
+        "base": 3600.163570023142,
+        "ceil_s1_bypass": 3190.7553389901295,
+        "ceil_4x_worlds": 4281.972240947653,
+        "ceil_s2_symde": 4160.362066992093,
+        "ceil_true_rack": 837.9381939885207
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135034,
+      "ply": 21,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 642,
+        "base": 642,
+        "ceil_4x_worlds": 642,
+        "ceil_s1_bypass": 642,
+        "ceil_s2_symde": 642
+      },
+      "lat_ms": {
+        "ceil_true_rack": 914.8691240116023,
+        "base": 596.4560210122727,
+        "ceil_4x_worlds": 589.4386820145883,
+        "ceil_s1_bypass": 596.4560210122727,
+        "ceil_s2_symde": 596.4560210122727
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135066,
+      "ply": 14,
+      "bag": 18,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 259,
+        "base": 259,
+        "ceil_s1_bypass": 259,
+        "ceil_s2_symde": 259,
+        "ceil_4x_worlds": 259
+      },
+      "lat_ms": {
+        "ceil_true_rack": 34.24453700426966,
+        "base": 34.08272995147854,
+        "ceil_s1_bypass": 33.906318014487624,
+        "ceil_s2_symde": 34.29077798500657,
+        "ceil_4x_worlds": 33.82883302401751
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135098,
+      "ply": 4,
+      "bag": 68,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 143,
+        "ceil_4x_worlds": 143,
+        "ceil_s2_symde": 143,
+        "ceil_true_rack": 143,
+        "base": 143
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 2284.6736449864693,
+        "ceil_4x_worlds": 3421.7209630296566,
+        "ceil_s2_symde": 1327.0869189873338,
+        "ceil_true_rack": 249.1255650529638,
+        "base": 281.5726369735785
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135030,
+      "ply": 4,
+      "bag": 62,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 295,
+        "ceil_s2_symde": 295,
+        "base": 295,
+        "ceil_true_rack": 351,
+        "ceil_s1_bypass": 295
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 10944.284826982766,
+        "ceil_s2_symde": 4489.929082978051,
+        "base": 3166.163500980474,
+        "ceil_true_rack": 288.33521000342444,
+        "ceil_s1_bypass": 2614.1228600172326
+      },
+      "true_wp": {
+        "295": 0.6592845076182812,
+        "351": 0.6940161643206011
+      },
+      "pub_wp": {
+        "295": 0.598594668322221,
+        "351": 0.5892437575068925
+      }
+    },
+    {
+      "seed": 135030,
+      "ply": 18,
+      "bag": 7,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 387,
+        "ceil_true_rack": 387,
+        "base": 387,
+        "ceil_s1_bypass": 387,
+        "ceil_s2_symde": 387
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 534.1868490213528,
+        "ceil_true_rack": 205.05089999642223,
+        "base": 224.11071002716199,
+        "ceil_s1_bypass": 224.11071002716199,
+        "ceil_s2_symde": 224.11071002716199
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135062,
+      "ply": 4,
+      "bag": 65,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 353,
+        "base": 353,
+        "ceil_s1_bypass": 353,
+        "ceil_4x_worlds": 353,
+        "ceil_true_rack": 353
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 4117.425136035308,
+        "base": 2570.8709390019067,
+        "ceil_s1_bypass": 5658.230694010854,
+        "ceil_4x_worlds": 8868.419996986631,
+        "ceil_true_rack": 1345.0366809847765
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135094,
+      "ply": 16,
+      "bag": 16,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 407,
+        "base": 407,
+        "ceil_true_rack": 419,
+        "ceil_4x_worlds": 419,
+        "ceil_s2_symde": 419
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 2542.4505280097947,
+        "base": 1500.59130002046,
+        "ceil_true_rack": 201.09693700214848,
+        "ceil_4x_worlds": 5059.875565988477,
+        "ceil_s2_symde": 1908.1892060348764
+      },
+      "true_wp": {
+        "407": 0.012537247480722158,
+        "419": 0.08128341076974266
+      },
+      "pub_wp": {
+        "407": 0.028586218613440906,
+        "419": 0.03333684958270133
+      }
+    },
+    {
+      "seed": 135094,
+      "ply": 19,
+      "bag": 5,
+      "stratum": "late",
+      "choices": {
+        "base": 107,
+        "ceil_true_rack": 107,
+        "ceil_4x_worlds": 107,
+        "ceil_s1_bypass": 107,
+        "ceil_s2_symde": 107
+      },
+      "lat_ms": {
+        "base": 409.3030299991369,
+        "ceil_true_rack": 52.714592020493,
+        "ceil_4x_worlds": 52.688618015963584,
+        "ceil_s1_bypass": 409.3030299991369,
+        "ceil_s2_symde": 409.3030299991369
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135126,
+      "ply": 5,
+      "bag": 62,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 767,
+        "ceil_s1_bypass": 767,
+        "ceil_4x_worlds": 767,
+        "ceil_s2_symde": 767,
+        "base": 767
+      },
+      "lat_ms": {
+        "ceil_true_rack": 2064.6359330276027,
+        "ceil_s1_bypass": 553.9790929760784,
+        "ceil_4x_worlds": 1714.4027169561014,
+        "ceil_s2_symde": 740.8827629988082,
+        "base": 187.79649201314896
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135126,
+      "ply": 17,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "base": 175,
+        "ceil_4x_worlds": 175,
+        "ceil_true_rack": 175,
+        "ceil_s1_bypass": 175,
+        "ceil_s2_symde": 175
+      },
+      "lat_ms": {
+        "base": 56446.029960992746,
+        "ceil_4x_worlds": 41191.90933497157,
+        "ceil_true_rack": 57435.10685005458,
+        "ceil_s1_bypass": 56446.029960992746,
+        "ceil_s2_symde": 56446.029960992746
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135004,
+      "ply": 11,
+      "bag": 32,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 403,
+        "ceil_true_rack": 403,
+        "ceil_s1_bypass": 403,
+        "ceil_4x_worlds": 403,
+        "base": 403
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 9601.055499981157,
+        "ceil_true_rack": 5008.329219010193,
+        "ceil_s1_bypass": 7407.5008209911175,
+        "ceil_4x_worlds": 12345.722304016817,
+        "base": 2419.0998299745843
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135004,
+      "ply": 16,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "base": 383,
+        "ceil_4x_worlds": 383,
+        "ceil_true_rack": 383,
+        "ceil_s1_bypass": 383,
+        "ceil_s2_symde": 383
+      },
+      "lat_ms": {
+        "base": 37.991832999978215,
+        "ceil_4x_worlds": 36.058652971405536,
+        "ceil_true_rack": 35.93734500464052,
+        "ceil_s1_bypass": 37.991832999978215,
+        "ceil_s2_symde": 37.991832999978215
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135036,
+      "ply": 6,
+      "bag": 63,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 343,
+        "ceil_s2_symde": 415,
+        "base": 415,
+        "ceil_4x_worlds": 415,
+        "ceil_s1_bypass": 415
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1596.555523981806,
+        "ceil_s2_symde": 1943.1754039833322,
+        "base": 1008.6903639603406,
+        "ceil_4x_worlds": 5695.248859003186,
+        "ceil_s1_bypass": 4095.8379299845546
+      },
+      "true_wp": {
+        "343": 0.6027079064472218,
+        "415": 0.5930838229539859
+      },
+      "pub_wp": {
+        "343": 0.541409265898892,
+        "415": 0.556767566590679
+      }
+    },
+    {
+      "seed": 135036,
+      "ply": 19,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 127,
+        "ceil_true_rack": 127,
+        "base": 127,
+        "ceil_s1_bypass": 127,
+        "ceil_s2_symde": 127
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 454.91689699701965,
+        "ceil_true_rack": 85.69719095248729,
+        "base": 65.09248103247955,
+        "ceil_s1_bypass": 65.09248103247955,
+        "ceil_s2_symde": 65.09248103247955
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135068,
+      "ply": 12,
+      "bag": 34,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 275,
+        "ceil_s2_symde": 273,
+        "base": 273,
+        "ceil_true_rack": 275,
+        "ceil_4x_worlds": 275
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 3140.3410980128683,
+        "ceil_s2_symde": 1824.5988740236498,
+        "base": 1615.9595689969137,
+        "ceil_true_rack": 1071.864455996547,
+        "ceil_4x_worlds": 5538.969479035586
+      },
+      "true_wp": {
+        "273": 0.8558556658645671,
+        "275": 0.8619957716238957
+      },
+      "pub_wp": {
+        "273": 0.7916321677921019,
+        "275": 0.7960110569950416
+      }
+    },
+    {
+      "seed": 135068,
+      "ply": 20,
+      "bag": 5,
+      "stratum": "late",
+      "choices": {
+        "base": 20,
+        "ceil_true_rack": 41,
+        "ceil_4x_worlds": 20,
+        "ceil_s1_bypass": 20,
+        "ceil_s2_symde": 20
+      },
+      "lat_ms": {
+        "base": 60278.56420900207,
+        "ceil_true_rack": 42478.63523103297,
+        "ceil_4x_worlds": 68341.91359701799,
+        "ceil_s1_bypass": 60278.56420900207,
+        "ceil_s2_symde": 60278.56420900207
+      },
+      "true_wp": {
+        "20": 1.0,
+        "41": 1.0
+      },
+      "pub_wp": {
+        "20": 0.9895833333333334,
+        "41": 0.9270833333333334
+      }
+    },
+    {
+      "seed": 135100,
+      "ply": 12,
+      "bag": 28,
+      "stratum": "mid",
+      "choices": {
+        "base": 109,
+        "ceil_true_rack": 193,
+        "ceil_4x_worlds": 109,
+        "ceil_s2_symde": 109,
+        "ceil_s1_bypass": 109
+      },
+      "lat_ms": {
+        "base": 1211.2563570262864,
+        "ceil_true_rack": 1280.0861399737187,
+        "ceil_4x_worlds": 4319.385253998917,
+        "ceil_s2_symde": 1701.9571359851398,
+        "ceil_s1_bypass": 2383.6282969568856
+      },
+      "true_wp": {
+        "109": 0.9871728960382633,
+        "193": 0.9915274910822163
+      },
+      "pub_wp": {
+        "109": 0.9824496538024334,
+        "193": 0.9790667828906474
+      }
+    },
+    {
+      "seed": 135100,
+      "ply": 18,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "base": 175,
+        "ceil_4x_worlds": 175,
+        "ceil_true_rack": 175,
+        "ceil_s1_bypass": 175,
+        "ceil_s2_symde": 175
+      },
+      "lat_ms": {
+        "base": 421.3706650189124,
+        "ceil_4x_worlds": 75.67861402640119,
+        "ceil_true_rack": 75.71271702181548,
+        "ceil_s1_bypass": 421.3706650189124,
+        "ceil_s2_symde": 421.3706650189124
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135003,
+      "ply": 6,
+      "bag": 59,
+      "stratum": "mid",
+      "choices": {
+        "base": 511,
+        "ceil_4x_worlds": 511,
+        "ceil_true_rack": 543,
+        "ceil_s1_bypass": 511,
+        "ceil_s2_symde": 511
+      },
+      "lat_ms": {
+        "base": 7037.737035017926,
+        "ceil_4x_worlds": 11377.41149798967,
+        "ceil_true_rack": 1704.7659009695053,
+        "ceil_s1_bypass": 7405.650091997813,
+        "ceil_s2_symde": 4584.65985301882
+      },
+      "true_wp": {
+        "511": 0.3604447721222641,
+        "543": 0.38619205906888965
+      },
+      "pub_wp": {
+        "511": 0.2892527982090769,
+        "543": 0.2843799593129006
+      }
+    },
+    {
+      "seed": 135003,
+      "ply": 18,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "base": 107,
+        "ceil_true_rack": 143,
+        "ceil_4x_worlds": 107,
+        "ceil_s1_bypass": 107,
+        "ceil_s2_symde": 107
+      },
+      "lat_ms": {
+        "base": 69279.30222405121,
+        "ceil_true_rack": 67304.69849600922,
+        "ceil_4x_worlds": 42878.41418199241,
+        "ceil_s1_bypass": 69279.30222405121,
+        "ceil_s2_symde": 69279.30222405121
+      },
+      "true_wp": {
+        "107": 2.1730860074361167e-09,
+        "143": 0.09114583333333333
+      },
+      "pub_wp": {
+        "107": 0.04166667287548383,
+        "143": 0.03645833364377419
+      }
+    },
+    {
+      "seed": 135035,
+      "ply": 12,
+      "bag": 31,
+      "stratum": "mid",
+      "choices": {
+        "base": 197,
+        "ceil_s2_symde": 197,
+        "ceil_4x_worlds": 197,
+        "ceil_true_rack": 195,
+        "ceil_s1_bypass": 197
+      },
+      "lat_ms": {
+        "base": 877.1585460053757,
+        "ceil_s2_symde": 1780.1222460111603,
+        "ceil_4x_worlds": 4691.593604977243,
+        "ceil_true_rack": 1040.2538279886357,
+        "ceil_s1_bypass": 2413.527687021997
+      },
+      "true_wp": {
+        "195": 0.9766513859608494,
+        "197": 0.9640153306044681
+      },
+      "pub_wp": {
+        "195": 0.9341222689167665,
+        "197": 0.9503830888026776
+      }
+    },
+    {
+      "seed": 135035,
+      "ply": 17,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 205,
+        "ceil_4x_worlds": 205,
+        "base": 205,
+        "ceil_s1_bypass": 205,
+        "ceil_s2_symde": 205
+      },
+      "lat_ms": {
+        "ceil_true_rack": 37.18762600328773,
+        "ceil_4x_worlds": 35.51338304532692,
+        "base": 35.45980603666976,
+        "ceil_s1_bypass": 35.45980603666976,
+        "ceil_s2_symde": 35.45980603666976
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135067,
+      "ply": 5,
+      "bag": 65,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 387,
+        "ceil_4x_worlds": 387,
+        "ceil_s1_bypass": 387,
+        "base": 387,
+        "ceil_s2_symde": 387
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1897.3529140348546,
+        "ceil_4x_worlds": 1446.3280250201933,
+        "ceil_s1_bypass": 467.8064719773829,
+        "base": 678.9811820490286,
+        "ceil_s2_symde": 627.6133029605262
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135067,
+      "ply": 18,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "base": 2047,
+        "ceil_4x_worlds": 2047,
+        "ceil_true_rack": 2047,
+        "ceil_s1_bypass": 2047,
+        "ceil_s2_symde": 2047
+      },
+      "lat_ms": {
+        "base": 39.51966197928414,
+        "ceil_4x_worlds": 39.31260301033035,
+        "ceil_true_rack": 50.286174984648824,
+        "ceil_s1_bypass": 39.51966197928414,
+        "ceil_s2_symde": 39.51966197928414
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135099,
+      "ply": 12,
+      "bag": 30,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 234,
+        "ceil_s1_bypass": 767,
+        "ceil_4x_worlds": 619,
+        "ceil_s2_symde": 619,
+        "base": 767
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1425.11441296665,
+        "ceil_s1_bypass": 3069.0280090202577,
+        "ceil_4x_worlds": 6750.75010600267,
+        "ceil_s2_symde": 1920.5465369741432,
+        "base": 1689.1385029884987
+      },
+      "true_wp": {
+        "234": 0.7364264473770845,
+        "619": 0.6448366085544777,
+        "767": 0.6927125447969047
+      },
+      "pub_wp": {
+        "234": 0.6266478977577208,
+        "619": 0.6656917660154704,
+        "767": 0.6489543381945531
+      }
+    },
+    {
+      "seed": 135099,
+      "ply": 17,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 395,
+        "base": 395,
+        "ceil_true_rack": 395,
+        "ceil_s1_bypass": 395,
+        "ceil_s2_symde": 395
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 17648.03339500213,
+        "base": 8831.078309973236,
+        "ceil_true_rack": 8486.959802045021,
+        "ceil_s1_bypass": 8831.078309973236,
+        "ceil_s2_symde": 8831.078309973236
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135022,
+      "ply": 16,
+      "bag": 15,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 128,
+        "base": 128,
+        "ceil_s1_bypass": 128,
+        "ceil_s2_symde": 128,
+        "ceil_true_rack": 138
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 5456.314584997017,
+        "base": 902.0729970070533,
+        "ceil_s1_bypass": 1421.084121975582,
+        "ceil_s2_symde": 2455.5763179669157,
+        "ceil_true_rack": 1895.8782330155373
+      },
+      "true_wp": {
+        "128": 0.9291234982148211,
+        "138": 0.9366907899377566
+      },
+      "pub_wp": {
+        "128": 0.902491765953414,
+        "138": 0.8317617742501398
+      }
+    },
+    {
+      "seed": 135022,
+      "ply": 19,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 275,
+        "base": 275,
+        "ceil_true_rack": 275,
+        "ceil_s1_bypass": 275,
+        "ceil_s2_symde": 275
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 109698.52261105552,
+        "base": 57335.50911099883,
+        "ceil_true_rack": 50353.640004992485,
+        "ceil_s1_bypass": 57335.50911099883,
+        "ceil_s2_symde": 57335.50911099883
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135054,
+      "ply": 4,
+      "bag": 70,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 283,
+        "ceil_s1_bypass": 283,
+        "ceil_true_rack": 273,
+        "base": 283,
+        "ceil_s2_symde": 283
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 3384.7533719963394,
+        "ceil_s1_bypass": 2449.8089969856665,
+        "ceil_true_rack": 781.7043190007098,
+        "base": 810.702356044203,
+        "ceil_s2_symde": 948.6693359795026
+      },
+      "true_wp": {
+        "273": 0.24989532773111023,
+        "283": 0.24434155375615774
+      },
+      "pub_wp": {
+        "273": 0.2111666788333082,
+        "283": 0.22689032890809813
+      }
+    },
+    {
+      "seed": 135086,
+      "ply": 2,
+      "bag": 75,
+      "stratum": "mid",
+      "choices": {
+        "base": 775,
+        "ceil_s1_bypass": 775,
+        "ceil_4x_worlds": 775,
+        "ceil_s2_symde": 775,
+        "ceil_true_rack": 775
+      },
+      "lat_ms": {
+        "base": 1697.210758982692,
+        "ceil_s1_bypass": 1456.9932430167682,
+        "ceil_4x_worlds": 5130.143687012605,
+        "ceil_s2_symde": 1884.7522929427214,
+        "ceil_true_rack": 379.6936889993958
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135086,
+      "ply": 17,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 2823,
+        "base": 2823,
+        "ceil_4x_worlds": 2823,
+        "ceil_s1_bypass": 2823,
+        "ceil_s2_symde": 2823
+      },
+      "lat_ms": {
+        "ceil_true_rack": 40.62062798766419,
+        "base": 36.79831401677802,
+        "ceil_4x_worlds": 36.81477403733879,
+        "ceil_s1_bypass": 36.79831401677802,
+        "ceil_s2_symde": 36.79831401677802
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135118,
+      "ply": 16,
+      "bag": 21,
+      "stratum": "mid",
+      "choices": {
+        "base": 651,
+        "ceil_s1_bypass": 651,
+        "ceil_4x_worlds": 651,
+        "ceil_true_rack": 651,
+        "ceil_s2_symde": 651
+      },
+      "lat_ms": {
+        "base": 1622.5635379669257,
+        "ceil_s1_bypass": 1818.7540089711547,
+        "ceil_4x_worlds": 1871.2915359647013,
+        "ceil_true_rack": 146.79645199794322,
+        "ceil_s2_symde": 1148.5673050046898
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135118,
+      "ply": 19,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 243,
+        "ceil_true_rack": 303,
+        "base": 243,
+        "ceil_s1_bypass": 243,
+        "ceil_s2_symde": 243
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 28678.885702975094,
+        "ceil_true_rack": 21131.420758960303,
+        "base": 22222.545903001446,
+        "ceil_s1_bypass": 22222.545903001446,
+        "ceil_s2_symde": 22222.545903001446
+      },
+      "true_wp": {
+        "243": 0.17447916666666666,
+        "303": 0.4739583333333333
+      },
+      "pub_wp": {
+        "243": 0.6041666666666666,
+        "303": 0.6145833333333334
+      }
+    },
+    {
+      "seed": 135024,
+      "ply": 19,
+      "bag": 17,
+      "stratum": "mid",
+      "choices": {
+        "base": 545,
+        "ceil_true_rack": 545,
+        "ceil_s1_bypass": 545,
+        "ceil_s2_symde": 545,
+        "ceil_4x_worlds": 545
+      },
+      "lat_ms": {
+        "base": 3379.6538740280084,
+        "ceil_true_rack": 365.2989909751341,
+        "ceil_s1_bypass": 6187.654187961016,
+        "ceil_s2_symde": 2373.6543279956095,
+        "ceil_4x_worlds": 3930.6927690049633
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135024,
+      "ply": 23,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "base": 485,
+        "ceil_4x_worlds": 485,
+        "ceil_true_rack": 485,
+        "ceil_s1_bypass": 485,
+        "ceil_s2_symde": 485
+      },
+      "lat_ms": {
+        "base": 59.50110504636541,
+        "ceil_4x_worlds": 69.82709094882011,
+        "ceil_true_rack": 58.24217101326212,
+        "ceil_s1_bypass": 59.50110504636541,
+        "ceil_s2_symde": 59.50110504636541
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135056,
+      "ply": 6,
+      "bag": 58,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 193,
+        "base": 193,
+        "ceil_s2_symde": 193,
+        "ceil_s1_bypass": 193,
+        "ceil_true_rack": 193
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 8742.55909101339,
+        "base": 3416.445576993283,
+        "ceil_s2_symde": 2181.0876469826326,
+        "ceil_s1_bypass": 4680.077044002246,
+        "ceil_true_rack": 765.6080439919606
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135056,
+      "ply": 17,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 411,
+        "base": 411,
+        "ceil_true_rack": 391,
+        "ceil_s1_bypass": 411,
+        "ceil_s2_symde": 411
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 57613.198022998404,
+        "base": 26923.829220002517,
+        "ceil_true_rack": 47732.086257019546,
+        "ceil_s1_bypass": 26923.829220002517,
+        "ceil_s2_symde": 26923.829220002517
+      },
+      "true_wp": {
+        "391": 0.6408082998047272,
+        "411": 0.44832121053089696
+      },
+      "pub_wp": {
+        "391": 0.6815449834490815,
+        "411": 0.7422982153172294
+      }
+    },
+    {
+      "seed": 135120,
+      "ply": 8,
+      "bag": 43,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 1031,
+        "base": 1031,
+        "ceil_4x_worlds": 1031,
+        "ceil_s2_symde": 1031,
+        "ceil_s1_bypass": 1031
+      },
+      "lat_ms": {
+        "ceil_true_rack": 682.6556990272366,
+        "base": 1853.8538240245543,
+        "ceil_4x_worlds": 6980.710705975071,
+        "ceil_s2_symde": 4190.9126690006815,
+        "ceil_s1_bypass": 7798.881255963352
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135120,
+      "ply": 17,
+      "bag": 7,
+      "stratum": "late",
+      "choices": {
+        "base": 369,
+        "ceil_true_rack": 369,
+        "ceil_4x_worlds": 369,
+        "ceil_s1_bypass": 369,
+        "ceil_s2_symde": 369
+      },
+      "lat_ms": {
+        "base": 55792.80762298731,
+        "ceil_true_rack": 43398.63290102221,
+        "ceil_4x_worlds": 70562.94043798698,
+        "ceil_s1_bypass": 55792.80762298731,
+        "ceil_s2_symde": 55792.80762298731
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135021,
+      "ply": 4,
+      "bag": 69,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 157,
+        "base": 157,
+        "ceil_true_rack": 165,
+        "ceil_s1_bypass": 157,
+        "ceil_4x_worlds": 157
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 8359.754226985388,
+        "base": 3570.7708739791997,
+        "ceil_true_rack": 1472.541305993218,
+        "ceil_s1_bypass": 5513.611666043289,
+        "ceil_4x_worlds": 7982.451635994948
+      },
+      "true_wp": {
+        "157": 0.2661524567615743,
+        "165": 0.285227054833058
+      },
+      "pub_wp": {
+        "157": 0.42485201029626296,
+        "165": 0.4130488325843089
+      }
+    },
+    {
+      "seed": 135053,
+      "ply": 8,
+      "bag": 50,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 775,
+        "ceil_s2_symde": 767,
+        "ceil_4x_worlds": 767,
+        "ceil_s1_bypass": 767,
+        "base": 767
+      },
+      "lat_ms": {
+        "ceil_true_rack": 2569.491031987127,
+        "ceil_s2_symde": 1277.537724992726,
+        "ceil_4x_worlds": 3083.0229810089804,
+        "ceil_s1_bypass": 859.2981669935398,
+        "base": 687.2471329988912
+      },
+      "true_wp": {
+        "767": 0.5759070201418126,
+        "775": 0.6116798366585812
+      },
+      "pub_wp": {
+        "767": 0.7236057435801513,
+        "775": 0.6934438516473165
+      }
+    },
+    {
+      "seed": 135053,
+      "ply": 21,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 88,
+        "ceil_true_rack": 84,
+        "base": 88,
+        "ceil_s1_bypass": 88,
+        "ceil_s2_symde": 88
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 78482.3239230318,
+        "ceil_true_rack": 39946.49358303286,
+        "base": 48382.707088952884,
+        "ceil_s1_bypass": 48382.707088952884,
+        "ceil_s2_symde": 48382.707088952884
+      },
+      "true_wp": {
+        "84": 0.390625,
+        "88": 0.0
+      },
+      "pub_wp": {
+        "84": 0.140625,
+        "88": 0.421875
+      }
+    },
+    {
+      "seed": 135085,
+      "ply": 11,
+      "bag": 46,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 375,
+        "ceil_true_rack": 375,
+        "base": 375,
+        "ceil_s2_symde": 375,
+        "ceil_s1_bypass": 375
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 4593.42883201316,
+        "ceil_true_rack": 811.9670470478013,
+        "base": 1344.5138729875907,
+        "ceil_s2_symde": 2652.137690980453,
+        "ceil_s1_bypass": 4113.706020987593
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135085,
+      "ply": 22,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 193,
+        "ceil_4x_worlds": 191,
+        "base": 191,
+        "ceil_s1_bypass": 191,
+        "ceil_s2_symde": 191
+      },
+      "lat_ms": {
+        "ceil_true_rack": 44766.28297200659,
+        "ceil_4x_worlds": 52518.28093599761,
+        "base": 41064.5285960054,
+        "ceil_s1_bypass": 41064.5285960054,
+        "ceil_s2_symde": 41064.5285960054
+      },
+      "true_wp": {
+        "191": 0.875,
+        "193": 0.9479166666666666
+      },
+      "pub_wp": {
+        "191": 0.90625,
+        "193": 0.7942708333333334
+      }
+    },
+    {
+      "seed": 135117,
+      "ply": 8,
+      "bag": 49,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 767,
+        "ceil_4x_worlds": 767,
+        "ceil_s1_bypass": 767,
+        "ceil_s2_symde": 767,
+        "base": 767
+      },
+      "lat_ms": {
+        "ceil_true_rack": 35.87681899080053,
+        "ceil_4x_worlds": 35.521408019121736,
+        "ceil_s1_bypass": 35.74989800108597,
+        "ceil_s2_symde": 35.703533969353884,
+        "base": 35.44862399576232
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135117,
+      "ply": 17,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 3935,
+        "base": 3935,
+        "ceil_true_rack": 3935,
+        "ceil_s1_bypass": 3935,
+        "ceil_s2_symde": 3935
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 39.76651397533715,
+        "base": 36.073493014555424,
+        "ceil_true_rack": 35.62574402894825,
+        "ceil_s1_bypass": 36.073493014555424,
+        "ceil_s2_symde": 36.073493014555424
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135011,
+      "ply": 7,
+      "bag": 50,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 311,
+        "base": 423,
+        "ceil_s1_bypass": 423,
+        "ceil_4x_worlds": 423,
+        "ceil_s2_symde": 423
+      },
+      "lat_ms": {
+        "ceil_true_rack": 6581.563968968112,
+        "base": 1841.7452509747818,
+        "ceil_s1_bypass": 7928.690137981903,
+        "ceil_4x_worlds": 8795.089699036907,
+        "ceil_s2_symde": 4306.579132040497
+      },
+      "true_wp": {
+        "311": 0.6182396104882173,
+        "423": 0.5928818255115402
+      },
+      "pub_wp": {
+        "311": 0.5103075020342658,
+        "423": 0.540259907790869
+      }
+    },
+    {
+      "seed": 135043,
+      "ply": 6,
+      "bag": 61,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 255,
+        "ceil_s1_bypass": 255,
+        "ceil_4x_worlds": 255,
+        "base": 255,
+        "ceil_s2_symde": 255
+      },
+      "lat_ms": {
+        "ceil_true_rack": 35.86698602885008,
+        "ceil_s1_bypass": 41.54322296380997,
+        "ceil_4x_worlds": 83.30808399477974,
+        "base": 90.56190797127783,
+        "ceil_s2_symde": 34.50319200055674
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135043,
+      "ply": 18,
+      "bag": 7,
+      "stratum": "late",
+      "choices": {
+        "base": 387,
+        "ceil_4x_worlds": 387,
+        "ceil_true_rack": 357,
+        "ceil_s1_bypass": 387,
+        "ceil_s2_symde": 387
+      },
+      "lat_ms": {
+        "base": 113167.89854102535,
+        "ceil_4x_worlds": 125908.05323299719,
+        "ceil_true_rack": 81654.27999699023,
+        "ceil_s1_bypass": 113167.89854102535,
+        "ceil_s2_symde": 113167.89854102535
+      },
+      "true_wp": {
+        "357": 0.7395833333333334,
+        "387": 0.40113162249326706
+      },
+      "pub_wp": {
+        "357": 0.6302083320915699,
+        "387": 0.7864583333333334
+      }
+    },
+    {
+      "seed": 135075,
+      "ply": 10,
+      "bag": 45,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 535,
+        "base": 535,
+        "ceil_true_rack": 539,
+        "ceil_s2_symde": 535,
+        "ceil_s1_bypass": 535
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 8908.887688012328,
+        "base": 1428.385197010357,
+        "ceil_true_rack": 495.7780980039388,
+        "ceil_s2_symde": 3432.079721998889,
+        "ceil_s1_bypass": 7359.632481005974
+      },
+      "true_wp": {
+        "535": 0.04443358157749344,
+        "539": 0.15252986209861774
+      },
+      "pub_wp": {
+        "535": 0.10727706872131648,
+        "539": 0.09846194428447319
+      }
+    },
+    {
+      "seed": 135107,
+      "ply": 9,
+      "bag": 46,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 583,
+        "ceil_4x_worlds": 583,
+        "ceil_true_rack": 575,
+        "ceil_s1_bypass": 583,
+        "base": 583
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 3242.4554100143723,
+        "ceil_4x_worlds": 6159.5498389797285,
+        "ceil_true_rack": 742.0601670164615,
+        "ceil_s1_bypass": 2512.5902899890207,
+        "base": 450.59172803303227
+      },
+      "true_wp": {
+        "575": 0.6537697679809753,
+        "583": 0.6337566872020943
+      },
+      "pub_wp": {
+        "575": 0.6303624491005166,
+        "583": 0.6743374715991877
+      }
+    },
+    {
+      "seed": 135023,
+      "ply": 12,
+      "bag": 34,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 4223,
+        "ceil_s1_bypass": 4223,
+        "ceil_s2_symde": 4223,
+        "ceil_4x_worlds": 4223,
+        "base": 4223
+      },
+      "lat_ms": {
+        "ceil_true_rack": 3703.69583502179,
+        "ceil_s1_bypass": 4176.894906035159,
+        "ceil_s2_symde": 2930.145417980384,
+        "ceil_4x_worlds": 6519.343843043316,
+        "base": 470.92092398088425
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135023,
+      "ply": 17,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 407,
+        "base": 387,
+        "ceil_4x_worlds": 387,
+        "ceil_s1_bypass": 387,
+        "ceil_s2_symde": 387
+      },
+      "lat_ms": {
+        "ceil_true_rack": 13349.594709987286,
+        "base": 41714.20213498641,
+        "ceil_4x_worlds": 22147.54005195573,
+        "ceil_s1_bypass": 41714.20213498641,
+        "ceil_s2_symde": 41714.20213498641
+      },
+      "true_wp": {
+        "387": 0.036458333333333336,
+        "407": 0.140625
+      },
+      "pub_wp": {
+        "387": 0.7109375,
+        "407": 0.6927083333333334
+      }
+    },
+    {
+      "seed": 135055,
+      "ply": 6,
+      "bag": 64,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 301,
+        "ceil_4x_worlds": 188,
+        "base": 188,
+        "ceil_s2_symde": 188,
+        "ceil_s1_bypass": 188
+      },
+      "lat_ms": {
+        "ceil_true_rack": 2298.979623010382,
+        "ceil_4x_worlds": 8634.63046803372,
+        "base": 2474.7090309974737,
+        "ceil_s2_symde": 4427.623160008807,
+        "ceil_s1_bypass": 5762.606283009518
+      },
+      "true_wp": {
+        "188": 0.5792707735454314,
+        "301": 0.6364106165515295
+      },
+      "pub_wp": {
+        "188": 0.6225708351388448,
+        "301": 0.5948262701684826
+      }
+    },
+    {
+      "seed": 135055,
+      "ply": 21,
+      "bag": 7,
+      "stratum": "late",
+      "choices": {
+        "base": 455,
+        "ceil_4x_worlds": 455,
+        "ceil_true_rack": 455,
+        "ceil_s1_bypass": 455,
+        "ceil_s2_symde": 455
+      },
+      "lat_ms": {
+        "base": 564.0890059876256,
+        "ceil_4x_worlds": 187.38981999922544,
+        "ceil_true_rack": 185.16585300676525,
+        "ceil_s1_bypass": 564.0890059876256,
+        "ceil_s2_symde": 564.0890059876256
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135087,
+      "ply": 11,
+      "bag": 37,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 473,
+        "base": 473,
+        "ceil_4x_worlds": 473,
+        "ceil_s2_symde": 473,
+        "ceil_s1_bypass": 473
+      },
+      "lat_ms": {
+        "ceil_true_rack": 828.3746450324543,
+        "base": 911.1496999976225,
+        "ceil_4x_worlds": 6472.6345730014145,
+        "ceil_s2_symde": 2195.095119997859,
+        "ceil_s1_bypass": 3647.609889972955
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135087,
+      "ply": 20,
+      "bag": 10,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 767,
+        "ceil_4x_worlds": 767,
+        "base": 767,
+        "ceil_s1_bypass": 767,
+        "ceil_s2_symde": 767
+      },
+      "lat_ms": {
+        "ceil_true_rack": 52096.07267897809,
+        "ceil_4x_worlds": 36406.137017009314,
+        "base": 29586.708516988438,
+        "ceil_s1_bypass": 29586.708516988438,
+        "ceil_s2_symde": 29586.708516988438
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135119,
+      "ply": 7,
+      "bag": 49,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 1207,
+        "ceil_4x_worlds": 1303,
+        "base": 1207,
+        "ceil_true_rack": 1207,
+        "ceil_s2_symde": 1207
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 6012.485240993556,
+        "ceil_4x_worlds": 10235.325352987275,
+        "base": 2816.041668993421,
+        "ceil_true_rack": 2068.926370004192,
+        "ceil_s2_symde": 3559.3095869990066
+      },
+      "true_wp": {
+        "1207": 0.4352649933671273,
+        "1303": 0.37653262875710425
+      },
+      "pub_wp": {
+        "1207": 0.3140498217254901,
+        "1303": 0.3124197370734123
+      }
+    },
+    {
+      "seed": 135119,
+      "ply": 19,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 391,
+        "ceil_true_rack": 391,
+        "base": 391,
+        "ceil_s1_bypass": 391,
+        "ceil_s2_symde": 391
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 71994.26041700644,
+        "ceil_true_rack": 27479.135739966296,
+        "base": 38662.89065097226,
+        "ceil_s1_bypass": 38662.89065097226,
+        "ceil_s2_symde": 38662.89065097226
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135006,
+      "ply": 6,
+      "bag": 60,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 191,
+        "ceil_s2_symde": 191,
+        "ceil_true_rack": 191,
+        "base": 191,
+        "ceil_s1_bypass": 191
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 38.190616003703326,
+        "ceil_s2_symde": 36.349412985146046,
+        "ceil_true_rack": 35.238660988397896,
+        "base": 34.54445500392467,
+        "ceil_s1_bypass": 35.711743985302746
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135006,
+      "ply": 16,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 387,
+        "ceil_4x_worlds": 387,
+        "base": 387,
+        "ceil_s1_bypass": 387,
+        "ceil_s2_symde": 387
+      },
+      "lat_ms": {
+        "ceil_true_rack": 41013.43571598409,
+        "ceil_4x_worlds": 45245.63687102636,
+        "base": 38990.3027919936,
+        "ceil_s1_bypass": 38990.3027919936,
+        "ceil_s2_symde": 38990.3027919936
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135038,
+      "ply": 15,
+      "bag": 32,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 287,
+        "ceil_s1_bypass": 287,
+        "ceil_s2_symde": 287,
+        "base": 287,
+        "ceil_true_rack": 303
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 7120.579744980205,
+        "ceil_s1_bypass": 5935.451269033365,
+        "ceil_s2_symde": 3165.12988001341,
+        "base": 2467.878364957869,
+        "ceil_true_rack": 282.73399895988405
+      },
+      "true_wp": {
+        "287": 0.012713311252422699,
+        "303": 0.14004444175861863
+      },
+      "pub_wp": {
+        "287": 0.16151349857542963,
+        "303": 0.15156395229886854
+      }
+    },
+    {
+      "seed": 135038,
+      "ply": 20,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 255,
+        "base": 255,
+        "ceil_4x_worlds": 255,
+        "ceil_s1_bypass": 255,
+        "ceil_s2_symde": 255
+      },
+      "lat_ms": {
+        "ceil_true_rack": 461.5333180408925,
+        "base": 90.37109999917448,
+        "ceil_4x_worlds": 84.19553597923368,
+        "ceil_s1_bypass": 90.37109999917448,
+        "ceil_s2_symde": 90.37109999917448
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135070,
+      "ply": 10,
+      "bag": 37,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 4159,
+        "ceil_s1_bypass": 4159,
+        "base": 4159,
+        "ceil_4x_worlds": 4159,
+        "ceil_s2_symde": 4159
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1924.517104984261,
+        "ceil_s1_bypass": 2996.1077769985422,
+        "base": 916.0366039723158,
+        "ceil_4x_worlds": 9975.75710102683,
+        "ceil_s2_symde": 3912.3259040061384
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135070,
+      "ply": 19,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 575,
+        "base": 511,
+        "ceil_4x_worlds": 511,
+        "ceil_s1_bypass": 511,
+        "ceil_s2_symde": 511
+      },
+      "lat_ms": {
+        "ceil_true_rack": 83577.33251899481,
+        "base": 75432.97147599515,
+        "ceil_4x_worlds": 95746.11036700662,
+        "ceil_s1_bypass": 75432.97147599515,
+        "ceil_s2_symde": 75432.97147599515
+      },
+      "true_wp": {
+        "511": 0.0,
+        "575": 0.14583333333333334
+      },
+      "pub_wp": {
+        "511": 0.03125001210719347,
+        "575": 0.005208333333333333
+      }
+    },
+    {
+      "seed": 135102,
+      "ply": 6,
+      "bag": 59,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 191,
+        "ceil_s1_bypass": 191,
+        "ceil_true_rack": 191,
+        "base": 191,
+        "ceil_s2_symde": 191
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 5578.2903850195,
+        "ceil_s1_bypass": 3583.071770030074,
+        "ceil_true_rack": 351.30288201617077,
+        "base": 700.6967770284973,
+        "ceil_s2_symde": 1579.887248983141
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135102,
+      "ply": 19,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 2206,
+        "base": 2206,
+        "ceil_true_rack": 2206,
+        "ceil_s1_bypass": 2206,
+        "ceil_s2_symde": 2206
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 861.3058499759063,
+        "base": 501.8075740081258,
+        "ceil_true_rack": 502.1324410336092,
+        "ceil_s1_bypass": 501.8075740081258,
+        "ceil_s2_symde": 501.8075740081258
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135026,
+      "ply": 5,
+      "bag": 61,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 563,
+        "ceil_4x_worlds": 535,
+        "ceil_true_rack": 563,
+        "base": 563,
+        "ceil_s2_symde": 535
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 6754.5080200070515,
+        "ceil_4x_worlds": 5789.155871025287,
+        "ceil_true_rack": 2198.1685290229507,
+        "base": 1713.2290250156075,
+        "ceil_s2_symde": 2028.3152470365167
+      },
+      "true_wp": {
+        "535": 0.08313647820193637,
+        "563": 0.168617012417144
+      },
+      "pub_wp": {
+        "535": 0.1797675429187109,
+        "563": 0.17482221940650788
+      }
+    },
+    {
+      "seed": 135026,
+      "ply": 17,
+      "bag": 13,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 663,
+        "base": 663,
+        "ceil_true_rack": 651,
+        "ceil_s1_bypass": 663,
+        "ceil_s2_symde": 663
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 79272.67370797927,
+        "base": 52377.10470601451,
+        "ceil_true_rack": 65642.61635602452,
+        "ceil_s1_bypass": 52377.10470601451,
+        "ceil_s2_symde": 52377.10470601451
+      },
+      "true_wp": {
+        "651": 0.7732447755212585,
+        "663": 0.7069036150351167
+      },
+      "pub_wp": {
+        "651": 0.8072285701831182,
+        "663": 0.7863472240666548
+      }
+    },
+    {
+      "seed": 135058,
+      "ply": 11,
+      "bag": 34,
+      "stratum": "mid",
+      "choices": {
+        "base": 1023,
+        "ceil_true_rack": 1023,
+        "ceil_s1_bypass": 1023,
+        "ceil_s2_symde": 1023,
+        "ceil_4x_worlds": 1023
+      },
+      "lat_ms": {
+        "base": 1870.1470469823107,
+        "ceil_true_rack": 143.82178900996223,
+        "ceil_s1_bypass": 1016.9588290154934,
+        "ceil_s2_symde": 541.2005709949881,
+        "ceil_4x_worlds": 1161.575742997229
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135090,
+      "ply": 8,
+      "bag": 49,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 255,
+        "ceil_4x_worlds": 255,
+        "ceil_true_rack": 255,
+        "base": 255,
+        "ceil_s1_bypass": 255
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 4072.8184990002774,
+        "ceil_4x_worlds": 6108.565414964687,
+        "ceil_true_rack": 1023.7582799745724,
+        "base": 1236.895354988519,
+        "ceil_s1_bypass": 3745.450350048486
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135090,
+      "ply": 19,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 299,
+        "base": 299,
+        "ceil_true_rack": 299,
+        "ceil_s1_bypass": 299,
+        "ceil_s2_symde": 299
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 22703.98860203568,
+        "base": 18376.588467974216,
+        "ceil_true_rack": 6236.139992019162,
+        "ceil_s1_bypass": 18376.588467974216,
+        "ceil_s2_symde": 18376.588467974216
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135122,
+      "ply": 6,
+      "bag": 69,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 2047,
+        "base": 2047,
+        "ceil_true_rack": 1759,
+        "ceil_4x_worlds": 2047,
+        "ceil_s1_bypass": 2047
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 2614.213220018428,
+        "base": 616.65629100753,
+        "ceil_true_rack": 1236.09853599919,
+        "ceil_4x_worlds": 3558.682611968834,
+        "ceil_s1_bypass": 1123.892547970172
+      },
+      "true_wp": {
+        "1759": 0.5835731628817484,
+        "2047": 0.5413519104777151
+      },
+      "pub_wp": {
+        "1759": 0.551467399242938,
+        "2047": 0.5871163771597594
+      }
+    },
+    {
+      "seed": 135122,
+      "ply": 24,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "base": 511,
+        "ceil_4x_worlds": 511,
+        "ceil_true_rack": 505,
+        "ceil_s1_bypass": 511,
+        "ceil_s2_symde": 511
+      },
+      "lat_ms": {
+        "base": 43057.71471402841,
+        "ceil_4x_worlds": 52191.927823005244,
+        "ceil_true_rack": 31775.834173953626,
+        "ceil_s1_bypass": 43057.71471402841,
+        "ceil_s2_symde": 43057.71471402841
+      },
+      "true_wp": {
+        "505": 0.2552083333333333,
+        "511": 0.0
+      },
+      "pub_wp": {
+        "505": 0.203125,
+        "511": 0.3776041666666667
+      }
+    },
+    {
+      "seed": 135019,
+      "ply": 7,
+      "bag": 50,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 767,
+        "ceil_s2_symde": 399,
+        "ceil_s1_bypass": 767,
+        "ceil_4x_worlds": 767,
+        "base": 767
+      },
+      "lat_ms": {
+        "ceil_true_rack": 5334.250581974629,
+        "ceil_s2_symde": 9146.85019699391,
+        "ceil_s1_bypass": 11143.75776302768,
+        "ceil_4x_worlds": 15529.10227200482,
+        "base": 5130.630129016936
+      },
+      "true_wp": {
+        "399": 0.6531921647400623,
+        "767": 0.6924922460750622
+      },
+      "pub_wp": {
+        "399": 0.6442313375736148,
+        "767": 0.6318763295877261
+      }
+    },
+    {
+      "seed": 135019,
+      "ply": 17,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "base": 2295,
+        "ceil_4x_worlds": 2295,
+        "ceil_true_rack": 2295,
+        "ceil_s1_bypass": 2295,
+        "ceil_s2_symde": 2295
+      },
+      "lat_ms": {
+        "base": 59374.09066001419,
+        "ceil_4x_worlds": 65603.84991398314,
+        "ceil_true_rack": 57726.66600998491,
+        "ceil_s1_bypass": 59374.09066001419,
+        "ceil_s2_symde": 59374.09066001419
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135051,
+      "ply": 7,
+      "bag": 52,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 395,
+        "ceil_s1_bypass": 395,
+        "ceil_4x_worlds": 303,
+        "ceil_true_rack": 311,
+        "base": 395
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 3126.1374939931557,
+        "ceil_s1_bypass": 4552.523345977534,
+        "ceil_4x_worlds": 9424.430745013524,
+        "ceil_true_rack": 739.7992750047706,
+        "base": 2553.7174770142883
+      },
+      "true_wp": {
+        "303": 0.5622050885309022,
+        "311": 0.6770900831493236,
+        "395": 0.623246886297693
+      },
+      "pub_wp": {
+        "303": 0.6438819459265233,
+        "311": 0.6378458232273942,
+        "395": 0.6298943701370376
+      }
+    },
+    {
+      "seed": 135083,
+      "ply": 18,
+      "bag": 24,
+      "stratum": "mid",
+      "choices": {
+        "base": 523,
+        "ceil_4x_worlds": 523,
+        "ceil_s1_bypass": 523,
+        "ceil_true_rack": 523,
+        "ceil_s2_symde": 523
+      },
+      "lat_ms": {
+        "base": 2284.5623890170828,
+        "ceil_4x_worlds": 5138.928591040894,
+        "ceil_s1_bypass": 4802.104079048149,
+        "ceil_true_rack": 741.4511939859949,
+        "ceil_s2_symde": 2933.0694020027295
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135083,
+      "ply": 21,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "base": 2,
+        "ceil_true_rack": 15,
+        "ceil_4x_worlds": 2,
+        "ceil_s1_bypass": 2,
+        "ceil_s2_symde": 2
+      },
+      "lat_ms": {
+        "base": 49138.24192597531,
+        "ceil_true_rack": 54653.51290802937,
+        "ceil_4x_worlds": 37055.66752701998,
+        "ceil_s1_bypass": 49138.24192597531,
+        "ceil_s2_symde": 49138.24192597531
+      },
+      "true_wp": {
+        "2": 0.05210255614171425,
+        "15": 0.15104175514231125
+      },
+      "pub_wp": {
+        "2": 0.04166667039195696,
+        "15": 0.036458333333333336
+      }
+    },
+    {
+      "seed": 135115,
+      "ply": 14,
+      "bag": 25,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 431,
+        "ceil_4x_worlds": 431,
+        "base": 431,
+        "ceil_true_rack": 451,
+        "ceil_s2_symde": 431
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 5727.439455979038,
+        "ceil_4x_worlds": 10110.351841023657,
+        "base": 2801.0967819718644,
+        "ceil_true_rack": 1885.4510380188003,
+        "ceil_s2_symde": 3325.8618430118077
+      },
+      "true_wp": {
+        "431": 0.014710194956727207,
+        "451": 0.01594940250525667
+      },
+      "pub_wp": {
+        "431": 0.1147868271888619,
+        "451": 0.11258981564662562
+      }
+    },
+    {
+      "seed": 135005,
+      "ply": 12,
+      "bag": 29,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 255,
+        "base": 255,
+        "ceil_s1_bypass": 255,
+        "ceil_4x_worlds": 255,
+        "ceil_true_rack": 269
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 6671.766601037234,
+        "base": 1245.7846949691884,
+        "ceil_s1_bypass": 2168.0337139987387,
+        "ceil_4x_worlds": 3176.558142004069,
+        "ceil_true_rack": 2352.152543957345
+      },
+      "true_wp": {
+        "255": 0.9461855170262652,
+        "269": 0.956438300175023
+      },
+      "pub_wp": {
+        "255": 0.9435564962600864,
+        "269": 0.9283096482337214
+      }
+    },
+    {
+      "seed": 135005,
+      "ply": 16,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 227,
+        "ceil_true_rack": 227,
+        "base": 227,
+        "ceil_s1_bypass": 227,
+        "ceil_s2_symde": 227
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 54904.80644302443,
+        "ceil_true_rack": 47889.245707017835,
+        "base": 28442.009175021667,
+        "ceil_s1_bypass": 28442.009175021667,
+        "ceil_s2_symde": 28442.009175021667
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135037,
+      "ply": 10,
+      "bag": 39,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 88,
+        "ceil_4x_worlds": 79,
+        "ceil_s2_symde": 79,
+        "base": 79,
+        "ceil_s1_bypass": 14
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1861.405364004895,
+        "ceil_4x_worlds": 4332.117480982561,
+        "ceil_s2_symde": 1307.3701889952645,
+        "base": 966.121231962461,
+        "ceil_s1_bypass": 2679.859903990291
+      },
+      "true_wp": {
+        "14": 0.05040243051811899,
+        "79": 0.05273720746879462,
+        "88": 0.06633200618023238
+      },
+      "pub_wp": {
+        "14": 0.039788243507398846,
+        "79": 0.04330814353333068,
+        "88": 0.034264842884759616
+      }
+    },
+    {
+      "seed": 135037,
+      "ply": 19,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 321,
+        "ceil_true_rack": 321,
+        "base": 321,
+        "ceil_s1_bypass": 321,
+        "ceil_s2_symde": 321
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 45948.15923302667,
+        "ceil_true_rack": 9861.528583045583,
+        "base": 29149.260999984108,
+        "ceil_s1_bypass": 29149.260999984108,
+        "ceil_s2_symde": 29149.260999984108
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135069,
+      "ply": 6,
+      "bag": 59,
+      "stratum": "mid",
+      "choices": {
+        "base": 287,
+        "ceil_s1_bypass": 287,
+        "ceil_4x_worlds": 287,
+        "ceil_s2_symde": 287,
+        "ceil_true_rack": 287
+      },
+      "lat_ms": {
+        "base": 629.333182994742,
+        "ceil_s1_bypass": 2775.7331690518185,
+        "ceil_4x_worlds": 4018.1378899724223,
+        "ceil_s2_symde": 1495.6468669697642,
+        "ceil_true_rack": 938.3340670028701
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135069,
+      "ply": 17,
+      "bag": 13,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 1071,
+        "base": 1071,
+        "ceil_true_rack": 1071,
+        "ceil_s1_bypass": 1071,
+        "ceil_s2_symde": 1071
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 37.83984697656706,
+        "base": 36.62964602699503,
+        "ceil_true_rack": 36.818772030528635,
+        "ceil_s1_bypass": 36.62964602699503,
+        "ceil_s2_symde": 36.62964602699503
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135101,
+      "ply": 12,
+      "bag": 36,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 107,
+        "base": 107,
+        "ceil_true_rack": 107,
+        "ceil_4x_worlds": 107,
+        "ceil_s2_symde": 107
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 2514.3787160050124,
+        "base": 715.0673450087197,
+        "ceil_true_rack": 488.4943859651685,
+        "ceil_4x_worlds": 2827.244932996109,
+        "ceil_s2_symde": 1115.4880070243962
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135101,
+      "ply": 23,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 228,
+        "ceil_true_rack": 213,
+        "base": 228,
+        "ceil_s1_bypass": 228,
+        "ceil_s2_symde": 228
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 92834.26873298595,
+        "ceil_true_rack": 54098.131658975035,
+        "base": 62790.68173101405,
+        "ceil_s1_bypass": 62790.68173101405,
+        "ceil_s2_symde": 62790.68173101405
+      },
+      "true_wp": {
+        "213": 0.08854166666666667,
+        "228": 0.0
+      },
+      "pub_wp": {
+        "213": 0.026041666666666668,
+        "228": 0.046875
+      }
+    },
+    {
+      "seed": 135016,
+      "ply": 14,
+      "bag": 28,
+      "stratum": "mid",
+      "choices": {
+        "base": 279,
+        "ceil_s1_bypass": 279,
+        "ceil_true_rack": 279,
+        "ceil_s2_symde": 279,
+        "ceil_4x_worlds": 279
+      },
+      "lat_ms": {
+        "base": 6438.97570099216,
+        "ceil_s1_bypass": 8179.341591952834,
+        "ceil_true_rack": 1511.6806319565512,
+        "ceil_s2_symde": 4337.239695014432,
+        "ceil_4x_worlds": 10096.045484999195
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135016,
+      "ply": 19,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 191,
+        "ceil_4x_worlds": 191,
+        "base": 191,
+        "ceil_s1_bypass": 191,
+        "ceil_s2_symde": 191
+      },
+      "lat_ms": {
+        "ceil_true_rack": 35.346440970897675,
+        "ceil_4x_worlds": 38.53886300930753,
+        "base": 34.72437401069328,
+        "ceil_s1_bypass": 34.72437401069328,
+        "ceil_s2_symde": 34.72437401069328
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135048,
+      "ply": 13,
+      "bag": 33,
+      "stratum": "mid",
+      "choices": {
+        "base": 2358,
+        "ceil_true_rack": 3427,
+        "ceil_s1_bypass": 2358,
+        "ceil_s2_symde": 2275,
+        "ceil_4x_worlds": 2358
+      },
+      "lat_ms": {
+        "base": 6543.720753979869,
+        "ceil_true_rack": 2305.631254974287,
+        "ceil_s1_bypass": 12452.022879966535,
+        "ceil_s2_symde": 7555.824456969276,
+        "ceil_4x_worlds": 28305.559825967066
+      },
+      "true_wp": {
+        "2275": 0.8655451000726306,
+        "2358": 0.8889149170579951,
+        "3427": 0.9531729124983954
+      },
+      "pub_wp": {
+        "2275": 0.9283034759132729,
+        "2358": 0.9299412637859534,
+        "3427": 0.9272263618406811
+      }
+    },
+    {
+      "seed": 135048,
+      "ply": 17,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 415,
+        "ceil_true_rack": 619,
+        "base": 415,
+        "ceil_s1_bypass": 415,
+        "ceil_s2_symde": 415
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 50805.34489802085,
+        "ceil_true_rack": 46838.145249988884,
+        "base": 38054.88698196132,
+        "ceil_s1_bypass": 38054.88698196132,
+        "ceil_s2_symde": 38054.88698196132
+      },
+      "true_wp": {
+        "415": 1.0,
+        "619": 1.0
+      },
+      "pub_wp": {
+        "415": 0.8255208333333334,
+        "619": 0.8385416666666666
+      }
+    },
+    {
+      "seed": 135080,
+      "ply": 14,
+      "bag": 26,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 399,
+        "ceil_true_rack": 271,
+        "base": 399,
+        "ceil_s2_symde": 399,
+        "ceil_s1_bypass": 399
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 5524.467614945024,
+        "ceil_true_rack": 998.1680630007759,
+        "base": 1667.5310560385697,
+        "ceil_s2_symde": 1954.6302999951877,
+        "ceil_s1_bypass": 2998.2778300181963
+      },
+      "true_wp": {
+        "271": 0.1854888244272388,
+        "399": 0.17977319523902224
+      },
+      "pub_wp": {
+        "271": 0.15681686977801235,
+        "399": 0.1640130089401879
+      }
+    },
+    {
+      "seed": 135080,
+      "ply": 18,
+      "bag": 13,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 379,
+        "ceil_4x_worlds": 379,
+        "base": 379,
+        "ceil_s1_bypass": 379,
+        "ceil_s2_symde": 379
+      },
+      "lat_ms": {
+        "ceil_true_rack": 30396.909896982834,
+        "ceil_4x_worlds": 28401.84828202473,
+        "base": 22440.14179497026,
+        "ceil_s1_bypass": 22440.14179497026,
+        "ceil_s2_symde": 22440.14179497026
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135112,
+      "ply": 5,
+      "bag": 58,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 1175,
+        "ceil_s1_bypass": 1175,
+        "ceil_true_rack": 1175,
+        "base": 1175,
+        "ceil_s2_symde": 1175
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 5179.52043301193,
+        "ceil_s1_bypass": 4272.013038978912,
+        "ceil_true_rack": 374.48648002464324,
+        "base": 637.3892679694109,
+        "ceil_s2_symde": 2012.1050250018016
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135112,
+      "ply": 18,
+      "bag": 7,
+      "stratum": "late",
+      "choices": {
+        "base": 791,
+        "ceil_true_rack": 1055,
+        "ceil_4x_worlds": 791,
+        "ceil_s1_bypass": 791,
+        "ceil_s2_symde": 791
+      },
+      "lat_ms": {
+        "base": 42669.03401201125,
+        "ceil_true_rack": 33090.02510400023,
+        "ceil_4x_worlds": 50462.58516504895,
+        "ceil_s1_bypass": 42669.03401201125,
+        "ceil_s2_symde": 42669.03401201125
+      },
+      "true_wp": {
+        "791": 0.0,
+        "1055": 0.0
+      },
+      "pub_wp": {
+        "791": 0.020833333333333332,
+        "1055": 0.046875
+      }
+    },
+    {
+      "seed": 135007,
+      "ply": 19,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "base": 2052,
+        "ceil_true_rack": 2052,
+        "ceil_4x_worlds": 2052,
+        "ceil_s1_bypass": 2052,
+        "ceil_s2_symde": 2052
+      },
+      "lat_ms": {
+        "base": 2194.6293120272458,
+        "ceil_true_rack": 735.4896920151077,
+        "ceil_4x_worlds": 800.9150390280411,
+        "ceil_s1_bypass": 2194.6293120272458,
+        "ceil_s2_symde": 2194.6293120272458
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135039,
+      "ply": 15,
+      "bag": 23,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 7839,
+        "ceil_4x_worlds": 7839,
+        "base": 7839,
+        "ceil_true_rack": 6809,
+        "ceil_s2_symde": 7839
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 14456.902657984756,
+        "ceil_4x_worlds": 18570.266787020955,
+        "base": 7092.8602640051395,
+        "ceil_true_rack": 3595.6669830484316,
+        "ceil_s2_symde": 7571.6417849762365
+      },
+      "true_wp": {
+        "6809": 0.06221713928096051,
+        "7839": 0.04399370337458208
+      },
+      "pub_wp": {
+        "6809": 0.03856173328112433,
+        "7839": 0.04796971697037122
+      }
+    },
+    {
+      "seed": 135039,
+      "ply": 19,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 6253,
+        "base": 6253,
+        "ceil_4x_worlds": 6253,
+        "ceil_s1_bypass": 6253,
+        "ceil_s2_symde": 6253
+      },
+      "lat_ms": {
+        "ceil_true_rack": 38.6211970471777,
+        "base": 36.7682310170494,
+        "ceil_4x_worlds": 37.31205401709303,
+        "ceil_s1_bypass": 36.7682310170494,
+        "ceil_s2_symde": 36.7682310170494
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135071,
+      "ply": 18,
+      "bag": 18,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 217,
+        "base": 339,
+        "ceil_s2_symde": 248,
+        "ceil_s1_bypass": 248,
+        "ceil_4x_worlds": 339
+      },
+      "lat_ms": {
+        "ceil_true_rack": 222.99076797207817,
+        "base": 1006.4608410466462,
+        "ceil_s2_symde": 1687.067260965705,
+        "ceil_s1_bypass": 2710.6018629856408,
+        "ceil_4x_worlds": 4757.26044800831
+      },
+      "true_wp": {
+        "217": 0.761409462651045,
+        "248": 0.6650950046504249,
+        "339": 0.7134441550468864
+      },
+      "pub_wp": {
+        "217": 0.4250468186913281,
+        "248": 0.43603892981187187,
+        "339": 0.43808367732722786
+      }
+    },
+    {
+      "seed": 135071,
+      "ply": 22,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 69,
+        "ceil_true_rack": 63,
+        "base": 69,
+        "ceil_s1_bypass": 69,
+        "ceil_s2_symde": 69
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 114168.25378499925,
+        "ceil_true_rack": 78577.40827003727,
+        "base": 63545.92599597527,
+        "ceil_s1_bypass": 63545.92599597527,
+        "ceil_s2_symde": 63545.92599597527
+      },
+      "true_wp": {
+        "63": 0.99971554428339,
+        "69": 1.0
+      },
+      "pub_wp": {
+        "63": 0.9791666644935807,
+        "69": 0.9765625
+      }
+    },
+    {
+      "seed": 135103,
+      "ply": 7,
+      "bag": 55,
+      "stratum": "mid",
+      "choices": {
+        "base": 939,
+        "ceil_s2_symde": 939,
+        "ceil_true_rack": 939,
+        "ceil_s1_bypass": 939,
+        "ceil_4x_worlds": 939
+      },
+      "lat_ms": {
+        "base": 1607.1049529709853,
+        "ceil_s2_symde": 2643.084720009938,
+        "ceil_true_rack": 427.75297799380496,
+        "ceil_s1_bypass": 2393.2205580058508,
+        "ceil_4x_worlds": 7641.674551996402
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135103,
+      "ply": 19,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "base": 219,
+        "ceil_true_rack": 219,
+        "ceil_4x_worlds": 219,
+        "ceil_s1_bypass": 219,
+        "ceil_s2_symde": 219
+      },
+      "lat_ms": {
+        "base": 38651.085783028975,
+        "ceil_true_rack": 79262.2965790215,
+        "ceil_4x_worlds": 53011.85941597214,
+        "ceil_s1_bypass": 38651.085783028975,
+        "ceil_s2_symde": 38651.085783028975
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135015,
+      "ply": 8,
+      "bag": 59,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 229,
+        "ceil_s2_symde": 248,
+        "base": 229,
+        "ceil_4x_worlds": 229,
+        "ceil_true_rack": 248
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 10614.511982013937,
+        "ceil_s2_symde": 4042.825330980122,
+        "base": 3541.9762530364096,
+        "ceil_4x_worlds": 8826.90523803467,
+        "ceil_true_rack": 1139.6893039927818
+      },
+      "true_wp": {
+        "229": 0.7327838016235546,
+        "248": 0.7366916973535353
+      },
+      "pub_wp": {
+        "229": 0.684210530563405,
+        "248": 0.6833511717654801
+      }
+    },
+    {
+      "seed": 135015,
+      "ply": 22,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 287,
+        "ceil_4x_worlds": 287,
+        "base": 287,
+        "ceil_s1_bypass": 287,
+        "ceil_s2_symde": 287
+      },
+      "lat_ms": {
+        "ceil_true_rack": 503.7837069830857,
+        "ceil_4x_worlds": 146.18127199355513,
+        "base": 99.26565398927778,
+        "ceil_s1_bypass": 99.26565398927778,
+        "ceil_s2_symde": 99.26565398927778
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135047,
+      "ply": 15,
+      "bag": 17,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 547,
+        "ceil_true_rack": 318,
+        "ceil_s1_bypass": 547,
+        "ceil_s2_symde": 547,
+        "base": 547
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 6017.489584046416,
+        "ceil_true_rack": 306.4817179692909,
+        "ceil_s1_bypass": 4662.2897000052035,
+        "ceil_s2_symde": 2108.956601994578,
+        "base": 1183.4923240239732
+      },
+      "true_wp": {
+        "318": 0.08598709512148162,
+        "547": 0.059999726703381384
+      },
+      "pub_wp": {
+        "318": 0.07835270591756616,
+        "547": 0.09440743619246739
+      }
+    },
+    {
+      "seed": 135047,
+      "ply": 18,
+      "bag": 7,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 42,
+        "base": 42,
+        "ceil_4x_worlds": 42,
+        "ceil_s1_bypass": 42,
+        "ceil_s2_symde": 42
+      },
+      "lat_ms": {
+        "ceil_true_rack": 84583.27673602616,
+        "base": 85166.60927201156,
+        "ceil_4x_worlds": 112007.77322199428,
+        "ceil_s1_bypass": 85166.60927201156,
+        "ceil_s2_symde": 85166.60927201156
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135079,
+      "ply": 9,
+      "bag": 48,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 695,
+        "ceil_s2_symde": 695,
+        "ceil_4x_worlds": 695,
+        "ceil_true_rack": 695,
+        "base": 695
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 3432.9473770339973,
+        "ceil_s2_symde": 2071.8604080029763,
+        "ceil_4x_worlds": 3838.0940750357695,
+        "ceil_true_rack": 539.1605300246738,
+        "base": 1156.320094014518
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135079,
+      "ply": 20,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 79,
+        "ceil_true_rack": 79,
+        "base": 79,
+        "ceil_s1_bypass": 79,
+        "ceil_s2_symde": 79
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 66743.5028119944,
+        "ceil_true_rack": 29797.71636001533,
+        "base": 42010.385361965746,
+        "ceil_s1_bypass": 42010.385361965746,
+        "ceil_s2_symde": 42010.385361965746
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135111,
+      "ply": 9,
+      "bag": 40,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 539,
+        "ceil_true_rack": 539,
+        "base": 539,
+        "ceil_4x_worlds": 539,
+        "ceil_s2_symde": 539
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 3548.549373052083,
+        "ceil_true_rack": 491.3750319974497,
+        "base": 720.7620580447838,
+        "ceil_4x_worlds": 3744.503420952242,
+        "ceil_s2_symde": 2133.8658629683778
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135111,
+      "ply": 16,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 383,
+        "ceil_true_rack": 383,
+        "base": 383,
+        "ceil_s1_bypass": 383,
+        "ceil_s2_symde": 383
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 23149.15325999027,
+        "ceil_true_rack": 13420.975890010595,
+        "base": 17257.515750010498,
+        "ceil_s1_bypass": 17257.515750010498,
+        "ceil_s2_symde": 17257.515750010498
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135020,
+      "ply": 7,
+      "bag": 60,
+      "stratum": "mid",
+      "choices": {
+        "base": 143,
+        "ceil_true_rack": 143,
+        "ceil_s2_symde": 143,
+        "ceil_s1_bypass": 143,
+        "ceil_4x_worlds": 143
+      },
+      "lat_ms": {
+        "base": 4392.754781991243,
+        "ceil_true_rack": 261.77999697392806,
+        "ceil_s2_symde": 6087.1877649915405,
+        "ceil_s1_bypass": 5439.393486012705,
+        "ceil_4x_worlds": 4703.133232018445
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135020,
+      "ply": 20,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 263,
+        "ceil_4x_worlds": 263,
+        "base": 263,
+        "ceil_s1_bypass": 263,
+        "ceil_s2_symde": 263
+      },
+      "lat_ms": {
+        "ceil_true_rack": 71115.10599195026,
+        "ceil_4x_worlds": 78325.0007359893,
+        "base": 46979.44213502342,
+        "ceil_s1_bypass": 46979.44213502342,
+        "ceil_s2_symde": 46979.44213502342
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135052,
+      "ply": 7,
+      "bag": 55,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 255,
+        "ceil_s2_symde": 255,
+        "ceil_true_rack": 251,
+        "ceil_4x_worlds": 255,
+        "base": 255
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 3753.3488490153104,
+        "ceil_s2_symde": 2380.9927190304734,
+        "ceil_true_rack": 2249.4306190055795,
+        "ceil_4x_worlds": 6675.210941990372,
+        "base": 1878.259496006649
+      },
+      "true_wp": {
+        "251": 0.4757465631018931,
+        "255": 0.4616648947194335
+      },
+      "pub_wp": {
+        "251": 0.37031759194564984,
+        "255": 0.387328620551898
+      }
+    },
+    {
+      "seed": 135052,
+      "ply": 18,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 687,
+        "base": 687,
+        "ceil_4x_worlds": 687,
+        "ceil_s1_bypass": 687,
+        "ceil_s2_symde": 687
+      },
+      "lat_ms": {
+        "ceil_true_rack": 33780.01879999647,
+        "base": 42563.973192998674,
+        "ceil_4x_worlds": 35959.671121963765,
+        "ceil_s1_bypass": 42563.973192998674,
+        "ceil_s2_symde": 42563.973192998674
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135084,
+      "ply": 19,
+      "bag": 14,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 73,
+        "base": 73,
+        "ceil_4x_worlds": 73,
+        "ceil_s1_bypass": 73,
+        "ceil_s2_symde": 73
+      },
+      "lat_ms": {
+        "ceil_true_rack": 42858.068394009024,
+        "base": 38688.92737600254,
+        "ceil_4x_worlds": 28623.3314909623,
+        "ceil_s1_bypass": 38688.92737600254,
+        "ceil_s2_symde": 38688.92737600254
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135116,
+      "ply": 11,
+      "bag": 42,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 255,
+        "ceil_s1_bypass": 255,
+        "ceil_true_rack": 293,
+        "base": 255,
+        "ceil_4x_worlds": 255
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 988.8351150439121,
+        "ceil_s1_bypass": 1749.1829240461811,
+        "ceil_true_rack": 1061.780391028151,
+        "base": 450.15391800552607,
+        "ceil_4x_worlds": 2284.8130220081657
+      },
+      "true_wp": {
+        "255": 0.9269648656663776,
+        "293": 0.9398655184697091
+      },
+      "pub_wp": {
+        "255": 0.9515088326597407,
+        "293": 0.9220822082701261
+      }
+    },
+    {
+      "seed": 135116,
+      "ply": 19,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 459,
+        "ceil_4x_worlds": 459,
+        "base": 459,
+        "ceil_s1_bypass": 459,
+        "ceil_s2_symde": 459
+      },
+      "lat_ms": {
+        "ceil_true_rack": 26994.59116702201,
+        "ceil_4x_worlds": 27249.498568009585,
+        "base": 19240.532133029774,
+        "ceil_s1_bypass": 19240.532133029774,
+        "ceil_s2_symde": 19240.532133029774
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135001,
+      "ply": 12,
+      "bag": 39,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 543,
+        "ceil_true_rack": 543,
+        "ceil_s1_bypass": 543,
+        "ceil_4x_worlds": 543,
+        "base": 543
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 6984.05334900599,
+        "ceil_true_rack": 3541.5001700166613,
+        "ceil_s1_bypass": 7177.9677150188945,
+        "ceil_4x_worlds": 7013.557368016336,
+        "base": 975.9258439880796
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135001,
+      "ply": 18,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 158,
+        "base": 158,
+        "ceil_true_rack": 233,
+        "ceil_s1_bypass": 158,
+        "ceil_s2_symde": 158
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 77108.87090896722,
+        "base": 54202.57911301451,
+        "ceil_true_rack": 76591.96283796337,
+        "ceil_s1_bypass": 54202.57911301451,
+        "ceil_s2_symde": 54202.57911301451
+      },
+      "true_wp": {
+        "158": 0.9427068755030632,
+        "233": 0.9947916641831398
+      },
+      "pub_wp": {
+        "158": 1.0,
+        "233": 0.9895831889783343
+      }
+    },
+    {
+      "seed": 135033,
+      "ply": 10,
+      "bag": 37,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 387,
+        "ceil_4x_worlds": 387,
+        "base": 387,
+        "ceil_true_rack": 300,
+        "ceil_s2_symde": 387
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 3630.474865960423,
+        "ceil_4x_worlds": 6561.73526099883,
+        "base": 1515.3845860040747,
+        "ceil_true_rack": 1127.6130200130865,
+        "ceil_s2_symde": 1795.760331035126
+      },
+      "true_wp": {
+        "300": 0.2728158355034793,
+        "387": 0.17181043122059236
+      },
+      "pub_wp": {
+        "300": 0.20300302575700258,
+        "387": 0.22432185087194512
+      }
+    },
+    {
+      "seed": 135033,
+      "ply": 19,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "base": 111,
+        "ceil_4x_worlds": 111,
+        "ceil_true_rack": 111,
+        "ceil_s1_bypass": 111,
+        "ceil_s2_symde": 111
+      },
+      "lat_ms": {
+        "base": 408.5724600008689,
+        "ceil_4x_worlds": 43.169557000510395,
+        "ceil_true_rack": 43.84069697698578,
+        "ceil_s1_bypass": 408.5724600008689,
+        "ceil_s2_symde": 408.5724600008689
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135065,
+      "ply": 10,
+      "bag": 45,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 4223,
+        "base": 4223,
+        "ceil_4x_worlds": 4223,
+        "ceil_true_rack": 4223,
+        "ceil_s1_bypass": 4223
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 2104.928873013705,
+        "base": 216.23310702852905,
+        "ceil_4x_worlds": 2541.466956026852,
+        "ceil_true_rack": 323.9958860212937,
+        "ceil_s1_bypass": 2773.9104719948955
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135065,
+      "ply": 20,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 95,
+        "base": 95,
+        "ceil_true_rack": 107,
+        "ceil_s1_bypass": 95,
+        "ceil_s2_symde": 95
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 47869.462836009916,
+        "base": 37399.26774101332,
+        "ceil_true_rack": 46688.778368989006,
+        "ceil_s1_bypass": 37399.26774101332,
+        "ceil_s2_symde": 37399.26774101332
+      },
+      "true_wp": {
+        "95": 0.9346015453338623,
+        "107": 0.9479166585952044
+      },
+      "pub_wp": {
+        "95": 0.8579033051307002,
+        "107": 0.9140624050050974
+      }
+    },
+    {
+      "seed": 135097,
+      "ply": 7,
+      "bag": 55,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 483,
+        "ceil_s2_symde": 483,
+        "base": 483,
+        "ceil_true_rack": 483,
+        "ceil_4x_worlds": 483
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 3802.118009014521,
+        "ceil_s2_symde": 2376.6699510160834,
+        "base": 1431.973423983436,
+        "ceil_true_rack": 865.7683509518392,
+        "ceil_4x_worlds": 6607.962456007954
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135097,
+      "ply": 17,
+      "bag": 13,
+      "stratum": "late",
+      "choices": {
+        "base": 227,
+        "ceil_4x_worlds": 227,
+        "ceil_true_rack": 379,
+        "ceil_s1_bypass": 227,
+        "ceil_s2_symde": 227
+      },
+      "lat_ms": {
+        "base": 33250.99173601484,
+        "ceil_4x_worlds": 29352.36659203656,
+        "ceil_true_rack": 35120.2396620065,
+        "ceil_s1_bypass": 33250.99173601484,
+        "ceil_s2_symde": 33250.99173601484
+      },
+      "true_wp": {
+        "227": 0.08333333333333333,
+        "379": 0.041666666666666664
+      },
+      "pub_wp": {
+        "227": 0.005208333333333333,
+        "379": 0.028645833333333332
+      }
+    },
+    {
+      "seed": 135027,
+      "ply": 14,
+      "bag": 19,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 517,
+        "ceil_true_rack": 533,
+        "base": 533,
+        "ceil_s1_bypass": 533,
+        "ceil_4x_worlds": 699
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 9577.125845011324,
+        "ceil_true_rack": 3702.056508976966,
+        "base": 2691.2344620213844,
+        "ceil_s1_bypass": 7730.08305800613,
+        "ceil_4x_worlds": 12929.779111000244
+      },
+      "true_wp": {
+        "517": 0.8974245454935064,
+        "533": 0.9162199102626731,
+        "699": 0.9059259985140216
+      },
+      "pub_wp": {
+        "517": 0.8896146515527201,
+        "533": 0.8851151431276502,
+        "699": 0.8900111129423074
+      }
+    },
+    {
+      "seed": 135027,
+      "ply": 16,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 3,
+        "ceil_true_rack": 1,
+        "base": 3,
+        "ceil_s1_bypass": 3,
+        "ceil_s2_symde": 3
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 72180.57083996246,
+        "ceil_true_rack": 65179.36493799789,
+        "base": 41949.50649898965,
+        "ceil_s1_bypass": 41949.50649898965,
+        "ceil_s2_symde": 41949.50649898965
+      },
+      "true_wp": {
+        "1": 0.9895833333333334,
+        "3": 0.953125
+      },
+      "pub_wp": {
+        "1": 0.7864583320915699,
+        "3": 0.7447916561116775
+      }
+    },
+    {
+      "seed": 135059,
+      "ply": 17,
+      "bag": 5,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 511,
+        "base": 511,
+        "ceil_4x_worlds": 511,
+        "ceil_s1_bypass": 511,
+        "ceil_s2_symde": 511
+      },
+      "lat_ms": {
+        "ceil_true_rack": 105261.1965300166,
+        "base": 70679.9548480194,
+        "ceil_4x_worlds": 95458.13686400652,
+        "ceil_s1_bypass": 70679.9548480194,
+        "ceil_s2_symde": 70679.9548480194
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135091,
+      "ply": 4,
+      "bag": 64,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 287,
+        "ceil_s1_bypass": 151,
+        "ceil_4x_worlds": 151,
+        "ceil_s2_symde": 151,
+        "base": 151
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1154.9861140083522,
+        "ceil_s1_bypass": 5118.5891419881955,
+        "ceil_4x_worlds": 8244.482615962625,
+        "ceil_s2_symde": 3022.184603032656,
+        "base": 2127.5659750099294
+      },
+      "true_wp": {
+        "151": 0.6978835261920722,
+        "287": 0.7088968932180251
+      },
+      "pub_wp": {
+        "151": 0.6831767229220986,
+        "287": 0.682678789732222
+      }
+    },
+    {
+      "seed": 135091,
+      "ply": 19,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 511,
+        "base": 511,
+        "ceil_4x_worlds": 511,
+        "ceil_s1_bypass": 511,
+        "ceil_s2_symde": 511
+      },
+      "lat_ms": {
+        "ceil_true_rack": 583.1375699490309,
+        "base": 223.71241700602695,
+        "ceil_4x_worlds": 225.89101799530908,
+        "ceil_s1_bypass": 223.71241700602695,
+        "ceil_s2_symde": 223.71241700602695
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135123,
+      "ply": 15,
+      "bag": 24,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 1,
+        "ceil_s1_bypass": 1,
+        "base": 1,
+        "ceil_true_rack": 7,
+        "ceil_s2_symde": 1
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 8377.211163984612,
+        "ceil_s1_bypass": 6178.441134979948,
+        "base": 1183.694634004496,
+        "ceil_true_rack": 6590.125112968963,
+        "ceil_s2_symde": 2937.0868359692395
+      },
+      "true_wp": {
+        "1": 0.06849303945767815,
+        "7": 0.07564248220711534
+      },
+      "pub_wp": {
+        "1": 0.3352142294971543,
+        "7": 0.3186645554148697
+      }
+    },
+    {
+      "seed": 135012,
+      "ply": 22,
+      "bag": 17,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 425,
+        "base": 425,
+        "ceil_true_rack": 415,
+        "ceil_s1_bypass": 425,
+        "ceil_4x_worlds": 425
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 11722.043827991001,
+        "base": 6494.456769025419,
+        "ceil_true_rack": 1351.1282120016403,
+        "ceil_s1_bypass": 10188.036898034625,
+        "ceil_4x_worlds": 11696.168182010297
+      },
+      "true_wp": {
+        "415": 0.4039501913712229,
+        "425": 0.3720622329105936
+      },
+      "pub_wp": {
+        "415": 0.3876171623719955,
+        "425": 0.39969321675749825
+      }
+    },
+    {
+      "seed": 135044,
+      "ply": 13,
+      "bag": 33,
+      "stratum": "mid",
+      "choices": {
+        "base": 767,
+        "ceil_true_rack": 767,
+        "ceil_s2_symde": 767,
+        "ceil_4x_worlds": 767,
+        "ceil_s1_bypass": 767
+      },
+      "lat_ms": {
+        "base": 2023.7989479792304,
+        "ceil_true_rack": 835.8898519654758,
+        "ceil_s2_symde": 4521.5245700092055,
+        "ceil_4x_worlds": 13683.290235989261,
+        "ceil_s1_bypass": 11546.724846004508
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135044,
+      "ply": 18,
+      "bag": 7,
+      "stratum": "late",
+      "choices": {
+        "base": 5251,
+        "ceil_4x_worlds": 5251,
+        "ceil_true_rack": 3827,
+        "ceil_s1_bypass": 5251,
+        "ceil_s2_symde": 5251
+      },
+      "lat_ms": {
+        "base": 130970.91624699533,
+        "ceil_4x_worlds": 156708.1228949828,
+        "ceil_true_rack": 138775.3492220072,
+        "ceil_s1_bypass": 130970.91624699533,
+        "ceil_s2_symde": 130970.91624699533
+      },
+      "true_wp": {
+        "3827": 1.0,
+        "5251": 0.96875
+      },
+      "pub_wp": {
+        "3827": 0.6250029830262065,
+        "5251": 0.7473958333333334
+      }
+    },
+    {
+      "seed": 135076,
+      "ply": 9,
+      "bag": 45,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 575,
+        "ceil_4x_worlds": 575,
+        "ceil_s2_symde": 575,
+        "ceil_s1_bypass": 539,
+        "base": 539
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1559.4590189866722,
+        "ceil_4x_worlds": 6401.058845978696,
+        "ceil_s2_symde": 1949.7972939861938,
+        "ceil_s1_bypass": 3193.6279319925234,
+        "base": 1690.0403359904885
+      },
+      "true_wp": {
+        "539": 0.067595872329548,
+        "575": 0.08160248615820365
+      },
+      "pub_wp": {
+        "539": 0.06998831769129055,
+        "575": 0.07729369867580527
+      }
+    },
+    {
+      "seed": 135076,
+      "ply": 21,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "base": 4095,
+        "ceil_4x_worlds": 4095,
+        "ceil_true_rack": 4095,
+        "ceil_s1_bypass": 4095,
+        "ceil_s2_symde": 4095
+      },
+      "lat_ms": {
+        "base": 1416.4765499881469,
+        "ceil_4x_worlds": 1072.5951750064269,
+        "ceil_true_rack": 1071.6623469488695,
+        "ceil_s1_bypass": 1416.4765499881469,
+        "ceil_s2_symde": 1416.4765499881469
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135108,
+      "ply": 10,
+      "bag": 37,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 775,
+        "ceil_4x_worlds": 775,
+        "ceil_s2_symde": 775,
+        "ceil_true_rack": 423,
+        "base": 775
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 5429.257068026345,
+        "ceil_4x_worlds": 5950.030445004813,
+        "ceil_s2_symde": 3144.6625710232183,
+        "ceil_true_rack": 976.1973379645497,
+        "base": 1350.3120180102997
+      },
+      "true_wp": {
+        "423": 0.5454832717296085,
+        "775": 0.2042605437786733
+      },
+      "pub_wp": {
+        "423": 0.5308713912411847,
+        "775": 0.5663367348993233
+      }
+    },
+    {
+      "seed": 135108,
+      "ply": 17,
+      "bag": 8,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 307,
+        "base": 307,
+        "ceil_true_rack": 307,
+        "ceil_s1_bypass": 307,
+        "ceil_s2_symde": 307
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 36.59097402123734,
+        "base": 35.9388769720681,
+        "ceil_true_rack": 36.07088699936867,
+        "ceil_s1_bypass": 35.9388769720681,
+        "ceil_s2_symde": 35.9388769720681
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135000,
+      "ply": 12,
+      "bag": 36,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 4191,
+        "base": 4191,
+        "ceil_4x_worlds": 4287,
+        "ceil_s1_bypass": 4191,
+        "ceil_true_rack": 4159
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 8090.718673018273,
+        "base": 3689.443503972143,
+        "ceil_4x_worlds": 6665.798691043165,
+        "ceil_s1_bypass": 3168.0073379538953,
+        "ceil_true_rack": 1979.6031910227612
+      },
+      "true_wp": {
+        "4159": 0.8616750246329445,
+        "4191": 0.8611844364684771,
+        "4287": 0.87524986442547
+      },
+      "pub_wp": {
+        "4159": 0.8467976988599162,
+        "4191": 0.8484126942940975,
+        "4287": 0.8482927177854904
+      }
+    },
+    {
+      "seed": 135000,
+      "ply": 17,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 269,
+        "ceil_true_rack": 383,
+        "base": 269,
+        "ceil_s1_bypass": 269,
+        "ceil_s2_symde": 269
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 59111.27077799756,
+        "ceil_true_rack": 50458.794553996995,
+        "base": 37684.274453960825,
+        "ceil_s1_bypass": 37684.274453960825,
+        "ceil_s2_symde": 37684.274453960825
+      },
+      "true_wp": {
+        "269": 0.0,
+        "383": 0.06770833395421505
+      },
+      "pub_wp": {
+        "269": 0.044270833333333336,
+        "383": 0.07291688397526741
+      }
+    },
+    {
+      "seed": 135032,
+      "ply": 15,
+      "bag": 22,
+      "stratum": "mid",
+      "choices": {
+        "base": 783,
+        "ceil_s2_symde": 783,
+        "ceil_s1_bypass": 783,
+        "ceil_4x_worlds": 783,
+        "ceil_true_rack": 783
+      },
+      "lat_ms": {
+        "base": 1539.0597259975038,
+        "ceil_s2_symde": 1506.2247769674286,
+        "ceil_s1_bypass": 1243.662694003433,
+        "ceil_4x_worlds": 3719.8077620123513,
+        "ceil_true_rack": 1005.5710449814796
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135032,
+      "ply": 17,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "base": 2445,
+        "ceil_4x_worlds": 2445,
+        "ceil_true_rack": 2445,
+        "ceil_s1_bypass": 2445,
+        "ceil_s2_symde": 2445
+      },
+      "lat_ms": {
+        "base": 37.69490198465064,
+        "ceil_4x_worlds": 34.18888198211789,
+        "ceil_true_rack": 34.16851203655824,
+        "ceil_s1_bypass": 37.69490198465064,
+        "ceil_s2_symde": 37.69490198465064
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135064,
+      "ply": 11,
+      "bag": 50,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 259,
+        "base": 317,
+        "ceil_true_rack": 317,
+        "ceil_s1_bypass": 317,
+        "ceil_s2_symde": 317
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 9256.658360012807,
+        "base": 2026.8039330258034,
+        "ceil_true_rack": 328.22348398622125,
+        "ceil_s1_bypass": 4793.132583028637,
+        "ceil_s2_symde": 2179.3987000128254
+      },
+      "true_wp": {
+        "259": 0.6998060357232134,
+        "317": 0.7395985434829981
+      },
+      "pub_wp": {
+        "259": 0.6385098444511641,
+        "317": 0.6319237264851836
+      }
+    },
+    {
+      "seed": 135064,
+      "ply": 21,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 492,
+        "ceil_true_rack": 313,
+        "base": 492,
+        "ceil_s1_bypass": 492,
+        "ceil_s2_symde": 492
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 147884.74741700338,
+        "ceil_true_rack": 78175.9839639999,
+        "base": 97061.92934303544,
+        "ceil_s1_bypass": 97061.92934303544,
+        "ceil_s2_symde": 97061.92934303544
+      },
+      "true_wp": {
+        "313": 0.2942708333333333,
+        "492": 0.0
+      },
+      "pub_wp": {
+        "313": 0.2630208333333333,
+        "492": 0.25
+      }
+    },
+    {
+      "seed": 135096,
+      "ply": 4,
+      "bag": 66,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 383,
+        "ceil_4x_worlds": 383,
+        "base": 383,
+        "ceil_s1_bypass": 383,
+        "ceil_true_rack": 383
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 2155.0860719871707,
+        "ceil_4x_worlds": 5484.979178989306,
+        "base": 1174.1729189525358,
+        "ceil_s1_bypass": 3922.974005981814,
+        "ceil_true_rack": 2040.482567041181
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135018,
+      "ply": 14,
+      "bag": 27,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 383,
+        "ceil_true_rack": 383,
+        "base": 383,
+        "ceil_s1_bypass": 383,
+        "ceil_s2_symde": 383
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 2840.9242699854076,
+        "ceil_true_rack": 1340.173895994667,
+        "base": 304.29067998193204,
+        "ceil_s1_bypass": 1007.0976399583742,
+        "ceil_s2_symde": 1225.676188012585
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135050,
+      "ply": 13,
+      "bag": 24,
+      "stratum": "mid",
+      "choices": {
+        "base": 975,
+        "ceil_s2_symde": 975,
+        "ceil_4x_worlds": 975,
+        "ceil_s1_bypass": 975,
+        "ceil_true_rack": 975
+      },
+      "lat_ms": {
+        "base": 4234.673462982755,
+        "ceil_s2_symde": 2403.732303006109,
+        "ceil_4x_worlds": 3984.789165959228,
+        "ceil_s1_bypass": 2541.306302009616,
+        "ceil_true_rack": 1452.2670269943774
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135050,
+      "ply": 20,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "base": 61,
+        "ceil_4x_worlds": 43,
+        "ceil_true_rack": 197,
+        "ceil_s1_bypass": 61,
+        "ceil_s2_symde": 61
+      },
+      "lat_ms": {
+        "base": 63597.06941002514,
+        "ceil_4x_worlds": 72797.99538501538,
+        "ceil_true_rack": 67857.76133398758,
+        "ceil_s1_bypass": 63597.06941002514,
+        "ceil_s2_symde": 63597.06941002514
+      },
+      "true_wp": {
+        "43": 0.0,
+        "61": 0.0,
+        "197": 0.5
+      },
+      "pub_wp": {
+        "43": 0.08854166666666667,
+        "61": 0.078125,
+        "197": 0.015625
+      }
+    },
+    {
+      "seed": 135082,
+      "ply": 4,
+      "bag": 69,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 25087,
+        "ceil_4x_worlds": 25855,
+        "ceil_s2_symde": 25855,
+        "base": 25855,
+        "ceil_s1_bypass": 25855
+      },
+      "lat_ms": {
+        "ceil_true_rack": 2345.7285589538515,
+        "ceil_4x_worlds": 4527.193114976399,
+        "ceil_s2_symde": 1406.504379992839,
+        "base": 1107.1476679644547,
+        "ceil_s1_bypass": 1177.8642979916185
+      },
+      "true_wp": {
+        "25087": 0.7464598310785959,
+        "25855": 0.7247692957341769
+      },
+      "pub_wp": {
+        "25087": 0.6065871747648544,
+        "25855": 0.6092954564880984
+      }
+    },
+    {
+      "seed": 135082,
+      "ply": 19,
+      "bag": 7,
+      "stratum": "late",
+      "choices": {
+        "base": 287,
+        "ceil_true_rack": 287,
+        "ceil_4x_worlds": 287,
+        "ceil_s1_bypass": 287,
+        "ceil_s2_symde": 287
+      },
+      "lat_ms": {
+        "base": 58539.52955198474,
+        "ceil_true_rack": 71180.60351803433,
+        "ceil_4x_worlds": 67661.06855496764,
+        "ceil_s1_bypass": 58539.52955198474,
+        "ceil_s2_symde": 58539.52955198474
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135114,
+      "ply": 5,
+      "bag": 63,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 4095,
+        "ceil_4x_worlds": 4095,
+        "ceil_s1_bypass": 4095,
+        "ceil_true_rack": 4223,
+        "base": 4095
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 3967.3702560248785,
+        "ceil_4x_worlds": 8472.648723982275,
+        "ceil_s1_bypass": 3912.0101900189184,
+        "ceil_true_rack": 1041.3849540054798,
+        "base": 2249.427688017022
+      },
+      "true_wp": {
+        "4095": 0.6782564312045452,
+        "4223": 0.7150587109519044
+      },
+      "pub_wp": {
+        "4095": 0.5785126485191086,
+        "4223": 0.5537782625284038
+      }
+    },
+    {
+      "seed": 135114,
+      "ply": 21,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 171,
+        "ceil_true_rack": 235,
+        "base": 171,
+        "ceil_s1_bypass": 171,
+        "ceil_s2_symde": 171
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 50364.48760604253,
+        "ceil_true_rack": 32244.57296601031,
+        "base": 32851.52135998942,
+        "ceil_s1_bypass": 32851.52135998942,
+        "ceil_s2_symde": 32851.52135998942
+      },
+      "true_wp": {
+        "171": 0.06770833333333333,
+        "235": 0.3229166666666667
+      },
+      "pub_wp": {
+        "171": 0.0625,
+        "235": 0.041666666666666664
+      }
+    },
+    {
+      "seed": 135029,
+      "ply": 18,
+      "bag": 16,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 255,
+        "ceil_s1_bypass": 255,
+        "base": 255,
+        "ceil_4x_worlds": 255,
+        "ceil_true_rack": 255
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 5366.818348004017,
+        "ceil_s1_bypass": 5182.5660829781555,
+        "base": 1147.4681830150075,
+        "ceil_4x_worlds": 5612.095633987337,
+        "ceil_true_rack": 3754.648797970731
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135029,
+      "ply": 20,
+      "bag": 5,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 217,
+        "ceil_true_rack": 89,
+        "base": 217,
+        "ceil_s1_bypass": 217,
+        "ceil_s2_symde": 217
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 127650.26006300468,
+        "ceil_true_rack": 67547.6031099679,
+        "base": 63708.2730930415,
+        "ceil_s1_bypass": 63708.2730930415,
+        "ceil_s2_symde": 63708.2730930415
+      },
+      "true_wp": {
+        "89": 0.11458333333333333,
+        "217": 0.0
+      },
+      "pub_wp": {
+        "89": 0.0,
+        "217": 0.046875
+      }
+    },
+    {
+      "seed": 135061,
+      "ply": 10,
+      "bag": 39,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 391,
+        "base": 391,
+        "ceil_s1_bypass": 391,
+        "ceil_4x_worlds": 391,
+        "ceil_s2_symde": 391
+      },
+      "lat_ms": {
+        "ceil_true_rack": 2228.037981025409,
+        "base": 1193.0802410352044,
+        "ceil_s1_bypass": 3237.145276973024,
+        "ceil_4x_worlds": 6197.668095002882,
+        "ceil_s2_symde": 2178.5609460202977
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135061,
+      "ply": 18,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 344,
+        "ceil_4x_worlds": 437,
+        "base": 457,
+        "ceil_s1_bypass": 457,
+        "ceil_s2_symde": 457
+      },
+      "lat_ms": {
+        "ceil_true_rack": 29756.069486029446,
+        "ceil_4x_worlds": 80787.32040699106,
+        "base": 48997.07536702044,
+        "ceil_s1_bypass": 48997.07536702044,
+        "ceil_s2_symde": 48997.07536702044
+      },
+      "true_wp": {
+        "344": 0.0,
+        "437": 0.0,
+        "457": 0.0
+      },
+      "pub_wp": {
+        "344": 0.026041666666666668,
+        "437": 0.041666666666666664,
+        "457": 0.06770833333333333
+      }
+    },
+    {
+      "seed": 135093,
+      "ply": 16,
+      "bag": 21,
+      "stratum": "mid",
+      "choices": {
+        "base": 799,
+        "ceil_s1_bypass": 799,
+        "ceil_true_rack": 563,
+        "ceil_4x_worlds": 799,
+        "ceil_s2_symde": 799
+      },
+      "lat_ms": {
+        "base": 1944.0548340207897,
+        "ceil_s1_bypass": 2460.141858959105,
+        "ceil_true_rack": 901.0668530245312,
+        "ceil_4x_worlds": 2808.0092629534192,
+        "ceil_s2_symde": 1608.2817160058767
+      },
+      "true_wp": {
+        "563": 0.9067575145348314,
+        "799": 0.8589926696125758
+      },
+      "pub_wp": {
+        "563": 0.8248703900837739,
+        "799": 0.8630809182217689
+      }
+    },
+    {
+      "seed": 135093,
+      "ply": 19,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "base": 275,
+        "ceil_true_rack": 279,
+        "ceil_4x_worlds": 275,
+        "ceil_s1_bypass": 275,
+        "ceil_s2_symde": 275
+      },
+      "lat_ms": {
+        "base": 39172.98721295083,
+        "ceil_true_rack": 35653.76713802107,
+        "ceil_4x_worlds": 33981.56206397107,
+        "ceil_s1_bypass": 39172.98721295083,
+        "ceil_s2_symde": 39172.98721295083
+      },
+      "true_wp": {
+        "275": 0.0,
+        "279": 0.0
+      },
+      "pub_wp": {
+        "275": 0.005208333333333333,
+        "279": 0.0
+      }
+    },
+    {
+      "seed": 135125,
+      "ply": 10,
+      "bag": 37,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 246,
+        "ceil_s2_symde": 246,
+        "ceil_s1_bypass": 246,
+        "base": 246,
+        "ceil_4x_worlds": 246
+      },
+      "lat_ms": {
+        "ceil_true_rack": 602.250432013534,
+        "ceil_s2_symde": 1502.351771981921,
+        "ceil_s1_bypass": 2332.9512359923683,
+        "base": 936.8909900076687,
+        "ceil_4x_worlds": 4567.705256049521
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135125,
+      "ply": 21,
+      "bag": 3,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 127,
+        "base": 127,
+        "ceil_4x_worlds": 127,
+        "ceil_s1_bypass": 127,
+        "ceil_s2_symde": 127
+      },
+      "lat_ms": {
+        "ceil_true_rack": 397.74639398092404,
+        "base": 53.748901991639286,
+        "ceil_4x_worlds": 53.36700601037592,
+        "ceil_s1_bypass": 53.748901991639286,
+        "ceil_s2_symde": 53.748901991639286
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135017,
+      "ply": 8,
+      "bag": 55,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 291,
+        "base": 291,
+        "ceil_s1_bypass": 291,
+        "ceil_s2_symde": 291,
+        "ceil_true_rack": 327
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 7886.030444002245,
+        "base": 3868.133912968915,
+        "ceil_s1_bypass": 7175.51839601947,
+        "ceil_s2_symde": 3819.1342770005576,
+        "ceil_true_rack": 833.9916999684647
+      },
+      "true_wp": {
+        "291": 0.6687877531412596,
+        "327": 0.7027869601765815
+      },
+      "pub_wp": {
+        "291": 0.6722891928466197,
+        "327": 0.6578916064738678
+      }
+    },
+    {
+      "seed": 135017,
+      "ply": 21,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 223,
+        "base": 319,
+        "ceil_4x_worlds": 319,
+        "ceil_s1_bypass": 319,
+        "ceil_s2_symde": 319
+      },
+      "lat_ms": {
+        "ceil_true_rack": 38680.745083023794,
+        "base": 52266.317252011504,
+        "ceil_4x_worlds": 61140.082206984516,
+        "ceil_s1_bypass": 52266.317252011504,
+        "ceil_s2_symde": 52266.317252011504
+      },
+      "true_wp": {
+        "223": 0.22395833333333334,
+        "319": 0.0
+      },
+      "pub_wp": {
+        "223": 0.041666666666666664,
+        "319": 0.03125
+      }
+    },
+    {
+      "seed": 135049,
+      "ply": 14,
+      "bag": 28,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 571,
+        "ceil_4x_worlds": 571,
+        "ceil_true_rack": 571,
+        "ceil_s1_bypass": 571,
+        "base": 571
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 2940.8012899802998,
+        "ceil_4x_worlds": 3138.4515950339846,
+        "ceil_true_rack": 566.3112790207379,
+        "ceil_s1_bypass": 939.4435979775153,
+        "base": 283.7653570459224
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135049,
+      "ply": 19,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "base": 271,
+        "ceil_true_rack": 319,
+        "ceil_4x_worlds": 399,
+        "ceil_s1_bypass": 271,
+        "ceil_s2_symde": 271
+      },
+      "lat_ms": {
+        "base": 77727.35602798639,
+        "ceil_true_rack": 46195.941728015896,
+        "ceil_4x_worlds": 93983.64380002022,
+        "ceil_s1_bypass": 77727.35602798639,
+        "ceil_s2_symde": 77727.35602798639
+      },
+      "true_wp": {
+        "271": 0.08333333333333333,
+        "319": 0.28125,
+        "399": 0.0
+      },
+      "pub_wp": {
+        "271": 0.13020833333333334,
+        "319": 0.08854166666666667,
+        "399": 0.1510416672875484
+      }
+    },
+    {
+      "seed": 135081,
+      "ply": 13,
+      "bag": 32,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 651,
+        "ceil_s1_bypass": 651,
+        "ceil_s2_symde": 651,
+        "base": 651,
+        "ceil_4x_worlds": 651
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1623.6987230367959,
+        "ceil_s1_bypass": 3039.7568760090508,
+        "ceil_s2_symde": 1925.2819999819621,
+        "base": 1714.012851996813,
+        "ceil_4x_worlds": 5908.725445973687
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135081,
+      "ply": 22,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "base": 511,
+        "ceil_4x_worlds": 511,
+        "ceil_true_rack": 511,
+        "ceil_s1_bypass": 511,
+        "ceil_s2_symde": 511
+      },
+      "lat_ms": {
+        "base": 561.8559630238451,
+        "ceil_4x_worlds": 214.36613699188456,
+        "ceil_true_rack": 237.80935601098463,
+        "ceil_s1_bypass": 561.8559630238451,
+        "ceil_s2_symde": 561.8559630238451
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135113,
+      "ply": 14,
+      "bag": 26,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 333,
+        "ceil_4x_worlds": 519,
+        "base": 519,
+        "ceil_s1_bypass": 519,
+        "ceil_s2_symde": 527
+      },
+      "lat_ms": {
+        "ceil_true_rack": 3349.6899789897725,
+        "ceil_4x_worlds": 6965.507285960484,
+        "base": 1875.1543799880892,
+        "ceil_s1_bypass": 3926.260747015476,
+        "ceil_s2_symde": 2397.687590040732
+      },
+      "true_wp": {
+        "333": 0.9528342081368137,
+        "519": 0.944746696875427,
+        "527": 0.9445910276011773
+      },
+      "pub_wp": {
+        "333": 0.9453486563713405,
+        "519": 0.9419738868476628,
+        "527": 0.9425468608925733
+      }
+    },
+    {
+      "seed": 135113,
+      "ply": 20,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 255,
+        "base": 255,
+        "ceil_4x_worlds": 255,
+        "ceil_s1_bypass": 255,
+        "ceil_s2_symde": 255
+      },
+      "lat_ms": {
+        "ceil_true_rack": 66084.33947496815,
+        "base": 65990.75209902367,
+        "ceil_4x_worlds": 90661.40272998018,
+        "ceil_s1_bypass": 65990.75209902367,
+        "ceil_s2_symde": 65990.75209902367
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135025,
+      "ply": 17,
+      "bag": 24,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 305,
+        "ceil_true_rack": 323,
+        "ceil_4x_worlds": 305,
+        "ceil_s2_symde": 305,
+        "base": 305
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 4151.374056003988,
+        "ceil_true_rack": 3015.7130350125954,
+        "ceil_4x_worlds": 2978.6777250119485,
+        "ceil_s2_symde": 2772.5355910370126,
+        "base": 266.5280049550347
+      },
+      "true_wp": {
+        "305": 0.8945114270747752,
+        "323": 0.9217287965237091
+      },
+      "pub_wp": {
+        "305": 0.851214971101081,
+        "323": 0.7835530292224107
+      }
+    },
+    {
+      "seed": 135025,
+      "ply": 21,
+      "bag": 11,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 282,
+        "ceil_4x_worlds": 279,
+        "base": 279,
+        "ceil_s1_bypass": 279,
+        "ceil_s2_symde": 279
+      },
+      "lat_ms": {
+        "ceil_true_rack": 43942.09553999826,
+        "ceil_4x_worlds": 42584.56601895159,
+        "base": 24309.314990008716,
+        "ceil_s1_bypass": 24309.314990008716,
+        "ceil_s2_symde": 24309.314990008716
+      },
+      "true_wp": {
+        "279": 0.9999999990686774,
+        "282": 1.0
+      },
+      "pub_wp": {
+        "279": 0.9947879103322824,
+        "282": 0.9999999894450108
+      }
+    },
+    {
+      "seed": 135057,
+      "ply": 11,
+      "bag": 37,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 13,
+        "ceil_true_rack": 12,
+        "base": 13,
+        "ceil_s1_bypass": 13,
+        "ceil_s2_symde": 13
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 10997.76107800426,
+        "ceil_true_rack": 1738.8704959885217,
+        "base": 2675.917102023959,
+        "ceil_s1_bypass": 5947.652695002034,
+        "ceil_s2_symde": 3138.2514989818446
+      },
+      "true_wp": {
+        "12": 0.0896445746665222,
+        "13": 0.09348618097487815
+      },
+      "pub_wp": {
+        "12": 0.07782998666760044,
+        "13": 0.0806817509122979
+      }
+    },
+    {
+      "seed": 135057,
+      "ply": 20,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 128,
+        "ceil_true_rack": 128,
+        "base": 128,
+        "ceil_s1_bypass": 128,
+        "ceil_s2_symde": 128
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 426.4575229608454,
+        "ceil_true_rack": 45.98324798280373,
+        "base": 45.722048031166196,
+        "ceil_s1_bypass": 45.722048031166196,
+        "ceil_s2_symde": 45.722048031166196
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135089,
+      "ply": 14,
+      "bag": 31,
+      "stratum": "mid",
+      "choices": {
+        "ceil_4x_worlds": 199,
+        "ceil_s2_symde": 199,
+        "base": 199,
+        "ceil_s1_bypass": 199,
+        "ceil_true_rack": 211
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 4230.106648989022,
+        "ceil_s2_symde": 1150.1408119802363,
+        "base": 566.4629939710721,
+        "ceil_s1_bypass": 841.3264050032012,
+        "ceil_true_rack": 298.5501419752836
+      },
+      "true_wp": {
+        "199": 0.054054500660583926,
+        "211": 0.17931877653995798
+      },
+      "pub_wp": {
+        "199": 0.2702878638459083,
+        "211": 0.2178532275382281
+      }
+    },
+    {
+      "seed": 135089,
+      "ply": 19,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 195,
+        "ceil_true_rack": 195,
+        "base": 195,
+        "ceil_s1_bypass": 195,
+        "ceil_s2_symde": 195
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 126251.5422370052,
+        "ceil_true_rack": 130098.60771900276,
+        "base": 78565.7799859764,
+        "ceil_s1_bypass": 78565.7799859764,
+        "ceil_s2_symde": 78565.7799859764
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135121,
+      "ply": 12,
+      "bag": 34,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s2_symde": 195,
+        "ceil_s1_bypass": 195,
+        "ceil_true_rack": 195,
+        "ceil_4x_worlds": 195,
+        "base": 195
+      },
+      "lat_ms": {
+        "ceil_s2_symde": 2741.9737390009686,
+        "ceil_s1_bypass": 2506.7737419740297,
+        "ceil_true_rack": 578.0843499815091,
+        "ceil_4x_worlds": 4599.3194279726595,
+        "base": 734.7186079714447
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135121,
+      "ply": 20,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "base": 159,
+        "ceil_4x_worlds": 165,
+        "ceil_true_rack": 165,
+        "ceil_s1_bypass": 159,
+        "ceil_s2_symde": 159
+      },
+      "lat_ms": {
+        "base": 53734.50118699111,
+        "ceil_4x_worlds": 63666.290601948276,
+        "ceil_true_rack": 50517.11338397581,
+        "ceil_s1_bypass": 53734.50118699111,
+        "ceil_s2_symde": 53734.50118699111
+      },
+      "true_wp": {
+        "159": 1.0,
+        "165": 1.0
+      },
+      "pub_wp": {
+        "159": 0.96875,
+        "165": 0.9739583333333334
+      }
+    },
+    {
+      "seed": 135008,
+      "ply": 13,
+      "bag": 29,
+      "stratum": "mid",
+      "choices": {
+        "base": 271,
+        "ceil_4x_worlds": 271,
+        "ceil_true_rack": 271,
+        "ceil_s2_symde": 271,
+        "ceil_s1_bypass": 271
+      },
+      "lat_ms": {
+        "base": 5023.538515961263,
+        "ceil_4x_worlds": 5447.7826450020075,
+        "ceil_true_rack": 1115.6856049783528,
+        "ceil_s2_symde": 3428.6522020120174,
+        "ceil_s1_bypass": 4498.398842988536
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135008,
+      "ply": 17,
+      "bag": 9,
+      "stratum": "late",
+      "choices": {
+        "base": 195,
+        "ceil_4x_worlds": 195,
+        "ceil_true_rack": 195,
+        "ceil_s1_bypass": 195,
+        "ceil_s2_symde": 195
+      },
+      "lat_ms": {
+        "base": 44.03003701008856,
+        "ceil_4x_worlds": 125.87763497140259,
+        "ceil_true_rack": 75.6662170169875,
+        "ceil_s1_bypass": 44.03003701008856,
+        "ceil_s2_symde": 44.03003701008856
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135040,
+      "ply": 6,
+      "bag": 60,
+      "stratum": "mid",
+      "choices": {
+        "base": 387,
+        "ceil_4x_worlds": 387,
+        "ceil_true_rack": 387,
+        "ceil_s1_bypass": 387,
+        "ceil_s2_symde": 387
+      },
+      "lat_ms": {
+        "base": 2623.0963130365126,
+        "ceil_4x_worlds": 13038.656787015498,
+        "ceil_true_rack": 4311.807288962882,
+        "ceil_s1_bypass": 7361.844125029165,
+        "ceil_s2_symde": 3848.9467179751955
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135040,
+      "ply": 17,
+      "bag": 12,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 143,
+        "base": 143,
+        "ceil_true_rack": 199,
+        "ceil_s1_bypass": 143,
+        "ceil_s2_symde": 143
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 95106.37747397413,
+        "base": 63978.27539301943,
+        "ceil_true_rack": 88966.67184896069,
+        "ceil_s1_bypass": 63978.27539301943,
+        "ceil_s2_symde": 63978.27539301943
+      },
+      "true_wp": {
+        "143": 0.8411014114196101,
+        "199": 0.8852099714179834
+      },
+      "pub_wp": {
+        "143": 0.9217534543325504,
+        "199": 0.742074289980034
+      }
+    },
+    {
+      "seed": 135072,
+      "ply": 20,
+      "bag": 4,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 3085,
+        "base": 3085,
+        "ceil_true_rack": 1263,
+        "ceil_s1_bypass": 3085,
+        "ceil_s2_symde": 3085
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 113587.66273997026,
+        "base": 77605.55285395822,
+        "ceil_true_rack": 87758.29214201076,
+        "ceil_s1_bypass": 77605.55285395822,
+        "ceil_s2_symde": 77605.55285395822
+      },
+      "true_wp": {
+        "1263": 1.0,
+        "3085": 0.453125
+      },
+      "pub_wp": {
+        "1263": 0.5520833333333334,
+        "3085": 0.65625
+      }
+    },
+    {
+      "seed": 135104,
+      "ply": 9,
+      "bag": 47,
+      "stratum": "mid",
+      "choices": {
+        "ceil_true_rack": 439,
+        "ceil_s1_bypass": 303,
+        "base": 303,
+        "ceil_4x_worlds": 439,
+        "ceil_s2_symde": 303
+      },
+      "lat_ms": {
+        "ceil_true_rack": 1360.1676580146886,
+        "ceil_s1_bypass": 3594.608307990711,
+        "base": 1676.845845009666,
+        "ceil_4x_worlds": 6394.417028001044,
+        "ceil_s2_symde": 2286.6237329435535
+      },
+      "true_wp": {
+        "303": 0.122061788306155,
+        "439": 0.16187354430508094
+      },
+      "pub_wp": {
+        "303": 0.15277818733935078,
+        "439": 0.15151254212747745
+      }
+    },
+    {
+      "seed": 135104,
+      "ply": 17,
+      "bag": 14,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 1535,
+        "ceil_true_rack": 1535,
+        "base": 1535,
+        "ceil_s1_bypass": 1535,
+        "ceil_s2_symde": 1535
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 19497.903114999644,
+        "ceil_true_rack": 23601.832847984042,
+        "base": 15441.187526972499,
+        "ceil_s1_bypass": 15441.187526972499,
+        "ceil_s2_symde": 15441.187526972499
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135009,
+      "ply": 8,
+      "bag": 44,
+      "stratum": "mid",
+      "choices": {
+        "base": 775,
+        "ceil_s2_symde": 775,
+        "ceil_s1_bypass": 775,
+        "ceil_true_rack": 775,
+        "ceil_4x_worlds": 775
+      },
+      "lat_ms": {
+        "base": 5284.5220569870435,
+        "ceil_s2_symde": 3659.409379994031,
+        "ceil_s1_bypass": 1276.5027779969387,
+        "ceil_true_rack": 964.2819659784436,
+        "ceil_4x_worlds": 5767.802070011385
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135009,
+      "ply": 16,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "base": 127,
+        "ceil_true_rack": 127,
+        "ceil_4x_worlds": 127,
+        "ceil_s1_bypass": 127,
+        "ceil_s2_symde": 127
+      },
+      "lat_ms": {
+        "base": 77848.67885598214,
+        "ceil_true_rack": 65619.61214494659,
+        "ceil_4x_worlds": 86792.84037300386,
+        "ceil_s1_bypass": 77848.67885598214,
+        "ceil_s2_symde": 77848.67885598214
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135041,
+      "ply": 14,
+      "bag": 31,
+      "stratum": "mid",
+      "choices": {
+        "ceil_s1_bypass": 253,
+        "ceil_4x_worlds": 253,
+        "ceil_true_rack": 253,
+        "base": 253,
+        "ceil_s2_symde": 253
+      },
+      "lat_ms": {
+        "ceil_s1_bypass": 1786.8300700210966,
+        "ceil_4x_worlds": 2319.9758370174095,
+        "ceil_true_rack": 881.5051169949584,
+        "base": 215.42634099023417,
+        "ceil_s2_symde": 910.7842149678618
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135041,
+      "ply": 21,
+      "bag": 6,
+      "stratum": "late",
+      "choices": {
+        "ceil_true_rack": 63,
+        "base": 63,
+        "ceil_4x_worlds": 63,
+        "ceil_s1_bypass": 63,
+        "ceil_s2_symde": 63
+      },
+      "lat_ms": {
+        "ceil_true_rack": 389.82660498004407,
+        "base": 39.86911301035434,
+        "ceil_4x_worlds": 39.846471045166254,
+        "ceil_s1_bypass": 39.86911301035434,
+        "ceil_s2_symde": 39.86911301035434
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135073,
+      "ply": 12,
+      "bag": 26,
+      "stratum": "mid",
+      "choices": {
+        "base": 391,
+        "ceil_4x_worlds": 391,
+        "ceil_true_rack": 283,
+        "ceil_s2_symde": 391,
+        "ceil_s1_bypass": 391
+      },
+      "lat_ms": {
+        "base": 2932.2889340110123,
+        "ceil_4x_worlds": 4858.75571903307,
+        "ceil_true_rack": 239.7439029882662,
+        "ceil_s2_symde": 2770.948496006895,
+        "ceil_s1_bypass": 3334.349151002243
+      },
+      "true_wp": {
+        "283": 0.08768166943406186,
+        "391": 0.055443987305693554
+      },
+      "pub_wp": {
+        "283": 0.06012145601810914,
+        "391": 0.07246595125526056
+      }
+    },
+    {
+      "seed": 135073,
+      "ply": 18,
+      "bag": 10,
+      "stratum": "late",
+      "choices": {
+        "ceil_4x_worlds": 20,
+        "ceil_true_rack": 20,
+        "base": 20,
+        "ceil_s1_bypass": 20,
+        "ceil_s2_symde": 20
+      },
+      "lat_ms": {
+        "ceil_4x_worlds": 43958.706434001215,
+        "ceil_true_rack": 38753.985275980085,
+        "base": 34996.07377999928,
+        "ceil_s1_bypass": 34996.07377999928,
+        "ceil_s2_symde": 34996.07377999928
+      },
+      "true_wp": {},
+      "pub_wp": {}
+    },
+    {
+      "seed": 135105,
+      "ply": 16,
+      "bag": 27,
+      "stratum": "mid",
+      "choices": {
+        "base": 2,
+        "ceil_true_rack": 1,
+        "ceil_4x_worlds": 2,
+        "ceil_s1_bypass": 2,
+        "ceil_s2_symde": 2
+      },
+      "lat_ms": {
+        "base": 4584.396632970311,
+        "ceil_true_rack": 3865.258496021852,
+        "ceil_4x_worlds": 19449.246362026315,
+        "ceil_s1_bypass": 12234.5759680029,
+        "ceil_s2_symde": 7477.9158040182665
+      },
+      "true_wp": {
+        "1": 0.42435813548536316,
+        "2": 0.4326523393374373
+      },
+      "pub_wp": {
+        "1": 0.6318246124939151,
+        "2": 0.648366029986505
+      }
+    },
+    {
+      "seed": 135105,
+      "ply": 23,
+      "bag": 5,
+      "stratum": "late",
+      "choices": {
+        "base": 818,
+        "ceil_true_rack": 844,
+        "ceil_4x_worlds": 818,
+        "ceil_s1_bypass": 818,
+        "ceil_s2_symde": 818
+      },
+      "lat_ms": {
+        "base": 82687.33852100559,
+        "ceil_true_rack": 82733.47142897546,
+        "ceil_4x_worlds": 103831.35751698865,
+        "ceil_s1_bypass": 82687.33852100559,
+        "ceil_s2_symde": 82687.33852100559
+      },
+      "true_wp": {
+        "818": 0.3645833333333333,
+        "844": 0.484375
+      },
+      "pub_wp": {
+        "818": 0.24479166666666666,
+        "844": 0.3828125
+      }
+    }
+  ]
+}

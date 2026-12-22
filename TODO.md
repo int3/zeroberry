@@ -33,6 +33,15 @@ Living queue for `zeroberry`. Keep this file short (<100 lines); full chronologi
 - [x] **C1 (Midgame EB EOC `2.0 bps`) + B1 (`opp_as_k=2`, `late_rollout_as_k=4`):** Shadow-racing (`40.9%` S2 / `25.3%` S3 worlds saved at `0.08/0.35 bps`; late disabled) + 227-root CRN decision bank (`-0.20 ± 0.85 bps` mid, `+15.29 ± 15.52 bps` late) + pre-registered `512p = 1,024g` full-game `VAL` H2H confirmation (**`49.85% ± 1.43%`, `+0.80 ± 2.35 pts`**, H100 steady-state `p50 1.67 → 0.83 s` [`2.01×`], `mid 2.02 → 0.94 s` [`2.15×`], `mean 8.70 → 4.78 s` [`1.82×`]; [notes/rung11-report.md](notes/rung11-report.md)).
 - [x] **Wave 1 Strength Diagnostics (`256g`):** `#1` AIVAT `m=16` gives exact zero-mean `1.48×` SP / `1.40×` WP variance reduction; `#2A` `AS-10L` carries `+3.15% WP / +6.6 pt` midgame mover optimism even under independent `Q-only`; killed `#2B` (`Q` top-24 `≤ 0.46 bps/turn`) and `#3` (residual cov).
 
-## Active — Rung 12 (Strength Guided by Measured Ceilings)
+## Completed — Rung 12 (Empirical Strength-Ceiling Gates, Exact Sparse-Readout & `Zeroberry v1.2`)
 
-- [ ] **Ceiling Diagnostic (`scripts/r12_ceiling_diagnostic.py`, `128g` `VAL`):** Measure exact `true_dWP` / `pub_dWP` headroom across Stage-1 bypass, Stage-2 `as_sym_de_ply2`, `4×` worlds, and true-rack belief ceiling before funding Rung 12 training or compute reinvestment.
+- [x] **Empirical Strength-Ceiling Gates (`1,356` fresh `VAL` roots/positions, [notes/rung12-report.md](notes/rung12-report.md)):** Closed midgame Stage-1 pruning (`-0.10 ± 0.96 bps`), Stage-3 `4-ply` depth & blind `AS13` (`-0.27 ± 1.19 bps`), late (`-0.175 pp`) & midgame (`+0.416 pp`) `half_leave` belief (vs. `+0.80 pp` bar), and `bag == 0` EG budget expansion (`0.59–0.78%` WP flips vs. `2M`-budget ref).
+- [x] **Exact Zero-Retraining `Q=35` Sparse-Readout Final Block (`zeroberry/models/afterstate.py`):** Queries only `1 CLS + 27 tiles + <=7 newly_placed = 35/253` tokens in eval mode (`1,550/1,551` & `1,509/1,510` FP32 argmax parity with `0.000 bps` max regret; `1.136×` full `4L160` / `1.070×` full `10L256` H100 BF16; Opus audited; `105/105` tests pass).
+- [x] **Pre-Registered `2,048`-Pair (`4,096`-Game) `Zeroberry v1.2` vs. Pinned `v1.1` Confirmation (`runs/r12-val-h2h-v12-vs-v11/`):** **`WR = 50.22% ± 0.74% (z=+0.58)`**, **`Spread = +1.63 ± 1.18 pts (z=+2.72)`**, `bag == 0` lead `+1.52 pts`; uncontended 8t H100 `p50` `1.42×`, matched `bag 4..12` `1.36×`, `bag == 0` `2.57×`.
+- [x] **Gate G0 H100 Strip/Row-Col Mixer Bench (`scripts/bench_strip_mixer_g0.py`):** Confirmed `15×15` mixers (`0.69–0.86×`) and `k=29` strips (`0.50–0.85×`) are slower than fused global SDPA on H100; ready for native M4 `--device mps` timing.
+
+## Next — Rung 13 Queue
+
+- [ ] **Optional `v1.2` Release & Held-Out `TEST` Confirmation:** Publish `v1.2` (`+27 KB` `CoarseQHead`) to HF after native M4 timing; optionally run `4,096`-pair `TEST` (`offset 60000`, `~19 h` Macondo-CPU-bound) vs. `bestbot-infer (inferbudget=1000)` if desired.
+- [ ] **R13-A (INTELLECT-4 §3.4.2 Transfer):** Offline prefix-replay kill-gate for slope-matched paired-Dirichlet late-game (`bag 3..14`) VOI stopping & Stage 2/3 unified allocation (`~8–18%` mean H100 / `~10–22%` M4 latency ceiling at constant strength).
+- [ ] **Native Apple M4 Verification:** Run `scripts/bench_strip_mixer_g0.py --device mps` and native M4 timing of `Zeroberry v1.2`.

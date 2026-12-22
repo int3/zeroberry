@@ -1,0 +1,4334 @@
+{
+  "summary": {
+    "elapsed_sec": 113.5,
+    "n_roots": 256,
+    "decisions_per_player_game": 5.645,
+    "arms_vs_base": {
+      "no_belief": {
+        "flip_pct": 12.11,
+        "n_flips": 31,
+        "ht_dWP_bps": -4.32,
+        "ci95_bps": 12.12,
+        "z": -0.7,
+        "est_game_pp": -0.244,
+        "est_game_ci_pp": 0.684
+      },
+      "half_leave": {
+        "flip_pct": 13.28,
+        "n_flips": 34,
+        "ht_dWP_bps": 7.37,
+        "ci95_bps": 8.42,
+        "z": 1.72,
+        "est_game_pp": 0.416,
+        "est_game_ci_pp": 0.476
+      },
+      "true_leave": {
+        "flip_pct": 16.02,
+        "n_flips": 41,
+        "ht_dWP_bps": 16.52,
+        "ci95_bps": 10.47,
+        "z": 3.09,
+        "est_game_pp": 0.933,
+        "est_game_ci_pp": 0.591
+      }
+    }
+  },
+  "records": [
+    {
+      "seed": 150015,
+      "ply": 5,
+      "bag": 64,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 905,
+      "n_qual_in_game": 9,
+      "choices": {
+        "half_leave": 309,
+        "true_leave": 309,
+        "base": 309,
+        "no_belief": 309
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150047,
+      "ply": 13,
+      "bag": 31,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 585,
+        "base": 585,
+        "true_leave": 585,
+        "half_leave": 585
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150079,
+      "ply": 12,
+      "bag": 51,
+      "k_keep": 1,
+      "n_rev": 1,
+      "n_surv": 1,
+      "n_qual_in_game": 13,
+      "choices": {
+        "half_leave": 383,
+        "base": 383,
+        "no_belief": 383,
+        "true_leave": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150111,
+      "ply": 10,
+      "bag": 47,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 381,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 153,
+        "base": 153,
+        "no_belief": 153,
+        "half_leave": 153
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150143,
+      "ply": 13,
+      "bag": 23,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 1456,
+      "n_qual_in_game": 8,
+      "choices": {
+        "true_leave": 531,
+        "no_belief": 531,
+        "base": 531,
+        "half_leave": 531
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150175,
+      "ply": 9,
+      "bag": 50,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 166,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 231,
+        "half_leave": 231,
+        "no_belief": 231,
+        "base": 231
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150207,
+      "ply": 16,
+      "bag": 23,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 611,
+      "n_qual_in_game": 14,
+      "choices": {
+        "base": 131,
+        "true_leave": 131,
+        "no_belief": 131,
+        "half_leave": 131
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150239,
+      "ply": 7,
+      "bag": 62,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1904,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 291,
+        "no_belief": 291,
+        "true_leave": 291,
+        "base": 291
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150031,
+      "ply": 18,
+      "bag": 15,
+      "k_keep": 6,
+      "n_rev": 5,
+      "n_surv": 19,
+      "n_qual_in_game": 12,
+      "choices": {
+        "true_leave": 191,
+        "no_belief": 191,
+        "base": 131,
+        "half_leave": 197
+      },
+      "rb_wp": {
+        "131": 0.8793432077287875,
+        "191": 0.9233825703206033,
+        "197": 0.9072793583596521
+      }
+    },
+    {
+      "seed": 150063,
+      "ply": 7,
+      "bag": 56,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 14,
+      "choices": {
+        "true_leave": 159,
+        "base": 159,
+        "no_belief": 159,
+        "half_leave": 159
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150095,
+      "ply": 14,
+      "bag": 23,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 191,
+        "no_belief": 191,
+        "base": 191,
+        "half_leave": 191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150127,
+      "ply": 5,
+      "bag": 60,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 47,
+      "n_qual_in_game": 9,
+      "choices": {
+        "true_leave": 199,
+        "base": 199,
+        "no_belief": 199,
+        "half_leave": 199
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150159,
+      "ply": 7,
+      "bag": 52,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 101,
+      "n_qual_in_game": 9,
+      "choices": {
+        "no_belief": 467,
+        "half_leave": 467,
+        "true_leave": 467,
+        "base": 467
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150191,
+      "ply": 15,
+      "bag": 22,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 3076,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 539,
+        "true_leave": 539,
+        "half_leave": 539,
+        "base": 539
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150223,
+      "ply": 4,
+      "bag": 68,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2524,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 349,
+        "no_belief": 349,
+        "base": 349,
+        "half_leave": 349
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150255,
+      "ply": 11,
+      "bag": 38,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 12,
+      "choices": {
+        "true_leave": 511,
+        "half_leave": 511,
+        "base": 511,
+        "no_belief": 511
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150014,
+      "ply": 6,
+      "bag": 61,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 827,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 221,
+        "base": 221,
+        "true_leave": 221,
+        "half_leave": 221
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150046,
+      "ply": 6,
+      "bag": 58,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1656,
+      "n_qual_in_game": 10,
+      "choices": {
+        "half_leave": 383,
+        "no_belief": 383,
+        "base": 383,
+        "true_leave": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150078,
+      "ply": 5,
+      "bag": 61,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 1090,
+      "n_qual_in_game": 13,
+      "choices": {
+        "half_leave": 575,
+        "true_leave": 575,
+        "no_belief": 575,
+        "base": 575
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150110,
+      "ply": 11,
+      "bag": 38,
+      "k_keep": 4,
+      "n_rev": 4,
+      "n_surv": 1,
+      "n_qual_in_game": 15,
+      "choices": {
+        "half_leave": 297,
+        "true_leave": 297,
+        "base": 297,
+        "no_belief": 297
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150142,
+      "ply": 20,
+      "bag": 18,
+      "k_keep": 5,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 15,
+      "choices": {
+        "no_belief": 119,
+        "base": 119,
+        "half_leave": 119,
+        "true_leave": 119
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150174,
+      "ply": 17,
+      "bag": 20,
+      "k_keep": 5,
+      "n_rev": 3,
+      "n_surv": 414,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 127,
+        "no_belief": 127,
+        "half_leave": 127,
+        "base": 127
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150206,
+      "ply": 13,
+      "bag": 22,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 916,
+      "n_qual_in_game": 8,
+      "choices": {
+        "base": 511,
+        "half_leave": 511,
+        "true_leave": 511,
+        "no_belief": 511
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150238,
+      "ply": 3,
+      "bag": 72,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 889,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 309,
+        "no_belief": 309,
+        "half_leave": 169,
+        "true_leave": 311
+      },
+      "rb_wp": {
+        "169": 0.7063533841542267,
+        "309": 0.7341446850229545,
+        "311": 0.7407730198451645
+      }
+    },
+    {
+      "seed": 150009,
+      "ply": 16,
+      "bag": 23,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2608,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 191,
+        "base": 191,
+        "no_belief": 191,
+        "half_leave": 191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150041,
+      "ply": 13,
+      "bag": 21,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 4774,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 191,
+        "true_leave": 191,
+        "base": 191,
+        "no_belief": 191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150073,
+      "ply": 12,
+      "bag": 43,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2462,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 515,
+        "no_belief": 515,
+        "base": 515,
+        "true_leave": 515
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150105,
+      "ply": 11,
+      "bag": 31,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 460,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 699,
+        "true_leave": 699,
+        "no_belief": 699,
+        "half_leave": 699
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150137,
+      "ply": 5,
+      "bag": 68,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 4781,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 210,
+        "no_belief": 210,
+        "base": 210,
+        "true_leave": 210
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150169,
+      "ply": 8,
+      "bag": 50,
+      "k_keep": 4,
+      "n_rev": 4,
+      "n_surv": 1,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 551,
+        "true_leave": 551,
+        "base": 551,
+        "half_leave": 551
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150201,
+      "ply": 9,
+      "bag": 42,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 11,
+      "choices": {
+        "true_leave": 4735,
+        "no_belief": 4735,
+        "base": 4735,
+        "half_leave": 4735
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150233,
+      "ply": 8,
+      "bag": 54,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2315,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 197,
+        "true_leave": 267,
+        "half_leave": 197,
+        "no_belief": 197
+      },
+      "rb_wp": {
+        "197": 0.9301014124530553,
+        "267": 0.9329493104567739
+      }
+    },
+    {
+      "seed": 150016,
+      "ply": 14,
+      "bag": 31,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 125,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 2159,
+        "half_leave": 2159,
+        "base": 2159,
+        "true_leave": 2159
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150048,
+      "ply": 6,
+      "bag": 66,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 114,
+      "n_qual_in_game": 9,
+      "choices": {
+        "true_leave": 195,
+        "half_leave": 195,
+        "base": 195,
+        "no_belief": 195
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150080,
+      "ply": 9,
+      "bag": 46,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 5019,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 543,
+        "true_leave": 543,
+        "no_belief": 543,
+        "half_leave": 543
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150112,
+      "ply": 13,
+      "bag": 20,
+      "k_keep": 3,
+      "n_rev": 3,
+      "n_surv": 1,
+      "n_qual_in_game": 8,
+      "choices": {
+        "base": 383,
+        "no_belief": 383,
+        "half_leave": 383,
+        "true_leave": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150144,
+      "ply": 3,
+      "bag": 72,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1385,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 515,
+        "half_leave": 515,
+        "base": 515,
+        "true_leave": 515
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150176,
+      "ply": 5,
+      "bag": 62,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 1191,
+        "true_leave": 1191,
+        "half_leave": 1191,
+        "base": 1191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150208,
+      "ply": 14,
+      "bag": 27,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 1080,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 3071,
+        "base": 3071,
+        "true_leave": 3071,
+        "no_belief": 3071
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150240,
+      "ply": 16,
+      "bag": 15,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 249,
+      "n_qual_in_game": 9,
+      "choices": {
+        "no_belief": 423,
+        "base": 423,
+        "half_leave": 423,
+        "true_leave": 423
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150029,
+      "ply": 20,
+      "bag": 17,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 16,
+      "choices": {
+        "true_leave": 353,
+        "half_leave": 353,
+        "base": 353,
+        "no_belief": 539
+      },
+      "rb_wp": {
+        "353": 0.25893757172957876,
+        "539": 0.24503785503241637
+      }
+    },
+    {
+      "seed": 150061,
+      "ply": 3,
+      "bag": 69,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 305,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 447,
+        "no_belief": 447,
+        "true_leave": 447,
+        "base": 447
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150093,
+      "ply": 16,
+      "bag": 20,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 261,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 783,
+        "no_belief": 783,
+        "half_leave": 783,
+        "base": 783
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150125,
+      "ply": 11,
+      "bag": 31,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 11,
+      "choices": {
+        "true_leave": 327,
+        "half_leave": 327,
+        "no_belief": 327,
+        "base": 327
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150157,
+      "ply": 14,
+      "bag": 26,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 2381,
+      "n_qual_in_game": 7,
+      "choices": {
+        "true_leave": 2047,
+        "no_belief": 2047,
+        "half_leave": 2047,
+        "base": 2047
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150189,
+      "ply": 16,
+      "bag": 19,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 578,
+      "n_qual_in_game": 13,
+      "choices": {
+        "base": 511,
+        "half_leave": 511,
+        "true_leave": 511,
+        "no_belief": 511
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150221,
+      "ply": 9,
+      "bag": 43,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 207,
+        "half_leave": 207,
+        "true_leave": 195,
+        "no_belief": 195
+      },
+      "rb_wp": {
+        "195": 0.8173610824703701,
+        "207": 0.8022134026687411
+      }
+    },
+    {
+      "seed": 150253,
+      "ply": 14,
+      "bag": 17,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 9,
+      "choices": {
+        "half_leave": 1399,
+        "no_belief": 1399,
+        "base": 1399,
+        "true_leave": 1399
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150011,
+      "ply": 3,
+      "bag": 73,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 118,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 143,
+        "base": 143,
+        "true_leave": 143,
+        "half_leave": 143
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150043,
+      "ply": 13,
+      "bag": 25,
+      "k_keep": 3,
+      "n_rev": 3,
+      "n_surv": 1,
+      "n_qual_in_game": 8,
+      "choices": {
+        "no_belief": 403,
+        "true_leave": 403,
+        "half_leave": 403,
+        "base": 403
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150075,
+      "ply": 11,
+      "bag": 41,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 602,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 419,
+        "half_leave": 415,
+        "base": 419,
+        "true_leave": 415
+      },
+      "rb_wp": {
+        "415": 0.4376798135659783,
+        "419": 0.43221068652246686
+      }
+    },
+    {
+      "seed": 150107,
+      "ply": 5,
+      "bag": 74,
+      "k_keep": 5,
+      "n_rev": 3,
+      "n_surv": 1335,
+      "n_qual_in_game": 7,
+      "choices": {
+        "no_belief": 795,
+        "true_leave": 597,
+        "base": 795,
+        "half_leave": 795
+      },
+      "rb_wp": {
+        "597": 0.4930120429712588,
+        "795": 0.4778841076147273
+      }
+    },
+    {
+      "seed": 150139,
+      "ply": 19,
+      "bag": 23,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 33,
+      "n_qual_in_game": 16,
+      "choices": {
+        "no_belief": 426,
+        "half_leave": 426,
+        "true_leave": 426,
+        "base": 426
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150171,
+      "ply": 6,
+      "bag": 59,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 14,
+      "choices": {
+        "half_leave": 127,
+        "true_leave": 127,
+        "no_belief": 127,
+        "base": 191
+      },
+      "rb_wp": {
+        "127": 0.8634756773383003,
+        "191": 0.856476517844527
+      }
+    },
+    {
+      "seed": 150203,
+      "ply": 4,
+      "bag": 62,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 408,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 515,
+        "base": 515,
+        "no_belief": 515,
+        "true_leave": 515
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150235,
+      "ply": 7,
+      "bag": 51,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 407,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 209,
+        "half_leave": 209,
+        "base": 209,
+        "no_belief": 209
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150019,
+      "ply": 3,
+      "bag": 73,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 136,
+      "n_qual_in_game": 13,
+      "choices": {
+        "half_leave": 1535,
+        "true_leave": 1535,
+        "no_belief": 1055,
+        "base": 1055
+      },
+      "rb_wp": {
+        "1055": 0.7025387641008365,
+        "1535": 0.7228181261057216
+      }
+    },
+    {
+      "seed": 150051,
+      "ply": 11,
+      "bag": 30,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1372,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 255,
+        "half_leave": 255,
+        "true_leave": 255,
+        "base": 255
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150083,
+      "ply": 13,
+      "bag": 24,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 3611,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 225,
+        "half_leave": 225,
+        "true_leave": 225,
+        "base": 225
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150115,
+      "ply": 11,
+      "bag": 37,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 148,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 567,
+        "base": 567,
+        "no_belief": 567,
+        "true_leave": 567
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150147,
+      "ply": 12,
+      "bag": 32,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 257,
+        "base": 257,
+        "true_leave": 257,
+        "half_leave": 257
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150179,
+      "ply": 12,
+      "bag": 26,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 7,
+      "choices": {
+        "base": 383,
+        "true_leave": 383,
+        "no_belief": 383,
+        "half_leave": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150211,
+      "ply": 2,
+      "bag": 75,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 1040,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 257,
+        "half_leave": 257,
+        "true_leave": 257,
+        "no_belief": 257
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150243,
+      "ply": 11,
+      "bag": 39,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 287,
+        "true_leave": 287,
+        "base": 287,
+        "no_belief": 287
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150004,
+      "ply": 6,
+      "bag": 58,
+      "k_keep": 3,
+      "n_rev": 3,
+      "n_surv": 1,
+      "n_qual_in_game": 8,
+      "choices": {
+        "base": 425,
+        "half_leave": 425,
+        "no_belief": 425,
+        "true_leave": 425
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150036,
+      "ply": 15,
+      "bag": 24,
+      "k_keep": 5,
+      "n_rev": 1,
+      "n_surv": 2708,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 323,
+        "true_leave": 323,
+        "base": 323,
+        "half_leave": 323
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150068,
+      "ply": 8,
+      "bag": 57,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 954,
+      "n_qual_in_game": 15,
+      "choices": {
+        "base": 855,
+        "true_leave": 855,
+        "no_belief": 855,
+        "half_leave": 855
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150100,
+      "ply": 8,
+      "bag": 45,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 840,
+      "n_qual_in_game": 9,
+      "choices": {
+        "true_leave": 1023,
+        "no_belief": 1023,
+        "base": 1023,
+        "half_leave": 1023
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150132,
+      "ply": 10,
+      "bag": 45,
+      "k_keep": 4,
+      "n_rev": 4,
+      "n_surv": 1,
+      "n_qual_in_game": 14,
+      "choices": {
+        "base": 315,
+        "no_belief": 315,
+        "half_leave": 315,
+        "true_leave": 315
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150164,
+      "ply": 11,
+      "bag": 51,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 806,
+      "n_qual_in_game": 14,
+      "choices": {
+        "no_belief": 279,
+        "base": 279,
+        "true_leave": 279,
+        "half_leave": 279
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150196,
+      "ply": 8,
+      "bag": 57,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 733,
+      "n_qual_in_game": 13,
+      "choices": {
+        "no_belief": 182,
+        "half_leave": 182,
+        "true_leave": 182,
+        "base": 182
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150228,
+      "ply": 16,
+      "bag": 24,
+      "k_keep": 1,
+      "n_rev": 1,
+      "n_surv": 1,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 8191,
+        "half_leave": 8191,
+        "base": 8191,
+        "no_belief": 8191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150030,
+      "ply": 15,
+      "bag": 19,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 1085,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 321,
+        "true_leave": 325,
+        "no_belief": 321,
+        "base": 321
+      },
+      "rb_wp": {
+        "321": 0.013265366146051338,
+        "325": 0.011524471059231711
+      }
+    },
+    {
+      "seed": 150062,
+      "ply": 10,
+      "bag": 34,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 7,
+      "choices": {
+        "true_leave": 763,
+        "base": 763,
+        "half_leave": 763,
+        "no_belief": 763
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150094,
+      "ply": 8,
+      "bag": 52,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2745,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 319,
+        "no_belief": 319,
+        "base": 319,
+        "true_leave": 319
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150126,
+      "ply": 6,
+      "bag": 60,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 193,
+        "true_leave": 193,
+        "no_belief": 193,
+        "half_leave": 193
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150158,
+      "ply": 12,
+      "bag": 30,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 14,
+      "n_qual_in_game": 9,
+      "choices": {
+        "true_leave": 443,
+        "base": 443,
+        "half_leave": 443,
+        "no_belief": 443
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150190,
+      "ply": 25,
+      "bag": 25,
+      "k_keep": 6,
+      "n_rev": 4,
+      "n_surv": 74,
+      "n_qual_in_game": 23,
+      "choices": {
+        "no_belief": 11,
+        "base": 5,
+        "half_leave": 10,
+        "true_leave": 99
+      },
+      "rb_wp": {
+        "5": 0.6252092337747399,
+        "10": 0.610711167623549,
+        "11": 0.6088841332937136,
+        "99": 0.6153477428555334
+      }
+    },
+    {
+      "seed": 150222,
+      "ply": 8,
+      "bag": 57,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 460,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 203,
+        "true_leave": 205,
+        "half_leave": 203,
+        "base": 203
+      },
+      "rb_wp": {
+        "203": 0.9132780267887632,
+        "205": 0.9171514497515316
+      }
+    },
+    {
+      "seed": 150254,
+      "ply": 5,
+      "bag": 75,
+      "k_keep": 5,
+      "n_rev": 1,
+      "n_surv": 3057,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 383,
+        "true_leave": 383,
+        "no_belief": 383,
+        "half_leave": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150013,
+      "ply": 16,
+      "bag": 24,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 1330,
+      "n_qual_in_game": 13,
+      "choices": {
+        "no_belief": 2047,
+        "base": 2047,
+        "true_leave": 3010,
+        "half_leave": 2047
+      },
+      "rb_wp": {
+        "2047": 0.6506355298234041,
+        "3010": 0.7106864734316787
+      }
+    },
+    {
+      "seed": 150045,
+      "ply": 7,
+      "bag": 50,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 1363,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 175,
+        "no_belief": 175,
+        "true_leave": 175,
+        "half_leave": 175
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150077,
+      "ply": 9,
+      "bag": 58,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 193,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 383,
+        "base": 383,
+        "half_leave": 383,
+        "true_leave": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150109,
+      "ply": 4,
+      "bag": 71,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 367,
+      "n_qual_in_game": 9,
+      "choices": {
+        "half_leave": 271,
+        "true_leave": 271,
+        "base": 271,
+        "no_belief": 271
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150141,
+      "ply": 11,
+      "bag": 38,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 878,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 201,
+        "true_leave": 201,
+        "base": 201,
+        "no_belief": 201
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150173,
+      "ply": 9,
+      "bag": 42,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 445,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 183,
+        "no_belief": 183,
+        "base": 183,
+        "half_leave": 183
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150205,
+      "ply": 8,
+      "bag": 48,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 383,
+        "true_leave": 383,
+        "no_belief": 383,
+        "half_leave": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150237,
+      "ply": 13,
+      "bag": 31,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 150,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 213,
+        "half_leave": 273,
+        "true_leave": 273,
+        "base": 387
+      },
+      "rb_wp": {
+        "213": 0.17940262375028482,
+        "273": 0.17442210515191903,
+        "387": 0.1805667203543777
+      }
+    },
+    {
+      "seed": 150006,
+      "ply": 8,
+      "bag": 49,
+      "k_keep": 3,
+      "n_rev": 3,
+      "n_surv": 1,
+      "n_qual_in_game": 9,
+      "choices": {
+        "half_leave": 1039,
+        "true_leave": 1039,
+        "base": 1039,
+        "no_belief": 1039
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150038,
+      "ply": 10,
+      "bag": 46,
+      "k_keep": 6,
+      "n_rev": 5,
+      "n_surv": 270,
+      "n_qual_in_game": 17,
+      "choices": {
+        "half_leave": 967,
+        "no_belief": 967,
+        "true_leave": 967,
+        "base": 967
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150070,
+      "ply": 4,
+      "bag": 70,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 701,
+      "n_qual_in_game": 8,
+      "choices": {
+        "true_leave": 291,
+        "half_leave": 291,
+        "base": 291,
+        "no_belief": 291
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150102,
+      "ply": 4,
+      "bag": 75,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 703,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 347,
+        "base": 625,
+        "true_leave": 347,
+        "no_belief": 625
+      },
+      "rb_wp": {
+        "347": 0.9040479704770803,
+        "625": 0.8884749797582003
+      }
+    },
+    {
+      "seed": 150134,
+      "ply": 16,
+      "bag": 22,
+      "k_keep": 5,
+      "n_rev": 4,
+      "n_surv": 228,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 1031,
+        "half_leave": 1031,
+        "base": 1031,
+        "true_leave": 1031
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150166,
+      "ply": 13,
+      "bag": 29,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1213,
+      "n_qual_in_game": 9,
+      "choices": {
+        "base": 362,
+        "no_belief": 362,
+        "half_leave": 362,
+        "true_leave": 362
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150198,
+      "ply": 10,
+      "bag": 39,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 463,
+        "half_leave": 463,
+        "no_belief": 463,
+        "base": 463
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150230,
+      "ply": 9,
+      "bag": 52,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 14,
+      "choices": {
+        "half_leave": 2483,
+        "no_belief": 2483,
+        "base": 2483,
+        "true_leave": 2483
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150023,
+      "ply": 9,
+      "bag": 49,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 12,
+      "n_qual_in_game": 13,
+      "choices": {
+        "no_belief": 91,
+        "base": 91,
+        "true_leave": 91,
+        "half_leave": 91
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150055,
+      "ply": 16,
+      "bag": 16,
+      "k_keep": 1,
+      "n_rev": 1,
+      "n_surv": 1,
+      "n_qual_in_game": 9,
+      "choices": {
+        "true_leave": 451,
+        "half_leave": 451,
+        "no_belief": 451,
+        "base": 451
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150087,
+      "ply": 10,
+      "bag": 43,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 587,
+        "half_leave": 587,
+        "true_leave": 587,
+        "base": 587
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150119,
+      "ply": 9,
+      "bag": 47,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 2765,
+      "n_qual_in_game": 11,
+      "choices": {
+        "true_leave": 191,
+        "base": 191,
+        "half_leave": 191,
+        "no_belief": 191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150151,
+      "ply": 16,
+      "bag": 18,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 252,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 3175,
+        "base": 3175,
+        "true_leave": 3175,
+        "no_belief": 3175
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150183,
+      "ply": 3,
+      "bag": 70,
+      "k_keep": 5,
+      "n_rev": 4,
+      "n_surv": 156,
+      "n_qual_in_game": 14,
+      "choices": {
+        "half_leave": 11,
+        "true_leave": 11,
+        "no_belief": 6,
+        "base": 11
+      },
+      "rb_wp": {
+        "6": 0.2530128438694419,
+        "11": 0.2544852989287847
+      }
+    },
+    {
+      "seed": 150215,
+      "ply": 12,
+      "bag": 42,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 256,
+      "n_qual_in_game": 9,
+      "choices": {
+        "base": 639,
+        "no_belief": 715,
+        "half_leave": 715,
+        "true_leave": 715
+      },
+      "rb_wp": {
+        "639": 0.15998158180413213,
+        "715": 0.16991019046005817
+      }
+    },
+    {
+      "seed": 150247,
+      "ply": 5,
+      "bag": 67,
+      "k_keep": 5,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 14,
+      "choices": {
+        "no_belief": 417,
+        "half_leave": 417,
+        "true_leave": 417,
+        "base": 417
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150017,
+      "ply": 3,
+      "bag": 71,
+      "k_keep": 1,
+      "n_rev": 1,
+      "n_surv": 1,
+      "n_qual_in_game": 13,
+      "choices": {
+        "base": 143,
+        "half_leave": 143,
+        "true_leave": 143,
+        "no_belief": 143
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150049,
+      "ply": 8,
+      "bag": 51,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 131,
+      "n_qual_in_game": 14,
+      "choices": {
+        "true_leave": 511,
+        "base": 511,
+        "no_belief": 511,
+        "half_leave": 511
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150081,
+      "ply": 14,
+      "bag": 23,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 404,
+      "n_qual_in_game": 7,
+      "choices": {
+        "true_leave": 191,
+        "half_leave": 191,
+        "no_belief": 191,
+        "base": 191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150113,
+      "ply": 13,
+      "bag": 25,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 9,
+      "choices": {
+        "base": 275,
+        "true_leave": 293,
+        "no_belief": 275,
+        "half_leave": 293
+      },
+      "rb_wp": {
+        "275": 0.043544967152225666,
+        "293": 0.045188564231967376
+      }
+    },
+    {
+      "seed": 150145,
+      "ply": 9,
+      "bag": 55,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2384,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 519,
+        "half_leave": 519,
+        "base": 519,
+        "true_leave": 519
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150177,
+      "ply": 15,
+      "bag": 28,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 17,
+      "choices": {
+        "true_leave": 775,
+        "half_leave": 775,
+        "no_belief": 775,
+        "base": 775
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150209,
+      "ply": 12,
+      "bag": 28,
+      "k_keep": 6,
+      "n_rev": 3,
+      "n_surv": 953,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 559,
+        "true_leave": 559,
+        "base": 559,
+        "half_leave": 399
+      },
+      "rb_wp": {
+        "399": 0.7294621843293498,
+        "559": 0.7492339637125838
+      }
+    },
+    {
+      "seed": 150241,
+      "ply": 8,
+      "bag": 50,
+      "k_keep": 5,
+      "n_rev": 3,
+      "n_surv": 47,
+      "n_qual_in_game": 5,
+      "choices": {
+        "half_leave": 1023,
+        "base": 1023,
+        "no_belief": 1023,
+        "true_leave": 1023
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150010,
+      "ply": 13,
+      "bag": 24,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 375,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 831,
+        "true_leave": 831,
+        "base": 831,
+        "half_leave": 831
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150042,
+      "ply": 3,
+      "bag": 72,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 968,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 345,
+        "true_leave": 345,
+        "no_belief": 345,
+        "half_leave": 345
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150074,
+      "ply": 19,
+      "bag": 18,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 1501,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 207,
+        "no_belief": 207,
+        "half_leave": 207,
+        "true_leave": 207
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150106,
+      "ply": 7,
+      "bag": 56,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 9,
+      "choices": {
+        "no_belief": 511,
+        "half_leave": 515,
+        "true_leave": 511,
+        "base": 515
+      },
+      "rb_wp": {
+        "511": 0.544644621272937,
+        "515": 0.5495543689854685
+      }
+    },
+    {
+      "seed": 150138,
+      "ply": 15,
+      "bag": 20,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1954,
+      "n_qual_in_game": 9,
+      "choices": {
+        "half_leave": 315,
+        "base": 315,
+        "no_belief": 315,
+        "true_leave": 315
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150170,
+      "ply": 14,
+      "bag": 25,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 787,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 191,
+        "true_leave": 191,
+        "base": 191,
+        "half_leave": 191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150202,
+      "ply": 11,
+      "bag": 33,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 610,
+      "n_qual_in_game": 12,
+      "choices": {
+        "true_leave": 407,
+        "half_leave": 407,
+        "no_belief": 407,
+        "base": 407
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150234,
+      "ply": 15,
+      "bag": 26,
+      "k_keep": 5,
+      "n_rev": 5,
+      "n_surv": 1,
+      "n_qual_in_game": 13,
+      "choices": {
+        "base": 155,
+        "no_belief": 155,
+        "half_leave": 155,
+        "true_leave": 155
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150027,
+      "ply": 5,
+      "bag": 67,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 309,
+      "n_qual_in_game": 11,
+      "choices": {
+        "true_leave": 1031,
+        "no_belief": 1031,
+        "half_leave": 1031,
+        "base": 1031
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150059,
+      "ply": 13,
+      "bag": 22,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 909,
+      "n_qual_in_game": 9,
+      "choices": {
+        "base": 259,
+        "half_leave": 343,
+        "true_leave": 343,
+        "no_belief": 259
+      },
+      "rb_wp": {
+        "259": 0.24540661533956154,
+        "343": 0.2501690697786785
+      }
+    },
+    {
+      "seed": 150091,
+      "ply": 7,
+      "bag": 49,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1079,
+      "n_qual_in_game": 7,
+      "choices": {
+        "no_belief": 284,
+        "base": 284,
+        "true_leave": 284,
+        "half_leave": 284
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150123,
+      "ply": 7,
+      "bag": 60,
+      "k_keep": 5,
+      "n_rev": 1,
+      "n_surv": 4595,
+      "n_qual_in_game": 16,
+      "choices": {
+        "no_belief": 209,
+        "half_leave": 209,
+        "true_leave": 331,
+        "base": 209
+      },
+      "rb_wp": {
+        "209": 0.309610289483885,
+        "331": 0.3026934705445683
+      }
+    },
+    {
+      "seed": 150155,
+      "ply": 10,
+      "bag": 50,
+      "k_keep": 5,
+      "n_rev": 4,
+      "n_surv": 6,
+      "n_qual_in_game": 15,
+      "choices": {
+        "base": 807,
+        "no_belief": 807,
+        "true_leave": 807,
+        "half_leave": 807
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150187,
+      "ply": 7,
+      "bag": 67,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 1415,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 130,
+        "no_belief": 130,
+        "true_leave": 130,
+        "half_leave": 130
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150219,
+      "ply": 9,
+      "bag": 45,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 68,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 487,
+        "true_leave": 487,
+        "base": 487,
+        "half_leave": 487
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150251,
+      "ply": 6,
+      "bag": 60,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 1621,
+      "n_qual_in_game": 9,
+      "choices": {
+        "no_belief": 1023,
+        "half_leave": 1023,
+        "base": 1023,
+        "true_leave": 1023
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150018,
+      "ply": 10,
+      "bag": 51,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 1202,
+      "n_qual_in_game": 12,
+      "choices": {
+        "true_leave": 95,
+        "half_leave": 95,
+        "base": 95,
+        "no_belief": 95
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150050,
+      "ply": 11,
+      "bag": 45,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 1995,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 145,
+        "no_belief": 145,
+        "true_leave": 145,
+        "base": 145
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150082,
+      "ply": 17,
+      "bag": 25,
+      "k_keep": 5,
+      "n_rev": 5,
+      "n_surv": 1,
+      "n_qual_in_game": 16,
+      "choices": {
+        "base": 175,
+        "no_belief": 181,
+        "half_leave": 175,
+        "true_leave": 175
+      },
+      "rb_wp": {
+        "175": 0.11740534110555245,
+        "181": 0.06569415374087839
+      }
+    },
+    {
+      "seed": 150114,
+      "ply": 12,
+      "bag": 38,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 246,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 1031,
+        "base": 1031,
+        "no_belief": 1031,
+        "half_leave": 1031
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150146,
+      "ply": 11,
+      "bag": 34,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 1833,
+      "n_qual_in_game": 15,
+      "choices": {
+        "true_leave": 149,
+        "no_belief": 149,
+        "half_leave": 149,
+        "base": 149
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150178,
+      "ply": 10,
+      "bag": 35,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 8,
+      "choices": {
+        "half_leave": 3103,
+        "base": 3103,
+        "no_belief": 3103,
+        "true_leave": 3103
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150210,
+      "ply": 4,
+      "bag": 71,
+      "k_keep": 1,
+      "n_rev": 1,
+      "n_surv": 1,
+      "n_qual_in_game": 7,
+      "choices": {
+        "no_belief": 287,
+        "base": 287,
+        "true_leave": 287,
+        "half_leave": 287
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150242,
+      "ply": 7,
+      "bag": 56,
+      "k_keep": 4,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 225,
+        "base": 235,
+        "half_leave": 225,
+        "true_leave": 235
+      },
+      "rb_wp": {
+        "225": 0.040025213883952304,
+        "235": 0.042016418543341594
+      }
+    },
+    {
+      "seed": 150008,
+      "ply": 6,
+      "bag": 60,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 1131,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 471,
+        "no_belief": 471,
+        "true_leave": 471,
+        "half_leave": 471
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150040,
+      "ply": 15,
+      "bag": 16,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 9,
+      "choices": {
+        "base": 3167,
+        "half_leave": 3167,
+        "no_belief": 3167,
+        "true_leave": 3167
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150072,
+      "ply": 6,
+      "bag": 58,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 14,
+      "choices": {
+        "half_leave": 103,
+        "base": 103,
+        "true_leave": 103,
+        "no_belief": 103
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150104,
+      "ply": 19,
+      "bag": 15,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 138,
+      "n_qual_in_game": 14,
+      "choices": {
+        "true_leave": 895,
+        "half_leave": 895,
+        "no_belief": 895,
+        "base": 895
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150136,
+      "ply": 10,
+      "bag": 48,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 5295,
+      "n_qual_in_game": 10,
+      "choices": {
+        "half_leave": 253,
+        "true_leave": 253,
+        "no_belief": 253,
+        "base": 253
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150168,
+      "ply": 10,
+      "bag": 53,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 807,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 92,
+        "no_belief": 92,
+        "true_leave": 92,
+        "half_leave": 92
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150200,
+      "ply": 17,
+      "bag": 15,
+      "k_keep": 4,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 2223,
+        "true_leave": 2223,
+        "base": 2223,
+        "half_leave": 2223
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150232,
+      "ply": 5,
+      "bag": 63,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 2262,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 497,
+        "no_belief": 497,
+        "half_leave": 497,
+        "true_leave": 497
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150001,
+      "ply": 16,
+      "bag": 22,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 3315,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 451,
+        "no_belief": 451,
+        "half_leave": 427,
+        "true_leave": 427
+      },
+      "rb_wp": {
+        "427": 0.9452839638160642,
+        "451": 0.9037323315979702
+      }
+    },
+    {
+      "seed": 150033,
+      "ply": 4,
+      "bag": 69,
+      "k_keep": 5,
+      "n_rev": 3,
+      "n_surv": 598,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 551,
+        "half_leave": 515,
+        "true_leave": 539,
+        "no_belief": 551
+      },
+      "rb_wp": {
+        "515": 0.6173753506440107,
+        "539": 0.6279621963689124,
+        "551": 0.6012782478362624
+      }
+    },
+    {
+      "seed": 150065,
+      "ply": 19,
+      "bag": 24,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 14,
+      "choices": {
+        "half_leave": 4095,
+        "true_leave": 4095,
+        "base": 4095,
+        "no_belief": 4095
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150097,
+      "ply": 9,
+      "bag": 41,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 3005,
+      "n_qual_in_game": 9,
+      "choices": {
+        "true_leave": 575,
+        "no_belief": 575,
+        "half_leave": 575,
+        "base": 575
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150129,
+      "ply": 15,
+      "bag": 22,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 528,
+      "n_qual_in_game": 8,
+      "choices": {
+        "half_leave": 8191,
+        "no_belief": 8191,
+        "base": 8191,
+        "true_leave": 8191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150161,
+      "ply": 16,
+      "bag": 24,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 411,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 3279,
+        "true_leave": 3279,
+        "half_leave": 3279,
+        "no_belief": 3279
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150193,
+      "ply": 9,
+      "bag": 43,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 425,
+        "no_belief": 425,
+        "true_leave": 425,
+        "half_leave": 425
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150225,
+      "ply": 3,
+      "bag": 72,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 9,
+      "choices": {
+        "true_leave": 299,
+        "base": 299,
+        "no_belief": 299,
+        "half_leave": 299
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150012,
+      "ply": 13,
+      "bag": 30,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 383,
+        "no_belief": 383,
+        "half_leave": 383,
+        "base": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150044,
+      "ply": 5,
+      "bag": 59,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 571,
+      "n_qual_in_game": 12,
+      "choices": {
+        "true_leave": 387,
+        "no_belief": 387,
+        "half_leave": 387,
+        "base": 387
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150076,
+      "ply": 12,
+      "bag": 42,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 13,
+      "choices": {
+        "base": 783,
+        "no_belief": 783,
+        "true_leave": 783,
+        "half_leave": 783
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150108,
+      "ply": 10,
+      "bag": 54,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 13,
+      "choices": {
+        "half_leave": 511,
+        "no_belief": 511,
+        "base": 511,
+        "true_leave": 511
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150140,
+      "ply": 13,
+      "bag": 31,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 3233,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 195,
+        "true_leave": 195,
+        "base": 195,
+        "half_leave": 195
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150172,
+      "ply": 13,
+      "bag": 18,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 8,
+      "choices": {
+        "half_leave": 383,
+        "true_leave": 383,
+        "no_belief": 383,
+        "base": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150204,
+      "ply": 9,
+      "bag": 44,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 8,
+      "choices": {
+        "no_belief": 795,
+        "base": 795,
+        "half_leave": 795,
+        "true_leave": 795
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150236,
+      "ply": 10,
+      "bag": 45,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 395,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 155,
+        "half_leave": 155,
+        "true_leave": 155,
+        "base": 155
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150002,
+      "ply": 4,
+      "bag": 66,
+      "k_keep": 4,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 13,
+      "choices": {
+        "no_belief": 219,
+        "base": 219,
+        "half_leave": 219,
+        "true_leave": 219
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150034,
+      "ply": 11,
+      "bag": 37,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 15,
+      "choices": {
+        "true_leave": 383,
+        "no_belief": 383,
+        "half_leave": 383,
+        "base": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150066,
+      "ply": 7,
+      "bag": 59,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 1843,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 1073,
+        "true_leave": 1073,
+        "base": 1073,
+        "no_belief": 1811
+      },
+      "rb_wp": {
+        "1073": 0.5428155592639996,
+        "1811": 0.5428466017986011
+      }
+    },
+    {
+      "seed": 150098,
+      "ply": 11,
+      "bag": 35,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 203,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 88,
+        "no_belief": 88,
+        "half_leave": 88,
+        "true_leave": 88
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150130,
+      "ply": 5,
+      "bag": 68,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 11,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 4223,
+        "base": 4223,
+        "no_belief": 4383,
+        "true_leave": 4223
+      },
+      "rb_wp": {
+        "4223": 0.6459664156191138,
+        "4383": 0.6255875074807591
+      }
+    },
+    {
+      "seed": 150162,
+      "ply": 8,
+      "bag": 49,
+      "k_keep": 3,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 403,
+        "no_belief": 403,
+        "base": 403,
+        "true_leave": 403
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150194,
+      "ply": 10,
+      "bag": 34,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 261,
+      "n_qual_in_game": 7,
+      "choices": {
+        "true_leave": 415,
+        "base": 415,
+        "no_belief": 503,
+        "half_leave": 415
+      },
+      "rb_wp": {
+        "415": 0.9400539045697203,
+        "503": 0.9281893576188152
+      }
+    },
+    {
+      "seed": 150226,
+      "ply": 15,
+      "bag": 24,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 102,
+      "n_qual_in_game": 14,
+      "choices": {
+        "true_leave": 165,
+        "no_belief": 165,
+        "half_leave": 165,
+        "base": 165
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150007,
+      "ply": 5,
+      "bag": 56,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 180,
+      "n_qual_in_game": 9,
+      "choices": {
+        "true_leave": 975,
+        "half_leave": 975,
+        "base": 975,
+        "no_belief": 975
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150039,
+      "ply": 4,
+      "bag": 66,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 932,
+      "n_qual_in_game": 10,
+      "choices": {
+        "half_leave": 255,
+        "no_belief": 343,
+        "true_leave": 343,
+        "base": 343
+      },
+      "rb_wp": {
+        "255": 0.8108389720492255,
+        "343": 0.8196454350190834
+      }
+    },
+    {
+      "seed": 150071,
+      "ply": 3,
+      "bag": 69,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 2869,
+      "n_qual_in_game": 14,
+      "choices": {
+        "true_leave": 511,
+        "half_leave": 607,
+        "no_belief": 511,
+        "base": 511
+      },
+      "rb_wp": {
+        "511": 0.45767348020081045,
+        "607": 0.4568399435461288
+      }
+    },
+    {
+      "seed": 150103,
+      "ply": 15,
+      "bag": 21,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 986,
+      "n_qual_in_game": 13,
+      "choices": {
+        "no_belief": 130,
+        "half_leave": 130,
+        "base": 130,
+        "true_leave": 130
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150135,
+      "ply": 17,
+      "bag": 16,
+      "k_keep": 2,
+      "n_rev": 2,
+      "n_surv": 1,
+      "n_qual_in_game": 14,
+      "choices": {
+        "no_belief": 255,
+        "base": 255,
+        "true_leave": 255,
+        "half_leave": 255
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150167,
+      "ply": 16,
+      "bag": 15,
+      "k_keep": 5,
+      "n_rev": 4,
+      "n_surv": 22,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 511,
+        "half_leave": 511,
+        "base": 511,
+        "true_leave": 511
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150199,
+      "ply": 14,
+      "bag": 21,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 1221,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 455,
+        "true_leave": 455,
+        "half_leave": 455,
+        "base": 455
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150231,
+      "ply": 8,
+      "bag": 50,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 1239,
+      "n_qual_in_game": 8,
+      "choices": {
+        "no_belief": 679,
+        "half_leave": 679,
+        "base": 679,
+        "true_leave": 679
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150025,
+      "ply": 5,
+      "bag": 60,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "half_leave": 519,
+        "base": 519,
+        "true_leave": 519,
+        "no_belief": 519
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150057,
+      "ply": 4,
+      "bag": 68,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 36,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 127,
+        "half_leave": 127,
+        "no_belief": 127,
+        "true_leave": 127
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150089,
+      "ply": 9,
+      "bag": 49,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 315,
+        "half_leave": 315,
+        "no_belief": 383,
+        "true_leave": 315
+      },
+      "rb_wp": {
+        "315": 0.3173911249756429,
+        "383": 0.27960486714260924
+      }
+    },
+    {
+      "seed": 150121,
+      "ply": 15,
+      "bag": 23,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 3150,
+      "n_qual_in_game": 15,
+      "choices": {
+        "no_belief": 839,
+        "base": 839,
+        "half_leave": 839,
+        "true_leave": 839
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150153,
+      "ply": 10,
+      "bag": 41,
+      "k_keep": 4,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 14,
+      "choices": {
+        "half_leave": 255,
+        "base": 255,
+        "no_belief": 255,
+        "true_leave": 255
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150185,
+      "ply": 16,
+      "bag": 25,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2394,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 767,
+        "half_leave": 767,
+        "base": 767,
+        "no_belief": 767
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150217,
+      "ply": 11,
+      "bag": 36,
+      "k_keep": 4,
+      "n_rev": 3,
+      "n_surv": 195,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 199,
+        "base": 279,
+        "half_leave": 223,
+        "no_belief": 223
+      },
+      "rb_wp": {
+        "199": 0.6074235770276175,
+        "223": 0.5959895096819992,
+        "279": 0.5417267850058352
+      }
+    },
+    {
+      "seed": 150249,
+      "ply": 10,
+      "bag": 39,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 77,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 387,
+        "base": 387,
+        "no_belief": 387,
+        "half_leave": 387
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150020,
+      "ply": 10,
+      "bag": 71,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 64,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 2127,
+        "base": 2367,
+        "no_belief": 2367,
+        "half_leave": 2367
+      },
+      "rb_wp": {
+        "2127": 0.8532264083165728,
+        "2367": 0.8583740443757506
+      }
+    },
+    {
+      "seed": 150052,
+      "ply": 5,
+      "bag": 67,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 2367,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 271,
+        "true_leave": 271,
+        "half_leave": 271,
+        "no_belief": 271
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150084,
+      "ply": 7,
+      "bag": 63,
+      "k_keep": 5,
+      "n_rev": 1,
+      "n_surv": 3812,
+      "n_qual_in_game": 14,
+      "choices": {
+        "base": 145,
+        "no_belief": 145,
+        "true_leave": 145,
+        "half_leave": 145
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150116,
+      "ply": 15,
+      "bag": 25,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 706,
+      "n_qual_in_game": 11,
+      "choices": {
+        "true_leave": 315,
+        "base": 315,
+        "no_belief": 315,
+        "half_leave": 315
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150148,
+      "ply": 5,
+      "bag": 57,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 595,
+        "half_leave": 767,
+        "no_belief": 595,
+        "base": 595
+      },
+      "rb_wp": {
+        "595": 0.24298500316248806,
+        "767": 0.24795051846834326
+      }
+    },
+    {
+      "seed": 150180,
+      "ply": 5,
+      "bag": 65,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 429,
+      "n_qual_in_game": 8,
+      "choices": {
+        "base": 211,
+        "half_leave": 211,
+        "true_leave": 211,
+        "no_belief": 211
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150212,
+      "ply": 10,
+      "bag": 37,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 655,
+      "n_qual_in_game": 8,
+      "choices": {
+        "true_leave": 531,
+        "half_leave": 547,
+        "base": 531,
+        "no_belief": 547
+      },
+      "rb_wp": {
+        "531": 0.40879693553233665,
+        "547": 0.43969219216143074
+      }
+    },
+    {
+      "seed": 150244,
+      "ply": 11,
+      "bag": 47,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 981,
+      "n_qual_in_game": 9,
+      "choices": {
+        "base": 115,
+        "true_leave": 120,
+        "no_belief": 115,
+        "half_leave": 115
+      },
+      "rb_wp": {
+        "115": 0.22064700077510224,
+        "120": 0.22837160048879923
+      }
+    },
+    {
+      "seed": 150028,
+      "ply": 3,
+      "bag": 73,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 2341,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 567,
+        "half_leave": 567,
+        "true_leave": 575,
+        "base": 567
+      },
+      "rb_wp": {
+        "567": 0.4093844481440101,
+        "575": 0.4183800161272302
+      }
+    },
+    {
+      "seed": 150060,
+      "ply": 9,
+      "bag": 54,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 997,
+      "n_qual_in_game": 13,
+      "choices": {
+        "true_leave": 3199,
+        "no_belief": 3071,
+        "half_leave": 3071,
+        "base": 3071
+      },
+      "rb_wp": {
+        "3071": 0.5480352882156012,
+        "3199": 0.5558443636292338
+      }
+    },
+    {
+      "seed": 150092,
+      "ply": 13,
+      "bag": 33,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 321,
+      "n_qual_in_game": 9,
+      "choices": {
+        "half_leave": 301,
+        "no_belief": 403,
+        "true_leave": 403,
+        "base": 419
+      },
+      "rb_wp": {
+        "301": 0.06020376142900474,
+        "403": 0.06240648846381802,
+        "419": 0.05026955365330288
+      }
+    },
+    {
+      "seed": 150124,
+      "ply": 6,
+      "bag": 71,
+      "k_keep": 6,
+      "n_rev": 1,
+      "n_surv": 6233,
+      "n_qual_in_game": 10,
+      "choices": {
+        "true_leave": 293,
+        "base": 293,
+        "no_belief": 293,
+        "half_leave": 293
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150156,
+      "ply": 3,
+      "bag": 74,
+      "k_keep": 4,
+      "n_rev": 4,
+      "n_surv": 1,
+      "n_qual_in_game": 8,
+      "choices": {
+        "true_leave": 178,
+        "base": 178,
+        "half_leave": 178,
+        "no_belief": 178
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150188,
+      "ply": 14,
+      "bag": 22,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2086,
+      "n_qual_in_game": 13,
+      "choices": {
+        "half_leave": 161,
+        "no_belief": 161,
+        "true_leave": 161,
+        "base": 161
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150220,
+      "ply": 15,
+      "bag": 26,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 753,
+      "n_qual_in_game": 13,
+      "choices": {
+        "half_leave": 226,
+        "true_leave": 226,
+        "no_belief": 389,
+        "base": 377
+      },
+      "rb_wp": {
+        "226": 0.6181365458821233,
+        "377": 0.6131127894860811,
+        "389": 0.6160103172970102
+      }
+    },
+    {
+      "seed": 150252,
+      "ply": 8,
+      "bag": 46,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 577,
+      "n_qual_in_game": 7,
+      "choices": {
+        "base": 1031,
+        "true_leave": 1031,
+        "half_leave": 1031,
+        "no_belief": 1031
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150024,
+      "ply": 11,
+      "bag": 42,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 88,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 395,
+        "true_leave": 395,
+        "half_leave": 395,
+        "base": 395
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150056,
+      "ply": 7,
+      "bag": 64,
+      "k_keep": 3,
+      "n_rev": 3,
+      "n_surv": 1,
+      "n_qual_in_game": 13,
+      "choices": {
+        "half_leave": 103,
+        "base": 95,
+        "no_belief": 95,
+        "true_leave": 103
+      },
+      "rb_wp": {
+        "95": 0.43144413155300754,
+        "103": 0.45948539015421375
+      }
+    },
+    {
+      "seed": 150088,
+      "ply": 12,
+      "bag": 28,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 135,
+      "n_qual_in_game": 14,
+      "choices": {
+        "half_leave": 151,
+        "base": 151,
+        "no_belief": 151,
+        "true_leave": 151
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150120,
+      "ply": 12,
+      "bag": 40,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 542,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 1535,
+        "true_leave": 1535,
+        "half_leave": 1535,
+        "no_belief": 1535
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150152,
+      "ply": 12,
+      "bag": 37,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1973,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 227,
+        "base": 227,
+        "true_leave": 227,
+        "no_belief": 227
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150184,
+      "ply": 9,
+      "bag": 61,
+      "k_keep": 5,
+      "n_rev": 3,
+      "n_surv": 142,
+      "n_qual_in_game": 14,
+      "choices": {
+        "true_leave": 299,
+        "no_belief": 299,
+        "half_leave": 299,
+        "base": 299
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150216,
+      "ply": 5,
+      "bag": 59,
+      "k_keep": 1,
+      "n_rev": 1,
+      "n_surv": 1,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 225,
+        "true_leave": 225,
+        "half_leave": 225,
+        "no_belief": 225
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150248,
+      "ply": 12,
+      "bag": 29,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 1026,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 219,
+        "true_leave": 219,
+        "base": 219,
+        "no_belief": 219
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150026,
+      "ply": 13,
+      "bag": 31,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 664,
+      "n_qual_in_game": 14,
+      "choices": {
+        "base": 273,
+        "half_leave": 273,
+        "no_belief": 273,
+        "true_leave": 387
+      },
+      "rb_wp": {
+        "273": 0.8197207457777722,
+        "387": 0.8136570701221615
+      }
+    },
+    {
+      "seed": 150058,
+      "ply": 16,
+      "bag": 28,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 959,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 287,
+        "base": 287,
+        "true_leave": 287,
+        "no_belief": 287
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150090,
+      "ply": 6,
+      "bag": 62,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 159,
+      "n_qual_in_game": 11,
+      "choices": {
+        "true_leave": 217,
+        "no_belief": 217,
+        "half_leave": 217,
+        "base": 217
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150122,
+      "ply": 12,
+      "bag": 37,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 14,
+      "choices": {
+        "base": 4095,
+        "half_leave": 4095,
+        "no_belief": 4127,
+        "true_leave": 4095
+      },
+      "rb_wp": {
+        "4095": 0.6312645819735963,
+        "4127": 0.6317838962410178
+      }
+    },
+    {
+      "seed": 150154,
+      "ply": 14,
+      "bag": 23,
+      "k_keep": 6,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 8,
+      "choices": {
+        "half_leave": 711,
+        "base": 711,
+        "true_leave": 655,
+        "no_belief": 655
+      },
+      "rb_wp": {
+        "655": 0.9358033366681326,
+        "711": 0.9325956337329471
+      }
+    },
+    {
+      "seed": 150186,
+      "ply": 9,
+      "bag": 50,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2133,
+      "n_qual_in_game": 12,
+      "choices": {
+        "true_leave": 113,
+        "no_belief": 2,
+        "half_leave": 113,
+        "base": 8
+      },
+      "rb_wp": {
+        "2": 0.14335666747919618,
+        "8": 0.14060147524190825,
+        "113": 0.1433414776699351
+      }
+    },
+    {
+      "seed": 150218,
+      "ply": 8,
+      "bag": 57,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 293,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 501,
+        "true_leave": 501,
+        "base": 501,
+        "half_leave": 501
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150250,
+      "ply": 13,
+      "bag": 32,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 1006,
+      "n_qual_in_game": 13,
+      "choices": {
+        "no_belief": 3071,
+        "base": 3071,
+        "true_leave": 3071,
+        "half_leave": 3071
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150005,
+      "ply": 8,
+      "bag": 55,
+      "k_keep": 3,
+      "n_rev": 3,
+      "n_surv": 1,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 199,
+        "true_leave": 273,
+        "base": 207,
+        "half_leave": 273
+      },
+      "rb_wp": {
+        "199": 0.34119351749563975,
+        "207": 0.4321869493041959,
+        "273": 0.4027560422644001
+      }
+    },
+    {
+      "seed": 150037,
+      "ply": 15,
+      "bag": 30,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 445,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 191,
+        "base": 191,
+        "true_leave": 191,
+        "half_leave": 191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150069,
+      "ply": 15,
+      "bag": 15,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 1043,
+      "n_qual_in_game": 6,
+      "choices": {
+        "base": 519,
+        "half_leave": 519,
+        "no_belief": 519,
+        "true_leave": 519
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150101,
+      "ply": 10,
+      "bag": 49,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1775,
+      "n_qual_in_game": 10,
+      "choices": {
+        "base": 583,
+        "true_leave": 615,
+        "half_leave": 583,
+        "no_belief": 583
+      },
+      "rb_wp": {
+        "583": 0.948031399918964,
+        "615": 0.9459622178016431
+      }
+    },
+    {
+      "seed": 150133,
+      "ply": 15,
+      "bag": 24,
+      "k_keep": 5,
+      "n_rev": 4,
+      "n_surv": 30,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 247,
+        "true_leave": 247,
+        "no_belief": 247,
+        "half_leave": 247
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150165,
+      "ply": 11,
+      "bag": 46,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 2539,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 4095,
+        "half_leave": 4223,
+        "base": 4191,
+        "true_leave": 4095
+      },
+      "rb_wp": {
+        "4095": 0.9116311834093977,
+        "4191": 0.9040951223429445,
+        "4223": 0.9017145169779965
+      }
+    },
+    {
+      "seed": 150197,
+      "ply": 17,
+      "bag": 20,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1701,
+      "n_qual_in_game": 12,
+      "choices": {
+        "true_leave": 1031,
+        "base": 1031,
+        "half_leave": 1031,
+        "no_belief": 1031
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150229,
+      "ply": 15,
+      "bag": 31,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 191,
+        "true_leave": 191,
+        "base": 191,
+        "half_leave": 191
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150003,
+      "ply": 4,
+      "bag": 65,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 16,
+      "choices": {
+        "no_belief": 431,
+        "half_leave": 427,
+        "true_leave": 631,
+        "base": 427
+      },
+      "rb_wp": {
+        "427": 0.24418131073406357,
+        "431": 0.24495132256726038,
+        "631": 0.2492732560673403
+      }
+    },
+    {
+      "seed": 150035,
+      "ply": 7,
+      "bag": 54,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 15,
+      "choices": {
+        "no_belief": 305,
+        "half_leave": 305,
+        "true_leave": 305,
+        "base": 305
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150067,
+      "ply": 15,
+      "bag": 29,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 90,
+      "n_qual_in_game": 15,
+      "choices": {
+        "half_leave": 233,
+        "no_belief": 233,
+        "true_leave": 233,
+        "base": 233
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150099,
+      "ply": 7,
+      "bag": 44,
+      "k_keep": 2,
+      "n_rev": 1,
+      "n_surv": 1322,
+      "n_qual_in_game": 7,
+      "choices": {
+        "no_belief": 1031,
+        "base": 1031,
+        "half_leave": 1031,
+        "true_leave": 1031
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150131,
+      "ply": 14,
+      "bag": 33,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 3670,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 423,
+        "base": 423,
+        "no_belief": 423,
+        "true_leave": 423
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150163,
+      "ply": 4,
+      "bag": 66,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 166,
+      "n_qual_in_game": 8,
+      "choices": {
+        "base": 583,
+        "half_leave": 583,
+        "no_belief": 583,
+        "true_leave": 583
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150195,
+      "ply": 7,
+      "bag": 58,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 218,
+      "n_qual_in_game": 12,
+      "choices": {
+        "half_leave": 98,
+        "true_leave": 98,
+        "no_belief": 98,
+        "base": 99
+      },
+      "rb_wp": {
+        "98": 0.6754856009737864,
+        "99": 0.6438316737086325
+      }
+    },
+    {
+      "seed": 150227,
+      "ply": 6,
+      "bag": 64,
+      "k_keep": 1,
+      "n_rev": 1,
+      "n_surv": 1,
+      "n_qual_in_game": 16,
+      "choices": {
+        "base": 391,
+        "no_belief": 391,
+        "half_leave": 391,
+        "true_leave": 391
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150000,
+      "ply": 10,
+      "bag": 41,
+      "k_keep": 4,
+      "n_rev": 1,
+      "n_surv": 658,
+      "n_qual_in_game": 10,
+      "choices": {
+        "half_leave": 583,
+        "base": 583,
+        "no_belief": 583,
+        "true_leave": 583
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150032,
+      "ply": 4,
+      "bag": 72,
+      "k_keep": 6,
+      "n_rev": 4,
+      "n_surv": 16,
+      "n_qual_in_game": 11,
+      "choices": {
+        "half_leave": 287,
+        "no_belief": 279,
+        "base": 279,
+        "true_leave": 453
+      },
+      "rb_wp": {
+        "279": 0.6862150915234793,
+        "287": 0.7024314192498693,
+        "453": 0.707196246743024
+      }
+    },
+    {
+      "seed": 150064,
+      "ply": 13,
+      "bag": 43,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 588,
+      "n_qual_in_game": 12,
+      "choices": {
+        "no_belief": 1039,
+        "half_leave": 1039,
+        "base": 1039,
+        "true_leave": 1039
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150096,
+      "ply": 16,
+      "bag": 24,
+      "k_keep": 5,
+      "n_rev": 3,
+      "n_surv": 22,
+      "n_qual_in_game": 16,
+      "choices": {
+        "half_leave": 95,
+        "base": 95,
+        "true_leave": 95,
+        "no_belief": 95
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150128,
+      "ply": 10,
+      "bag": 32,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 1893,
+      "n_qual_in_game": 6,
+      "choices": {
+        "true_leave": 1023,
+        "base": 1023,
+        "half_leave": 1023,
+        "no_belief": 1023
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150160,
+      "ply": 7,
+      "bag": 63,
+      "k_keep": 1,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 11,
+      "choices": {
+        "base": 383,
+        "true_leave": 383,
+        "half_leave": 383,
+        "no_belief": 383
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150192,
+      "ply": 10,
+      "bag": 43,
+      "k_keep": 5,
+      "n_rev": 1,
+      "n_surv": 5381,
+      "n_qual_in_game": 10,
+      "choices": {
+        "no_belief": 257,
+        "base": 257,
+        "half_leave": 257,
+        "true_leave": 257
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150224,
+      "ply": 15,
+      "bag": 28,
+      "k_keep": 3,
+      "n_rev": 1,
+      "n_surv": 2701,
+      "n_qual_in_game": 14,
+      "choices": {
+        "base": 257,
+        "half_leave": 257,
+        "true_leave": 257,
+        "no_belief": 257
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150021,
+      "ply": 13,
+      "bag": 23,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 11,
+      "choices": {
+        "no_belief": 523,
+        "base": 523,
+        "half_leave": 523,
+        "true_leave": 523
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150053,
+      "ply": 15,
+      "bag": 33,
+      "k_keep": 5,
+      "n_rev": 2,
+      "n_surv": 839,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 207,
+        "no_belief": 207,
+        "half_leave": 207,
+        "true_leave": 251
+      },
+      "rb_wp": {
+        "207": 0.8476209760443112,
+        "251": 0.8650548965748044
+      }
+    },
+    {
+      "seed": 150085,
+      "ply": 17,
+      "bag": 20,
+      "k_keep": 5,
+      "n_rev": 4,
+      "n_surv": 186,
+      "n_qual_in_game": 13,
+      "choices": {
+        "half_leave": 160,
+        "true_leave": 160,
+        "no_belief": 160,
+        "base": 160
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150117,
+      "ply": 11,
+      "bag": 35,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 121,
+      "n_qual_in_game": 12,
+      "choices": {
+        "true_leave": 455,
+        "half_leave": 455,
+        "no_belief": 455,
+        "base": 455
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150149,
+      "ply": 9,
+      "bag": 50,
+      "k_keep": 5,
+      "n_rev": 3,
+      "n_surv": 6,
+      "n_qual_in_game": 10,
+      "choices": {
+        "half_leave": 417,
+        "no_belief": 417,
+        "base": 411,
+        "true_leave": 411
+      },
+      "rb_wp": {
+        "411": 0.7140967220871062,
+        "417": 0.7141756320138484
+      }
+    },
+    {
+      "seed": 150181,
+      "ply": 5,
+      "bag": 67,
+      "k_keep": 4,
+      "n_rev": 4,
+      "n_surv": 1,
+      "n_qual_in_game": 11,
+      "choices": {
+        "true_leave": 391,
+        "no_belief": 387,
+        "base": 391,
+        "half_leave": 391
+      },
+      "rb_wp": {
+        "387": 0.6839161716040962,
+        "391": 0.689437964887361
+      }
+    },
+    {
+      "seed": 150213,
+      "ply": 14,
+      "bag": 15,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 7,
+      "choices": {
+        "half_leave": 289,
+        "base": 381,
+        "no_belief": 289,
+        "true_leave": 381
+      },
+      "rb_wp": {
+        "289": 0.9825055277956666,
+        "381": 0.9879674482406262
+      }
+    },
+    {
+      "seed": 150245,
+      "ply": 13,
+      "bag": 28,
+      "k_keep": 4,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 387,
+        "half_leave": 391,
+        "true_leave": 391,
+        "no_belief": 387
+      },
+      "rb_wp": {
+        "387": 0.7358054313873481,
+        "391": 0.7409741980254694
+      }
+    },
+    {
+      "seed": 150022,
+      "ply": 15,
+      "bag": 22,
+      "k_keep": 4,
+      "n_rev": 2,
+      "n_surv": 1257,
+      "n_qual_in_game": 10,
+      "choices": {
+        "half_leave": 4095,
+        "base": 4095,
+        "no_belief": 4095,
+        "true_leave": 4095
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150054,
+      "ply": 6,
+      "bag": 61,
+      "k_keep": 5,
+      "n_rev": 1,
+      "n_surv": 2492,
+      "n_qual_in_game": 8,
+      "choices": {
+        "base": 391,
+        "half_leave": 453,
+        "no_belief": 391,
+        "true_leave": 391
+      },
+      "rb_wp": {
+        "391": 0.8152531441517326,
+        "453": 0.7989661046451033
+      }
+    },
+    {
+      "seed": 150086,
+      "ply": 13,
+      "bag": 33,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 10,
+      "choices": {
+        "half_leave": 4159,
+        "base": 4159,
+        "true_leave": 4319,
+        "no_belief": 4319
+      },
+      "rb_wp": {
+        "4159": 0.24242537366855288,
+        "4319": 0.23604706545378917
+      }
+    },
+    {
+      "seed": 150118,
+      "ply": 13,
+      "bag": 29,
+      "k_keep": 3,
+      "n_rev": 2,
+      "n_surv": 470,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 14,
+        "half_leave": 14,
+        "true_leave": 14,
+        "no_belief": 23
+      },
+      "rb_wp": {
+        "14": 0.509103351762235,
+        "23": 0.5012127580241668
+      }
+    },
+    {
+      "seed": 150150,
+      "ply": 16,
+      "bag": 41,
+      "k_keep": 6,
+      "n_rev": 3,
+      "n_surv": 1020,
+      "n_qual_in_game": 17,
+      "choices": {
+        "true_leave": 889,
+        "base": 889,
+        "half_leave": 889,
+        "no_belief": 889
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150182,
+      "ply": 8,
+      "bag": 47,
+      "k_keep": 2,
+      "n_rev": 0,
+      "n_surv": 8192,
+      "n_qual_in_game": 8,
+      "choices": {
+        "no_belief": 983,
+        "half_leave": 975,
+        "base": 983,
+        "true_leave": 983
+      },
+      "rb_wp": {
+        "975": 0.5657280947905292,
+        "983": 0.5667965164203679
+      }
+    },
+    {
+      "seed": 150214,
+      "ply": 5,
+      "bag": 69,
+      "k_keep": 5,
+      "n_rev": 4,
+      "n_surv": 12,
+      "n_qual_in_game": 12,
+      "choices": {
+        "base": 4847,
+        "no_belief": 4847,
+        "true_leave": 4847,
+        "half_leave": 4847
+      },
+      "rb_wp": {}
+    },
+    {
+      "seed": 150246,
+      "ply": 12,
+      "bag": 36,
+      "k_keep": 5,
+      "n_rev": 3,
+      "n_surv": 171,
+      "n_qual_in_game": 14,
+      "choices": {
+        "half_leave": 201,
+        "no_belief": 197,
+        "true_leave": 197,
+        "base": 197
+      },
+      "rb_wp": {
+        "197": 0.8365457242682588,
+        "201": 0.8348628622999286
+      }
+    }
+  ]
+}

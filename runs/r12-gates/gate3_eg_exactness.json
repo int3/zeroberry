@@ -1,0 +1,50 @@
+{
+  "n_pos": 512,
+  "ref_256k_exact_pct": 80.66,
+  "budgets": {
+    "8000": {
+      "exact_pct": 55.66,
+      "cap_pct": 44.34,
+      "wp_flip_all_pct": 0.78,
+      "wp_flip_on_256k_exact_pct": 0.48,
+      "wp_flip_given_capped_pct": 1.76,
+      "wp_mae_bps": 58.59,
+      "mv_flip_pct": 29.1,
+      "mean_mg": 4180.9,
+      "wall_ms_per_pos": 1.872
+    },
+    "32000": {
+      "exact_pct": 67.97,
+      "cap_pct": 32.03,
+      "wp_flip_all_pct": 0.59,
+      "wp_flip_on_256k_exact_pct": 0.24,
+      "wp_flip_given_capped_pct": 1.83,
+      "wp_mae_bps": 48.83,
+      "mv_flip_pct": 17.58,
+      "mean_mg": 13096.9,
+      "wall_ms_per_pos": 2.531
+    },
+    "64000": {
+      "exact_pct": 72.27,
+      "cap_pct": 27.73,
+      "wp_flip_all_pct": 0.2,
+      "wp_flip_on_256k_exact_pct": 0.0,
+      "wp_flip_given_capped_pct": 0.7,
+      "wp_mae_bps": 19.53,
+      "mv_flip_pct": 11.52,
+      "mean_mg": 22456.4,
+      "wall_ms_per_pos": 3.745
+    },
+    "256000": {
+      "exact_pct": 80.66,
+      "cap_pct": 19.34,
+      "wp_flip_all_pct": 0.0,
+      "wp_flip_on_256k_exact_pct": 0.0,
+      "wp_flip_given_capped_pct": 0.0,
+      "wp_mae_bps": 0.0,
+      "mv_flip_pct": 0.0,
+      "mean_mg": 65113.1,
+      "wall_ms_per_pos": 9.964
+    }
+  }
+}

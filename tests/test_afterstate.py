@@ -351,3 +351,73 @@ def test_afterstate_playable_cs_zero_init_warmstart_and_grads(ctx: GameContext):
                           leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo)
     assert torch.allclose(wa, wb, atol=1e-6)
     assert torch.allclose(sa, sb, atol=1e-6)
+
+
+def test_afterstate_sparse_last_block_exact_parity(ctx: GameContext):
+    """Eval-mode exact sparse-readout final block must match dense forward() across n_layers=1 & 3,
+    placements, bingos, exchanges, passes, opp_rack, and >7 synthetic newly_placed fallback."""
+    torch.manual_seed(42)
+    bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+    N = 4
+    board_tiles = torch.randint(0, 27, (N, 225), dtype=torch.long)
+    board_is_blank = torch.zeros((N, 225), dtype=torch.uint8)
+    cross_sets = torch.randint(0, 1 << 20, (N, 225, 2), dtype=torch.int32)
+    cross_scores = torch.randint(0, 30, (N, 225, 2), dtype=torch.int16)
+    anchors = torch.randint(0, 2, (N, 225, 2), dtype=torch.uint8)
+    newly_placed = torch.zeros((N, 225), dtype=torch.uint8)
+    newly_placed[0, [10, 11, 12, 13]] = 1
+    newly_placed[1, [105, 106, 107, 108, 109, 110, 111]] = 1
+    leave_counts = torch.zeros((N, 27), dtype=torch.uint8)
+    leave_counts[0, [0, 5, 19]] = 1
+    leave_counts[2, [1, 5]] = torch.tensor([2, 3], dtype=torch.uint8)
+    leave_counts[3, [0, 1, 2, 5, 9, 14, 20]] = 1
+    unseen_counts = torch.full((N, 27), 2, dtype=torch.uint8)
+    opp_rack = torch.zeros((N, 27), dtype=torch.uint8)
+    opp_rack[:, [1, 5, 18]] = 2
+    pre_scalars = torch.tensor([[120, 110, 45, 7, 0, 8]] * N, dtype=torch.int16)
+    move_type = torch.tensor([0, 0, 1, 2], dtype=torch.uint8)
+    move_score = torch.tensor([28, 74, 0, 0], dtype=torch.int16)
+    tiles_played = torch.tensor([4, 7, 2, 0], dtype=torch.uint8)
+    is_bingo = torch.tensor([0, 1, 0, 0], dtype=torch.uint8)
+
+    for n_layers, use_opp in ((1, False), (3, False), (2, True)):
+        cfg = AfterstateModelConfig(
+            d_model=64, n_heads=4, n_layers=n_layers, d_ff=192, d_head_hidden=64,
+            dropout=0.0, use_playable_cs=True, use_opp_rack=use_opp,
+        )
+        m = ZeroBerryASNet(cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        if use_opp:
+            assert m.opp_pool_proj is not None
+            m.opp_pool_proj.weight.data.normal_(0.0, 0.05)
+        or_in = opp_rack if use_opp else None
+        with torch.no_grad():
+            w_dense, s_dense, o_dense = m(
+                board_tiles, board_is_blank, cross_sets, cross_scores, anchors, newly_placed,
+                leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo,
+                opp_rack=or_in, sparse_last_block=False,
+            )
+            w_sparse, s_sparse, o_sparse = m(
+                board_tiles, board_is_blank, cross_sets, cross_scores, anchors, newly_placed,
+                leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo,
+                opp_rack=or_in, sparse_last_block=True,
+            )
+        assert torch.allclose(w_dense, w_sparse, atol=1e-5)
+        assert torch.allclose(s_dense, s_sparse, atol=1e-5)
+        assert o_dense is not None and o_sparse is not None and torch.allclose(o_dense, o_sparse, atol=1e-5)
+
+    # Synthetic >7 newly_placed squares must safely fall back to dense on CPU
+    np_big = newly_placed.clone()
+    np_big[0, :12] = 1
+    with torch.no_grad():
+        wd, sd, _ = m(
+            board_tiles, board_is_blank, cross_sets, cross_scores, anchors, np_big,
+            leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo,
+            opp_rack=opp_rack, sparse_last_block=False,
+        )
+        ws, ss, _ = m(
+            board_tiles, board_is_blank, cross_sets, cross_scores, anchors, np_big,
+            leave_counts, unseen_counts, pre_scalars, move_type, move_score, tiles_played, is_bingo,
+            opp_rack=opp_rack,
+        )
+    assert torch.allclose(wd, ws, atol=1e-6)
+    assert torch.allclose(sd, ss, atol=1e-6)

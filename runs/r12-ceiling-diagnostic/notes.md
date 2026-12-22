@@ -1,0 +1,5 @@
+# r12-ceiling-diagnostic
+
+- **Hypothesis:** Measure remaining search & information headroom starting from `R11-Fast` across 128 independent VAL games (`VAL_SEED + 35000`, `229` roots: `123` midgame `bag 15..75`, `106` late `bag 3..14`) before committing heavy Rung 12 training compute.
+- **Result:** Midgame (`n=123`): `ceil_s1_bypass` flipped only `3/123 (2.4%)` (`pub_dWP = -0.10 ± 0.96 bps`, `true_dWP = -3.62 ± 7.78 bps`); `ceil_s2_symde` `+3.64 ± 3.75` pub bps; `ceil_4x_worlds` `+4.92 ± 4.04` pub bps (`3.2×` lat); `ceil_true_rack` `+166.14 ± 72.27` true bps (`44.7%` flips). Late (`n=106`): `ceil_4x_worlds` `4/106` flips (`+0.98 ± 6.56` pub bps); `ceil_true_rack` `+434.92 ± 199.88` true bps (`35.8%` flips; `bag 3..7 = +614 ± 341`, `bag 8..14 = +226 ± 158`).
+- **Mechanism:** Midgame Stage-1 `CachedVLeaf` pruning has ~zero remaining headroom (retiring AIVAT `CachedVLeaf` v2 as a strength lever). Most of `ceil_true_rack` is unobservable freshly drawn bag tiles (clairvoyance), motivating Gate 1 (depth), Gate 2/2B (retained-leave & `half_leave` ladder), and Gate 3 (EG exactness).

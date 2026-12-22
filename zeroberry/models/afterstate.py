@@ -417,6 +417,7 @@ class ZeroBerryASNet(nn.Module):
         tiles_played: torch.Tensor,     # [N] uint8/float
         is_bingo: torch.Tensor,         # [N] uint8/float
         opp_rack: torch.Tensor | None = None,  # [N, 27] uint8/float (ONLY when use_opp_rack=True)
+        sparse_last_block: bool | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Return `(wdl_logits [N, 3], spread_pred [N] (norm /100), opp_reply_pred [N] (norm /50) or None)`."""
         x, leave_f, np_mask, lead_after, opp_f = self.embed_tokens(
@@ -435,21 +436,75 @@ class ZeroBerryASNet(nn.Module):
             is_bingo=is_bingo,
             opp_rack=opp_rack,
         )
-        for blk in self.blocks:
+        for blk in self.blocks[:-1]:
             x = blk(x)
-        x = self.trunk_ln(x)
 
-        cls_out = x[:, 0, :]                                # [N, d]
-        sq_out = x[:, 1 : 1 + BOARD_SQUARES, :]             # [N, 225, d]
-        tile_out = x[:, 1 + BOARD_SQUARES :, :]             # [N, 27, d]
+        use_sparse_last = (
+            ((not self.training) if sparse_last_block is None else bool(sparse_last_block))
+            and (len(self.blocks) > 0)
+        )
+        # In Scrabble (csrc/magpie_rl.c), newly_placed has <= 7 non-zero squares per move.
+        # On CPU (no GPU sync cost), fall back to dense if a synthetic test passes > 7.
+        if (
+            use_sparse_last
+            and (not torch.compiler.is_compiling())
+            and (x.device.type == "cpu")
+            and int((np_mask > 0).sum(dim=-1).max().item()) > 7
+        ):
+            use_sparse_last = False
 
-        # Leave-weighted contextual tile pooling
-        leave_denom = leave_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
-        leave_pool = torch.bmm(leave_f.unsqueeze(1), tile_out).squeeze(1) / leave_denom  # [N, d]
+        if use_sparse_last:
+            # Exact sparse-readout final block (FP32 exact up to rounding): forward() only reads
+            # CLS (1) + tile tokens (27) + newly placed squares (<=7 in Scrabble) = 35 of 253 tokens.
+            # Keys/Values still span all 253 tokens; Q, O, and FFN run only on those 35 tokens.
+            blk = self.blocks[-1]
+            n, s_len, d = x.shape
+            np_w, np_loc = np_mask.topk(7, dim=-1)  # [N, 7]
+            np_idx = (1 + np_loc).unsqueeze(-1).expand(n, 7, d)
 
-        # Newly-placed squares mean pooling (0 for exchange/pass)
-        np_denom = np_mask.sum(dim=-1, keepdim=True).clamp(min=1.0)
-        np_pool = torch.bmm(np_mask.unsqueeze(1), sq_out).squeeze(1) / np_denom  # [N, d]
+            h_kv = blk.ln1(x)
+            x_q = torch.cat([x[:, :1, :], x[:, 1 + BOARD_SQUARES :, :], x.gather(1, np_idx)], dim=1)       # [N, 35, d]
+            h_q = torch.cat([h_kv[:, :1, :], h_kv[:, 1 + BOARD_SQUARES :, :], h_kv.gather(1, np_idx)], dim=1)
+            q_len = 1 + ALPHABET_SIZE + 7  # 35
+            w_q = blk.qkv.weight[:d]
+            w_kv = blk.qkv.weight[d:]
+            b_q = blk.qkv.bias[:d] if blk.qkv.bias is not None else None
+            b_kv = blk.qkv.bias[d:] if blk.qkv.bias is not None else None
+            q = F.linear(h_q, w_q, b_q).view(n, q_len, blk.n_heads, blk.head_dim).transpose(1, 2)
+            kv = F.linear(h_kv, w_kv, b_kv).view(n, s_len, 2, blk.n_heads, blk.head_dim)
+            k, v = kv.unbind(dim=2)
+            attn = F.scaled_dot_product_attention(
+                q, k.transpose(1, 2), v.transpose(1, 2), dropout_p=0.0
+            )
+            attn = attn.transpose(1, 2).contiguous().view(n, q_len, d)
+            x_q = x_q + blk.proj(attn)
+            x_q = x_q + blk.fc2(F.gelu(blk.fc1(blk.ln2(x_q))))
+            x_q = self.trunk_ln(x_q)
+
+            cls_out = x_q[:, 0, :]
+            tile_out = x_q[:, 1 : 1 + ALPHABET_SIZE, :]
+            np_out = x_q[:, 1 + ALPHABET_SIZE :, :]
+
+            leave_denom = leave_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
+            leave_pool = torch.bmm(leave_f.unsqueeze(1), tile_out).squeeze(1) / leave_denom
+            np_denom = np_mask.sum(dim=-1, keepdim=True).clamp(min=1.0)
+            np_pool = (np_w.unsqueeze(-1) * np_out).sum(dim=1) / np_denom
+        else:
+            if len(self.blocks) > 0:
+                x = self.blocks[-1](x)
+            x = self.trunk_ln(x)
+
+            cls_out = x[:, 0, :]                                # [N, d]
+            sq_out = x[:, 1 : 1 + BOARD_SQUARES, :]             # [N, 225, d]
+            tile_out = x[:, 1 + BOARD_SQUARES :, :]             # [N, 27, d]
+
+            # Leave-weighted contextual tile pooling
+            leave_denom = leave_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
+            leave_pool = torch.bmm(leave_f.unsqueeze(1), tile_out).squeeze(1) / leave_denom  # [N, d]
+
+            # Newly-placed squares mean pooling (0 for exchange/pass)
+            np_denom = np_mask.sum(dim=-1, keepdim=True).clamp(min=1.0)
+            np_pool = torch.bmm(np_mask.unsqueeze(1), sq_out).squeeze(1) / np_denom  # [N, d]
 
         h = torch.cat([cls_out, leave_pool, np_pool], dim=-1)
         h_fc1 = self.head_fc1(h)
