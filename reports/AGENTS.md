@@ -55,41 +55,56 @@ Never use Hasbro's "Scrabble" trademark in titles, headings, or branding (a brie
 
 ## Directory Layout, Draft Workflow & Publishing
 
+`reports/` is an **Astro** static site (`base: "/reports"`, `site: "https://zeroberry.jezng.com"`) that owns SEO/Open Graph/Twitter Card metadata, canonical URLs, JSON-LD structured data, hashed CSS/JS bundling, RSS (`/reports/feed.xml`), and sitemap (`/reports/sitemap-index.xml`).
+
 ```text
 reports/
-├── AGENTS.md           # This file (shared across all reports)
-├── manifest.json       # Controls which reports are published vs. unpublished drafts
-├── stage.py            # Zero-dep builder: generates index.html & stages ONLY published reports
-├── index.html          # Published landing page at zeroberry.jezng.com/reports/
-├── shared/             # Shared styles.css and zeroberry-logo.svg (light-mode locked)
-└── <slug>/             # One folder per report (e.g., v1-self-play/, fast-search/)
-    ├── BRIEF.md        # Report-specific scope & goals (internal, never published)
-    ├── OUTLINE.md      # Report-specific section outline (internal, never published)
-    ├── index.html      # Standalone report HTML linking ../shared/styles.css & ../shared/zeroberry-logo.svg
-    ├── app.js          # TOC scroll tracking, wide-figure TOC hide, mobile sidenotes, optional interactivity
-    └── assets/         # Report-specific images/SVGs
+├── AGENTS.md                   # This file (shared across all reports)
+├── astro.config.mjs            # Astro config (site, base: "/reports", @astrojs/sitemap)
+├── package.json                # astro, @astrojs/sitemap, @astrojs/rss
+├── public/                     # Static assets copied verbatim to /reports/
+│   ├── zeroberry-logo.svg      # Light-mode-locked berry logo
+│   ├── apple-touch-icon.png    # 180×180 iOS home-screen icon
+│   ├── og-reports.png          # 1200×630 social preview card for /reports/
+│   └── <published-slug>/       # Published report images & 1200×630 og-card.png
+├── drafts/                     # Internal notes & unpublished assets (never copied to dist/)
+│   └── <slug>/                 # BRIEF.md, OUTLINE.md, pre-publish og-card.png
+└── src/
+    ├── data/reports.ts         # Single source of truth: metadata, TOC, and `published` flag
+    ├── components/             # SEOHead.astro, SiteNav.astro, GoatCounter.astro
+    ├── layouts/ReportLayout.astro
+    ├── styles/report.css       # Editorial design system (auto-hashed by Astro/Vite)
+    ├── scripts/                # report-ui.ts (TOC, collision hide, sidenotes), optional diagram scripts
+    ├── content/<slug>.html     # Report body HTML (<section>...</section>), imported via ?raw
+    └── pages/
+        ├── index.astro         # /reports/ index (published only in prod; badged drafts in dev)
+        ├── [slug]/index.astro  # Gated by getStaticPaths(): omits published: false in prod build
+        └── feed.xml.ts         # /reports/feed.xml RSS (published reports only)
 ```
 
 ### Drafting without publishing
-- **To start a new draft report:** Create `reports/<slug>/` (with `BRIEF.md`, `OUTLINE.md`, `index.html`, `app.js`, `assets/`). Either leave it out of `reports/manifest.json` or add it with `"published": false`.
-- **Commit freely to `master`:** GitHub Actions runs `python3 reports/stage.py --out web/app/dist/reports`, which **only** copies reports with `"published": true` and **only** lists published reports on `/reports/index.html`. Markdown files (`*.md`) and dotfiles are never staged.
+- **To start a new draft report:**
+  1. Put planning docs (`BRIEF.md`, `OUTLINE.md`) and any pre-publish assets (like `og-card.png`) in `reports/drafts/<slug>/` (never in `public/` until ready to publish).
+  2. Author the body sections in `reports/src/content/<slug>.html`, register it in `reports/src/data/reports.ts` with `published: false`, and wire the `?raw` import in `reports/src/pages/[slug]/index.astro`.
+- **Commit freely to `master`:** GitHub Actions runs `npx astro build --outDir ../web/app/dist/reports`. In production builds (`import.meta.env.DEV === false`), `getStaticPaths()`, `/reports/`, `sitemap-0.xml`, and `feed.xml` physically exclude every report with `published: false`.
 - **Preview locally (including drafts):**
   ```bash
-  python3 -m http.server 8765 --directory reports
+  cd reports && npm run dev
   ```
-  Then open `http://localhost:8765/` (index) or `http://localhost:8765/<slug>/` (any draft or published report).
+  Then open `http://localhost:8765/reports/` (shows published reports plus `DRAFT`-badged unpublished reports) or `http://localhost:8765/reports/<slug>/`.
 - **To publish a finished report:**
-  1. Set `"published": true` in `reports/manifest.json` (with title, subtitle, summary, date, topics, number).
-  2. Run `python3 reports/stage.py --render-index` to refresh the committed `reports/index.html`.
-  3. Verify `python3 reports/stage.py --out /tmp/reports-check` (or scratch dir), check in Chrome, commit, and push to `master`.
+  1. Move its `1200×630` PNG social card (and any images) into `reports/public/<slug>/` and point `ogImage` in `reports/src/data/reports.ts` to `/reports/<slug>/og-card.png`.
+  2. Set `published: true` (and remove any `Draft` kicker/footer label) in `reports/src/data/reports.ts`.
+  3. Run `cd reports && npm run check && npm run build`, verify in Chrome via `npm run preview`, commit, and push to `master`.
 
 ---
 
 ## Visual, Layout & Verification Checklist
 
-- **Design system:** Use `../shared/styles.css` (calm editorial white, `660px` Newsreader serif prose column, Inter/JetBrains Mono UI/diagrams/captions, sticky left TOC that auto-hides over `.wide-figure`, Tufte right-margin sidenotes, KaTeX `0.16.11` for math). Bump `?v=N` query strings when updating shared CSS or JS.
+- **Design system:** Use `src/styles/report.css` via `ReportLayout.astro` (calm editorial white, `660px` Newsreader serif prose column, Inter/JetBrains Mono UI/diagrams/captions, sticky left TOC that auto-hides over `.wide-figure`, Tufte right-margin sidenotes, KaTeX `0.16.11` for math). Astro automatically content-hashes CSS and JS bundles.
+- **Social cards & SEO:** Every published report must have a crisp `1200×630` PNG `og-card.png` in `public/<slug>/` and a concise 140–160 char `description` in `src/data/reports.ts`. `SEOHead.astro` automatically emits canonical, Open Graph, Twitter `summary_large_image`, JSON-LD `TechArticle`, and RSS discovery links.
 - **Diagrams:** Give every wide inline SVG `class="model-diagram-svg"` (which applies `Inter` sans-serif and `min-width: 720px` inside `.diagram-scroll` so mobile users can pan cleanly instead of shrinking text to unreadable sizes). Offload dense specs to click-inspectors or sidenotes, and verify real-data charts directly against eval/probe outputs.
-- **Analytics:** Include the shared `jezng.goatcounter.com` snippet (with `window.goatcounter.path = (p) => location.host + p`) before `</body>` on every report page.
+- **Analytics:** `GoatCounter.astro` is included automatically by `ReportLayout.astro` and `index.astro` (`jezng.goatcounter.com` with `window.goatcounter.path = (p) => location.host + p`).
 - **Sidenote placement:** Keep `sn-1..sn-N` strictly sequential and anchor sidenotes high enough in paragraphs preceding a `.wide-figure` so floated right-margin notes never collide vertically with the figure below.
-- **Browser visual check (required before publishing):** Inspect in a real browser at **`1440×900`**, **`1100×900`**, and **`390×844`** verifying **0 SVG text overlaps/clips**, **0 sidenote collisions**, **0 KaTeX errors/overflow**, **0 horizontal page overflow**, clean `.left-toc` auto-hide, and **0 console/network errors**.
+- **Browser visual check (required before publishing):** Inspect the built preview (`npm run preview`) in a real browser at **`1440×900`**, **`1100×900`**, and **`390×844`** verifying **0 SVG text overlaps/clips**, **0 sidenote collisions**, **0 KaTeX errors/overflow**, **0 horizontal page overflow**, clean `.left-toc` auto-hide, valid `og:*`/`twitter:*` meta tags, and **0 console/network errors**.
 - **Opus accuracy & anti-bloat spot-check (required before publishing):** Extract the report's text/math/labels and run `claude -p --model opus --effort high --no-session-persistence --tools= "..."` alongside ground-truth logs (`runs/index.jsonl`, `notes/`, code) to catch factual slips, confounders, stale terms, and prose bloat.

@@ -1,0 +1,119 @@
+---
+import SEOHead from "../components/SEOHead.astro";
+import SiteNav from "../components/SiteNav.astro";
+import GoatCounter from "../components/GoatCounter.astro";
+import { SITE_URL, type ReportMeta } from "../data/reports";
+import "../styles/report.css";
+
+interface Props {
+  report: ReportMeta;
+}
+
+const { report } = Astro.props;
+const canonicalPath = `/reports/${report.slug}/`;
+const canonicalUrl = new URL(canonicalPath, SITE_URL).toString();
+const ogImageUrl = new URL(report.ogImage, SITE_URL).toString();
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  headline: report.title,
+  description: report.description,
+  datePublished: report.isoDate,
+  author: {
+    "@type": "Person",
+    name: "Jez Ng",
+    url: "https://jezng.com",
+  },
+  publisher: {
+    "@type": "Organization",
+    name: "Zeroberry",
+    url: SITE_URL,
+  },
+  image: ogImageUrl,
+  mainEntityOfPage: {
+    "@type": "WebPage",
+    "@id": canonicalUrl,
+  },
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <SEOHead
+      title={report.pageTitle}
+      description={report.description}
+      canonicalPath={canonicalPath}
+      ogImagePath={report.ogImage}
+      ogImageAlt={report.ogImageAlt}
+      ogType="article"
+      publishedTime={report.isoDate}
+      jsonLd={jsonLd}
+      hasKaTeX={report.hasKaTeX}
+      noindex={!report.published}
+    />
+  </head>
+  <body>
+    <SiteNav brandHref="/reports/" pillLabel="All Reports" pillHref="/reports/" />
+
+    <header class="article-header" id="top">
+      <p class="article-kicker">{report.kicker}</p>
+      <h1 class="article-title">{report.title}</h1>
+      <p class="article-subtitle">{report.subtitle}</p>
+      <div class="article-byline">
+        <span>{report.date}</span>
+        <span class="byline-sep">&middot;</span>
+        <span>{report.topics}</span>
+      </div>
+    </header>
+
+    <div class="page-shell">
+      <aside class="left-toc" aria-label="Table of contents">
+        <p class="toc-heading">Contents</p>
+        <ul class="toc-list">
+          {
+            report.toc.map((item, idx) => (
+              <>
+                {item.dividerBefore && <hr class="toc-divider" />}
+                <li>
+                  <a href={`#${item.id}`} class={idx === 0 ? "is-active" : undefined}>
+                    {item.label}
+                  </a>
+                  {item.children && item.children.length > 0 && (
+                    <ul class="toc-sublist">
+                      {item.children.map((child) => (
+                        <li>
+                          <a href={`#${child.id}`}>{child.label}</a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              </>
+            ))
+          }
+        </ul>
+      </aside>
+
+      <main class="article-body">
+        <slot />
+
+        <footer class="article-footer">
+          <span>{report.footerLeft}</span>
+          <span>{report.footerRight}</span>
+        </footer>
+      </main>
+    </div>
+
+    <script>
+      import { initReportUI } from "../scripts/report-ui";
+      import { initV1DiagramInspector } from "../scripts/v1-diagram-inspector";
+
+      initReportUI();
+      initV1DiagramInspector();
+    </script>
+
+    <GoatCounter />
+  </body>
+</html>

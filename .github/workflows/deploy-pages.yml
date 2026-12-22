@@ -34,7 +34,9 @@ jobs:
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: "web/app/package-lock.json"
+          cache-dependency-path: |
+            web/app/package-lock.json
+            reports/package-lock.json
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -97,9 +99,11 @@ jobs:
           npm run build
           touch dist/.nojekyll
 
-      - name: Stage published technical reports at /reports/
+      - name: Build technical reports (Astro) at /reports/
+        working-directory: reports
         run: |
-          python3 reports/stage.py --out web/app/dist/reports
+          npm ci
+          npx astro build --outDir ../web/app/dist/reports
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3

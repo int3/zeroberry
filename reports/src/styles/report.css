@@ -998,3 +998,28 @@ a.site-meta-pill:focus-visible {
     font-size: 1.28rem;
   }
 }
+
+.report-card-draft {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--amber-ink);
+  background: var(--amber-wash);
+  border: 1px solid var(--amber-border);
+  padding: 1px 7px;
+  border-radius: 4px;
+}
+
+.footer-link {
+  color: var(--ink-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--hairline);
+  text-underline-offset: 3px;
+}
+
+.footer-link:hover {
+  color: var(--cobalt);
+  text-decoration-color: var(--cobalt);
+}

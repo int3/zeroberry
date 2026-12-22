@@ -1,0 +1,188 @@
+/* Report 01 Interactive Model Diagram Inspector (Figure 1)
+ * Highlights connected nodes/edges on click/keyboard and updates the inspector strip.
+ */
+
+interface NodeSpec {
+  badge: string;
+  tone: string;
+  edges?: string[];
+  neighbors?: string[];
+  html: string;
+}
+
+const DEFAULT_INSPECTOR: NodeSpec = {
+  badge: "Interactive Diagram",
+  tone: "tone-neutral",
+  html: "Click any block above to trace its dataflow and inspect exact tensor shapes and parameter counts.",
+};
+
+// Verified against zeroberry/models/qnet.py, afterstate.py, and frozen v1.0 checkpoints.
+const NODE_SPECS: Record<string, NodeSpec> = {
+  "node-cls": {
+    badge: "Token 0 · Global State",
+    tone: "tone-neutral",
+    edges: ["edge-input-q"],
+    neighbors: ["node-q-trunk"],
+    html: "<code>[B, 1, d]</code> — BERT/ViT-style <code>[CLS]</code> summary token (<code>cls_base</code> + <code>Linear(10 &rarr; d)</code>) over public scalars: my/opp scores, lead, bag size, <code>bag==0</code>, <code>bag&ge;7</code>, rack sizes, consecutive passes, turn&nbsp;#.",
+  },
+  "node-board": {
+    badge: "Tokens 1..225 · Board",
+    tone: "tone-cobalt",
+    edges: ["edge-input-q"],
+    neighbors: ["node-q-trunk"],
+    html: "<code>[B, 225, d]</code> — tile emb (27) + static bonus emb (5) + row/col/2D pos embs + <code>Linear(62 &rarr; d)</code>: blank &amp; occupied flags (2), H/V anchors (2), cross-scores (2), H/V cross-check bitmasks (54) &amp; popcounts (2).",
+  },
+  "node-tiles": {
+    badge: "Tokens 226..252 · Tiles",
+    tone: "tone-amber",
+    edges: ["edge-input-q"],
+    neighbors: ["node-q-trunk"],
+    html: "<code>[B, 27, d]</code> for <code>?</code> + <code>A&ndash;Z</code> — learned tile token + <code>Linear(7 &rarr; d)</code>: rack count/7, <code>rack&gt;0</code>, <code>rack&ge;2</code>, unseen/init, unseen/12, tile points/10, initial tile count/12.",
+  },
+  "node-q-trunk": {
+    badge: "Stage 1 · Trunk",
+    tone: "tone-cobalt",
+    edges: ["edge-input-q", "edge-trunk-aux", "edge-trunk-qhead"],
+    neighbors: ["node-cls", "node-board", "node-tiles", "node-spatial-aux", "node-q-head"],
+    html: "<code>Zeroberry-Q</code> Pre-LN Transformer (<code>4L, d=192, 6 heads, d_ff=576</code>; <strong>1,784,809</strong> total params). Runs <strong>once</strong> per board on all 253 tokens, outputting contextual vectors for the global state, 225 squares, and 27 tile types.",
+  },
+  "node-spatial-aux": {
+    badge: "Train-Time Aux",
+    tone: "tone-amber",
+    edges: ["edge-trunk-aux"],
+    neighbors: ["node-q-trunk"],
+    html: "<code>Linear(192 &rarr; 4)</code> on the 225 square tokens predicting <code>[my_placed, opp_reply, my_placed|win, opp_reply|opp_win]</code> via masked BCE. Dense board supervision; zero inference cost.",
+  },
+  "node-q-head": {
+    badge: "Stage 1 · Q-Head",
+    tone: "tone-cobalt",
+    edges: ["edge-trunk-qhead", "edge-qhead-qout"],
+    neighbors: ["node-q-trunk", "node-q-out"],
+    html: "Same 2-layer MLP (<code>d=256</code>) scores all ~500 moves in parallel: looks up placed-square vectors (<code>2&times;64</code> mean/max with letter&times;square binding, <code>d=32</code>) + <code>leave_static</code> (<code>128</code>) + contextual leave from the 27 tile vectors (<code>32</code>) + 9 rule scalars, added to the global state vector.",
+  },
+  "node-q-out": {
+    badge: "Stage 1 · Outputs",
+    tone: "tone-cobalt",
+    edges: ["edge-qhead-qout", "edge-topk-funnel", "edge-fast-bypass"],
+    neighbors: ["node-q-head", "node-afterstate", "node-decision"],
+    html: "Per-move <code>wdl_logits [T, 3]</code> and <code>spread_pred [T]</code> with residual skip <code>(lead + score)/100 + &Delta;</code>, plus train-only <code>opp_reply_score [T]</code> aux head. Single-stream end-to-end: <code>6.8 ms</code> p50 (1&times;H100, 32 concurrent games).",
+  },
+  "node-afterstate": {
+    badge: "Stage 2 · After-States",
+    tone: "tone-emerald",
+    edges: ["edge-topk-funnel", "edge-as-trunk"],
+    neighbors: ["node-q-out", "node-as-trunk"],
+    html: "MAGPIE applies the top <code>K = 12</code> moves in C before any tile draw: <code>12 &times; 253</code> post-move tokens with <code>19</code> post-move scalars, <code>63</code> square features (adding <code>newly_placed</code> + exact new cross-checks), and <code>27</code> retained-leave/unseen tokens.",
+  },
+  "node-as-trunk": {
+    badge: "Stage 2 · AS Trunk",
+    tone: "tone-emerald",
+    edges: ["edge-as-trunk", "edge-as-out"],
+    neighbors: ["node-afterstate", "node-as-out"],
+    html: "<code>Zeroberry-AS</code> Pre-LN Transformer (<code>6L, d=256, 8 heads, d_ff=768</code>; <strong>4,501,893</strong> params). Readout pools <code>[global, leave_pool, newly_placed_pool]</code> into a <code>768 &rarr; 384 &rarr; 384</code> 2-layer MLP.",
+  },
+  "node-as-out": {
+    badge: "Stage 2 · Outputs",
+    tone: "tone-emerald",
+    edges: ["edge-as-out", "edge-as-decision"],
+    neighbors: ["node-as-trunk", "node-decision"],
+    html: "Per-candidate <code>WP = P(win) + &frac12;P(draw)</code> and residual final spread <code>lead_after/100 + V_res</code> (plus train-only opponent reply aux). Zero-search mode + exact <code>bag==0</code> solver: <code>14.4 ms</code> p50 end-to-end (1&times;H100, 32 concurrent games).",
+  },
+  "node-decision": {
+    badge: "Move Selection",
+    tone: "tone-emerald",
+    edges: ["edge-as-decision", "edge-fast-bypass", "edge-decision-next"],
+    neighbors: ["node-as-out", "node-q-out", "node-next"],
+    html: "Picks highest expected win probability <code>WP</code> (with smooth spread tie-breaking in blowouts where <code>|2&middot;WP &minus; 1| &gt; 0.94</code>). In matched zero-endgame-solver play, our final three-model 10-layer ensemble scores <code>51.7% &plusmn; 0.8%</code> vs. <code>macondo-tf</code> over 8,000 test games.",
+  },
+  "node-next": {
+    badge: "Full Engine",
+    tone: "tone-neutral",
+    edges: ["edge-decision-next"],
+    neighbors: ["node-decision"],
+    html: "In the full engine, these networks power lookahead search, exact solvers for the last 0/1/2 tiles in the bag, and a learned rack-belief model — beating uncapped <code>BestBot + infer</code> (<code>51.6% &plusmn; 0.8%</code> over 8,192 test games).",
+  },
+};
+
+export function initV1DiagramInspector(): void {
+  const svg = document.getElementById("model-diagram");
+  if (!svg) return;
+
+  const inspectorBadge = document.getElementById("inspector-badge");
+  const inspectorText = document.getElementById("inspector-text");
+  const inspectorReset = document.getElementById("inspector-reset") as HTMLButtonElement | null;
+
+  let activeNodeId: string | null = null;
+
+  function renderInspector(spec: NodeSpec, showReset: boolean): void {
+    if (!inspectorBadge || !inspectorText) return;
+    inspectorBadge.textContent = spec.badge;
+    inspectorBadge.className = `inspector-badge ${spec.tone}`;
+    inspectorText.innerHTML = spec.html;
+    if (inspectorReset) {
+      inspectorReset.hidden = !showReset;
+    }
+  }
+
+  function applySelection(nodeId: string | null): void {
+    if (!svg) return;
+    activeNodeId = nodeId;
+    const nodes = svg.querySelectorAll(".diag-node");
+    const edges = svg.querySelectorAll(".diag-edge");
+
+    nodes.forEach((n) => n.classList.remove("is-selected", "is-connected"));
+    edges.forEach((e) => e.classList.remove("is-connected"));
+
+    if (!nodeId || !NODE_SPECS[nodeId]) {
+      svg.classList.remove("has-selection");
+      renderInspector(DEFAULT_INSPECTOR, false);
+      return;
+    }
+
+    const spec = NODE_SPECS[nodeId];
+    svg.classList.add("has-selection");
+
+    const selectedEl = svg.querySelector(`#${nodeId}`);
+    if (selectedEl) selectedEl.classList.add("is-selected");
+
+    (spec.neighbors || []).forEach((nid) => {
+      const el = svg.querySelector(`#${nid}`);
+      if (el) el.classList.add("is-connected");
+    });
+
+    (spec.edges || []).forEach((eid) => {
+      const el = svg.querySelector(`#${eid}`);
+      if (el) el.classList.add("is-connected");
+    });
+
+    renderInspector(spec, true);
+  }
+
+  const nodes = svg.querySelectorAll<SVGGElement>(".diag-node");
+  nodes.forEach((node) => {
+    node.setAttribute("tabindex", "0");
+    node.setAttribute("role", "button");
+
+    node.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const id = node.id;
+      applySelection(activeNodeId === id ? null : id);
+    });
+
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        const id = node.id;
+        applySelection(activeNodeId === id ? null : id);
+      }
+    });
+  });
+
+  svg.addEventListener("click", () => {
+    if (activeNodeId) applySelection(null);
+  });
+
+  if (inspectorReset) {
+    inspectorReset.addEventListener("click", () => applySelection(null));
+  }
+}

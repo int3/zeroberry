@@ -1,0 +1,90 @@
+---
+import SEOHead from "../components/SEOHead.astro";
+import SiteNav from "../components/SiteNav.astro";
+import GoatCounter from "../components/GoatCounter.astro";
+import { SITE_URL, getVisibleReports } from "../data/reports";
+import "../styles/report.css";
+
+const reports = getVisibleReports();
+const pageTitle = "Zeroberry — Technical Reports";
+const description =
+  "Technical reports on building Zeroberry, a zero-prior neural crossword engine trained from pure self-play: architecture, reinforcement learning, belief modeling, and fast inference.";
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  name: pageTitle,
+  description,
+  url: `${SITE_URL}/reports/`,
+  publisher: {
+    "@type": "Organization",
+    name: "Zeroberry",
+    url: SITE_URL,
+  },
+  hasPart: reports
+    .filter((r) => r.published)
+    .map((r) => ({
+      "@type": "TechArticle",
+      headline: r.title,
+      url: `${SITE_URL}/reports/${r.slug}/`,
+      datePublished: r.isoDate,
+    })),
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <SEOHead
+      title={pageTitle}
+      description={description}
+      canonicalPath="/reports/"
+      ogImagePath="/reports/og-reports.png"
+      ogImageAlt="Zeroberry Technical Reports — Building a Zero-Prior Neural Crossword Engine"
+      ogType="website"
+      jsonLd={jsonLd}
+    />
+  </head>
+  <body>
+    <SiteNav brandHref="/" pillLabel="Play Demo" pillHref="/" />
+
+    <header class="article-header" id="top">
+      <p class="article-kicker">Zeroberry</p>
+      <h1 class="article-title">Technical Reports</h1>
+    </header>
+
+    <main class="reports-index-main">
+      <ul class="reports-list">
+        {
+          reports.map((report) => (
+            <li>
+              <a class="report-card" href={`/reports/${report.slug}/`}>
+                <div class="report-card-meta">
+                  <span class="report-card-num">Report {report.number}</span>
+                  {!report.published && <span class="report-card-draft">Draft</span>}
+                  <span>{report.date}</span>
+                  <span class="byline-sep">&middot;</span>
+                  <span>{report.topics}</span>
+                </div>
+                <h2 class="report-card-title">{report.title}</h2>
+                <p class="report-card-subtitle">{report.subtitle}</p>
+                <p class="report-card-summary">{report.summary}</p>
+                <span class="report-card-cta">Read report &rarr;</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+
+      <footer class="article-footer">
+        <span>Zeroberry · Technical Reports</span>
+        <span>
+          Strictly zero-prior self-play ·{" "}
+          <a class="footer-link" href="/reports/feed.xml">RSS</a>
+        </span>
+      </footer>
+    </main>
+
+    <GoatCounter />
+  </body>
+</html>

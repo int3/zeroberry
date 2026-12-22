@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://zeroberry.jezng.com/sitemap.xml
+Sitemap: https://zeroberry.jezng.com/reports/sitemap-index.xml

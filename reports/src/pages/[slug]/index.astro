@@ -1,0 +1,29 @@
+---
+import ReportLayout from "../../layouts/ReportLayout.astro";
+import { getVisibleReports, type ReportMeta } from "../../data/reports";
+import v1SelfPlayHtml from "../../content/v1-self-play.html?raw";
+import fastSearchHtml from "../../content/fast-search.html?raw";
+
+const CONTENT_BY_SLUG: Record<ReportMeta["slug"], string> = {
+  "v1-self-play": v1SelfPlayHtml,
+  "fast-search": fastSearchHtml,
+};
+
+export function getStaticPaths() {
+  return getVisibleReports().map((report) => ({
+    params: { slug: report.slug },
+    props: { report },
+  }));
+}
+
+interface Props {
+  report: ReportMeta;
+}
+
+const { report } = Astro.props;
+const bodyHtml = CONTENT_BY_SLUG[report.slug];
+---
+
+<ReportLayout report={report}>
+  <Fragment set:html={bodyHtml} />
+</ReportLayout>
