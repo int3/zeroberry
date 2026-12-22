@@ -2,15 +2,12 @@
 
 1. **Introduction (`#intro`)**
    - Pick up from Report 01: `v1.0` beat `BestBot + infer` on an 8×H100 cluster, but took 65.5 s mean / 87.3 s median on a $599 M4 Mac Mini vs. 2–3 s for multi-threaded CPU Macondo.
+   - Brief aside: sanity check showed cutting search budget isn't a free lunch (`-1.05 pp` over 4,096 games).
    - Headline arc: 87.3 s → 5.74 s median (65.5 s → 7.66 s mean) with zero strength loss (holding `51.6%` at `inferbudget=200` and `51.3%` at `inferbudget=1000`).
    - **Figure 1 (`#fig-waterfall`):** Two-panel M4 Speedup Waterfall & Amdahl's Law Bottleneck Shift across the profiled 12-turn game (`745 s → 185 s → 125 s → 84 s → 69 s`, `10.8×`).
 
-2. **Profile First—And Why You Can't Just Cut Search Budget (`#profile-first`)**
-   - 96.4% neural forward time (~200 TFLOPs/move); `Zeroberry-AS` alone took 73% of wall time.
-   - Falsified shortcut: cutting candidate count `M` and worlds `R` looked tied at 1,024 games (`50.0%`) but lost `-1.05 pp` over 4,096 games.
-   - Real diagnosis: separating where 10-layer capacity matters (root ranking & leaves) from low-stakes inner plumbing (first-round screening & 92.3% inner move selection).
-
-3. **Cutting 70% of FLOPs Without Losing Strength (`#algorithmic-cuts`)**
+2. **Eliminating 70% of FLOPs Without Losing Strength (`#algorithmic-cuts`)**
+   - Opening breakdown: 96.4% neural forwards (~200 TFLOPs/move, 73% in 10L `Zeroberry-AS`), concentrated in 2,304 first-round screening rollouts and 92.3% inner move selection.
    - **Board-Cached Late Fusion (`ZeroBerryCachedVLeaf`, 0.88M / 3.5 MB):** KV-cache insight for tree search — run 10L trunk once per candidate (`18` times) instead of `2,304`, score `256` belief-sampled worlds via a tiny 2-layer cross-attention residual head (`~14 s → 40 ms`), and evaluate Round 2 finalists on completely fresh worlds (eliminating first-round winner's-curse pooling bias).
    - **Figure 2 (`#fig-cached-vleaf`):** Visual comparison of `v1.0` brute-force screening (`2,304` 10L passes) vs. Board-Cached Late Fusion (`18` cached trunks + `256` lightweight queries).
    - **Asymmetric Distillation (`4L160`, 1.30M / 5.2 MB):** Distill a fast 4-layer student strictly for inner rollout move selection while keeping every leaf on the frozen 10-layer model, plus 2σ adaptive stopping before the final shootout. Contrast with shrinking `Zeroberry-Q` (failed: lost `-1.9 pp` vs. HastyBot).

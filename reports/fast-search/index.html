@@ -70,7 +70,6 @@
       <p class="toc-heading">Contents</p>
       <ul class="toc-list">
         <li><a href="#intro" class="is-active">Introduction</a></li>
-        <li><a href="#profile-first">Profile First</a></li>
         <li>
           <a href="#algorithmic-cuts">Eliminating 70% of FLOPs</a>
           <ul class="toc-sublist">
@@ -111,24 +110,21 @@
         </p>
 
         <p>
-          You might expect the fix to be easy: just dial down the search budget—fewer candidate
-          moves, fewer simulated worlds. We tried that first, and it quietly <strong>cost a full
-          percentage point of win rate</strong>, erasing most of our margin over Macondo. Getting
-          fast without giving back strength required working all the way down the stack: cutting
+          A quick sanity check showed that simply dialing down the search budget wasn&rsquo;t a
+          viable lever: trimming candidate counts and rollout worlds cost a full percentage point of
+          win rate, erasing most of our margin over Macondo.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-2">2</button><span class="sidenote" id="sn-2"><span class="sidenote-num">2.</span><strong>Why cutting search budget failed:</strong> Trimming our 3-round Sequential Halving schedule from <code>18&rarr;6&rarr;3</code> candidates and <code>128/256/384</code> worlds down to <code>10&rarr;4&rarr;2</code> and <code>64/128/256</code> looked tied at 1,024 games (<code>49.95% &plusmn; 2.14%</code>), then lost <code>-1.05</code> pp over 4,096 games (<code>48.95% &plusmn; 1.06%</code>, <code>-1.64 &plusmn; 1.75</code> pts, <code>z = -1.94</code>) from irreversible candidate elimination and late-game truncation.</span></span>
+          Getting fast without giving back strength meant working down the stack instead: cutting
           redundant Transformer FLOPs algorithmically, distilling smaller models only where
-          capacity doesn&rsquo;t hurt, fixing GPU memory cliffs, co-scheduling the GPU and Neural
-          Engine concurrently, and pruning exact endgame search.
-        </p>
-
-        <p>
-          Together, those changes brought full-strength Zeroberry on the base M4 Mac Mini down to
-          <strong>7.66&nbsp;seconds mean / 5.74&nbsp;seconds median</strong> per move—<strong>8.6&times;
-          faster mean and 15.2&times; faster median</strong>—while holding our full test edge
-          against <code>BestBot + infer</code> at both <code>inferbudget=200</code>
+          capacity doesn&rsquo;t hurt, fixing Apple Silicon GPU memory cliffs, co-scheduling the
+          GPU and Neural Engine concurrently, and pruning exact endgame search. Together, those
+          changes brought full-strength Zeroberry on the base M4 down to <strong>7.66&nbsp;seconds
+          mean / 5.74&nbsp;seconds median</strong> per move—<strong>8.6&times; faster mean and
+          15.2&times; faster median</strong>—while holding our full test edge against
+          <code>BestBot + infer</code> at both <code>inferbudget=200</code>
           (<strong>51.6%</strong>) and <code>inferbudget=1000</code> (<strong>51.3%</strong>).
           Figure&nbsp;1 shows how each layer collapsed wall time across the same 12-turn profiled
-          game—and how Amdahl&rsquo;s Law kept handing the bottleneck to a brand-new component at
-          every step.
+          game—and how Amdahl&rsquo;s Law kept handing the bottleneck to a new component at every
+          step.
         </p>
 
         <!-- Centerpiece Wide Figure 1: Two-Panel M4 Speedup Waterfall & Shifting Bottleneck Share -->
@@ -292,64 +288,28 @@
       </section>
 
       <!-- =================================================================
-           SECTION 1: PROFILE FIRST
-           ================================================================= -->
-      <section id="profile-first">
-        <h2>Profile First—And Why You Can&rsquo;t Just Cut Search Budget</h2>
-
-        <p>
-          When an engine is 30&times; too slow, the first instinct is to shrink the search tree:
-          evaluate fewer candidate moves and fewer simulated worlds. We tested that right away—trimming
-          our 3-round Sequential Halving ladder from <code>18 &rarr; 6 &rarr; 3</code> candidates
-          and <code>128 / 256 / 384</code> worlds down to <code>10 &rarr; 4 &rarr; 2</code> and
-          <code>64 / 128 / 256</code>. On a fast 1,024-game validation screen, it looked tied with
-          <code>v1.0</code> (<code>50.0%</code>). Extending the match to 4,096 games exposed the
-          truth: the smaller search budget lost <strong>1.05 percentage points</strong> against
-          <code>v1.0</code>—wiping out most of our margin over <code>BestBot + infer</code>.<span class="sidenote-wrap"><button type="button" class="sidenote-ref" aria-expanded="false" aria-controls="sn-2">2</button><span class="sidenote" id="sn-2"><span class="sidenote-num">2.</span><strong>Falsified budget cut:</strong> Halving <code>M/R</code> hit <code>49.95% &plusmn; 2.14%</code> on 512 validation pairs, then dropped to <code>48.95% &plusmn; 1.06%</code> (<code>-1.64 &plusmn; 1.75</code> pts, <code>z = -1.94</code>) over 2,048 pairs (4,096 games) due to irreversible candidate elimination and late-game truncation.</span></span>
-        </p>
-
-        <p>
-          That failure forced us to look at the profiler instead of guessing. On <code>v1.0</code>,
-          <strong>96.4%</strong> of Apple M4 wall time sat inside neural forward passes—roughly
-          <strong>200 TFLOPs per midgame move</strong>, dominated by ~46,000 calls to our 10-layer
-          <code>Zeroberry-AS</code> Transformer (<strong>73%</strong> of the entire game). More
-          importantly, breaking down <em>why</em> we were making 46,000 10-layer calls revealed two
-          massive sources of wasted compute:
-        </p>
-
-        <ul>
-          <li>
-            <strong>Brute-force first-round screening:</strong> To narrow 18 root candidates down
-            to 6 finalists, <code>v1.0</code> ran <code>18 &times; 128 = 2,304</code> full 2-ply
-            rollouts—burning ~14 seconds per turn on M4 just to discard a dozen weak moves.
-          </li>
-          <li>
-            <strong>Overkill inside the rollout tree:</strong> In the final shootout,
-            <strong>92.3%</strong> of all 10-layer <code>Zeroberry-AS</code> evaluations were spent
-            solely on picking the opponent&rsquo;s inner rollout reply, not scoring the leaf
-            position.
-          </li>
-        </ul>
-
-        <p>
-          The lesson applies well beyond board games: before touching low-level kernels or
-          shrinking search depth, separate the decisions that actually need full model capacity
-          (root ranking and leaf evaluation) from the inner plumbing burning 10-layer Transformers
-          on throwaway work.
-        </p>
-      </section>
-
-      <!-- =================================================================
-           SECTION 2: ALGORITHMIC FLOP ELIMINATION
+           SECTION 1: ALGORITHMIC FLOP ELIMINATION
            ================================================================= -->
       <section id="algorithmic-cuts">
         <h2>Eliminating 70% of FLOPs Without Losing Strength</h2>
 
         <p>
-          Armed with that profile, we added just <strong>8.7&nbsp;MB</strong> of lightweight helper
-          weights on top of our frozen <code>v1.0</code> checkpoints—replacing brute-force
-          screening and oversized inner rollout policies while keeping every root ranking, Round 2/3
-          world budget, and leaf evaluation on the original 10-layer model.
+          On <code>v1.0</code>, <strong>96.4%</strong> of Apple M4 wall time sat inside neural
+          forward passes—roughly <strong>200 TFLOPs per midgame move</strong>, dominated by ~46,000
+          calls to our 10-layer <code>Zeroberry-AS</code> Transformer (<strong>73%</strong> of the
+          entire game). Breaking down where those 46,000 calls went turned up two glaring sources
+          of wasted compute: first-round screening burned <code>18 &times; 128 = 2,304</code> full
+          2-ply rollouts (~14&nbsp;s/turn on M4) just to discard a dozen weak moves, and in the
+          final shootout <strong>92.3%</strong> of 10-layer evaluations went purely toward picking
+          the opponent&rsquo;s inner rollout reply rather than scoring the leaf.
+        </p>
+
+        <p>
+          Separating the decisions that actually need full 10-layer capacity (root ranking and leaf
+          evaluation) from that inner plumbing let us eliminate ~70% of FLOPs by adding just
+          <strong>8.7&nbsp;MB</strong> of lightweight helper weights on top of the frozen
+          <code>v1.0</code> checkpoints—keeping every Round 2/3 world budget and every leaf
+          evaluation untouched.
         </p>
 
         <h3 id="cached-vleaf">1. Board-Cached Late Fusion for First-Round Screening</h3>
