@@ -35,6 +35,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Torch device: auto (cuda -> mps -> cpu), mps, cuda, cuda:0, cpu.",
     )
     p.add_argument("--lexicon", default="NWL23", help="MAGPIE lexicon name (default: NWL23).")
+    p.add_argument(
+        "--threads",
+        type=int,
+        default=0,
+        help="C thread-pool workers for MAGPIE movegen/endgame (default: 0 = auto).",
+    )
     p.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
     p.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765).")
     p.add_argument(
@@ -77,9 +83,11 @@ def main(argv: list[str] | None = None) -> int:
         weights_dir=args.weights_dir,
         device=args.device,
         lexicon=args.lexicon,
+        num_threads=args.threads,
     )
+    dev_label = f"{engine.device} + ANE" if engine.ane_active else engine.device
     print(
-        f"Loaded Zeroberry {engine.version} on {engine.device} ({engine.backend}) "
+        f"Loaded Zeroberry {engine.version} on {dev_label} ({engine.backend}, {engine.num_threads} threads) "
         f"in {time.perf_counter() - t0:.2f}s."
     )
 

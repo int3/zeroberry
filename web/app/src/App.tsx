@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  BookOpen,
   Brain,
   Cpu,
+  ExternalLink,
   Eye,
   EyeOff,
   Gamepad2,
+  Github,
   Info,
   Microscope,
   Moon,
@@ -14,7 +17,9 @@ import {
   Sparkles,
   Square,
   Sun,
+  Terminal,
   X,
+  Zap,
 } from "lucide-react";
 import { annotationMeta, classifyMove, computePlayerStats } from "./analyzer/classify";
 import { Board, type BoardOverlayMode } from "./components/Board";
@@ -57,6 +62,8 @@ import {
 
 type AppMode = "play" | "analyze";
 
+const WELCOME_STORAGE_KEY = "zeroberry_welcome_seen_v1";
+
 function squaresFromDiff(before: number[], after: number[]): Set<number> {
   const s = new Set<number>();
   for (let i = 0; i < before.length; i++) {
@@ -84,7 +91,21 @@ export default function App() {
 
   // Top-level mode (default to Analyze Game, or honor URL hash)
   const [mode, setMode] = useState<AppMode>(initialHashRef.current.mode ?? "analyze");
-  const [showAbout, setShowAbout] = useState(false);
+  const [showAbout, setShowAbout] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(WELCOME_STORAGE_KEY) !== "1";
+    } catch {
+      return false;
+    }
+  });
+  const dismissAbout = useCallback(() => {
+    setShowAbout(false);
+    try {
+      window.localStorage.setItem(WELCOME_STORAGE_KEY, "1");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   // Theme ("light" matches editorial writeup palette; "dark" is default)
   const [theme, setTheme] = useState<"light" | "dark">(() => {
@@ -735,7 +756,7 @@ export default function App() {
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
       if (showAbout && e.key === "Escape") {
-        setShowAbout(false);
+        dismissAbout();
         return;
       }
 
@@ -804,6 +825,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     showAbout,
+    dismissAbout,
     mode,
     analysisReport,
     streamingTurns,
@@ -1425,9 +1447,10 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setShowAbout((v) => !v)}
+              onClick={() => (showAbout ? dismissAbout() : setShowAbout(true))}
               className="p-2 rounded-lg bg-[#f3f3f2] dark:bg-slate-900 hover:bg-[#e8e8e5] dark:hover:bg-slate-800 border border-[#dededb] dark:border-slate-800 text-[#504945] dark:text-slate-300 cursor-pointer transition-colors"
               title="About Zeroberry"
+              aria-label="About Zeroberry"
             >
               <Info className="w-4 h-4" />
             </button>
@@ -1435,112 +1458,126 @@ export default function App() {
         </div>
       </header>
 
-      {/* About Modal */}
+      {/* About Modal (auto-shown on first visit; reopenable anytime via Info button) */}
       {showAbout && (
         <div
           className="fixed inset-0 z-50 bg-black/50 dark:bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowAbout(false)}
+          onClick={dismissAbout}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="about-zeroberry-title"
         >
           <div
-            className="bg-white dark:bg-slate-900 border border-[#dededb] dark:border-slate-700 rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-2xl"
+            className="bg-white dark:bg-slate-900 border border-[#dededb] dark:border-slate-700 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#282828] dark:text-white flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#0155bf] dark:text-indigo-400" />
-                About Zeroberry {manifest?.version ?? "v1.1"} (In-Browser Engine)
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="about-zeroberry-title"
+                className="text-base font-bold text-[#282828] dark:text-white flex items-center gap-2"
+              >
+                <Sparkles className="w-4 h-4 text-[#0155bf] dark:text-indigo-400 shrink-0" />
+                About Zeroberry {manifest?.version ?? "v1.1"}
               </h2>
               <button
                 type="button"
-                onClick={() => setShowAbout(false)}
+                onClick={dismissAbout}
+                aria-label="Close About Zeroberry"
                 className="p-1 rounded-lg hover:bg-[#f3f3f2] dark:hover:bg-slate-800 text-[#676767] dark:text-slate-400 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-[#504945] dark:text-slate-300 leading-relaxed">
-              <strong className="text-[#282828] dark:text-white">Zeroberry</strong> is a strictly
-              zero-prior crossword board game AI trained entirely from self-play with zero human
-              leave tables (no KLV2) and zero hand-crafted heuristics. Its name pays homage to
-              classic ISC.ro{" "}
-              <code className="text-[#0155bf] dark:text-indigo-300">&lt;Something&gt;Berry</code>{" "}
-              bots.
+
+            <p className="text-xs sm:text-[13px] text-[#504945] dark:text-slate-300 leading-relaxed">
+              <strong className="text-[#282828] dark:text-white">Zeroberry</strong> is an
+              open-source, zero-prior Scrabble engine trained purely from self-play—with no
+              hand-crafted tile or leave values—that beats{" "}
+              <strong className="text-[#282828] dark:text-slate-100">
+                Macondo BestBot + inference
+              </strong>{" "}
+              at full strength.
             </p>
-            <div className="rounded-xl bg-[#f3f3f2] dark:bg-slate-950/70 border border-[#dededb] dark:border-slate-800 p-3 text-xs space-y-1.5 font-mono text-[#504945] dark:text-slate-300">
-              <div>
-                • <strong className="text-[#282828] dark:text-slate-100">Proposal:</strong>{" "}
-                Zeroberry-Q (1.78M 4L d=192 Pre-LN Transformer, 4 spatial aux heads) → top-24 (or
-                all legal moves on bag ≤ 7 in Full Search)
+
+            {/* Prominent Instant vs Full Search callout */}
+            <div className="rounded-xl bg-[#0155bf]/8 dark:bg-indigo-500/12 border border-[#0155bf]/25 dark:border-indigo-400/30 p-3.5 space-y-1.5">
+              <div className="text-xs font-semibold text-[#0147a0] dark:text-indigo-300 flex items-center gap-1.5">
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                Instant (Default) vs. Full Search
               </div>
-              <div>
-                • <strong className="text-[#282828] dark:text-slate-100">Reranker:</strong>{" "}
-                Zeroberry-AS-a (
-                {manifest?.models.as
-                  ? `${(manifest.models.as.num_parameters / 1e6).toFixed(2)}M ${manifest.models.as.n_layers ?? 10}L d=${manifest.models.as.d_model ?? 256}`
-                  : "7.15M 10L d=256"}
-                {manifest?.capabilities.playable_cs ? " + playable_cs" : ""})
-                {manifest?.capabilities.as_ensemble
-                  ? " + lazy-loaded AS-b & AS-c (3-model ensemble + 2× TTA in Full Search)"
-                  : ""}
-              </div>
-              {manifest?.capabilities.rack_belief && (
-                <div>
-                  • <strong className="text-[#282828] dark:text-slate-100">Belief:</strong>{" "}
-                  Zeroberry-Belief v2 (3.79M M=4+unif multiset DP + paired observer Q counterfactuals,
-                  1,024 particles in Full Search)
-                </div>
-              )}
-              <div>
-                • <strong className="text-[#282828] dark:text-slate-100">Endgame &amp; PEG:</strong>{" "}
-                MAGPIE pure-rules exact solver in WebAssembly (bag = 0), exact hypergeometric/Belief
-                enumeration (bag 1–2), and Late PEG v2 (bag 3–14)
-              </div>
-              <div>
-                • <strong className="text-[#282828] dark:text-slate-100">Lexicon:</strong> North
-                American NWL23 (4.7 MB KWG, 100% local in browser)
-              </div>
-            </div>
-            <div className="space-y-1.5 text-[11px] text-[#676767] dark:text-slate-400 leading-relaxed">
-              <p>
-                <strong className="text-[#282828] dark:text-slate-200">
-                  Instant Mode vs. Quick Search vs. Full Search:
-                </strong>{" "}
-                Default whole-game analysis runs{" "}
-                <strong className="text-[#282828] dark:text-slate-200">Instant Mode</strong>{" "}
-                (single-pass <code className="text-[#282828] dark:text-slate-200">Q → AS-a</code>,
-                ~100–150 ms/turn — no search, no Belief rollouts, no ensemble).{" "}
-                <strong className="text-[#282828] dark:text-slate-200">Search</strong> runs a fast
-                preview search on <code className="text-[#282828] dark:text-slate-200">AS-a</code>.{" "}
-                <strong className="text-[#282828] dark:text-slate-200">Full Search</strong> runs{" "}
-                <strong className="text-[#0b7a5a] dark:text-emerald-300">
-                  Full Zeroberry v1.1 (R8-Champ-Z4a)
-                </strong>{" "}
-                in your browser: 3-model{" "}
-                <code className="text-[#282828] dark:text-slate-200">AS-a/b/c</code> ensemble + 2×
-                TTA + <code className="text-[#282828] dark:text-slate-200">CachedVLeaf-10L</code>{" "}
-                Stage-1 screening (R1=256) +{" "}
-                <code className="text-[#282828] dark:text-slate-200">4L160</code> inner rollout AS +{" "}
-                <code className="text-[#282828] dark:text-slate-200">Belief v2</code> (1,024
-                particles) + adaptive halving (z=2.0) + Late PEG v2 (all-legal scoring on bag ≤ 7) +
-                exact <code className="text-[#282828] dark:text-slate-200">bag ≤ 2</code> solves (in
-                Analyze mode, clicking Full Search always runs CRN rollouts even when Stage 1 leads
-                by ≥8% WP).
-              </p>
-              <p>
-                <strong className="text-[#282828] dark:text-slate-200">v1.1 benchmarks:</strong>{" "}
-                Single-pass primary (<code className="text-[#282828] dark:text-slate-200">Q + AS-a + TTA</code>)
-                beats Classic HastyBot (58.3%, +13.5 pts); zero-search 3-model ensemble beats{" "}
-                <code className="text-[#282828] dark:text-slate-200">macondo-tf</code> (51.69%, +3.98σ);
-                and Full <code className="text-[#282828] dark:text-slate-200">v1.1</code> search beats
-                truly uncapped{" "}
-                <code className="text-[#282828] dark:text-slate-200">bestbot-infer</code> (51.57% ±
-                0.81%, +3.78σ across 8,192 pre-registered games).
+              <p className="text-xs text-[#3c3836] dark:text-slate-200 leading-relaxed">
+                Default analysis uses fast{" "}
+                <strong className="text-[#282828] dark:text-white">Instant</strong> mode, which is{" "}
+                <strong className="text-[#282828] dark:text-white">not</strong> full-strength
+                Zeroberry. Click{" "}
+                <span className="px-1.5 py-0.5 rounded-md bg-[#0e9972]/10 text-[#0b7a5a] border border-[#0e9972]/35 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-400/35 text-[11px] font-semibold inline-flex items-center gap-1 align-middle whitespace-nowrap">
+                  <Zap className="w-3 h-3" />
+                  Full Search
+                </span>{" "}
+                on any move—or{" "}
+                <span className="px-1.5 py-0.5 rounded-md bg-[#0e9972]/10 text-[#0b7a5a] border border-[#0e9972]/35 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-400/35 text-[11px] font-semibold inline-flex items-center gap-1 align-middle whitespace-nowrap">
+                  <Zap className="w-3 h-3" />
+                  Analyze Full Game
+                </span>
+                —for full-strength Zeroberry (slow in-browser).
               </p>
             </div>
-            <p className="text-[10px] text-[#676767] dark:text-slate-500 pt-1 border-t border-[#e5e5e2] dark:border-slate-800">
-              Licensing: Zeroberry code &amp; weights are MIT-licensed; the MAGPIE-linked
-              WebAssembly engine build is GPL-3.0.
-            </p>
+
+            {/* Local native inference note */}
+            <div className="rounded-xl bg-[#f3f3f2] dark:bg-slate-950/70 border border-[#dededb] dark:border-slate-800 p-3 flex items-start gap-2.5">
+              <Terminal className="w-3.5 h-3.5 text-[#504945] dark:text-slate-400 mt-0.5 shrink-0" />
+              <div className="text-xs text-[#504945] dark:text-slate-300 leading-relaxed">
+                {backend.startsWith("python-") ? (
+                  <>
+                    <strong className="text-[#0b7a5a] dark:text-emerald-300">
+                      Connected to local Python server ({formatBackendLabel(backend)})
+                    </strong>
+                    —running native accelerated inference.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-[#282828] dark:text-slate-100">
+                      Want faster Full Search?
+                    </strong>{" "}
+                    Run the local Python server from the GitHub repo for native Apple Silicon or
+                    CUDA inference.
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Links + Dismiss footer */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#e5e5e2] dark:border-slate-800">
+              <div className="flex items-center gap-3 text-xs">
+                <a
+                  href="https://zeroberry.jezng.com/reports/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#0155bf] dark:text-indigo-300 hover:underline font-medium"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  Technical Report
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </a>
+                <a
+                  href="https://github.com/int3/zeroberry"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#504945] dark:text-slate-300 hover:text-[#282828] dark:hover:text-white hover:underline font-medium"
+                >
+                  <Github className="w-3.5 h-3.5" />
+                  GitHub
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={dismissAbout}
+                className="px-4 py-1.5 rounded-lg bg-[#0155bf] hover:bg-[#0147a0] dark:bg-indigo-500 dark:hover:bg-indigo-400 text-white text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Got it
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -301,22 +301,22 @@ export const GameAnalyzerPanel: React.FC<GameAnalyzerPanelProps> = ({
             <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
               <span className="text-[11px] text-[#676767] dark:text-slate-400 font-mono">
                 {fullSearchedCount > 0
-                  ? `Full v1.1 searched: ${fullSearchedCount}/${fullSearchTotal ?? report.turns.length} turns`
+                  ? `Full Search: ${fullSearchedCount}/${fullSearchTotal ?? report.turns.length} turns`
                   : `${report.turns.length} turns analyzed`}
               </span>
               <button
                 type="button"
                 disabled={searchBusy || fullSearchedCount >= (fullSearchTotal ?? report.turns.length)}
                 onClick={onRunFullGameSearch}
-                title="Run literal Full Zeroberry v1.1 search on every turn in this game (streams ply-by-ply; can take ~20–35 min in WebGPU, cancellable anytime)"
+                title="Run Full Search on every turn in this game (cancellable anytime)"
                 className="px-2.5 py-1 rounded-md bg-[#0e9972]/10 hover:bg-[#0e9972]/20 text-[#0b7a5a] border border-[#0e9972]/35 dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-400/35 disabled:opacity-40 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <Zap className="w-3 h-3" />
                 {fullSearchedCount >= (fullSearchTotal ?? report.turns.length)
-                  ? "Full-Game v1.1 Complete"
+                  ? "Full Search Complete"
                   : fullSearchedCount > 0
-                    ? "Resume Full-Game Search (v1.1)"
-                    : "Analyze Full Game (v1.1)"}
+                    ? "Resume Full Search"
+                    : "Analyze Full Game"}
               </button>
             </div>
           )

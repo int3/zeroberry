@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from zeroberry.env import GameContext, VecGameEnv
+from zeroberry.env import GameContext, VecGameEnv, default_data_dir
 from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
 from zeroberry.models.ane import _ANEAfterStateCore, _ANEQTrunkCore, is_ane_available
 from zeroberry.models.policy import NeuralQPolicy
@@ -21,7 +21,8 @@ def test_ane_hybrid_parity_and_opt_out(monkeypatch, tmp_path):
     pytest.importorskip("coremltools")
     monkeypatch.setenv("ZEROBERRY_COREML_CACHE", str(tmp_path / "coreml_cache"))
 
-    with GameContext() as ctx, VecGameEnv(ctx, batch_size=32, num_threads=2) as vec:
+    use_wmp = (default_data_dir() / "lexica" / "NWL23.wmp").is_file()
+    with GameContext(use_wmp=use_wmp) as ctx, VecGameEnv(ctx, batch_size=32, num_threads=2) as vec:
         torch.manual_seed(42)
         bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
         q_cfg = ModelConfig(d_model=32, n_heads=2, n_layers=1)
@@ -117,6 +118,21 @@ def test_ane_hybrid_parity_and_opt_out(monkeypatch, tmp_path):
             assert np.all(nc_tk == 2)
             assert np.all(np.isfinite(wp_tk))
             assert np.all(np.isfinite(sp_tk))
+
+            # Verify use_ane=False wrapper sharing pre-cast as_model skips ANE handles & preserves FP32 heads
+            as_shared = AfterStateRerankerPolicy(
+                ctx, q_hyb, as_net_hyb, top_k=4, num_threads=2, device="mps",
+                use_bf16=False, amp_dtype=torch.float16, tie_tol=0.0, use_ane=False,
+            )
+            try:
+                assert not as_shared._has_ane
+                assert as_shared._ane_runners == []
+                assert as_net_hyb.cls_base.dtype == torch.float16
+                assert as_net_hyb.wdl_head.weight.dtype == torch.float32
+                assert as_net_hyb.spread_head.weight.dtype == torch.float32
+            finally:
+                as_shared.close()
+            assert as_hyb._has_ane  # closing shared wrapper must not close parent's ANE runners
         finally:
             as_hyb.close()
             as_hyb.close()  # idempotent

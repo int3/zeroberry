@@ -4,7 +4,7 @@ BUILD_DIR ?= build
 
 ifeq ($(UNAME_S),Darwin)
   ifeq ($(origin CC),default)
-    CC := clang
+    CC := /usr/bin/clang
   endif
   LIB_OUT := $(BUILD_DIR)/libmagpie_rl.dylib
   ANE_LIB_OUT := $(BUILD_DIR)/libcoreml_ane.dylib
@@ -35,7 +35,7 @@ $(LIB_OUT): csrc/magpie_rl.c csrc/magpie_rl.h $(MAGPIE_DIR)/libmagpie_core.a
 ifeq ($(UNAME_S),Darwin)
 $(ANE_LIB_OUT): csrc/coreml_ane.m
 	@mkdir -p $(BUILD_DIR)
-	clang -O3 -Wall -Wextra -shared -fPIC -fobjc-arc -framework Foundation -framework CoreML csrc/coreml_ane.m -o $@
+	$(CC) -O3 -Wall -Wextra -shared -fPIC -fobjc-arc -framework Foundation -framework CoreML csrc/coreml_ane.m -o $@
 endif
 
 test: $(LIB_OUT)

@@ -32,6 +32,7 @@ train = [
     "tqdm>=4.66",
 ]
 web = [
+    "torch>=2.10",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pyyaml>=6.0",

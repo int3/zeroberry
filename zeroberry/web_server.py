@@ -11,6 +11,7 @@ import asyncio
 from dataclasses import dataclass, field
 import json
 import math
+import os
 from pathlib import Path
 import re
 import threading
@@ -501,6 +502,7 @@ class LocalZeroberryEngine:
         *,
         device: str = "auto",
         lexicon: str = "NWL23",
+        num_threads: int = 0,
     ) -> None:
         self.weights_dir, self.manifest_path = resolve_manifest_path(weights_dir)
         self.raw_manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
@@ -518,7 +520,14 @@ class LocalZeroberryEngine:
 
         use_amp = self.device.startswith("cuda") or self.device.startswith("mps")
         amp_dtype = torch.float16 if self.device.startswith("mps") else (torch.bfloat16 if self.device.startswith("cuda") else torch.float32)
-        pool_threads = 4 if self.device.startswith("mps") else 2
+        if int(num_threads) > 0:
+            pool_threads = int(num_threads)
+        elif self.device.startswith("mps"):
+            # Work-stealing C pool scales across all P+E cores on Apple Silicon (e.g. 10t on M4: 2.37x faster EG vs 4t)
+            pool_threads = min(16, max(4, os.cpu_count() or 4))
+        else:
+            pool_threads = min(8, max(2, os.cpu_count() or 2))
+        self.num_threads = pool_threads
 
         self.as_ens3 = AfterStateRerankerPolicy.from_checkpoints(
             ctx=self.ctx,
@@ -538,7 +547,8 @@ class LocalZeroberryEngine:
             coarse_filter_k=int(self.spec.get("coarse_q_k", 64)),
         )
 
-        # Share Q + primary AS-a model weights (zero extra VRAM/RAM!) for fast single-pass Instant mode
+        # Share Q + primary AS-a model weights (zero extra VRAM/RAM!) for fast single-pass Instant mode;
+        # disable ANE on this lightweight wrapper to avoid duplicating CoreML handles (<=18 cands run in ~10-20ms on MPS).
         self.as_single = AfterStateRerankerPolicy(
             ctx=self.ctx,
             proposal_policy=self.as_ens3.proposal_policy,
@@ -552,6 +562,7 @@ class LocalZeroberryEngine:
             hybrid_bag_threshold=int(self.spec.get("hybrid_bag_threshold", 21)),
             tta_transpose=False,
             num_threads=pool_threads,
+            use_ane=False,
         )
 
         self.rollout_as: AfterStateRerankerPolicy | None = None
@@ -572,6 +583,9 @@ class LocalZeroberryEngine:
                 compile_models=False,
                 num_threads=pool_threads,
             )
+
+        q_ane = getattr(self.as_ens3.proposal_policy, "_ane_runner", None)
+        self.ane_active = bool(self.as_ens3._has_ane or (q_ane is not None and q_ane.ready))
 
         self.cached_vleaf: CachedVLeafEvaluator | None = None
         if self.spec.get("cached_vleaf_checkpoint"):
@@ -699,19 +713,24 @@ class LocalZeroberryEngine:
             eg_plies=15,
             eg_soft_sec=0.5,
             eg_hard_sec=1.5,
+            eg_movegen_budget=max(1, int(self.spec.get("eg_movegen_budget", 256_000)) // 2),
             eg_close_fw_margin=20,
             eg_margin=0,
             late_eg_solve=True,
             late_eg_soft_sec=0.01,
             late_eg_hard_sec=0.03,
+            late_eg_movegen_budget=int(self.spec.get("search_late_eg_movegen_budget", 8_000)),
             use_exact_bag1=True,
             bag1_m=12,
             bag1_eg_soft_sec=0.03,
             bag1_eg_hard_sec=0.08,
+            bag1_eg_movegen_budget=min(24_000, int(self.spec.get("search_bag1_eg_movegen_budget", 32_000))),
             use_exact_bag2=True,
             bag2_m=8,
             bag2_eg_soft_sec=0.04,
             bag2_eg_hard_sec=0.10,
+            bag2_eg_movegen_budget=min(24_000, int(self.spec.get("search_bag2_eg_movegen_budget", 32_000))),
+            bag12_branch_and_bound=bool(self.spec.get("search_bag12_bnb", True)),
             infer_max_bag=int(self.spec.get("belief_max_bag", 86)),
             num_threads=pool_threads,
             seed=20261221,
@@ -745,6 +764,7 @@ class LocalZeroberryEngine:
                 self.rollout_as,
                 self.as_single,
                 self.as_ens3,
+                self.as_ens3.proposal_policy,
                 self.ctx,
             ):
                 if obj is not None:
@@ -1221,7 +1241,7 @@ class LocalZeroberryEngine:
         if bag_sz == 0:
             eff_pl0 = min(24, int(obs.my_rack[0].sum()) + int(obs.opp_rack_size[0]) + 5)
             b_idx, b_sp, b_dep = vec.solve_endgame(
-                plies=15, soft_time_limit=0.5, hard_time_limit=1.5, first_win=False
+                plies=15, movegen_budget=self.search_fast.cfg.eg_movegen_budget, first_win=False
             )
             if int(b_idx[0]) >= 0 and int(b_dep[0]) >= 2:
                 eg_idx = int(b_idx[0])
@@ -2706,6 +2726,8 @@ def create_app(
                 "mode": "python-local",
                 "backend": engine.backend,
                 "device": engine.device,
+                "aneActive": engine.ane_active,
+                "threads": engine.num_threads,
                 "version": engine.version,
                 "lexicon": engine.lexicon,
                 "wsPath": "/ws",

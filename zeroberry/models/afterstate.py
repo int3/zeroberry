@@ -740,6 +740,7 @@ class AfterStateRerankerPolicy:
         as_batch_size: int | None = None,
         compile_as: bool = False,
         extra_as_models: list[ZeroBerryASNet] | None = None,
+        use_ane: bool = True,
     ) -> None:
         if top_k < 1:
             raise ValueError("top_k must be >= 1")
@@ -757,18 +758,20 @@ class AfterStateRerankerPolicy:
         self._ane_runners: list[Any] = []
         mps_fp16_active = self.device.type == "mps" and self.use_amp and self.amp_dtype == torch.float16
         if mps_fp16_active:
-            from zeroberry.models.ane import ANEAfterStateRunner, is_ane_available
+            if use_ane:
+                from zeroberry.models.ane import ANEAfterStateRunner, is_ane_available
 
-            if is_ane_available():
-                for m in (self.as_model, *self.extra_as_models):
-                    runner = ANEAfterStateRunner(m)
-                    self._ane_runners.append(runner if runner.ready else None)
+                if is_ane_available():
+                    for m in (self.as_model, *self.extra_as_models):
+                        runner = ANEAfterStateRunner(m)
+                        self._ane_runners.append(runner if runner.ready else None)
             for m in (self.as_model, *self.extra_as_models):
-                m.half()
-                for head_name in ("wdl_head", "spread_head", "opp_reply_score_head"):
-                    sub = getattr(m, head_name, None)
-                    if sub is not None:
-                        sub.float()
+                if m.cls_base.dtype != torch.float16:
+                    m.half()
+                    for head_name in ("wdl_head", "spread_head", "opp_reply_score_head"):
+                        sub = getattr(m, head_name, None)
+                        if sub is not None:
+                            sub.float()
             self.use_amp = False
         self._has_ane = any(r is not None for r in self._ane_runners)
         self.use_bf16 = self.use_amp and self.amp_dtype == torch.bfloat16
@@ -995,6 +998,7 @@ class AfterStateRerankerPolicy:
         proposal_policy: NeuralQPolicy | None = None,
         coarse_head_ckpt: str | Path | None = None,
         coarse_filter_k: int = 0,
+        use_ane: bool = True,
     ) -> AfterStateRerankerPolicy:
         prop = (
             proposal_policy
@@ -1044,6 +1048,7 @@ class AfterStateRerankerPolicy:
             seed=seed,
             compile_as=compile_models,
             extra_as_models=extra_models,
+            use_ane=use_ane,
         )
 
     @torch.inference_mode()
