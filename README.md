@@ -10,10 +10,10 @@ Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scr
 On strictly held-out paired games (`TEST_SEED = 42`), **Zeroberry `v1.1`** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural, zero search, zero endgame solver) and **`bestbot-infer`** (uncapped `5–14` ply Stop99 simulation at both **`200`-budget** and **`1000`-budget** rack inference, `0` truncations) while cutting native Apple M4 search latency **~8.5×** (`7.7 s` mean / `5.7 s` median vs. `v1.0`'s `65.5 s / 87.3 s`).
 
 - **Interactive browser demo & game analyzer (100% client-side):** [int3.github.io/zeroberry](https://int3.github.io/zeroberry/)
-- **Pre-trained weights (`v1.1` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
-- **Full Rung 7 (`v1.0`), Rung 8 (`v1.1`), & Rung 9 reports:** [notes/rung7-report.md](notes/rung7-report.md) · [notes/rung8-report.md](notes/rung8-report.md) · [notes/rung9-report.md](notes/rung9-report.md)
+- **Pre-trained weights (`v1.2` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
+- **Key rung reports:** [notes/rung7-report.md](notes/rung7-report.md) (`v1.0`) · [notes/rung8-report.md](notes/rung8-report.md) (`v1.1`) · [notes/rung11-report.md](notes/rung11-report.md) · [notes/rung12-report.md](notes/rung12-report.md) (`v1.2`)
 - **Apple Silicon (M4 Mac Mini) benchmark & profiling report:** [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md)
-- **Chronological progression (Rung 0 → Rung 9) & notes index:** [notes/README.md](notes/README.md)
+- **Chronological progression (Rung 0 → Rung 12) & notes index:** [notes/README.md](notes/README.md)
 
 Note that the browser demo runs single-pass neural play and lightweight on-demand search rather than the full 3-stage GPU engine.
 
@@ -33,7 +33,7 @@ All benchmarks use paired seeds (identical tile order, swapped seats) on `NWL23`
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **Classic `HastyBot`** (`KLV2`, no PAT/pegadjust) | `10,000` (`20,000`) | **`58.27% ± 0.55%`** | **`+13.48 ± 0.96`** |
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **`Greedy`** (max immediate score) | `10,000` (`20,000`) | **`73.37% ± 0.54%`** | **`+52.72 ± 1.02`** |
 
-*(Single-pass weights are shared across `v1.0` and `v1.1`; `v1.0` full search scored `51.61% ± 0.83%` on `pair_offset = 20000`. Strength evaluations ran on 8× NVIDIA H100s for throughput — see [notes/rung8-report.md](notes/rung8-report.md) and [notes/rung7-report.md](notes/rung7-report.md).)*
+*(Single-pass weights are shared across `v1.0`–`v1.2`; `v1.2` adds deterministic endgame `MovegenBudget`, adaptive `bag 1/2` branch-and-bound, `13.4K`-param `CoarseQHead`, midgame EOC stopping, and exact sparse-readout final-block inference — validated at **`50.22% ± 0.74%` WR, `+1.63 ± 1.18 pts` spread** across `2,048` paired `VAL` games vs. `v1.1` while cutting uncontended H100 `p50` `1.42×` and matched late-game `1.36×`. See [notes/rung12-report.md](notes/rung12-report.md).)*
 
 ---
 
@@ -86,13 +86,13 @@ CUDA_VISIBLE_DEVICES="" .venv/bin/pytest -q
 
 *(On an 8×H100 Linux box, `./scripts/bootstrap_h100.sh` runs the full setup in one shot.)*
 
-### 2. Download Pre-Trained Weights (`v1.1`)
+### 2. Download Pre-Trained Weights (`v1.2`)
 
 ```bash
-.venv/bin/python scripts/download_weights.py --revision v1.1
+.venv/bin/python scripts/download_weights.py --revision v1.2
 ```
 
-This downloads all 8 checkpoints (`140 MB`), `tau-calibration.json`, and a self-contained `manifest.json` from [int3/zeroberry](https://huggingface.co/int3/zeroberry) into `artifacts/weights/v1.1/nwl23/` and verifies SHA256 checksums. Passing `--weights-dir artifacts/weights/v1.1/nwl23` automatically loads all checkpoints, calibrated $\hat\tau(b)$, and search/belief settings from `manifest.json` (and any individual CLI flag overrides the manifest).
+This downloads all 9 checkpoints (`140 MB`), `tau-calibration.json`, and a self-contained `manifest.json` from [int3/zeroberry](https://huggingface.co/int3/zeroberry) into `artifacts/weights/v1.2/nwl23/` and verifies SHA256 checksums. Passing `--weights-dir artifacts/weights/v1.2/nwl23` automatically loads all checkpoints, calibrated $\hat\tau(b)$, and search/belief settings from `manifest.json` (and any individual CLI flag overrides the manifest).
 
 ### 3. Benchmark vs. Classic HastyBot & Greedy (`eval_paired.py`)
 
@@ -100,7 +100,7 @@ Fast single-pass zero-search evaluation (`2,000` paired validation games via `--
 
 ```bash
 .venv/bin/python scripts/eval_paired.py \
-  --weights-dir artifacts/weights/v1.1/nwl23 \
+  --weights-dir artifacts/weights/v1.2/nwl23 \
   --screen --opponents hasty greedy --device cuda:0
 ```
 
@@ -112,16 +112,16 @@ First install the official `Macondo v1.0.2` release (`macondo` + `macondo-zig` +
 
 ```bash
 .venv/bin/python scripts/eval_vs_macondo.py \
-  --weights-dir artifacts/weights/v1.1/nwl23 --preset single-pass \
+  --weights-dir artifacts/weights/v1.2/nwl23 --preset single-pass \
   --split val --pairs 2000 --macondo-bot macondo-tf \
   --gpus 0 --workers 8
 ```
 
-**Full Zeroberry `v1.1` search + belief vs. `bestbot-infer`:**
+**Full Zeroberry `v1.2` search + belief vs. `bestbot-infer`:**
 
 ```bash
 .venv/bin/python scripts/eval_vs_macondo.py \
-  --weights-dir artifacts/weights/v1.1/nwl23 \
+  --weights-dir artifacts/weights/v1.2/nwl23 \
   --split val --pairs 128 --macondo-bot bestbot-infer \
   --gpus 0 --workers 4
 ```

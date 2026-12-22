@@ -125,6 +125,7 @@ def load_release_defaults(
             "cached_vleaf_checkpoint": None,
             "cached_vleaf_base_as_checkpoint": None,
             "rollout_as_checkpoint": None,
+            "coarse_q_checkpoint": None,
         })
         return defaults
 
@@ -144,4 +145,6 @@ def load_release_defaults(
             defaults["cached_vleaf_base_as_checkpoint"] = str(by_role["afterstate_primary"])
     if "rollout_as" in by_role:
         defaults["rollout_as_checkpoint"] = str(by_role["rollout_as"])
+    if "coarse_q" in by_role:
+        defaults["coarse_q_checkpoint"] = str(by_role["coarse_q"])
     return defaults

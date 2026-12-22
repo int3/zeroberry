@@ -940,7 +940,7 @@ export default function App() {
 
       setSearchBusy(true);
       setSearchProgress({
-        stage: tier === "full" ? "Starting Full Zeroberry v1.1 search…" : "Starting quick search…",
+        stage: tier === "full" ? "Starting Full Zeroberry v1.2 search…" : "Starting quick search…",
         done: 0,
         total: 1,
         elapsedMs: 0,

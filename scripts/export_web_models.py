@@ -2114,7 +2114,7 @@ def main() -> None:
         "--weights-dir",
         type=Path,
         default=None,
-        help="Path to downloaded HF weights dir (e.g. artifacts/weights/v1.1/nwl23) containing manifest.json",
+        help="Path to downloaded HF weights dir (e.g. artifacts/weights/v1.2/nwl23) containing manifest.json",
     )
     parser.add_argument("--q-ckpt", type=Path, default=None, help="Override proposal Q checkpoint")
     parser.add_argument("--as-ckpt", type=Path, default=None, help="Override primary AS checkpoint")
@@ -2188,8 +2188,8 @@ def main() -> None:
             weights_meta,
         ) = _resolve_weights_dir(args.weights_dir)
     else:
-        default_q = ROOT_DIR / "artifacts/weights/v1.1/nwl23/zeroberry-q-1.8m.pt"
-        default_as = ROOT_DIR / "artifacts/weights/v1.1/nwl23/zeroberry-as-7.2m-a.pt"
+        default_q = ROOT_DIR / "artifacts/weights/v1.2/nwl23/zeroberry-q-1.8m.pt"
+        default_as = ROOT_DIR / "artifacts/weights/v1.2/nwl23/zeroberry-as-7.2m-a.pt"
         if not default_q.is_file():
             default_q = ROOT_DIR / "artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt"
             default_as = ROOT_DIR / "artifacts/weights/v1.0/nwl23/zeroberry-as-7.2m-a.pt"
@@ -2239,7 +2239,7 @@ def main() -> None:
         raise SystemExit(
             f"Expected cached_vleaf checkpoint not found: {vleaf_ckpt} (pass --skip-v11-search to omit)"
         )
-    version_str = args.version or weights_meta.get("release") or "v1.1"
+    version_str = args.version or weights_meta.get("release") or "v1.2"
     lexicon_str = weights_meta.get("lexicon") or "NWL23"
 
     fp16 = not args.no_fp16

@@ -232,6 +232,8 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 tta_transpose=bool(cfg.get("tta_transpose", False)),
                 compile_models=bool(cfg["compile"]),
                 num_threads=pool_threads,
+                coarse_head_ckpt=cfg.get("coarse_q_checkpoint"),
+                coarse_filter_k=int(cfg.get("coarse_q_k", 64)),
             )
             policy_fn = as_pol_ctx
         else:
@@ -351,6 +353,8 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 early_exit_wp_gap=float(cfg["search_early_gap"]),
                 prune_wp_gap=float(cfg["search_prune_gap"]),
                 adaptive_halve_z=float(cfg["search_adaptive_halve_z"]),
+                eoc_stop_eps=float(cfg.get("search_eoc_stop_eps", 0.0)),
+                eoc_chunk_worlds=int(cfg.get("search_eoc_chunk_worlds", 96)),
                 use_endgame_solver=bool(cfg["endgame_solver"]),
                 eg_plies=int(cfg["eg_plies"]),
                 eg_soft_sec=float(cfg["eg_soft_ms"]) / 1000.0,
@@ -947,6 +951,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-early-gap", type=float, default=0.08, help="Early-exit AS WP gap.")
     p.add_argument("--search-prune-gap", type=float, default=0.07, help="Prune contenders >gap below AS #1.")
     p.add_argument("--search-adaptive-halve-z", type=float, default=0.0, help="Skip Stage 2b when Stage 2a #1-#2 gap >= z * SE.")
+    p.add_argument("--search-eoc-stop-eps", type=float, default=0.0, help="Midgame EB EOC whole-stage early-stopping threshold in WP units (e.g. 0.0002 = 2 bps; 0 = disabled).")
+    p.add_argument("--search-eoc-chunk-worlds", type=int, default=96, help="Chunk size in worlds between midgame EOC stopping checks.")
+    p.add_argument("--coarse-q-checkpoint", default=None, help="Optional frozen-trunk CoarseQHead checkpoint for inner rollout Q pre-filtering.")
+    p.add_argument("--coarse-q-k", type=int, default=64, help="Top-K legal moves retained by CoarseQHead before fine Q scoring.")
     p.add_argument("--search-late-eg-solve", action="store_true", help="Solve bag==0 leaves inside late rollouts (1-shot PEG).")
     p.add_argument("--search-late-eg-max-bag", type=int, default=14, help="Only invoke late_eg_solve when root bag_size <= max_bag.")
     p.add_argument("--search-late-eg-soft-ms", type=float, default=8.0, help="Soft ms for late_eg_solve.")
@@ -1175,6 +1183,10 @@ def main(argv: list[str] | None = None) -> int:
                 "search_early_gap": args.search_early_gap,
                 "search_prune_gap": args.search_prune_gap,
                 "search_adaptive_halve_z": args.search_adaptive_halve_z,
+                "search_eoc_stop_eps": float(args.search_eoc_stop_eps),
+                "search_eoc_chunk_worlds": int(args.search_eoc_chunk_worlds),
+                "coarse_q_checkpoint": args.coarse_q_checkpoint,
+                "coarse_q_k": int(args.coarse_q_k),
                 "search_late_eg_solve": args.search_late_eg_solve,
                 "search_late_eg_max_bag": int(args.search_late_eg_max_bag),
                 "search_late_eg_soft_ms": args.search_late_eg_soft_ms,

@@ -71,6 +71,8 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
             tta_transpose=bool(cfg["tta_transpose"]),
             compile_models=bool(cfg["compile"]),
             num_threads=pool_threads,
+            coarse_head_ckpt=cfg.get("coarse_q_checkpoint"),
+            coarse_filter_k=int(cfg.get("coarse_q_k", 64)),
         )
         leaf_as_pol = None
         if cfg.get("leaf_as_checkpoint"):
@@ -157,6 +159,8 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 early_exit_wp_gap=float(cfg["search_early_gap"]),
                 prune_wp_gap=float(cfg["search_prune_gap"]),
                 adaptive_halve_z=float(cfg["search_adaptive_halve_z"]),
+                eoc_stop_eps=float(cfg.get("search_eoc_stop_eps", 0.0)),
+                eoc_chunk_worlds=int(cfg.get("search_eoc_chunk_worlds", 96)),
                 use_endgame_solver=bool(cfg["endgame_solver"]),
                 eg_plies=int(cfg["eg_plies"]),
                 eg_soft_sec=float(cfg["eg_soft_ms"]) / 1000.0,

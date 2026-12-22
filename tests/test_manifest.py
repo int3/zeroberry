@@ -391,3 +391,31 @@ def test_real_v11_manifest_matches_r8_test_eval_cli_args() -> None:
             continue
         got = getattr(args, k)
         assert got == want, f"v1.1 manifest mismatch on {k}: got {got!r}, expected {want!r}"
+
+
+def test_real_v12_manifest_loads_coarse_q_eoc_and_movegen_budgets() -> None:
+    """When local `artifacts/weights/v1.2/nwl23/manifest.json` is staged, assert v1.2
+    loads CoarseQHead, EOC, B1 rollout-K, and deterministic MovegenBudget defaults."""
+    import eval_vs_macondo
+
+    real_rel = REPO_ROOT / "artifacts/weights/v1.2/nwl23"
+    if not (real_rel / "manifest.json").is_file():
+        pytest.skip("v1.2 weights not staged locally")
+
+    args = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(real_rel),
+        "--macondo-bot",
+        "bestbot-infer",
+    ])
+    assert args.coarse_q_checkpoint == str(real_rel / "zeroberry-coarse-q-13k.pt")
+    assert args.coarse_q_k == 64
+    assert args.search_eoc_stop_eps == pytest.approx(0.0002)
+    assert args.search_eoc_chunk_worlds == 96
+    assert args.search_opp_as_k == 2
+    assert args.search_late_rollout_as_k == 4
+    assert args.eg_movegen_budget == 256000
+    assert args.search_late_eg_movegen_budget == 8000
+    assert args.search_bag1_eg_movegen_budget == 32000
+    assert args.search_bag2_eg_movegen_budget == 32000
+    assert args.search_bag12_bnb is True

@@ -493,11 +493,11 @@ class SessionState:
 
 
 class LocalZeroberryEngine:
-    """Holds loaded native `v1.1` PyTorch models + MAGPIE `GameContext`."""
+    """Holds loaded native `v1.2` PyTorch models + MAGPIE `GameContext`."""
 
     def __init__(
         self,
-        weights_dir: str | Path = "artifacts/weights/v1.1/nwl23",
+        weights_dir: str | Path = "artifacts/weights/v1.2/nwl23",
         *,
         device: str = "auto",
         lexicon: str = "NWL23",
@@ -506,7 +506,7 @@ class LocalZeroberryEngine:
         self.raw_manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         self.spec = load_release_defaults(self.manifest_path, preset="search")
         self.lexicon = str(self.raw_manifest.get("lexicon", lexicon))
-        self.version = str(self.raw_manifest.get("release", "v1.1"))
+        self.version = str(self.raw_manifest.get("release", "v1.2"))
         self.device = _detect_device(device)
         self.backend = _backend_tag(self.device)
         self.gpu_lock = threading.Lock()
@@ -534,6 +534,8 @@ class LocalZeroberryEngine:
             tta_transpose=bool(self.spec.get("tta_transpose", True)),
             compile_models=False,
             num_threads=pool_threads,
+            coarse_head_ckpt=self.spec.get("coarse_q_checkpoint"),
+            coarse_filter_k=int(self.spec.get("coarse_q_k", 64)),
         )
 
         # Share Q + primary AS-a model weights (zero extra VRAM/RAM!) for fast single-pass Instant mode
@@ -557,6 +559,7 @@ class LocalZeroberryEngine:
             self.rollout_as = AfterStateRerankerPolicy.from_checkpoints(
                 ctx=self.ctx,
                 proposal_ckpt=str(self.spec["agent"]),
+                proposal_policy=self.as_ens3.proposal_policy,
                 as_ckpt=str(self.spec["rollout_as_checkpoint"]),
                 extra_as_ckpts=None,
                 top_k=int(self.spec.get("as_top_k", 24)),
@@ -635,24 +638,31 @@ class LocalZeroberryEngine:
             early_exit_wp_gap=float(self.spec.get("search_early_gap", 0.08)),
             prune_wp_gap=float(self.spec.get("search_prune_gap", 0.07)),
             adaptive_halve_z=float(self.spec.get("search_adaptive_halve_z", 2.0)),
+            eoc_stop_eps=float(self.spec.get("search_eoc_stop_eps", 0.0)),
+            eoc_chunk_worlds=int(self.spec.get("search_eoc_chunk_worlds", 96)),
             use_endgame_solver=bool(self.spec.get("endgame_solver", True)),
             eg_plies=int(self.spec.get("eg_plies", 15)),
             eg_soft_sec=float(self.spec.get("eg_soft_ms", 1000.0)) / 1000.0,
             eg_hard_sec=float(self.spec.get("eg_hard_ms", 3000.0)) / 1000.0,
+            eg_movegen_budget=int(self.spec.get("eg_movegen_budget", 256_000)),
             eg_close_fw_margin=int(self.spec.get("eg_close_fw_margin", 20)),
             eg_margin=int(self.spec.get("eg_margin", 0)),
             late_eg_solve=bool(self.spec.get("search_late_eg_solve", True)),
             late_eg_max_bag=int(self.spec.get("search_late_eg_max_bag", 14)),
             late_eg_soft_sec=float(self.spec.get("search_late_eg_soft_ms", 10.0)) / 1000.0,
             late_eg_hard_sec=float(self.spec.get("search_late_eg_hard_ms", 30.0)) / 1000.0,
+            late_eg_movegen_budget=int(self.spec.get("search_late_eg_movegen_budget", 8_000)),
             use_exact_bag1=bool(self.spec.get("search_exact_bag1", True)),
             bag1_m=int(self.spec.get("search_bag1_m", 48)),
             bag1_eg_soft_sec=float(self.spec.get("search_bag1_eg_soft_ms", 30.0)) / 1000.0,
             bag1_eg_hard_sec=float(self.spec.get("search_bag1_eg_hard_ms", 100.0)) / 1000.0,
+            bag1_eg_movegen_budget=int(self.spec.get("search_bag1_eg_movegen_budget", 32_000)),
             use_exact_bag2=bool(self.spec.get("search_exact_bag2", True)),
             bag2_m=int(self.spec.get("search_bag2_m", 28)),
             bag2_eg_soft_sec=float(self.spec.get("search_bag2_eg_soft_ms", 50.0)) / 1000.0,
             bag2_eg_hard_sec=float(self.spec.get("search_bag2_eg_hard_ms", 150.0)) / 1000.0,
+            bag2_eg_movegen_budget=int(self.spec.get("search_bag2_eg_movegen_budget", 32_000)),
+            bag12_branch_and_bound=bool(self.spec.get("search_bag12_bnb", True)),
             infer_max_bag=int(self.spec.get("belief_max_bag", 86)),
             num_threads=pool_threads,
             seed=20261220,

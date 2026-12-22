@@ -76,19 +76,19 @@ jobs:
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
           python -m pip install numpy onnx onnxruntime huggingface_hub
 
-      - name: Cache Zeroberry v1.1 HF weights
+      - name: Cache Zeroberry v1.2 HF weights
         id: cache-weights
         uses: actions/cache@v4
         with:
-          path: artifacts/weights/v1.1/nwl23
-          key: zeroberry-weights-v1.1-nwl23
+          path: artifacts/weights/v1.2/nwl23
+          key: zeroberry-weights-v1.2-nwl23
 
-      - name: Download v1.1 weights & export Web ONNX models
+      - name: Download v1.2 weights & export Web ONNX models
         run: |
-          if [ ! -f artifacts/weights/v1.1/nwl23/manifest.json ]; then
-            python scripts/download_weights.py --revision v1.1
+          if [ ! -f artifacts/weights/v1.2/nwl23/manifest.json ]; then
+            python scripts/download_weights.py --revision v1.2
           fi
-          python scripts/export_web_models.py --weights-dir artifacts/weights/v1.1/nwl23
+          python scripts/export_web_models.py --weights-dir artifacts/weights/v1.2/nwl23
 
       - name: Build web frontend
         working-directory: web/app
