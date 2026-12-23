@@ -2,6 +2,8 @@ import React, { useMemo, useState } from "react";
 import {
   Activity,
   Brain,
+  Check,
+  Copy,
   Cpu,
   Crosshair,
   Eye,
@@ -16,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   ALPHABET_SIZE,
+  countsToRackString,
   formatBackendLabel,
   isGpuBackend,
   LETTER_CHARS,
@@ -61,6 +64,119 @@ interface BrainPanelProps {
   onRunSearch?: (tier: "fast" | "full") => void;
   onCancelSearch?: () => void;
   onResetSearch?: () => void;
+  /** Optional context used by the one-click "Copy" plain-text summary button */
+  exportContext?: {
+    gameTitle?: string;
+    ply?: number;
+    playerName?: string;
+    rack?: string;
+    playedMoveStr?: string;
+    playedScore?: number;
+    shareUrl?: string;
+  };
+}
+
+function formatModeLabel(evalData: PositionEval): string {
+  const ss = evalData.searchSummary;
+  if (!ss) return "Instant (1-Pass)";
+  const tier = ss.tier === "full" ? "Full Search" : "Quick Search";
+  const modeMap: Record<string, string> = {
+    exact_bag0: "Exact Bag=0",
+    depth_bag0: "Endgame Search",
+    exact_bag1: "Exact Bag=1",
+    exact_bag2: "Exact Bag=2",
+    late_peg: "Late PEG",
+    midgame_crn: "CRN Search",
+    early_exit: "Early Exit",
+  };
+  const parts: string[] = [modeMap[ss.mode] ?? ss.mode];
+  if (ss.worldsEvaluated > 0) {
+    parts.push(`${ss.worldsEvaluated.toLocaleString()} worlds`);
+  }
+  if (ss.usedBelief) {
+    parts.push("Belief v2");
+  }
+  return `${tier} (${parts.join(", ")})`;
+}
+
+function formatAnalysisText(
+  evalData: PositionEval,
+  obs: GameObservation | null,
+  manifest: WebManifest | null,
+  playedMoveIdx: number | null | undefined,
+  ctx?: BrainPanelProps["exportContext"]
+): string {
+  const ver = manifest?.version ?? "v1.2";
+  const lines: string[] = [];
+  lines.push(`Zeroberry ${ver} — ${formatModeLabel(evalData)}`);
+
+  const headerBits: string[] = [];
+  if (ctx?.gameTitle) headerBits.push(ctx.gameTitle);
+  if (ctx?.ply != null) {
+    headerBits.push(ctx.playerName ? `Ply ${ctx.ply} (${ctx.playerName})` : `Ply ${ctx.ply}`);
+  } else if (ctx?.playerName) {
+    headerBits.push(ctx.playerName);
+  }
+  if (headerBits.length > 0) lines.push(headerBits.join(" · "));
+
+  const stateBits: string[] = [];
+  const rackStr = ctx?.rack || (obs ? countsToRackString(obs.myRack) : "");
+  if (rackStr) stateBits.push(`Rack: ${rackStr}`);
+  if (obs) {
+    stateBits.push(`Bag: ${obs.bagSize}`);
+    const diff = obs.myScore - obs.oppScore;
+    const diffStr = diff >= 0 ? `+${diff}` : `${diff}`;
+    stateBits.push(`Score: ${obs.myScore}-${obs.oppScore} (${diffStr})`);
+  }
+  if (ctx?.playedMoveStr) {
+    const sc = ctx.playedScore != null ? ` (+${ctx.playedScore})` : "";
+    stateBits.push(`Played: ${ctx.playedMoveStr}${sc}`);
+  }
+  if (stateBits.length > 0) lines.push(stateBits.join(" · "));
+
+  const rows: CandidateMoveEval[] = evalData.candidates.slice(0, 8);
+  if (
+    evalData.playedMove &&
+    !rows.some((c) => c.moveIdx === evalData.playedMove!.moveIdx)
+  ) {
+    rows.push(evalData.playedMove);
+  }
+
+  if (rows.length > 0) {
+    lines.push("");
+    const padR = (s: string, w: number) => (s.length >= w ? s : s + " ".repeat(w - s.length));
+    const padL = (s: string, w: number) => (s.length >= w ? s : " ".repeat(w - s.length) + s);
+    const moveW = Math.max(14, ...rows.map((c) => c.moveStr.length));
+    const leaveW = Math.max(5, ...rows.map((c) => (c.leaveStr || "-").length));
+    const showWorlds = rows.some((c) => (c.searchWorlds ?? 0) > 0);
+    const worldsHdr = showWorlds ? `  ${padL("Worlds", 6)}` : "";
+    // 2-space indent renders as a monospace code block on Hacker News and stays clean in plain text
+    lines.push(
+      `  ${padL("#", 2)}  ${padR("Move", moveW)}  ${padL("Pts", 4)}  ${padL("Win%", 6)}  ${padL("Spread", 7)}  ${padR("Leave", leaveW)}${worldsHdr}  Note`
+    );
+    rows.forEach((c, idx) => {
+      const rankNum = c.searchRank ?? c.asRank ?? idx + 1;
+      const wpStr = `${(c.wp * 100).toFixed(1)}%`;
+      const spStr = `${c.spread >= 0 ? "+" : ""}${c.spread.toFixed(1)}`;
+      const ptsStr = `+${c.score}`;
+      const lvStr = c.leaveStr || "-";
+      const worldsCol = showWorlds
+        ? `  ${padL(c.searchWorlds && c.searchWorlds > 0 ? String(c.searchWorlds) : "-", 6)}`
+        : "";
+      const tags: string[] = [];
+      if (idx === 0) tags.push(c.isExactSolve ? "Exact" : "Best");
+      if (playedMoveIdx != null && c.moveIdx === playedMoveIdx) tags.push("Played");
+      lines.push(
+        `  ${padL(String(rankNum), 2)}  ${padR(c.moveStr, moveW)}  ${padL(ptsStr, 4)}  ${padL(wpStr, 6)}  ${padL(spStr, 7)}  ${padR(lvStr, leaveW)}${worldsCol}  ${tags.join(", ")}`.trimEnd()
+      );
+    });
+  }
+
+  if (ctx?.shareUrl) {
+    lines.push("");
+    lines.push(ctx.shareUrl);
+  }
+  return lines.join("\n");
 }
 
 /** Exact hypergeometric probability that opponent holds >= 1 copy of letter L */
@@ -120,8 +236,29 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
   onRunSearch,
   onCancelSearch,
   onResetSearch,
+  exportContext,
 }) => {
   const [showOverlayHelp, setShowOverlayHelp] = useState(false);
+  const [copiedText, setCopiedText] = useState(false);
+
+  const handleCopyText = () => {
+    if (!evalData) return;
+    const text = formatAnalysisText(evalData, obs, manifest, playedMoveIdx, exportContext);
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedText(true);
+      window.setTimeout(() => setCopiedText(false), 1600);
+    }).catch(() => {
+      // Fallback for non-HTTPS clipboard contexts
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      setCopiedText(true);
+      window.setTimeout(() => setCopiedText(false), 1600);
+    });
+  };
   const hasRackBelief = Boolean(manifest?.capabilities.rack_belief && beliefData);
 
   const beliefBars = useMemo(() => {
@@ -493,6 +630,21 @@ export const BrainPanel: React.FC<BrainPanelProps> = ({
               <span className="text-[#0e9972] dark:text-teal-300/80 animate-pulse text-[10px]">
                 splitting…
               </span>
+            )}
+            {evalData && evalData.candidates.length > 0 && !searchBusy && (
+              <button
+                type="button"
+                onClick={handleCopyText}
+                className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  copiedText
+                    ? "bg-[#0e9972]/15 text-[#0b7a5a] border-[#0e9972]/40 dark:bg-emerald-500/20 dark:text-emerald-200 dark:border-emerald-400/40"
+                    : "bg-white dark:bg-slate-900 text-[#504945] dark:text-slate-300 border-[#d6d5d0] dark:border-slate-700 hover:bg-[#f3f3f2] dark:hover:bg-slate-800"
+                }`}
+                title="Copy plain-text analysis table (formatted for Hacker News, Discord, Reddit)"
+              >
+                {copiedText ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copiedText ? "Copied" : "Copy"}
+              </button>
             )}
             {onRunSearch && evalData && !obs?.gameOver && evalData.numLegalMoves > 1 && (
               searchBusy ? (

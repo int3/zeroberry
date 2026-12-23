@@ -2189,6 +2189,23 @@ export default function App() {
                 onRunSearch={(tier) => void handleRunSearch(tier)}
                 onCancelSearch={handleCancelSearch}
                 onResetSearch={handleResetSearch}
+                exportContext={
+                  activeTurn
+                    ? {
+                        gameTitle: analysisReport
+                          ? `${analysisReport.meta.player0Name} vs. ${analysisReport.meta.player1Name}`
+                          : undefined,
+                        ply: activeTurn.ply,
+                        playerName: activeTurn.playerName,
+                        rack: activeTurn.rack,
+                        playedMoveStr: activeTurn.playedMoveStr,
+                        playedScore: activeTurn.playedScore,
+                        shareUrl: selectedCuratedId
+                          ? `https://zeroberry.jezng.com/#game=${encodeURIComponent(selectedCuratedId)}&ply=${activeTurn.ply}`
+                          : undefined,
+                      }
+                    : undefined
+                }
               />
             </div>
           </div>
