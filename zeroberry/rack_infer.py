@@ -725,6 +725,7 @@ class ZeroPriorLogitBMAInferrer:
         rng: np.random.Generator,
         *,
         src_slot: int = 0,
+        extra_log_prior_fn: Any = None,
         out_diagnostics: dict | None = None,
     ) -> RackPosterior | None:
         """Compute exact zero-truncation BMA `RackPosterior` (or None if uninformative)."""
@@ -885,22 +886,29 @@ class ZeroPriorLogitBMAInferrer:
             regrets[i] = min(0.0, act_l - best_l)
             diff_l = lgt - best_l
             act_dl = act_l - best_l
-            for bi in range(K_b):
-                b = float(self.beta_grid[bi])
-                lse_b = float(np.log(np.sum(np.exp(np.clip(b * diff_l, -700.0, 0.0)))))
-                lp[bi, i] = b * act_dl - lse_b
+            scaled = np.clip(self.beta_grid[:, None] * diff_l[None, :], -700.0, 0.0)
+            lse_b = np.log(np.sum(np.exp(scaled), axis=1))
+            lp[:, i] = self.beta_grid * act_dl - lse_b
 
         if unmatched_count >= U:
             return None
 
-        # Exact feasible-rack prior weights `P_unif(R = L + p | R >= p)` for Bayes' rule,
-        # and exact leave-space uniform hypergeometric `P_0(L | unseen_after)` for defensive mixing
-        # (matching `r14_qfull_bma_ablations.py` bit-for-bit with exact `log2(eps)` pointwise floor!).
+        # Optional lagged neural prior log-ratios on candidate pre-move racks `target_racks`
+        if extra_log_prior_fn is not None:
+            log_lag = np.asarray(extra_log_prior_fn(target_racks), dtype=np.float64).reshape(U)
+            if not np.all(np.isfinite(log_lag)):
+                log_lag = np.zeros((U,), dtype=np.float64)
+        else:
+            log_lag = np.zeros((U,), dtype=np.float64)
+
+        # Exact feasible-rack prior weights `P_unif(R = L + p | R >= p)` (optionally tilted by
+        # lagged neural prior) for Bayes' rule, and exact leave-space uniform hypergeometric
+        # `P_0(L | unseen_after)` for defensive mixing (exact `log2(eps)` pointwise floor!).
         log_z_unif = _lse_1d(log_q_w)
         w_unif_l = np.exp(np.clip(log_q_w - log_z_unif, -700.0, 0.0))
         w_unif_l /= float(w_unif_l.sum())
 
-        log_prior_u = log_q_w + log_jac
+        log_prior_u = log_q_w + log_jac + log_lag
         log_z_prior = _lse_1d(log_prior_u)
         w_prior = np.exp(np.clip(log_prior_u - log_z_prior, -700.0, 0.0))
         w_prior /= float(w_prior.sum())
@@ -953,3 +961,236 @@ class ZeroPriorLogitBMAInferrer:
             ess=ess,
             unmatched_count=unmatched_count,
         )
+
+
+def compute_lagged_neural_log_prior_ratios(
+    prev_state: dict | None,
+    u_before_t: np.ndarray,
+    racks_t: np.ndarray,
+    log_comb_cpu: torch.Tensor,
+) -> np.ndarray:
+    """Exact closed-form `log [P_lagged(R_t | H_{t-1}, D_us) / P_0(R_t | U_before_t)]` via DP.
+
+    Uses the exact factorial cancellation identity:
+      sum_{|L|=k, L<=R} prod_c C(R[c], L[c]) exp(f_m(L)) = Z_m(R, k)
+    with exact Bayes update of `defensive_eps` on our own draw `D_us = u_prev - u_before_t`.
+    """
+    from zeroberry.models.belief import MAX_RACK_K, dp_multiset_prefix_tables
+    import torch.nn.functional as F
+
+    n_r = int(racks_t.shape[0])
+    zeros = np.zeros((n_r,), dtype=np.float64)
+    if prev_state is None or n_r == 0:
+        return zeros
+    k_prev = int(prev_state["k_keep"])
+    u_prev = np.asarray(prev_state["u_after"], dtype=np.int64).reshape(ALPHABET_SIZE)
+    u_bef = np.asarray(u_before_t, dtype=np.int64).reshape(ALPHABET_SIZE)
+    r_tot = int(racks_t[0].sum())
+    if k_prev <= 0 or k_prev > r_tot or int(u_bef.sum()) < r_tot or np.any(u_bef > u_prev):
+        return zeros
+    eps = float(np.clip(prev_state.get("eps", 0.0), 0.0, 1.0))
+    if eps >= 1.0 - 1e-12:
+        return zeros
+
+    pi_logits = prev_state["pi_logits"]  # [1, M] float32 CPU
+    f_logits = prev_state["f_logits"]    # [1, M, 27, 8] float32 CPU
+    M = int(f_logits.shape[1])
+
+    all_avail = np.concatenate([u_prev[None, :], u_bef[None, :], racks_t.astype(np.int64)], axis=0)
+    B = int(all_avail.shape[0])
+    f_rep = f_logits.expand(B, M, ALPHABET_SIZE, MAX_RACK_K + 1).contiguous()
+    dp_t, _ = dp_multiset_prefix_tables(f_rep, torch.from_numpy(all_avail), log_comb_cpu)
+    log_z = dp_t[:, :, ALPHABET_SIZE, k_prev].double().numpy()  # [B, M]
+
+    log_pi = F.log_softmax(pi_logits[0].double(), dim=-1).numpy()  # [M]
+    log_z_uprev = log_z[0]
+    log_z_ubef = log_z[1]
+    log_z_r = log_z[2:]
+
+    u_prev_tot = int(u_prev.sum())
+    u_bef_tot = int(u_bef.sum())
+    lc_uprev = _log_comb(u_prev_tot, k_prev)
+    lc_ubef = _log_comb(u_bef_tot, k_prev)
+    lc_r = _log_comb(r_tot, k_prev)
+
+    # Numerator / denominator logsumexp over mixture components M
+    num_in = log_pi[None, :] + (log_z_r - log_z_uprev[None, :])
+    m_num = np.max(num_in, axis=-1, keepdims=True)
+    log_num_pure = np.squeeze(
+        m_num + np.log(np.sum(np.exp(np.clip(num_in - m_num, -700.0, 0.0)), axis=-1, keepdims=True)),
+        axis=-1,
+    )
+    den_in = log_pi + (log_z_ubef - log_z_uprev)
+    log_den_pure = _lse_1d(den_in)
+    log_ratio_pure = (log_num_pure - log_den_pure) + (lc_ubef - lc_r)
+
+    if eps <= 1e-12:
+        return log_ratio_pure
+
+    log_p_dus_unif = lc_ubef - lc_uprev
+    lw_pure = math.log(1.0 - eps) + log_den_pure
+    lw_unif = math.log(eps) + log_p_dus_unif
+    lw_tot = float(np.logaddexp(lw_pure, lw_unif))
+    return np.logaddexp((lw_pure - lw_tot) + log_ratio_pure, (lw_unif - lw_tot))
+
+
+class ZeroPriorLaggedBMAPolicy:
+    """Combined multi-turn `lagged_v5_x_qfull` rack belief (`Belief v5` DP lagged prior × `ZeroPriorLogitBMAInferrer`).
+
+    Sealed-test winner (`runs/r14-belief-final-sealed-test/report.json`):
+      - Macondo fresh 256g: `+1.212` bits (`+0.490` over `v2_prod`, `CVaR5 = -1.26`)
+      - Sealed Human 49g:   `+0.844` bits (`+0.537` over `v2_prod`, `2.75x`, `CVaR5 = -1.44`)
+
+    Exposes the same `infer(...)` signature as `NeuralRackBeliefPolicy` plus `reset()` at game start.
+    """
+
+    def __init__(
+        self,
+        belief_pol: Any,
+        bma_inferrer: ZeroPriorLogitBMAInferrer,
+    ) -> None:
+        self.belief_pol = belief_pol
+        self.bma_inferrer = bma_inferrer
+        self.model = belief_pol.model
+        self.min_bag = int(belief_pol.min_bag)
+        self.max_bag = int(belief_pol.max_bag)
+        self.defensive_eps = float(bma_inferrer.defensive_eps)
+        self.logit_scale = float(belief_pol.logit_scale)
+        self._log_comb_cpu = belief_pol.model.log_comb_table.detach().cpu().float()
+        self._prev_state: dict | None = None
+
+    def reset(self) -> None:
+        """Clear lagged opponent belief state at the start of a new game."""
+        self._prev_state = None
+
+    def close(self) -> None:
+        if getattr(self, "bma_inferrer", None) is not None:
+            self.bma_inferrer.close()
+        if getattr(self, "belief_pol", None) is not None:
+            self.belief_pol.close()
+
+    def infer(
+        self,
+        obs_after: Any,
+        prev_vec: VecGameEnv,
+        prev_board_tiles: np.ndarray,
+        public_move: PublicOppMove,
+        last_opp_score: int,
+        hist_array: np.ndarray,
+        rng: np.random.Generator,
+        *,
+        src_slot: int = 0,
+        out_params: dict | None = None,
+        out_diagnostics: dict | None = None,
+    ) -> RackPosterior | None:
+        bag_after = int(obs_after.bag_size[0])
+        if bag_after < self.min_bag or bag_after > self.max_bag or public_move.bag_before <= 0:
+            self._prev_state = None
+            return None
+
+        # 1. Run amortized Belief v5 (<2 ms) to compute turn-t DP parameters (for turn t+1 lag)
+        v5_params: dict = {}
+        post_v5 = self.belief_pol.infer(
+            obs_after,
+            prev_vec,
+            prev_board_tiles,
+            public_move,
+            last_opp_score,
+            hist_array,
+            rng,
+            out_params=v5_params,
+        )
+        if out_params is not None:
+            out_params.update(v5_params)
+
+        prev_st = self._prev_state
+        # Prepare next lagged state (only propagate across tile placements with kept tiles > 0)
+        if (
+            int(public_move.move_type) == 0
+            and v5_params
+            and "pi_logits" in v5_params
+            and int(v5_params.get("k_keep", 0)) > 0
+        ):
+            eff_sc = float(v5_params.get("eff_scale", 1.0))
+            self._prev_state = {
+                "pi_logits": v5_params["pi_logits"].detach().cpu().float().unsqueeze(0),
+                "f_logits": (v5_params["f_keep"].detach().cpu().float() * eff_sc).unsqueeze(0),
+                "k_keep": int(v5_params["k_keep"]),
+                "eps": float(v5_params.get("eps", self.belief_pol.defensive_eps)),
+                "u_after": obs_after.unseen_counts[0].copy(),
+            }
+        else:
+            self._prev_state = None
+
+        # 2. Run zero-truncation BMA over ALL legal moves with exact closed-form DP lagged prior
+        unseen_after = obs_after.unseen_counts[0]
+        if prev_st is not None and int(public_move.move_type) == 0 and public_move.placed_counts is not None:
+            u_bef = unseen_after.astype(np.int64) + public_move.placed_counts.astype(np.int64)
+            extra_fn = lambda racks: compute_lagged_neural_log_prior_ratios(
+                prev_st, u_bef, racks, self._log_comb_cpu
+            )
+        else:
+            extra_fn = None
+
+        post_bma = self.bma_inferrer.infer(
+            prev_vec,
+            public_move,
+            unseen_after,
+            bag_after,
+            rng,
+            src_slot=src_slot,
+            extra_log_prior_fn=extra_fn,
+            out_diagnostics=out_diagnostics,
+        )
+        if out_diagnostics is not None:
+            out_diagnostics["used_lagged_prior"] = bool(extra_fn is not None)
+        return post_bma if post_bma is not None else post_v5
+
+
+def expected_opp_rack_delta(
+    opp_posterior: RackPosterior | None,
+    unseen_counts: np.ndarray,
+    opp_rack_size: int,
+) -> np.ndarray:
+    """Compute strictly zero-prior expected opponent-rack count deviation `Delta[27]` float32:
+      Delta[t] = E[R_opp[t] | H] - (|R_opp| / |U|) * U[t]
+
+    Properties (Astra 6.3 + Fable R15):
+      - Exact uniform neutrality: `Delta == 0` when `opp_posterior is None`, `u_tot <= 0`, or uniform weights.
+      - Exact conservation: `sum_t Delta[t] == 0.0`.
+      - Exact handling of both placements (`opp_exchanged is None`) and exchanges (`opp_exchanged` excluded from draw).
+    """
+    out = np.zeros((ALPHABET_SIZE,), dtype=np.float32)
+    if (
+        opp_posterior is None
+        or opp_rack_size <= 0
+        or opp_posterior.weights.size == 0
+        or not np.all(np.isfinite(opp_posterior.weights))
+    ):
+        return out
+    u = np.asarray(unseen_counts, dtype=np.float64).reshape(ALPHABET_SIZE)
+    u_tot = float(u.sum())
+    if u_tot <= float(opp_rack_size):
+        # bag == 0 -> opponent rack is deterministic == unseen -> zero deviation from uniform!
+        return out
+
+    w = opp_posterior.weights.astype(np.float64)
+    w_sum = float(w.sum())
+    if w_sum <= 0.0:
+        return out
+    w = w / w_sum
+
+    lvs = opp_posterior.opp_leaves.astype(np.float64)  # [N, 27]
+    k_keep = lvs.sum(axis=1, keepdims=True)            # [N, 1]
+    n_draw = np.maximum(0.0, float(opp_rack_size) - k_keep)
+    if opp_posterior.opp_exchanged is not None:
+        rem = np.maximum(0.0, u[None, :] - lvs - opp_posterior.opp_exchanged.astype(np.float64))
+    else:
+        rem = np.maximum(0.0, u[None, :] - lvs)
+    rem_tot = rem.sum(axis=1, keepdims=True)
+    # Expected opponent rack per particle: L_i + n_draw * (rem_i / rem_tot)
+    exp_per_p = lvs + np.where(rem_tot > 0.0, n_draw * (rem / np.maximum(rem_tot, 1.0)), 0.0)
+    exp_r = (w[:, None] * exp_per_p).sum(axis=0)
+    unif_r = (float(opp_rack_size) / u_tot) * u
+    delta = exp_r - unif_r
+    return delta.astype(np.float32)

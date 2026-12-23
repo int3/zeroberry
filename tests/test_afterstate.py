@@ -421,3 +421,78 @@ def test_afterstate_sparse_last_block_exact_parity(ctx: GameContext):
         )
     assert torch.allclose(wd, ws, atol=1e-6)
     assert torch.allclose(sd, ss, atol=1e-6)
+
+
+def test_afterstate_opp_belief_zero_init_parity_and_delta_conservation():
+    """Verify R15 `use_opp_belief=True` (+ Delta[27] zero-init):
+    1. Bit-identical step-0 warm-start parity with blind `ZeroBerryASNet`.
+    2. Exact uniform neutrality (`delta == 0` matches `delta is None`).
+    3. Exact conservation (`sum(Delta) == 0`) & uniform neutrality of `expected_opp_rack_delta`.
+    """
+    from zeroberry.rack_infer import RackPosterior, enumerate_multiset_leaves, expected_opp_rack_delta, log_hypergeom_leaves
+
+    # 1. expected_opp_rack_delta conservation & exact uniform neutrality
+    unseen = np.zeros((27,), dtype=np.uint8)
+    unseen[1] = 3; unseen[5] = 4; unseen[18] = 2; unseen[19] = 3; unseen[20] = 2  # 14 tiles (bag=7)
+    lvs = enumerate_multiset_leaves(unseen, 3)
+    p0 = np.exp(log_hypergeom_leaves(lvs, unseen, 3))
+    post_unif = RackPosterior(opp_leaves=lvs, opp_exchanged=None, weights=p0, prior_weights=p0, regrets=np.zeros(len(lvs)), ess=float(len(lvs)))
+    d_unif = expected_opp_rack_delta(post_unif, unseen, opp_rack_size=7)
+    assert np.allclose(d_unif, 0.0, atol=1e-6), f"Uniform posterior must yield delta==0, got max={np.abs(d_unif).max()}"
+
+    # Tilted posterior (preferring S=19)
+    tilt = p0 * np.exp(2.0 * lvs[:, 19].astype(np.float64))
+    tilt /= tilt.sum()
+    post_tilt = RackPosterior(opp_leaves=lvs, opp_exchanged=None, weights=tilt, prior_weights=p0, regrets=np.zeros(len(lvs)), ess=10.0)
+    d_tilt = expected_opp_rack_delta(post_tilt, unseen, opp_rack_size=7)
+    assert abs(float(d_tilt.sum())) < 1e-5, f"Delta must sum to 0, got {d_tilt.sum()}"
+    assert d_tilt[19] > 0.2, f"Tilted S posterior must have positive Delta[S], got {d_tilt[19]}"
+
+    # Exchange posterior conservation
+    exch = np.zeros_like(lvs)
+    exch[:, 5] = 1
+    exch[:, 1] = 1
+    post_ex = RackPosterior(opp_leaves=lvs[:4], opp_exchanged=exch[:4], weights=np.full(4, 0.25), prior_weights=np.full(4, 0.25), regrets=np.zeros(4), ess=4.0)
+    d_ex = expected_opp_rack_delta(post_ex, unseen, opp_rack_size=7)
+    assert abs(float(d_ex.sum())) < 1e-5
+
+    # 2. Zero-init warm-start parity with blind ZeroBerryASNet
+    torch.manual_seed(99)
+    cfg_blind = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=2, d_ff=64, d_head_hidden=32, use_opp_belief=False)
+    cfg_bel = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=2, d_ff=64, d_head_hidden=32, use_opp_belief=True)
+    m_blind = ZeroBerryASNet(cfg_blind).eval()
+    m_bel = ZeroBerryASNet(cfg_bel).eval()
+    missing, unexpected = m_bel.load_state_dict(m_blind.state_dict(), strict=False)
+    assert missing == ["opp_belief_proj.weight"] and unexpected == []
+
+    B = 4
+    bt = torch.zeros((B, 225), dtype=torch.uint8)
+    bb = torch.zeros((B, 225), dtype=torch.uint8)
+    cs = torch.zeros((B, 225, 2), dtype=torch.int32)
+    csc = torch.zeros((B, 225, 2), dtype=torch.int16)
+    anc = torch.zeros((B, 225, 2), dtype=torch.uint8)
+    np_m = torch.zeros((B, 225), dtype=torch.uint8); np_m[:, 112] = 1
+    lv = torch.zeros((B, 27), dtype=torch.uint8); lv[:, 1] = 2
+    un = torch.from_numpy(np.repeat(unseen[None, :], B, axis=0))
+    sc = torch.tensor([[100, 90, 7, 7, 0, 10]] * B, dtype=torch.float32)
+    mt = torch.zeros((B,), dtype=torch.uint8)
+    ms = torch.full((B,), 20, dtype=torch.int16)
+    tp = torch.full((B,), 3, dtype=torch.uint8)
+    bg = torch.zeros((B,), dtype=torch.uint8)
+    delta_t = torch.from_numpy(np.repeat(d_tilt[None, :], B, axis=0))
+
+    with torch.no_grad():
+        w0, s0, _ = m_blind(bt, bb, cs, csc, anc, np_m, lv, un, sc, mt, ms, tp, bg)
+        w1, s1, _ = m_bel(bt, bb, cs, csc, anc, np_m, lv, un, sc, mt, ms, tp, bg, opp_belief_delta=delta_t)
+        assert torch.allclose(w0, w1, atol=1e-6)
+        assert torch.allclose(s0, s1, atol=1e-6)
+
+        # Once opp_belief_proj is non-zero, delta==0 still matches delta is None, while delta_t changes output
+        assert m_bel.opp_belief_proj is not None
+        m_bel.opp_belief_proj.weight.data.normal_(0.0, 0.2)
+        w_none, s_none, _ = m_bel(bt, bb, cs, csc, anc, np_m, lv, un, sc, mt, ms, tp, bg, opp_belief_delta=None)
+        w_zero, s_zero, _ = m_bel(bt, bb, cs, csc, anc, np_m, lv, un, sc, mt, ms, tp, bg, opp_belief_delta=torch.zeros_like(delta_t))
+        w_nz, s_nz, _ = m_bel(bt, bb, cs, csc, anc, np_m, lv, un, sc, mt, ms, tp, bg, opp_belief_delta=delta_t)
+        assert torch.allclose(w_none, w_zero, atol=1e-6)
+        assert torch.allclose(s_none, s_zero, atol=1e-6)
+        assert not torch.allclose(w_none, w_nz, atol=1e-5)

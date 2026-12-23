@@ -10,8 +10,10 @@ from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateMode
 from zeroberry.models.policy import NeuralQPolicy
 from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
 from zeroberry.rack_infer import (
+    ZeroPriorLaggedBMAPolicy,
     ZeroPriorLogitBMAInferrer,
     ZeroPriorRackInferrer,
+    compute_lagged_neural_log_prior_ratios,
     count_distinct_multiset_leaves,
     enumerate_multiset_leaves,
     extract_public_opp_move,
@@ -304,3 +306,91 @@ def test_logit_bma_inferrer_exact_floor_hidden_rack_invariance_and_exchange():
                     p0 = np.exp(log_hypergeom_leaves(post_l.opp_leaves, obs_la.unseen_counts[0], 6))
                     assert np.all(post_l.weights >= eps * p0 - 1e-12), "Defensive floor violated!"
         as_pol.close()
+
+
+def test_lagged_dp_prior_identity_and_policy_invariance():
+    """Verify exact closed-form DP lagged prior against brute-force enumeration (<1e-5)
+    and multi-turn `ZeroPriorLaggedBMAPolicy` propagation + `reset()` zero cross-game leak."""
+    from zeroberry.models.belief import BeliefModelConfig, NeuralRackBeliefPolicy, PublicHistoryTracker, ZeroBerryBeliefNet
+
+    # 1. Brute-force mathematical identity check for compute_lagged_neural_log_prior_ratios
+    u_prev = np.zeros((27,), dtype=np.uint8)
+    u_prev[1] = 2; u_prev[5] = 2; u_prev[14] = 1; u_prev[18] = 1; u_prev[19] = 1; u_prev[20] = 2  # 9 tiles
+    our_draw = np.zeros((27,), dtype=np.uint8)
+    our_draw[5] = 1; our_draw[20] = 1  # drew 2 tiles -> u_bef has 7 tiles
+    u_bef = u_prev - our_draw
+    k_prev = 3
+    rng = np.random.default_rng(2026)
+    M = 2
+    pi_logits = torch.tensor([[0.3, -0.2]], dtype=torch.float32)
+    f_logits = torch.zeros((1, M, 27, 8), dtype=torch.float32)
+    f_logits[0, :, :, 1:4] = torch.from_numpy(rng.normal(0.0, 0.6, size=(M, 27, 3)).astype(np.float32))
+    # Build log_comb_table on CPU
+    tbl = torch.full((13, 8), -1e9, dtype=torch.float32)
+    from math import lgamma
+    for n_i in range(13):
+        for c_i in range(min(n_i, 7) + 1):
+            tbl[n_i, c_i] = lgamma(n_i + 1) - lgamma(c_i + 1) - lgamma(n_i - c_i + 1)
+
+    racks = enumerate_multiset_leaves(u_bef, 5)
+    for eps_t in (0.0, 0.1102):
+        prev_st = {"pi_logits": pi_logits, "f_logits": f_logits, "k_keep": k_prev, "eps": eps_t, "u_after": u_prev}
+        lr_dp = compute_lagged_neural_log_prior_ratios(prev_st, u_bef, racks, tbl)
+        # Check exact normalization: sum_R P_0(R | u_bef) * exp(lr_dp[R]) == 1.0!
+        p0_r = np.exp(log_hypergeom_leaves(racks, u_bef, 5))
+        norm = float(np.sum(p0_r * np.exp(lr_dp)))
+        assert abs(norm - 1.0) < 1e-5, f"Lagged DP prior normalization failed for eps={eps_t}: {norm}"
+
+    # 2. Multi-turn ZeroPriorLaggedBMAPolicy end-to-end test + reset() determinism
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec, VecGameEnv(ctx, batch_size=1, num_threads=1) as pvec:
+        as_pol = _make_tiny_as_policy(ctx)
+        bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
+        b_net = ZeroBerryBeliefNet(
+            BeliefModelConfig(d_board=16, n_board_blocks=1, d_tile=16, n_tile_layers=1, n_tile_heads=2, n_mix=2, use_cf=False, use_unif_component=True, hist_len=6),
+            bonus_types=bt,
+        )
+        bel = NeuralRackBeliefPolicy(b_net, ctx, device="cpu", use_bf16=False, num_samples=16, defensive_eps=0.1102, num_threads=1)
+        bma = ZeroPriorLogitBMAInferrer(ctx, as_pol.proposal_policy, num_particles=16, num_threads=1)
+        pol = ZeroPriorLaggedBMAPolicy(bel, bma)
+        try:
+            def _run_two_opp_turns() -> tuple[np.ndarray, bool]:
+                pol.reset()
+                vec.reset_paired(np.array([100_077], dtype=np.uint64), np.array([1], dtype=np.int32))
+                obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                ht = PublicHistoryTracker(hist_len=6)
+                last_w = np.zeros(0)
+                used_lag = False
+                opp_turns = 0
+                for _ply in range(8):
+                    if bool(obs.game_over[0]) or opp_turns >= 2:
+                        break
+                    mover = int(obs.player_on_turn[0])
+                    lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                    cands = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 2) & (csr.tiles_played[lo:hi] <= 4))
+                    mv = int(cands[0]) if cands.size > 0 else 0
+                    if mover == 1:
+                        pvec.copy_slot_from(vec, 0, 0)
+                        bt_b = obs.board_tiles[0].copy()
+                        pm = extract_public_opp_move(bt_b, int(obs.bag_size[0]), csr, lo + mv)
+                        lsc = int(csr.score[lo + mv])
+                        lsp = int(obs.my_score[0]) - int(obs.opp_score[0])
+                    obs, csr = vec.step_obs_gen_csr(np.array([mv], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+                    if mover == 1 and not bool(obs.game_over[0]):
+                        diag: dict = {}
+                        post = pol.infer(obs, pvec, bt_b, pm, lsc, ht.copy_array(), np.random.default_rng(300 + opp_turns), out_diagnostics=diag)
+                        assert post is not None and np.isclose(post.weights.sum(), 1.0, atol=1e-12)
+                        last_w = post.weights.copy()
+                        used_lag = bool(diag.get("used_lagged_prior", False))
+                        kk = max(0, int(obs.opp_rack_size[0]) - min(int(pm.bag_before), int(pm.tiles_played)))
+                        ht.push(pm, lsc, lsp, kk)
+                        opp_turns += 1
+                assert opp_turns == 2
+                return last_w, used_lag
+
+            w1, lag1 = _run_two_opp_turns()
+            w2, lag2 = _run_two_opp_turns()
+            assert lag1 is True and lag2 is True, "Second opponent placement turn must activate lagged DP prior!"
+            assert np.allclose(w1, w2, atol=1e-12), "reset() must produce bit-identical posteriors across games!"
+        finally:
+            pol.close()
+            as_pol.close()

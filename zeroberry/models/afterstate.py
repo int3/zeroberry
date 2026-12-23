@@ -47,6 +47,7 @@ class AfterstateModelConfig:
     use_opp_reply_aux: bool = True
     use_playable_cs: bool = False
     use_opp_rack: bool = False
+    use_opp_belief: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -141,6 +142,12 @@ class ZeroBerryASNet(nn.Module):
         self.tile_token_emb = nn.Parameter(torch.randn(1, ALPHABET_SIZE, d) * 0.02)
         # Per-tile features: leave/7, leave>0, leave>=2, unseen/init, unseen/12, score/10, init/12 = 7
         self.tile_stat_proj = nn.Linear(7, d)
+        # Optional strictly zero-prior opponent belief delta per tile token (Astra + Fable R15):
+        # delta[t] = E[R_opp[t] | H] - (|R_opp| / |U|) * U[t] (scaled by /12.0 like unseen_f/12.0).
+        # Zero-init for bit-identical warm-start parity from blind ZeroBerry-AS checkpoints.
+        self.opp_belief_proj: nn.Linear | None = (
+            nn.Linear(1, d, bias=False) if c.use_opp_belief else None
+        )
 
         # Transformer trunk
         self.blocks = nn.ModuleList(
@@ -182,6 +189,8 @@ class ZeroBerryASNet(nn.Module):
             nn.init.zeros_(self.opp_rack_tile_proj.weight)
         if self.opp_pool_proj is not None:
             nn.init.zeros_(self.opp_pool_proj.weight)
+        if self.opp_belief_proj is not None:
+            nn.init.zeros_(self.opp_belief_proj.weight)
 
     @property
     def num_parameters(self) -> int:
@@ -203,6 +212,7 @@ class ZeroBerryASNet(nn.Module):
         tiles_played: torch.Tensor,     # [N] uint8/float
         is_bingo: torch.Tensor,         # [N] uint8/float
         opp_rack: torch.Tensor | None = None,
+        opp_belief_delta: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Compute `[N, 253, d]` pre-trunk tokens + `(leave_f, np_mask, lead_after, opp_f)`."""
         n = board_tiles.shape[0]
@@ -383,6 +393,9 @@ class ZeroBerryASNet(nn.Module):
             dim=-1,
         )  # [N, 27, 7]
         tile_tok = self.tile_token_emb.expand(n, -1, -1) + self.tile_stat_proj(tile_stats)
+        if self.opp_belief_proj is not None and opp_belief_delta is not None:
+            ob_f = opp_belief_delta.reshape(n, ALPHABET_SIZE, 1).to(dtype) / 12.0
+            tile_tok = tile_tok + self.opp_belief_proj(ob_f)
         if self.opp_rack_tile_proj is not None and opp_f is not None:
             bag_rem = (unseen_f - opp_f).clamp(min=0.0)
             has_or = (opp_f.sum(dim=-1, keepdim=True) > 0.5).to(dtype).expand(n, ALPHABET_SIZE)
@@ -417,6 +430,7 @@ class ZeroBerryASNet(nn.Module):
         tiles_played: torch.Tensor,     # [N] uint8/float
         is_bingo: torch.Tensor,         # [N] uint8/float
         opp_rack: torch.Tensor | None = None,  # [N, 27] uint8/float (ONLY when use_opp_rack=True)
+        opp_belief_delta: torch.Tensor | None = None,  # [N, 27] float32 (ONLY when use_opp_belief=True)
         sparse_last_block: bool | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Return `(wdl_logits [N, 3], spread_pred [N] (norm /100), opp_reply_pred [N] (norm /50) or None)`."""
@@ -435,6 +449,7 @@ class ZeroBerryASNet(nn.Module):
             tiles_played=tiles_played,
             is_bingo=is_bingo,
             opp_rack=opp_rack,
+            opp_belief_delta=opp_belief_delta,
         )
         for blk in self.blocks[:-1]:
             x = blk(x)
@@ -682,6 +697,9 @@ class ZeroBerryASNet(nn.Module):
             dim=-1,
         )
         tile_tok = self.tile_token_emb.expand(n, -1, -1) + self.tile_stat_proj(tile_stats)
+        if self.opp_belief_proj is not None and opp_belief_delta is not None:
+            ob_f = opp_belief_delta.reshape(n, ALPHABET_SIZE, 1).to(dtype) / 12.0
+            tile_tok = tile_tok + self.opp_belief_proj(ob_f)
 
         x = torch.cat([cls_tok, board_tok, tile_tok], dim=1)
         for blk in self.blocks:
@@ -822,6 +840,7 @@ class AfterStateRerankerPolicy:
         model_idx: int | None = None,
         exclude_model_idx: int | None = None,
         opp_rack_t: torch.Tensor | None = None,
+        opp_belief_delta_t: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Run primary + optional ensemble AS models (and optional TTA transpose), returning `(probs, sp_norm)`.
 
@@ -858,10 +877,11 @@ class AfterStateRerankerPolicy:
             fwd = all_fwds[idx_m]
             mod = all_models[idx_m]
             needs_or = bool(mod.config.use_opp_rack)
+            needs_ob = bool(mod.config.use_opp_belief)
             runner = self._ane_runners[idx_m] if idx_m < len(self._ane_runners) else None
             n_cur = int(v_bt.shape[0])
 
-            if runner is not None and (not needs_or) and n_cur >= 16:
+            if runner is not None and (not needs_or) and (not needs_ob) and n_cur >= 16:
                 import threading
 
                 bs_ane = runner.bs
@@ -926,7 +946,13 @@ class AfterStateRerankerPolicy:
             with torch.amp.autocast(
                 device_type=self.device.type, dtype=self.amp_dtype, enabled=self.use_amp
             ):
-                if needs_or and opp_rack_t is not None:
+                if needs_ob and opp_belief_delta_t is not None:
+                    w_log, sp_norm, _ = fwd(
+                        v_bt, v_bb, v_cs, v_csc, v_anc, v_np, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                        opp_rack=(opp_rack_t if needs_or else None),
+                        opp_belief_delta=opp_belief_delta_t,
+                    )
+                elif needs_or and opp_rack_t is not None:
                     w_log, sp_norm, _ = fwd(
                         v_bt, v_bb, v_cs, v_csc, v_anc, v_np, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
                         opp_rack_t,
@@ -1068,6 +1094,7 @@ class AfterStateRerankerPolicy:
         proposal_policy: Any | None = None,
         chunk_cb: Any | None = None,
         use_coarse_filter: bool = False,
+        opp_belief_delta: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
 
@@ -1238,6 +1265,15 @@ class AfterStateRerankerPolicy:
         pre_unseen = obs.unseen_counts[live_envs]
         pre_rack = obs.my_rack[live_envs]
         pre_sc = obs.scalars[live_envs, :6]
+        ob_live: np.ndarray | None = None
+        if opp_belief_delta is not None:
+            ob_arr = np.asarray(opp_belief_delta, dtype=np.float32)
+            if ob_arr.ndim == 1:
+                ob_live = np.repeat(ob_arr[None, :], L, axis=0)
+            elif ob_arr.shape[0] == int(obs.board_tiles.shape[0]):
+                ob_live = ob_arr[live_envs]
+            else:
+                ob_live = ob_arr
         mt_arr = csr.move_type[flat_idx]
         ms_arr = csr.score[flat_idx]
         tp_arr = csr.tiles_played[flat_idx]
@@ -1280,11 +1316,13 @@ class AfterStateRerankerPolicy:
             ms_t = _t(ms_arr[s:e])
             tp_t = _t(tp_arr[s:e])
             bg_t = _t(bg_arr[s:e])
+            ob_t = _t(ob_live[p_sub]) if ob_live is not None else None
 
             probs, sp_f = self._eval_as_batch(
                 bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
                 fast_single=fast_single,
                 model_idx=model_idx,
+                opp_belief_delta_t=ob_t,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
@@ -1370,6 +1408,15 @@ class AfterStateRerankerPolicy:
         pre_unseen = obs.unseen_counts[live_envs]
         pre_rack = obs.my_rack[live_envs]
         pre_sc = obs.scalars[live_envs, :6]
+        ob_live: np.ndarray | None = None
+        if opp_belief_delta is not None:
+            ob_arr = np.asarray(opp_belief_delta, dtype=np.float32)
+            if ob_arr.ndim == 1:
+                ob_live = np.repeat(ob_arr[None, :], L, axis=0)
+            elif ob_arr.shape[0] == int(obs.board_tiles.shape[0]):
+                ob_live = ob_arr[live_envs]
+            else:
+                ob_live = ob_arr
         mt_arr = csr.move_type[flat_idx]
         ms_arr = csr.score[flat_idx]
         tp_arr = csr.tiles_played[flat_idx]
@@ -1432,6 +1479,7 @@ class AfterStateRerankerPolicy:
         *,
         fast_single: bool = False,
         model_idx: int | None = None,
+        opp_belief_delta: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Select best move among proposal's top-K using `ZeroBerryASNet`."""
         b_all = len(live_mask)
@@ -1531,6 +1579,15 @@ class AfterStateRerankerPolicy:
         pre_unseen = obs.unseen_counts[live_envs]
         pre_rack = obs.my_rack[live_envs]
         pre_sc = obs.scalars[live_envs, :6]
+        ob_live: np.ndarray | None = None
+        if opp_belief_delta is not None:
+            ob_arr = np.asarray(opp_belief_delta, dtype=np.float32)
+            if ob_arr.ndim == 1:
+                ob_live = np.repeat(ob_arr[None, :], L, axis=0)
+            elif ob_arr.shape[0] == int(obs.board_tiles.shape[0]):
+                ob_live = ob_arr[live_envs]
+            else:
+                ob_live = ob_arr
         mt_arr = csr.move_type[flat_idx]
         ms_arr = csr.score[flat_idx]
         tp_arr = csr.tiles_played[flat_idx]
@@ -1572,11 +1629,13 @@ class AfterStateRerankerPolicy:
             ms_t = _t(ms_arr[s:e])
             tp_t = _t(tp_arr[s:e])
             bg_t = _t(bg_arr[s:e])
+            ob_t = _t(ob_live[p_sub]) if ob_live is not None else None
 
             probs, sp_f = self._eval_as_batch(
                 bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
                 fast_single=fast_single,
                 model_idx=model_idx,
+                opp_belief_delta_t=ob_t,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()

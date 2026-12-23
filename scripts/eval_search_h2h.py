@@ -209,10 +209,24 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             cached_vleaf=cached_vleaf_pol,
             rollout_as_policy=rollout_as_pol,
         )
-        if spec.get("belief_checkpoint"):
+        b_mode = str(spec.get("belief_mode", "neural")).lower()
+        if b_mode == "logit_bma":
+            from zeroberry.rack_infer import DEFAULT_LOGIT_Q_DEFENSIVE_EPS, ZeroPriorLogitBMAInferrer
+
+            inferrer = ZeroPriorLogitBMAInferrer(
+                ctx=ctx,
+                q_policy=as_pol.proposal_policy,
+                num_particles=int(spec.get("belief_bma_particles", 128)),
+                defensive_eps=float(spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+                max_bag=int(spec.get("belief_max_bag", 86)),
+                min_bag=int(spec.get("belief_min_bag", 1)),
+                num_threads=int(spec.get("search_threads", 2)),
+            )
+            prev_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
+        elif spec.get("belief_checkpoint"):
             from zeroberry.models.belief import NeuralRackBeliefPolicy
 
-            belief_pol = NeuralRackBeliefPolicy.from_checkpoint(
+            neural_bel = NeuralRackBeliefPolicy.from_checkpoint(
                 str(spec["belief_checkpoint"]),
                 ctx=ctx,
                 device=device,
@@ -231,6 +245,25 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
                 num_threads=int(spec.get("search_threads", 2)),
                 q_policy=as_pol.proposal_policy,
             )
+            if b_mode == "lagged_bma":
+                from zeroberry.rack_infer import (
+                    DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+                    ZeroPriorLaggedBMAPolicy,
+                    ZeroPriorLogitBMAInferrer,
+                )
+
+                bma_inf = ZeroPriorLogitBMAInferrer(
+                    ctx=ctx,
+                    q_policy=as_pol.proposal_policy,
+                    num_particles=int(spec.get("belief_bma_particles", 128)),
+                    defensive_eps=float(spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+                    max_bag=int(spec.get("belief_max_bag", 86)),
+                    min_bag=int(spec.get("belief_min_bag", 1)),
+                    num_threads=int(spec.get("search_threads", 2)),
+                )
+                belief_pol = ZeroPriorLaggedBMAPolicy(neural_bel, bma_inf)
+            else:
+                belief_pol = neural_bel
             prev_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
         elif bool(spec.get("search_rack_infer", False)):
             inferrer = ZeroPriorRackInferrer(
@@ -313,6 +346,8 @@ def _worker_loop(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None
                             if sides_bel[s_i] is not None:
                                 from zeroberry.models.belief import PublicHistoryTracker
 
+                                if hasattr(sides_bel[s_i], "reset"):
+                                    sides_bel[s_i].reset()
                                 hist_trackers[s_i] = PublicHistoryTracker(
                                     hist_len=int(sides_bel[s_i].model.config.hist_len)
                                 )
@@ -367,15 +402,26 @@ def _worker_loop(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None
                                     and 1 <= bag_sz <= int(sides_srch[mover].cfg.infer_max_bag)
                                 ):
                                     inf_s = _derived_seed("h2h_infer", seed, ply)
-                                    opp_post = sides_inf[mover].infer(
-                                        sides_prev[mover],
-                                        last_pub[mover],
-                                        obs.unseen_counts[0],
-                                        bag_sz,
-                                        np.random.default_rng(inf_s),
-                                        prev_posterior=prev_post[mover],
-                                        prev_unseen=prev_unseen[mover],
-                                    )
+                                    from zeroberry.rack_infer import ZeroPriorLogitBMAInferrer
+
+                                    if isinstance(sides_inf[mover], ZeroPriorLogitBMAInferrer):
+                                        opp_post = sides_inf[mover].infer(
+                                            sides_prev[mover],
+                                            last_pub[mover],
+                                            obs.unseen_counts[0],
+                                            bag_sz,
+                                            np.random.default_rng(inf_s),
+                                        )
+                                    else:
+                                        opp_post = sides_inf[mover].infer(
+                                            sides_prev[mover],
+                                            last_pub[mover],
+                                            obs.unseen_counts[0],
+                                            bag_sz,
+                                            np.random.default_rng(inf_s),
+                                            prev_posterior=prev_post[mover],
+                                            prev_unseen=prev_unseen[mover],
+                                        )
                                     prev_post[mover] = opp_post
                                     prev_unseen[mover] = (
                                         obs.unseen_counts[0].copy() if opp_post is not None else None
