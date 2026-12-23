@@ -1,12 +1,13 @@
 ---
 import ReportLayout from "../../layouts/ReportLayout.astro";
 import { getVisibleReports, type ReportMeta } from "../../data/reports";
+import { enhanceReportHeadings } from "../../lib/enhance-headings";
 import v1SelfPlayHtml from "../../content/v1-self-play.html?raw";
 import fastSearchHtml from "../../content/fast-search.html?raw";
 
 const CONTENT_BY_SLUG: Record<ReportMeta["slug"], string> = {
-  "v1-self-play": v1SelfPlayHtml,
-  "fast-search": fastSearchHtml,
+  "v1-self-play": enhanceReportHeadings(v1SelfPlayHtml),
+  "fast-search": enhanceReportHeadings(fastSearchHtml),
 };
 
 export function getStaticPaths() {

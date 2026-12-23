@@ -108,4 +108,65 @@ export function initReportUI(): void {
       btn.setAttribute("aria-expanded", String(expanded));
     });
   });
+
+  // 4. Clickable Heading Anchors (update URL hash & copy section link)
+  const copyTimers = new WeakMap<HTMLElement, number>();
+
+  async function copyText(text: string): Promise<boolean> {
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fall through to legacy copy fallback
+      }
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  const headingAnchors = Array.from(
+    document.querySelectorAll<HTMLAnchorElement>("a.heading-anchor[data-heading-anchor]")
+  );
+  headingAnchors.forEach((anchor) => {
+    anchor.addEventListener("click", (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+        return;
+      }
+      e.preventDefault();
+      const id = anchor.dataset.headingAnchor;
+      if (!id) return;
+
+      const url = new URL(`#${id}`, window.location.href).toString();
+      window.history.replaceState(null, "", `#${id}`);
+
+      void copyText(url).then((copied) => {
+        if (!copied) return;
+        const tip = anchor.querySelector<HTMLElement>("[data-copy-tip]");
+        anchor.classList.add("is-copied");
+        if (tip) tip.textContent = "Copied";
+
+        const prev = copyTimers.get(anchor);
+        if (prev !== undefined) window.clearTimeout(prev);
+        const timer = window.setTimeout(() => {
+          anchor.classList.remove("is-copied");
+          if (tip) tip.textContent = "Copy link";
+          copyTimers.delete(anchor);
+        }, 1600);
+        copyTimers.set(anchor, timer);
+      });
+    });
+  });
 }

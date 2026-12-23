@@ -331,6 +331,10 @@ a.site-meta-pill:focus-visible {
   margin: 0 0 1.4rem;
 }
 
+.article-body section[id] {
+  scroll-margin-top: 2.2rem;
+}
+
 .article-body h2 {
   font-family: var(--font-serif);
   font-size: 1.65rem;
@@ -351,6 +355,110 @@ a.site-meta-pill:focus-visible {
   color: var(--ink);
   margin: 2.2rem 0 0.75rem;
   scroll-margin-top: 2.2rem;
+}
+
+.article-body h2 a.heading-anchor,
+.article-body h3 a.heading-anchor {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.article-body h2 a.heading-anchor:focus-visible,
+.article-body h3 a.heading-anchor:focus-visible {
+  outline: 2px solid var(--cobalt);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+.heading-anchor-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.36em;
+  vertical-align: -0.06em;
+  color: var(--ink-muted);
+  opacity: 0.35;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+@media (hover: hover) {
+  .heading-anchor-icon {
+    opacity: 0;
+  }
+}
+
+.heading-anchor:hover .heading-anchor-icon,
+.heading-anchor:focus-visible .heading-anchor-icon {
+  opacity: 0.85;
+  color: var(--cobalt);
+}
+
+.heading-anchor.is-copied .heading-anchor-icon {
+  opacity: 1;
+  color: var(--emerald);
+}
+
+.heading-icon-link,
+.heading-icon-check {
+  display: block;
+}
+
+.article-body h3 .heading-icon-link,
+.article-body h3 .heading-icon-check {
+  width: 13.5px;
+  height: 13.5px;
+}
+
+.heading-icon-check {
+  display: none;
+}
+
+.heading-anchor.is-copied .heading-icon-link {
+  display: none;
+}
+
+.heading-anchor.is-copied .heading-icon-check {
+  display: block;
+}
+
+.heading-anchor-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%) translateY(2px);
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #282828;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease, transform 0.14s ease, background-color 0.14s ease;
+  z-index: 30;
+}
+
+.heading-anchor:focus-visible .heading-anchor-tip,
+.heading-anchor.is-copied .heading-anchor-tip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+@media (hover: hover) {
+  .heading-anchor:hover .heading-anchor-tip {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+.heading-anchor.is-copied .heading-anchor-tip {
+  background: var(--emerald);
 }
 
 .article-body strong {
