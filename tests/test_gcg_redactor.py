@@ -118,3 +118,48 @@ print(json.dumps(mv), flush=True)
         assert p.returncode == 0, f"Macondo failed: {p.stderr}"
         games_txt = (td_p / "games-zb_custom_smoke.txt").read_text().strip().splitlines()
         assert len(games_txt) == 3, f"Expected header + 2 paired games, got: {games_txt}\nSTDOUT:\n{p.stdout[-1500:]}\nSTDERR:\n{p.stderr[-1500:]}"
+
+
+def test_gcg_redactor_playthrough_matches_magpie_csr():
+    """Regression test: played-through squares ('.') must be encoded as 0 (PLAYED_THROUGH_MARKER)
+    in `PublicOppMove.tiles` & `tile_is_blank` so `_match_placement_in_csr` matches MAGPIE CSR."""
+    from zeroberry.models.belief import _match_placement_in_csr
+
+    gcg_pt = """#character-encoding UTF-8
+#player1 p1 BestBot
+#player2 p2 ZeroBerry
+>p1: BEIRRSY 8G BRIERY +30 30
+>p2: ABEEGIL -AB +0 0
+>p1: ADKNSTT J6 KN.AD +24 54
+"""
+    payload = redact_gcg_to_public_payload(gcg_pt, my_rack="EEGILOT")
+    st = reconstruct_public_state(payload)
+    assert st.last_public_opp_move is not None
+    pm = st.last_public_opp_move
+    assert pm.move_type == 0
+    assert pm.tiles_played == 4
+    # Index 2 is '.' (played through 'R' on 8J), so tiles[2] MUST be 0!
+    assert int(pm.tiles[2]) == 0
+    assert int(pm.tile_is_blank[2]) == 0
+
+    with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
+        with VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as prev_vec, \
+             VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as fork_vec:
+            prev_vec.load_cgp(st.prev_opp_cgp, slot=0, turn_number=st.prev_opp_turn_number)
+            # Fork with a rack guaranteed to contain the placed tiles (A, D, K, N) + 3 dummy unseen tiles
+            rack = pm.placed_counts.copy()
+            obs_p, _ = prev_vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            rem_u = (obs_p.unseen_counts[0].astype(np.int32) + obs_p.my_rack[0].astype(np.int32) - rack.astype(np.int32))
+            need = 7 - int(rack.sum())
+            for tid in range(27):
+                take = min(need, int(rem_u[tid]))
+                rack[tid] += take
+                need -= take
+                if need == 0:
+                    break
+            _, csr_f = fork_vec.fork_set_mover_rack_csr(
+                prev_vec, np.array([0], dtype=np.int32), rack[None, :], sort_by_equity=False, sort_moves=False
+            )
+            lo, hi = int(csr_f.move_offsets[0]), int(csr_f.move_offsets[1])
+            matched = _match_placement_in_csr(csr_f, lo, hi, pm)
+            assert matched >= 0, "Play-through PublicOppMove failed to match MAGPIE CSR!"

@@ -290,18 +290,18 @@ def reconstruct_public_state(
                 r = r0 + (k if d == 1 else 0)
                 c = c0 + (k if d == 0 else 0)
                 if ch == ".":
-                    # Through-tile already on board
+                    # Through-tile already on board; MAGPIE CSR encodes played-through squares as 0
+                    # (`PLAYED_THROUGH_MARKER`), NOT the existing board letter, so leave tiles_arr[k]
+                    # and blanks_arr[k] as 0 to match `extract_public_opp_move` & `_match_placement_in_csr`.
                     t_ex = int(bt[r, c])
                     if t_ex == 0:
                         raise ValueError(f"Through-tile '.' at empty square ({r},{c}) on ply {ply_i}")
-                    tiles_arr[k] = t_ex
-                    blanks_arr[k] = int(bb[r, c])
                 else:
                     is_bl = ch.islower()
                     tid = ord(ch.upper()) - ord("A") + 1
-                    tiles_arr[k] = tid
-                    blanks_arr[k] = 1 if is_bl else 0
                     if int(bt[r, c]) == 0:
+                        tiles_arr[k] = tid
+                        blanks_arr[k] = 1 if is_bl else 0
                         bt[r, c] = tid
                         bb[r, c] = 1 if is_bl else 0
                         placed_counts[0 if is_bl else tid] += 1

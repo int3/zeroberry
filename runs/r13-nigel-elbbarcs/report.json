@@ -1,0 +1,1361 @@
+{
+  "elapsed_sec": 136.18,
+  "part1_peg1_9_puzzles": [
+    {
+      "file": "preendgame1_OTCWL16_ex1.gcg",
+      "player": "Joel Sherman",
+      "rack": "?AEIMNQ",
+      "score_diff": -7,
+      "n_legal": 4278,
+      "oracle_fallback_worlds": 1029,
+      "oracle_max_unif_wp": 1.0,
+      "oracle_max_unif_wld_of_8": 8.0,
+      "oracle_n_opt_moves": 3,
+      "oracle_best_as_rank": 0,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "A10.(U)MIAQs",
+          "as_rank": 0,
+          "score": 51
+        },
+        {
+          "siu": "A10.(U)NIQuE",
+          "as_rank": 1,
+          "score": 45
+        },
+        {
+          "siu": "14L.QA(D)I",
+          "as_rank": 5,
+          "score": 14
+        }
+      ],
+      "belief_bag_probs": {
+        "A": 0.208,
+        "C": 0.2246,
+        "E": 0.5303,
+        "H": 0.0,
+        "S": 0.0371
+      },
+      "human_played": {
+        "siu": "A10.(U)MIAQs",
+        "score": 51,
+        "as_rank": 0,
+        "as_wp": 0.9291,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true
+      },
+      "zb_v12": {
+        "siu": "A10.(U)MIAQs",
+        "score": 51,
+        "as_rank": 0,
+        "as_wp": 0.9291,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.9291
+      },
+      "zb_v12_retry": {
+        "siu": "A10.(U)MIAQs",
+        "score": 51,
+        "as_rank": 0,
+        "as_wp": 0.9291,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "A10.(U)MIAQs",
+        "score": 51,
+        "as_rank": 0,
+        "as_wp": 0.9291,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      }
+    },
+    {
+      "file": "preendgame1_OTCWL16_ex2.gcg",
+      "player": "Nigel Richards",
+      "rack": "DGIKRTU",
+      "score_diff": 14,
+      "n_legal": 447,
+      "oracle_fallback_worlds": 93,
+      "oracle_max_unif_wp": 1.0,
+      "oracle_max_unif_wld_of_8": 8.0,
+      "oracle_n_opt_moves": 3,
+      "oracle_best_as_rank": 0,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "A4.(M)IDGUT",
+          "as_rank": 0,
+          "score": 30
+        },
+        {
+          "siu": "6B.TUG(R)IK",
+          "as_rank": 2,
+          "score": 15
+        },
+        {
+          "siu": "C2.TU(R)GID",
+          "as_rank": 3,
+          "score": 20
+        }
+      ],
+      "belief_bag_probs": {},
+      "human_played": {
+        "siu": "A4.(M)IDGUT",
+        "score": 30,
+        "as_rank": 0,
+        "as_wp": 0.9265,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true
+      },
+      "zb_v12": {
+        "siu": "A4.(M)IDGUT",
+        "score": 30,
+        "as_rank": 0,
+        "as_wp": 0.9265,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.9265
+      },
+      "zb_v12_retry": {
+        "siu": "A4.(M)IDGUT",
+        "score": 30,
+        "as_rank": 0,
+        "as_wp": 0.9265,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "A4.(M)IDGUT",
+        "score": 30,
+        "as_rank": 0,
+        "as_wp": 0.9265,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      }
+    },
+    {
+      "file": "preendgame1_TWL06_ex1.gcg",
+      "player": "Nigel Richards",
+      "rack": "DGKLLTU",
+      "score_diff": 0,
+      "n_legal": 200,
+      "oracle_fallback_worlds": 239,
+      "oracle_max_unif_wp": 1.0,
+      "oracle_max_unif_wld_of_8": 8.0,
+      "oracle_n_opt_moves": 1,
+      "oracle_best_as_rank": 7,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "10M.(F)LU",
+          "as_rank": 7,
+          "score": 8
+        }
+      ],
+      "belief_bag_probs": {
+        "A": 1.0,
+        "E": 0.0,
+        "I": 0.0,
+        "N": 0.0,
+        "U": 0.0
+      },
+      "human_played": {
+        "siu": "13H.K(In)GL(E)T",
+        "score": 11,
+        "as_rank": 10,
+        "as_wp": 0.906,
+        "exact_unif_wp": 0.75,
+        "exact_unif_wld_of_8": 6.0,
+        "exact_bel_wp": 0.7284,
+        "is_unif_optimal": false,
+        "is_bel_optimal": false
+      },
+      "zb_v12": {
+        "siu": "10M.(F)LU",
+        "score": 8,
+        "as_rank": 7,
+        "as_wp": 0.9102,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.9502
+      },
+      "zb_v12_retry": {
+        "siu": "10M.(F)LU",
+        "score": 8,
+        "as_rank": 7,
+        "as_wp": 0.9102,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "10M.(F)LU",
+        "score": 8,
+        "as_rank": 7,
+        "as_wp": 0.9102,
+        "exact_unif_wp": 1.0,
+        "exact_unif_wld_of_8": 8.0,
+        "exact_bel_wp": 1.0,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      }
+    },
+    {
+      "file": "preendgame1_TWL06_ex2.gcg",
+      "player": "Nigel Richards",
+      "rack": "?EEIISS",
+      "score_diff": -9,
+      "n_legal": 2828,
+      "oracle_fallback_worlds": 48,
+      "oracle_max_unif_wp": 0.625,
+      "oracle_max_unif_wld_of_8": 5.0,
+      "oracle_n_opt_moves": 2,
+      "oracle_best_as_rank": 0,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "7B.(N)ISEIS",
+          "as_rank": 0,
+          "score": 28
+        },
+        {
+          "siu": "9A.ISSEI",
+          "as_rank": 54,
+          "score": 15
+        }
+      ],
+      "belief_bag_probs": {},
+      "human_played": {
+        "siu": "C9.SEISI(N)",
+        "score": 14,
+        "as_rank": 76,
+        "as_wp": 0.1895,
+        "exact_unif_wp": 0.3125,
+        "exact_unif_wld_of_8": 2.5,
+        "exact_bel_wp": 0.3125,
+        "is_unif_optimal": false,
+        "is_bel_optimal": false
+      },
+      "zb_v12": {
+        "siu": "7B.(N)ISEIS",
+        "score": 28,
+        "as_rank": 0,
+        "as_wp": 0.7913,
+        "exact_unif_wp": 0.625,
+        "exact_unif_wld_of_8": 5.0,
+        "exact_bel_wp": 0.625,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.7913
+      },
+      "zb_v12_retry": {
+        "siu": "7B.(N)ISEIS",
+        "score": 28,
+        "as_rank": 0,
+        "as_wp": 0.7913,
+        "exact_unif_wp": 0.625,
+        "exact_unif_wld_of_8": 5.0,
+        "exact_bel_wp": 0.625,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "7B.(N)ISEIS",
+        "score": 28,
+        "as_rank": 0,
+        "as_wp": 0.7913,
+        "exact_unif_wp": 0.625,
+        "exact_unif_wld_of_8": 5.0,
+        "exact_bel_wp": 0.625,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      }
+    },
+    {
+      "file": "preendgame1_TWL06_ex3.gcg",
+      "player": "Nigel Richards",
+      "rack": "AEEHILR",
+      "score_diff": -24,
+      "n_legal": 462,
+      "oracle_fallback_worlds": 93,
+      "oracle_max_unif_wp": 0.625,
+      "oracle_max_unif_wld_of_8": 5.0,
+      "oracle_n_opt_moves": 1,
+      "oracle_best_as_rank": 1,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "1B.ELHI",
+          "as_rank": 1,
+          "score": 21
+        }
+      ],
+      "belief_bag_probs": {
+        "E": 0.5547,
+        "G": 0.1533,
+        "L": 0.1465,
+        "O": 0.0781,
+        "P": 0.0381,
+        "Y": 0.0293,
+        "Z": 0.0
+      },
+      "human_played": {
+        "siu": "1B.ELHI",
+        "score": 21,
+        "as_rank": 1,
+        "as_wp": 0.257,
+        "exact_unif_wp": 0.625,
+        "exact_unif_wld_of_8": 5.0,
+        "exact_bel_wp": 0.5869,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true
+      },
+      "zb_v12": {
+        "siu": "1B.ELHI",
+        "score": 21,
+        "as_rank": 1,
+        "as_wp": 0.257,
+        "exact_unif_wp": 0.625,
+        "exact_unif_wld_of_8": 5.0,
+        "exact_bel_wp": 0.5869,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.3211
+      },
+      "zb_v12_retry": {
+        "siu": "1B.ELHI",
+        "score": 21,
+        "as_rank": 1,
+        "as_wp": 0.257,
+        "exact_unif_wp": 0.625,
+        "exact_unif_wld_of_8": 5.0,
+        "exact_bel_wp": 0.5869,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "1B.ELHI",
+        "score": 21,
+        "as_rank": 1,
+        "as_wp": 0.257,
+        "exact_unif_wp": 0.625,
+        "exact_unif_wld_of_8": 5.0,
+        "exact_bel_wp": 0.5869,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      }
+    },
+    {
+      "file": "preendgame1_TWL06_ex4.gcg",
+      "player": "Nigel Richards",
+      "rack": "?EGHSUV",
+      "score_diff": -62,
+      "n_legal": 1040,
+      "oracle_fallback_worlds": 101,
+      "oracle_max_unif_wp": 0.375,
+      "oracle_max_unif_wld_of_8": 3.0,
+      "oracle_n_opt_moves": 1,
+      "oracle_best_as_rank": 0,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "L10.(NO)G",
+          "as_rank": 0,
+          "score": 8
+        }
+      ],
+      "belief_bag_probs": {
+        "A": 0.6406,
+        "C": 0.1357,
+        "E": 0.2197,
+        "N": 0.0039,
+        "T": 0.0,
+        "U": 0.0
+      },
+      "human_played": {
+        "siu": "L10.(NO)G",
+        "score": 8,
+        "as_rank": 0,
+        "as_wp": 0.2698,
+        "exact_unif_wp": 0.375,
+        "exact_unif_wld_of_8": 3.0,
+        "exact_bel_wp": 0.4089,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true
+      },
+      "zb_v12": {
+        "siu": "L10.(NO)G",
+        "score": 8,
+        "as_rank": 0,
+        "as_wp": 0.2698,
+        "exact_unif_wp": 0.375,
+        "exact_unif_wld_of_8": 3.0,
+        "exact_bel_wp": 0.4089,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.2698
+      },
+      "zb_v12_retry": {
+        "siu": "L10.(NO)G",
+        "score": 8,
+        "as_rank": 0,
+        "as_wp": 0.2698,
+        "exact_unif_wp": 0.375,
+        "exact_unif_wld_of_8": 3.0,
+        "exact_bel_wp": 0.4089,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "L10.(NO)G",
+        "score": 8,
+        "as_rank": 0,
+        "as_wp": 0.2698,
+        "exact_unif_wp": 0.375,
+        "exact_unif_wld_of_8": 3.0,
+        "exact_bel_wp": 0.4089,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      }
+    },
+    {
+      "file": "preendgame1_TWL06_ex5.gcg",
+      "player": "Nigel Richards",
+      "rack": "?CHIKSU",
+      "score_diff": -82,
+      "n_legal": 2747,
+      "oracle_fallback_worlds": 585,
+      "oracle_max_unif_wp": 0.125,
+      "oracle_max_unif_wld_of_8": 1.0,
+      "oracle_n_opt_moves": 2,
+      "oracle_best_as_rank": 1,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "11L.(N)U",
+          "as_rank": 1,
+          "score": 2
+        },
+        {
+          "siu": "14K.(PE)C",
+          "as_rank": 2,
+          "score": 7
+        }
+      ],
+      "belief_bag_probs": {
+        "A": 0.2568,
+        "E": 0.1279,
+        "I": 0.3867,
+        "N": 0.2285,
+        "O": 0.0,
+        "R": 0.0
+      },
+      "human_played": {
+        "siu": "11L.(N)U",
+        "score": 2,
+        "as_rank": 1,
+        "as_wp": 0.1757,
+        "exact_unif_wp": 0.125,
+        "exact_unif_wld_of_8": 1.0,
+        "exact_bel_wp": 0.1045,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true
+      },
+      "zb_v12": {
+        "siu": "11L.(N)U",
+        "score": 2,
+        "as_rank": 1,
+        "as_wp": 0.1757,
+        "exact_unif_wp": 0.125,
+        "exact_unif_wld_of_8": 1.0,
+        "exact_bel_wp": 0.1045,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.2577
+      },
+      "zb_v12_retry": {
+        "siu": "11L.(N)U",
+        "score": 2,
+        "as_rank": 1,
+        "as_wp": 0.1757,
+        "exact_unif_wp": 0.125,
+        "exact_unif_wld_of_8": 1.0,
+        "exact_bel_wp": 0.1045,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "11L.(N)U",
+        "score": 2,
+        "as_rank": 1,
+        "as_wp": 0.1757,
+        "exact_unif_wp": 0.125,
+        "exact_unif_wld_of_8": 1.0,
+        "exact_bel_wp": 0.1045,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      }
+    },
+    {
+      "file": "preendgame1_TWL06_ex6.gcg",
+      "player": "Rafi Stern",
+      "rack": "?DDGIIU",
+      "score_diff": -9,
+      "n_legal": 1400,
+      "oracle_fallback_worlds": 351,
+      "oracle_max_unif_wp": 0.25,
+      "oracle_max_unif_wld_of_8": 2.0,
+      "oracle_n_opt_moves": 11,
+      "oracle_best_as_rank": 0,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "M10.GI(R)D",
+          "as_rank": 0,
+          "score": 12
+        },
+        {
+          "siu": "5E.DUI(T)",
+          "as_rank": 1,
+          "score": 10
+        },
+        {
+          "siu": "9L.ID",
+          "as_rank": 3,
+          "score": 19
+        },
+        {
+          "siu": "M10.DU(R)InG",
+          "as_rank": 4,
+          "score": 14
+        },
+        {
+          "siu": "M11.D(R)UID",
+          "as_rank": 6,
+          "score": 14
+        }
+      ],
+      "belief_bag_probs": {
+        "B": 0.2812,
+        "E": 0.1113,
+        "F": 0.2705,
+        "L": 0.1357,
+        "O": 0.085,
+        "R": 0.0742,
+        "S": 0.042,
+        "W": 0.0
+      },
+      "human_played": {
+        "siu": "9L.ID",
+        "score": 19,
+        "as_rank": 3,
+        "as_wp": 0.2548,
+        "exact_unif_wp": 0.25,
+        "exact_unif_wld_of_8": 2.0,
+        "exact_bel_wp": 0.1978,
+        "is_unif_optimal": true,
+        "is_bel_optimal": false
+      },
+      "zb_v12": {
+        "siu": "L10.GI(E)",
+        "score": 4,
+        "as_rank": 35,
+        "as_wp": 0.1073,
+        "exact_unif_wp": 0.125,
+        "exact_unif_wld_of_8": 1.0,
+        "exact_bel_wp": 0.0991,
+        "is_unif_optimal": false,
+        "is_bel_optimal": false,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.3089
+      },
+      "zb_v12_retry": {
+        "siu": "M10.DI(R)DUm",
+        "score": 14,
+        "as_rank": 14,
+        "as_wp": 0.1538,
+        "exact_unif_wp": 0.25,
+        "exact_unif_wld_of_8": 2.0,
+        "exact_bel_wp": 0.2007,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "M10.GI(R)D",
+        "score": 12,
+        "as_rank": 0,
+        "as_wp": 0.3089,
+        "exact_unif_wp": 0.25,
+        "exact_unif_wld_of_8": 2.0,
+        "exact_bel_wp": 0.1685,
+        "is_unif_optimal": true,
+        "is_bel_optimal": false,
+        "mode": "exact_bag1"
+      }
+    },
+    {
+      "file": "preendgame1_TWL06_ex7.gcg",
+      "player": "Nigel Richards",
+      "rack": "AEKLQVY",
+      "score_diff": 0,
+      "n_legal": 306,
+      "oracle_fallback_worlds": 3,
+      "oracle_max_unif_wp": 0.125,
+      "oracle_max_unif_wld_of_8": 1.0,
+      "oracle_n_opt_moves": 1,
+      "oracle_best_as_rank": 2,
+      "oracle_opt_in_top48": true,
+      "oracle_top_moves": [
+        {
+          "siu": "10A.KV(EL)L",
+          "as_rank": 2,
+          "score": 20
+        }
+      ],
+      "belief_bag_probs": {
+        "?": 0.208,
+        "D": 0.3057,
+        "E": 0.2373,
+        "L": 0.1758,
+        "M": 0.0557,
+        "N": 0.0176,
+        "O": 0.0,
+        "U": 0.0
+      },
+      "human_played": {
+        "siu": "10B.K(EL)LY",
+        "score": 30,
+        "as_rank": 0,
+        "as_wp": 0.2179,
+        "exact_unif_wp": 0.0625,
+        "exact_unif_wld_of_8": 0.5,
+        "exact_bel_wp": 0.0347,
+        "is_unif_optimal": false,
+        "is_bel_optimal": false
+      },
+      "zb_v12": {
+        "siu": "10A.KV(EL)L",
+        "score": 20,
+        "as_rank": 2,
+        "as_wp": 0.0951,
+        "exact_unif_wp": 0.125,
+        "exact_unif_wld_of_8": 1.0,
+        "exact_bel_wp": 0.0693,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1",
+        "as_top1_wp": 0.2179
+      },
+      "zb_v12_retry": {
+        "siu": "10A.KV(EL)L",
+        "score": 20,
+        "as_rank": 2,
+        "as_wp": 0.0951,
+        "exact_unif_wp": 0.125,
+        "exact_unif_wld_of_8": 1.0,
+        "exact_bel_wp": 0.0693,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      },
+      "zb_v12_retry_unif": {
+        "siu": "10A.KV(EL)L",
+        "score": 20,
+        "as_rank": 2,
+        "as_wp": 0.0951,
+        "exact_unif_wp": 0.125,
+        "exact_unif_wld_of_8": 1.0,
+        "exact_bel_wp": 0.0693,
+        "is_unif_optimal": true,
+        "is_bel_optimal": true,
+        "mode": "exact_bag1"
+      }
+    }
+  ],
+  "part2_rawdata_summary": {
+    "n_na_games_total": 135,
+    "n_nwl23_legal_games": 109,
+    "n_skipped_games": 26,
+    "skipped_reasons": [
+      [
+        "OTCWL16_dadosM11",
+        "illegal NWL23 move at ply 19: 13K .ADOS"
+      ],
+      [
+        "OTCWL16_joyD12",
+        "illegal NWL23 move at ply 30: O7 ..l"
+      ],
+      [
+        "OTCWL16_wed15M",
+        "illegal NWL23 move at ply 2: 9H BOA"
+      ],
+      [
+        "OTCWL2.1_lidJ4",
+        "illegal NWL23 move at ply 19: I11 J.W"
+      ],
+      [
+        "TWL06_aimE1",
+        "illegal NWL23 move at ply 20: 4B QUEAN"
+      ],
+      [
+        "TWL06_anil6J",
+        "illegal NWL23 move at ply 19: A4 .ADJE"
+      ],
+      [
+        "TWL06_bite1F",
+        "illegal NWL23 move at ply 29: O1 .N"
+      ],
+      [
+        "TWL06_detourO10",
+        "illegal NWL23 move at ply 2: 5I .EZ"
+      ],
+      [
+        "TWL06_dotage15J",
+        "illegal NWL23 move at ply 23: F3 .U"
+      ],
+      [
+        "TWL06_ehN1",
+        "illegal NWL23 move at ply 22: B13 .H."
+      ],
+      [
+        "TWL06_feK11",
+        "illegal NWL23 move at ply 26: E10 .I"
+      ],
+      [
+        "TWL06_fewI7",
+        "illegal NWL23 move at ply 27: B1 .D"
+      ],
+      [
+        "TWL06_fire13I",
+        "illegal NWL23 move at ply 7: 1H WOP"
+      ],
+      [
+        "TWL06_foesO1",
+        "illegal NWL23 move at ply 23: h1 KEENER"
+      ],
+      [
+        "TWL06_fraeH1",
+        "illegal NWL23 move at ply 11: l12 JEW"
+      ],
+      [
+        "TWL06_het6J",
+        "illegal NWL23 move at ply 14: 14D LEZ"
+      ],
+      [
+        "TWL06_jobs1F",
+        "illegal NWL23 move at ply 19: 6n YE"
+      ],
+      [
+        "TWL06_lards2G",
+        "illegal NWL23 move at ply 10: J2 J.W"
+      ],
+      [
+        "TWL06_our14D",
+        "illegal NWL23 move at ply 23: O1 .OOM"
+      ],
+      [
+        "TWL06_owN14",
+        "illegal NWL23 move at ply 20: N4 .EZ"
+      ]
+    ],
+    "ALL_MOVES": {
+      "n_moves": 321,
+      "n_oracle_exact_nwl23": 294,
+      "v12_solver_exact_pct": 84.74,
+      "excel_human": {
+        "optimal_0pt_pct": 80.06,
+        "mean_pts_lost": 1.632,
+        "win_blunders": 1,
+        "win_blunder_rate_pct": 0.6,
+        "n_winning_pos": 168
+      },
+      "excel_quackle_v104": {
+        "optimal_0pt_pct": 94.39,
+        "mean_pts_lost": 0.262,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 168
+      },
+      "nwl23_human": {
+        "n_exact_eval": 294,
+        "optimal_0pt_pct": 69.39,
+        "mean_pts_lost": 3.296,
+        "win_blunders": 1,
+        "win_blunder_rate_pct": 0.66,
+        "n_winning_pos": 152
+      },
+      "nwl23_zb_v12_full": {
+        "n_exact_eval": 294,
+        "optimal_0pt_pct": 99.66,
+        "mean_pts_lost": 0.044,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 152
+      },
+      "nwl23_zb_singlepass_q24": {
+        "n_exact_eval": 294,
+        "optimal_0pt_pct": 72.45,
+        "mean_pts_lost": 2.531,
+        "win_blunders": 3,
+        "win_blunder_rate_pct": 1.97,
+        "n_winning_pos": 152
+      },
+      "nwl23_zb_singlepass_all_legal": {
+        "n_exact_eval": 294,
+        "optimal_0pt_pct": 72.11,
+        "mean_pts_lost": 2.789,
+        "win_blunders": 3,
+        "win_blunder_rate_pct": 1.97,
+        "n_winning_pos": 152
+      }
+    },
+    "NIGEL_TURNS": {
+      "n_moves": 172,
+      "n_oracle_exact_nwl23": 155,
+      "v12_solver_exact_pct": 83.72,
+      "excel_human": {
+        "optimal_0pt_pct": 98.84,
+        "mean_pts_lost": 0.035,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 115
+      },
+      "excel_quackle_v104": {
+        "optimal_0pt_pct": 94.77,
+        "mean_pts_lost": 0.238,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 115
+      },
+      "nwl23_human": {
+        "n_exact_eval": 155,
+        "optimal_0pt_pct": 85.81,
+        "mean_pts_lost": 1.232,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 104
+      },
+      "nwl23_zb_v12_full": {
+        "n_exact_eval": 155,
+        "optimal_0pt_pct": 100.0,
+        "mean_pts_lost": 0.0,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 104
+      },
+      "nwl23_zb_singlepass_q24": {
+        "n_exact_eval": 155,
+        "optimal_0pt_pct": 74.19,
+        "mean_pts_lost": 1.955,
+        "win_blunders": 1,
+        "win_blunder_rate_pct": 0.96,
+        "n_winning_pos": 104
+      },
+      "nwl23_zb_singlepass_all_legal": {
+        "n_exact_eval": 155,
+        "optimal_0pt_pct": 73.55,
+        "mean_pts_lost": 2.245,
+        "win_blunders": 1,
+        "win_blunder_rate_pct": 0.96,
+        "n_winning_pos": 104
+      }
+    },
+    "TOP10_OPPONENT_TURNS": {
+      "n_moves": 111,
+      "n_oracle_exact_nwl23": 102,
+      "v12_solver_exact_pct": 85.59,
+      "excel_human": {
+        "optimal_0pt_pct": 63.06,
+        "mean_pts_lost": 3.108,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 45
+      },
+      "excel_quackle_v104": {
+        "optimal_0pt_pct": 93.69,
+        "mean_pts_lost": 0.243,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 45
+      },
+      "nwl23_human": {
+        "n_exact_eval": 102,
+        "optimal_0pt_pct": 55.88,
+        "mean_pts_lost": 5.559,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 40
+      },
+      "nwl23_zb_v12_full": {
+        "n_exact_eval": 102,
+        "optimal_0pt_pct": 99.02,
+        "mean_pts_lost": 0.127,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 40
+      },
+      "nwl23_zb_singlepass_q24": {
+        "n_exact_eval": 102,
+        "optimal_0pt_pct": 72.55,
+        "mean_pts_lost": 2.451,
+        "win_blunders": 1,
+        "win_blunder_rate_pct": 2.5,
+        "n_winning_pos": 40
+      },
+      "nwl23_zb_singlepass_all_legal": {
+        "n_exact_eval": 102,
+        "optimal_0pt_pct": 72.55,
+        "mean_pts_lost": 2.765,
+        "win_blunders": 1,
+        "win_blunder_rate_pct": 2.5,
+        "n_winning_pos": 40
+      }
+    },
+    "ALL_OPPONENT_TURNS": {
+      "n_moves": 149,
+      "n_oracle_exact_nwl23": 139,
+      "v12_solver_exact_pct": 85.91,
+      "excel_human": {
+        "optimal_0pt_pct": 58.39,
+        "mean_pts_lost": 3.477,
+        "win_blunders": 1,
+        "win_blunder_rate_pct": 1.89,
+        "n_winning_pos": 53
+      },
+      "excel_quackle_v104": {
+        "optimal_0pt_pct": 93.96,
+        "mean_pts_lost": 0.289,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 53
+      },
+      "nwl23_human": {
+        "n_exact_eval": 139,
+        "optimal_0pt_pct": 51.08,
+        "mean_pts_lost": 5.597,
+        "win_blunders": 1,
+        "win_blunder_rate_pct": 2.08,
+        "n_winning_pos": 48
+      },
+      "nwl23_zb_v12_full": {
+        "n_exact_eval": 139,
+        "optimal_0pt_pct": 99.28,
+        "mean_pts_lost": 0.094,
+        "win_blunders": 0,
+        "win_blunder_rate_pct": 0.0,
+        "n_winning_pos": 48
+      },
+      "nwl23_zb_singlepass_q24": {
+        "n_exact_eval": 139,
+        "optimal_0pt_pct": 70.5,
+        "mean_pts_lost": 3.173,
+        "win_blunders": 2,
+        "win_blunder_rate_pct": 4.17,
+        "n_winning_pos": 48
+      },
+      "nwl23_zb_singlepass_all_legal": {
+        "n_exact_eval": 139,
+        "optimal_0pt_pct": 70.5,
+        "mean_pts_lost": 3.396,
+        "win_blunders": 2,
+        "win_blunder_rate_pct": 4.17,
+        "n_winning_pos": 48
+      }
+    }
+  },
+  "standout_nigel_games_top20": [
+    {
+      "game_key": "TWL06_mi1N",
+      "dict": "TWL06",
+      "tournament": "22nd National Championship Main Event (08/06/11)",
+      "round": "14",
+      "opponent": "Joel Sherman",
+      "winner": "Joel Sherman",
+      "comment": "",
+      "matched_eg_moves": 11,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 15.0,
+      "nigel_outperforms_quackle_pts": 15.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 43,
+      "n_eg_moves_total": 11
+    },
+    {
+      "game_key": "TWL06_girn6L",
+      "dict": "TWL06",
+      "tournament": "19th National Championship (07/26/08)",
+      "round": "26",
+      "opponent": "Brian Cappelletto",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 5,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 12.0,
+      "nigel_outperforms_quackle_pts": 12.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 135,
+      "n_eg_moves_total": 5
+    },
+    {
+      "game_key": "TWL06_olein13A",
+      "dict": "TWL06",
+      "tournament": "22nd National Championship Main Event (08/06/11)",
+      "round": "2",
+      "opponent": "Jason Ubeika",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 8,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 4.0,
+      "nigel_outperforms_quackle_pts": 4.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 31,
+      "n_eg_moves_total": 8
+    },
+    {
+      "game_key": "TWL06_urusM1",
+      "dict": "TWL06",
+      "tournament": "23rd National Championship Main Event (08/11/12) ",
+      "round": "31",
+      "opponent": "David Gibson",
+      "winner": "Nigel Richards",
+      "comment": "Nigel needed to win this game by at least 170 points to win the tournament according to the spread tiebreak. He did it against David Gibson who was known to be one of the best defensive players. He entered the endgame with a spread of 157. Gibson missed seven replies that would have won him the tournament.",
+      "matched_eg_moves": 3,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 4.0,
+      "nigel_outperforms_quackle_pts": 4.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 153,
+      "n_eg_moves_total": 3
+    },
+    {
+      "game_key": "TWL06_tin3E",
+      "dict": "TWL06",
+      "tournament": "23rd National Championship Main Event (08/11/12) ",
+      "round": "27",
+      "opponent": "Rafi Stern",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 4,
+      "nigel_pts_lost": 1.0,
+      "quackle_pts_lost_on_nigel_turns": 4.0,
+      "nigel_outperforms_quackle_pts": 3.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 120,
+      "n_eg_moves_total": 4
+    },
+    {
+      "game_key": "TWL06_aeL3",
+      "dict": "TWL06",
+      "tournament": "24th National Championship Main Event (07/20/13)",
+      "round": "25",
+      "opponent": "Kenji Matsumoto",
+      "winner": "Kenji Matsumoto",
+      "comment": "",
+      "matched_eg_moves": 5,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 2.0,
+      "nigel_outperforms_quackle_pts": 2.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 54,
+      "n_eg_moves_total": 5
+    },
+    {
+      "game_key": "TWL06_eagledH10",
+      "dict": "TWL06",
+      "tournament": "23rd National Championship Main Event (08/11/12) ",
+      "round": "2",
+      "opponent": "Jeremy Hall",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 4,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 0,
+      "n_eg_moves_total": 4
+    },
+    {
+      "game_key": "TWL06_genF6",
+      "dict": "TWL06",
+      "tournament": "22nd National Championship Main Event (08/06/11)",
+      "round": "26",
+      "opponent": "Brian Bowman",
+      "winner": "Brian Bowman",
+      "comment": "",
+      "matched_eg_moves": 5,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 0,
+      "n_eg_moves_total": 5
+    },
+    {
+      "game_key": "TWL06_shuln12A",
+      "dict": "TWL06",
+      "tournament": "19th National Championship (07/26/08)",
+      "round": "28",
+      "opponent": "Brian Cappelletto",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 4,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 0,
+      "n_eg_moves_total": 4
+    },
+    {
+      "game_key": "TWL06_quoin1G",
+      "dict": "TWL06",
+      "tournament": "20th National Championship (08/01/09) ",
+      "round": "1",
+      "opponent": "Dave Leifer",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 3,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 1,
+      "n_eg_moves_total": 3
+    },
+    {
+      "game_key": "TWL06_boN5",
+      "dict": "TWL06",
+      "tournament": "19th National Championship (07/26/08)",
+      "round": "27",
+      "opponent": "Brian Cappelletto",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 4,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 2,
+      "n_eg_moves_total": 4
+    },
+    {
+      "game_key": "TWL06_fubC13",
+      "dict": "TWL06",
+      "tournament": "20th National Championship (08/01/09) ",
+      "round": "10",
+      "opponent": "Rafi Stern",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 3,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 2,
+      "n_eg_moves_total": 3
+    },
+    {
+      "game_key": "TWL06_fuseeO11",
+      "dict": "TWL06",
+      "tournament": "24th National Championship Main Event (07/20/13)",
+      "round": "22",
+      "opponent": "Nigel Peltier",
+      "winner": "Nigel Peltier",
+      "comment": "",
+      "matched_eg_moves": 2,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 4,
+      "n_eg_moves_total": 2
+    },
+    {
+      "game_key": "TWL06_taro9I",
+      "dict": "TWL06",
+      "tournament": "20th National Championship (08/01/09) ",
+      "round": "2",
+      "opponent": "Dave Pearl",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 2,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 4,
+      "n_eg_moves_total": 2
+    },
+    {
+      "game_key": "TWL06_biI3",
+      "dict": "TWL06",
+      "tournament": "20th National Championship (08/01/09) ",
+      "round": "21",
+      "opponent": "Joey Mallick",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 3,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 5,
+      "n_eg_moves_total": 3
+    },
+    {
+      "game_key": "TWL06_tuiM4",
+      "dict": "TWL06",
+      "tournament": "20th National Championship (08/01/09) ",
+      "round": "13",
+      "opponent": "Dave Wiegand",
+      "winner": "Dave Wiegand",
+      "comment": "",
+      "matched_eg_moves": 3,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 6,
+      "n_eg_moves_total": 3
+    },
+    {
+      "game_key": "OTCWL16_chessO11",
+      "dict": "OTCWL16",
+      "tournament": "2018 North American Championship (TWL)",
+      "round": "29",
+      "opponent": "Joel Sherman",
+      "winner": "Joel Sherman",
+      "comment": "",
+      "matched_eg_moves": 2,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 7,
+      "n_eg_moves_total": 2
+    },
+    {
+      "game_key": "TWL06_loth14A",
+      "dict": "TWL06",
+      "tournament": "20th National Championship (08/01/09) ",
+      "round": "3",
+      "opponent": "John Viloria",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 2,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 8,
+      "n_eg_moves_total": 2
+    },
+    {
+      "game_key": "TWL06_surveilB6",
+      "dict": "TWL06",
+      "tournament": "22nd National Championship Main Event (08/06/11)",
+      "round": "19",
+      "opponent": "Geoff Thevenot",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 1,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 8,
+      "n_eg_moves_total": 1
+    },
+    {
+      "game_key": "TWL06_sea1F",
+      "dict": "TWL06",
+      "tournament": "24th National Championship Main Event (07/20/13)",
+      "round": "7",
+      "opponent": "Will Anderson",
+      "winner": "Nigel Richards",
+      "comment": "",
+      "matched_eg_moves": 2,
+      "nigel_pts_lost": 0.0,
+      "quackle_pts_lost_on_nigel_turns": 0.0,
+      "nigel_outperforms_quackle_pts": 0.0,
+      "quackle_win_blunders_on_nigel_turns": 0,
+      "nigel_win_blunders": 0,
+      "min_abs_lead_bag1_7": 9,
+      "n_eg_moves_total": 2
+    }
+  ]
+}
