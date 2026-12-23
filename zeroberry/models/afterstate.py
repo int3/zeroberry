@@ -564,6 +564,7 @@ class ZeroBerryASNet(nn.Module):
         move_score: torch.Tensor,
         tiles_played: torch.Tensor,
         is_bingo: torch.Tensor,
+        opp_belief_delta: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         """Run blind after-state trunk once and return cached tokens + base predictions for late-fusion V_leaf."""
         n = board_tiles.shape[0]
