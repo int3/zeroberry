@@ -1,4 +1,6 @@
+import g00 from "./00_schoenbrun_richards_2013_trigo.gcg?raw";
 import g01 from "./01_richards_peltier_56313.gcg?raw";
+import g02 from "./02_johnson_richards_55430.gcg?raw";
 import g03 from "./03_meller_krafchick_62035.gcg?raw";
 import g04 from "./04_anderson_krafchick_55268.gcg?raw";
 import g05 from "./05_sokol_meller_48356.gcg?raw";
@@ -20,6 +22,30 @@ export interface CuratedGame {
 }
 
 export const CURATED_GAMES: CuratedGame[] = [
+  {
+    id: "schoenbrun-richards-2013-trigo",
+    title: "Ben Schoenbrun vs. Nigel Richards (TRIGO)",
+    players: ["Ben Schoenbrun", "Nigel Richards"],
+    finalScore: [375, 424],
+    event: "2013 National Scrabble Championship, Rd 16",
+    year: 2013,
+    summary:
+      "One of Scrabble's most famous pre-endgame plays: at ply 22 (bag 6), Nigel Richards passes up 75-point bingos to play quiet 15B TRIGO (+9), setting up an 82-point THrEAPER out-bingo.",
+    highlights: ["VINTAGE +84", "FLYBOATS +48", "15B TRIGO +9", "THrEAPER +82"],
+    gcg: g00,
+  },
+  {
+    id: "johnson-richards-55430",
+    title: "Mike Johnson vs. Nigel Richards (ALLETEN)",
+    players: ["Mike Johnson", "Nigel Richards"],
+    finalScore: [412, 495],
+    event: "Word Cup 2025, Round 11 (NWL23)",
+    year: 2025,
+    summary:
+      "Nigel Richards pairs a bold 10K Q(U)IZ (+42) and double-blank MaCA(B)REr (+98) with a clinical ply 22 pre-endgame exchange (-EELLT from ALLETEN at bag 7).",
+    highlights: ["10K Q(U)IZ +42", "MaCA(B)REr +98", "ALLETEN -EELLT", "ENTAILE(D) +77"],
+    gcg: g02,
+  },
   {
     id: "richards-peltier-56313",
     title: "Nigel Peltier vs. Nigel Richards",
