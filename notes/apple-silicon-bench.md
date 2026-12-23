@@ -1,6 +1,6 @@
-# Zeroberry (`v1.0` & `v1.1`) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
+# Zeroberry (`v1.0` – `v1.2` & Rung 13) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
 
-**Date:** 2026-12-17 *(updated 2026-12-20 with Rung 8 / `v1.1` MPS optimization; updated 2026-12-21 with hybrid ANE+MPS, pipelined `ZeroBerry-Q`, and exact endgame speedups)*  
+**Date:** 2026-12-17 *(updated 2026-12-20: Rung 8/`v1.1` MPS; 2026-12-21: hybrid ANE+MPS + pipelined `Q`; 2026-12-23: `v1.2`, Rung 13 `late_eg_retry`, and Gate G0 strip-mixer microbenchmark)*  
 **Hardware:** Apple M4 Mac Mini (`$599` base model) — 10-core CPU (4P + 6E), 10-core GPU, 16-core Neural Engine, 16 GB unified memory  
 **Software:** macOS ARM64, Apple Clang 21 (`build/libmagpie_rl.dylib`, `build/libcoreml_ane.dylib`), Python 3.13.5, PyTorch 2.16.0 (MPS), CoreMLTools 9.0 (`MLProgram` FP16 on ANE), ONNX Runtime 1.32.0 (CoreML MLProgram + CPU), `MacondoZig v1.0.2` (native ARM64, `NWL23.kwg`, `NWL23.wmp`, `NWL23.klv2`)  
 **Raw JSONs:** `runs/m4-mini-bench/`
@@ -276,3 +276,96 @@ With M4 GPU encoders already compute-bound (§6, ~2.8 TFLOPS sustained FP16), we
 | **Total game agent wall time (12 turns)** | **`124.55 s`** (`10.38 s` mean) | `83.95 s` (`7.00 s`) | `74.66 s` (`6.22 s`) | **`68.91 s`** (`5.74 s` ref-game mean / `5.58 s` p50) | **`1.81×` vs §7.3 / `10.8×` vs `v1.0`** |
 
 *\*Stage timers sum to `~106%` of total wall time in the hybrid columns because late-game C endgame solving overlaps concurrently with GPU/ANE rollouts on mixed `bag==0` / `bag>0` plies. Raw JSONs: `v11_ane_profile_1g_t{4,8,10}.json`, `v11_ane_pipelined_profile_1g_t{8,10}.json`.*
+
+---
+
+## 9. `Zeroberry v1.2`, Rung 13 `late_eg_retry`, and Gate G0 Strip Mixer on M4 (2026-12-23)
+
+Synced to `d8345b2` (rebuilt MAGPIE with `MovegenBudget` + `libmagpie_rl.dylib` + `libcoreml_ane.dylib`, downloaded `int3/zeroberry@v1.2`), and ran apples-to-apples uncontended single-stream M4 benchmarks (`--device mps --workers 1 --search-threads 10`, `VAL_SEED=100_000`) covering `v1.2` (`CoarseQHead K=64`, midgame EB EOC `eps=2e-4`, `B1` rollout pruning `opp_as_k=2 / late_rollout_as_k=4`, deterministic `MovegenBudget`, and exact `Q=35` sparse-readout final block in `ZeroBerry-AS`), Rung 13 `--search-late-eg-retry`, and the Rung 12 Gate G0 strip-mixer microbenchmark.
+
+### 9.1 `CoarseQHead` & `Q=35` Interaction with Hybrid ANE+MPS
+
+Isolated 256-env (`188,868`-move) and `N=256` after-state microbenchmarks on M4 (CoreML `.mlmodelc` cache rebuilt cleanly under the source-hashed cache key):
+
+- **`CoarseQHead (K=64)` + Hybrid ANE+MPS (`ZeroBerry-Q`, `256` envs / `188,868` moves):**
+  - When `use_coarse_filter=True` (`v1.2` inner search plies), `NeuralQPolicy` disables the 100%-ANE pipelined encode branch (`can_pipeline_ane = False`) and uses the **50/50 concurrent ANE+MPS board encoder** followed by `CoarseQHead` + fine CSR scoring on only `64` surviving moves per env — which is the right split because fine scoring shrinks below ANE-only encode time.
+  - Timing: `MPS full = 266.5 ms` → `MPS coarse64 = 135.7 ms` (**`1.96×`**) | `Hybrid full (pipelined) = 210.3 ms` → **`Hybrid coarse64 (50/50) = 104.6 ms`** (**`2.01×`** vs `Hybrid full`, **`1.30×`** vs `MPS coarse64`, **`2.55×`** vs `MPS full`), with **`256/256` (`100%`) top-1 agreement** vs full MPS for both `MPS coarse64` and `Hybrid coarse64`.
+- **`Q=35` sparse-readout final block + Hybrid ANE+MPS (`N=256` after-states):**
+  - `zeroberry/models/ane.py` has not yet been updated to export `Q=35` to CoreML, so the **`44%` MPS half** runs exact `Q=35` sparse readout while the **`56%` ANE half** still runs the dense `253`-token final block.
+  - **`AS-10L256` (`N=256`):** `MPS dense = 372.4 ms` → `MPS Q=35 = 347.4 ms` (**`1.07×`**) → **`Hybrid (56% ANE dense + 44% MPS Q=35) = 173.2 ms`** (**`2.01×`** vs `MPS Q=35`).
+  - **`AS-4L160` (`N=256`):** `MPS dense = 93.8 ms` → `MPS Q=35 = 79.0 ms` (**`1.19×`**) → **`Hybrid = 49.0 ms`** (**`1.61×`** vs `MPS Q=35`; because `Q=35` sped up the MPS split by `1.19×`, the `56/44` split is now slightly ANE-heavy on `4L160`, leaving a minor future optimization to either add `Q=35` to `ane.py` or shift `4L160`'s split toward `~50/50`).
+- **Deterministic `MovegenBudget` vs legacy wall-clock timers on M4 (128 real `bag==0` worlds forked from `bag 1–2`, `10t`):** `movegen_budget=32000` is **`2.1–2.4×` faster** than legacy `50/150 ms` timers (`582 / 464 / 352 / 142 ms` vs `1,246 / 972 / 781 / 335 ms`), and `movegen_budget=8000` runs in `72–261 ms` per 128-world batch.
+
+### 9.2 Native M4 Single-Stream Benchmarks (`v1.2` & Rung 13 `late_eg_retry`, `--workers 1`)
+
+All runs use `VAL_SEED=100_000, pair_offset=0`, `--device mps --workers 1`, and `--search-threads 10` (for search runs) directly against `MacondoZig v1.0.2 bestbot-infer` (`--macondo-threads 4`, `trunc=0`):
+
+| Mode (`VAL_SEED=100_000`, `pair_offset=0`) | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS | MPS Driver | Raw JSON |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`v1.2` Single-Pass Ensemble** *(Hybrid ANE+MPS)* | `48g` (`24p`) | **`159.2 ms`** *(vs `v1.1` `162.4`)* | **`158.0 ms`** *(vs `163.4`)* | `165.6 ms` | `1,239 MB` | `1,228 MB` | `v12_ane_singlepass_ens3_24p.json` |
+| `v1.2` Single-Pass Ensemble *(pure MPS, `ZEROBERRY_NO_ANE=1`)* | `48g` (`24p`) | `204.2 ms` *(vs `v1.1` `220.6`, **`1.08×`**)* | `206.0 ms` *(vs `218.2`)* | `209.8 ms` | `1,049 MB` | `1,252 MB` | `v12_mps_singlepass_ens3_24p.json` |
+| `v1.1` Full Search *(pure MPS, `4t`, §7.1)* | `8g` (`4p`) | `13.74 s` | `10.02 s` | `23.94 s` | `3,569 MB` | `2,354 MB` | `r8_z4a_vs_bestbot_t4_4p.json` |
+| `v1.1` Full Search *(Hybrid ANE+MPS, `10t`, §8.1)* | `8g` (`4p`) | `7.66 s` | `5.74 s` | `13.62 s` | `3,753 MB` | `2,393 MB` | `v11_ane_hybrid_vs_bestbot_t4_4p.json` |
+| **`v1.2` Full Search** *(pure MPS `10t`, `ZEROBERRY_NO_ANE=1`)* | `8g` (`4p`) | **`8.05 s`** | **`5.51 s`** | `28.81 s` | `3,732 MB` | `2,386 MB` | `v12_mps_vs_bestbot_t4_4p.json` |
+| **`v1.2` Full Search** *(Hybrid ANE+MPS, `10t`)* | `8g` (`4p`) | **`5.35 s`** | **`3.03 s`** | `25.22 s` | `3,573 MB` | **`1,329 MB`** | `v12_ane_vs_bestbot_t4_4p.json` |
+| **`v1.2 + R13 --search-late-eg-retry`** *(Hybrid ANE+MPS, `10t`)* | `8g` (`4p`) | **`5.38 s`** | **`3.10 s`** | **`22.90 s`** | `3,706 MB` | **`1,296 MB`** | `v12_ane_retry_vs_bestbot_t4_4p.json` |
+| *Same-run `MacondoZig v1.0.2 bestbot-infer` (`4t`, `trunc=0`)* | `8g` (`4p`) | *`3.76 s`* | *`3.27 s`* | *`5.64 s`* | *`790 MB`* | — | *(from `v12_ane_vs_bestbot_t4_4p.json`)* |
+
+- **Median move time milestone:** **`v1.2` Hybrid ANE+MPS (`3.03 s` p50) is now faster at the median than same-run 4-thread `bestbot-infer` (`3.27 s` p50)** on the exact same base M4 Mac Mini (and within `1.09×` of the larger 24g `bestbot-infer 4t` baseline `2.77 s` p50), cutting mean latency **`1.43×`** and median **`1.89×`** vs `v1.1` ANE+MPS (`7.66 s / 5.74 s`), and **`12.2×` mean / `28.8×` median** vs `v1.0` (`65.5 s / 87.3 s`).
+- **Factoring `v1.1 → v1.2` vs Hybrid ANE+MPS on the 8g match:** Comparing pure MPS `v1.1 (4t)` → `v1.2 (10t)` cuts latency **`1.71×` mean / `1.82×` p50** (`13.74/10.02 s → 8.05/5.51 s`, combining `v1.2`'s algorithmic changes with `4t → 10t`). Adding Hybrid ANE+MPS on top of `v1.2` pure MPS (`10t`) delivers another **`1.51×` mean / `1.82×` p50** (`8.05/5.51 s → 5.35/3.03 s`; exact `8052.0 / 5346.4 = 1.506×`). *(MPS driver memory dropped to `~1.3 GB` in the `v1.2` Hybrid 8g runs and both `v1.2` `VAL_SEED + 500` runs; the `2,386 MB` peak in `v12_mps_vs_bestbot_t4_4p` occurred on its slightly different Game 7 trajectory rather than a systematic Hybrid-vs-MPS memory gap.)*
+- **Why `v1.2` `p95` (`25.22 s`) exceeded `v1.1` (`13.62 s`) on these 4 pairs:** Pair 3 (`seed=100003`) flipped from two >100-pt blowouts in `v1.1` (`-134`, `-118`, which early-exited `bag <= 7` via `decided_wp_thresh`) to two contested games in `v1.2` (`-24`, `+63`) that executed full `bag <= 7` all-legal PEG v2 (`v1.2` overall `62.5%` WR, `+22.5` spread vs `v1.1` `50.0%`, `-1.1`). On the controlled `VAL_SEED + 500` reference game below (same board trajectory through `bag=3`), `v1.2` cuts `p95` from `11.98 s → 9.22 s` (`8.15 s` with `late_eg_retry`).
+- **Single-pass `Q=35` impact (`48g`):** On pure MPS, `Q=35` cuts single-pass ensemble latency **`1.08×`** (`220.6 → 204.2 ms` mean, `218.2 → 206.0 ms` p50). On Hybrid ANE+MPS, `K=24` (`bs_ane=8`, `round(24 * 0.56) // 8 * 8 = 8`) splits `8` items to dense ANE and `16` items to `Q=35` MPS, trimming latency from `162.4 → 159.2 ms` mean (`163.4 → 158.0 ms` p50, `-3.3%` median).
+
+### 9.3 Exact Reference Game Waterfall (`VAL_SEED + 500`) & Rung 13 `late_eg_retry` on M4
+
+All runs below use the exact same `VAL_SEED + 500` game as §4, §7.3, and §8.2 (`--device mps --search-threads 10` for `v1.2`; `v1.2` finishes in `11` turns instead of `12` because its `bag=3`/`bag=0` line goes out on ply 20, omitting `v1.1`'s trivial `0.5 ms` ply 22 go-out — total wall times are directly comparable):
+
+| Stage (`VAL_SEED + 500`) | `v1.1` MPS-only (`4t`, 12t) | `v1.1` Hybrid (`10t`, 12t) | `v1.2` Pure MPS (`10t`, 11t) | `v1.2` Hybrid (`10t`, 11t) | `v1.2 + late_eg_retry` (`10t`, 11t) | % of `v1.2+retry` |
+|---|---:|---:|---:|---:|---:|---:|
+| **`ZeroBerry-Q` (root + inner)** | `41.60 s` | `29.10 s` | `19.62 s` | **`16.02 s`** | **`11.77 s`** | `32.9%` |
+| **`ZeroBerry-AS 10L` (root + leaves)** | `32.62 s` | `16.65 s` | `21.61 s` | **`11.33 s`** | **`11.35 s`** | `31.7%` |
+| — AS-10L root (`K=24` + `bag<=7` all-legal) | `5.41 s` | `3.14 s` | `5.07 s` | `3.00 s` | `3.00 s` | `8.4%` |
+| — AS-10L search leaves | `27.21 s` | `13.50 s` | `16.54 s` | `8.33 s` | `8.34 s` | `23.3%` |
+| **`ZeroBerry-AS 4L160` rollout** | `26.56 s` | `15.84 s` | `9.65 s` | **`6.37 s`** | **`4.70 s`** | `13.1%` |
+| **CPU C exact endgame solver*** | `19.90 s` | `9.74 s` | `7.22 s` | **`7.37 s`** | **`8.84 s`** | `24.7%` |
+| **CPU C MAGPIE fork / step / pool** | `2.00 s` | `1.32 s` | `0.87 s` | `0.87 s` | `0.82 s` | `2.3%` |
+| **`ZeroBerry-Belief v2` + `CachedVLeaf`** | `0.81 s` | `0.82 s` | `0.86 s` | `0.84 s` | `0.86 s` | `2.4%` |
+| **Total agent wall time** | **`124.55 s`** | **`68.91 s`** | **`56.68 s`** | **`39.56 s`** | **`35.82 s`** | **`20.8×` vs `v1.0` (`745.18 s`)** |
+| **Per-move mean / p50 / p95 / max** | `10.38 / 8.93 / 23.10 / 29.79 s` | `5.74 / 5.58 / 11.98 / 14.11 s` | `5.15 / 4.16 / 12.78 / 14.69 s` | **`3.60 / 2.61 / 9.22 / 11.66 s`** | **`3.26 / 2.51 / 8.15 / 9.57 s`** | — |
+| **Peak RSS / MPS Driver** | `1,640 / 1,360 MB` | `1,992 / 2,420 MB` | `1,503 / 1,297 MB` | **`1,647 / 1,332 MB`** | **`1,517 / 1,332 MB`** | — |
+
+*\*Stage timers exceed total wall time (`~106–108%` across the `v1.2` columns) because late-game C endgame solving overlaps concurrently with GPU/ANE rollouts on mixed `bag==0` / `bag>0` plies. Telemetry on `v1.2`: `8` midgame EOC early exits saving `7,776` worlds (`AS-10L` leaves dropped `18,816 → 12,192`, `AS-4L160` rollouts dropped `77,493 → 31,752`, `CoarseQHead` fired on `119` calls). Raw JSONs: `v12_ane_profile_1g_t10.json`, `v12_ane_retry_profile_1g_t10.json`, `v12_mps_profile_1g_t10.json`.*
+
+- **Rung 13 `--search-late-eg-retry` verdict on Apple M4:** Unlike uncontended H100 (where `late_eg_retry` was `2.12×` faster in Stage 2b `Rollout-AS` but `0.74–0.76×` slower in Stage 2a Q-only screens because GPU Q-only plies took only ~2 ms), on M4 (fast 10-core CPU vs slower consumer GPU) **`late_eg_retry` is a net speedup on the controlled late-game profile and neutral-to-helpful in the 8-game match**:
+  - On `VAL_SEED + 500`, `late_eg_retry` cuts total wall time **`-9.5%`** (`39.56 s → 35.82 s`), cutting `bag=11` from `3.69 s → 3.09 s` (`1.20×`) and the worst `bag=3` turn from `11.66 s → 9.57 s` (`1.22×`): spending `+1.47 s` extra on C endgame retries (`7.37 → 8.84 s`, overlapped with GPU/ANE) eliminated **`-6.00 s`** of neural rollout work (`Q` inner calls `110 → 72`, `15.89 → 11.56 s`; `AS-4L160` items `31,752 → 22,344`, `6.37 → 4.70 s`).
+  - On the 8-game match vs `bestbot-infer 4t` (`7/8` games score-identical), mean/p50 were essentially flat (`5.35/3.03 s` vs `5.38/3.10 s`, within single-game variance on Game 7 where the trajectory diverged), while `p95` was `-2.32 s` lower (`25.22 → 22.90 s`).
+
+### 9.4 Rung 12 Gate G0 Strip Mixer / `15×15` Mixer Microbenchmark (M4 MPS FP16)
+
+Command: `.venv/bin/python scripts/bench_strip_mixer_g0.py --device mps --out runs/r12-g0-strip-bench/m4_mps_g0.json` (40 interleaved steady-state rounds per batch size, MPS FP16 `autocast`):
+
+| Variant (`p50` ms / speedup vs dense ref) | `4L160` `B=64` | `4L160` `B=128` | `4L160` `B=256` | `4L160` `B=512` | `4L192` `B=64` | `4L192` `B=128` | `4L192` `B=256` | `4L192` `B=512` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `as_full_dense` *(ref for `as_*`)* | `27.32` (`1.00×`) | `54.21` (`1.00×`) | `131.04` (`1.00×`) | `263.49` (`1.00×`) | `31.05` (`1.00×`) | `61.06` (`1.00×`) | `150.95` (`1.00×`) | `303.36` (`1.00×`) |
+| **`as_full_sparse_last` (`Q=35`, zero retrain)** | `23.15` (**`1.18×`**) | `45.87` (**`1.18×`**) | `110.04` (**`1.19×`**) | `221.05` (**`1.19×`**) | `26.43` (**`1.17×`**) | `51.73` (**`1.18×`**) | `126.87` (**`1.19×`**) | `254.70` (**`1.19×`**) |
+| `trunk_4L_global_dense` *(ref for `trunk_*`)* | `23.71` (`1.00×`) | `46.77` (`1.00×`) | `115.33` (`1.00×`) | `232.01` (`1.00×`) | `26.83` (`1.00×`) | `52.66` (`1.00×`) | `133.15` (`1.00×`) | `267.85` (`1.00×`) |
+| `trunk_GMMG_rowcol15` *(hybrid mixer)* | `20.57` (`1.15×`) | `40.46` (`1.16×`) | `98.11` (`1.18×`) | `197.64` (`1.17×`) | `24.39` (`1.10×`) | `47.99` (`1.10×`) | `117.77` (`1.13×`) | `236.54` (`1.13×`) |
+| `trunk_MMMM_rowcol15` *(4L mixer ceiling)* | `17.51` (`1.35×`) | `34.23` (`1.37×`) | `80.75` (`1.43×`) | `162.65` (`1.43×`) | `21.94` (`1.22×`) | `43.29` (`1.22×`) | `102.19` (`1.30×`) | `204.99` (`1.31×`) |
+| `trunk_GMMG_strip_k29` *(hybrid strip conv)* | `21.39` (`1.11×`) | `42.16` (`1.11×`) | `101.35` (`1.14×`) | `203.98` (`1.14×`) | `25.52` (`1.05×`) | `49.95` (`1.05×`) | `121.61` (`1.09×`) | `244.16` (`1.10×`) |
+| `trunk_MMMM_strip_k29` *(4L strip ceiling)* | `19.09` (`1.24×`) | `37.61` (`1.24×`) | `87.23` (`1.32×`) | `175.40` (`1.32×`) | `24.14` (`1.11×`) | `47.22` (`1.11×`) | `109.87` (`1.21×`) | `219.85` (`1.22×`) |
+| **`trunk_4L_half_attn`** *(bitter-lesson ctrl)* | `18.38` (**`1.29×`**) | `35.72` (**`1.31×`**) | `90.22` (**`1.28×`**) | `182.87` (**`1.27×`**) | `21.66` (**`1.24×`**) | `42.44` (**`1.24×`**) | `107.62` (**`1.24×`**) | `217.39` (**`1.23×`**) |
+| **`trunk_3L_global`** *(depth ctrl)* | `17.86` (**`1.33×`**) | `35.16` (**`1.33×`**) | `86.61` (**`1.33×`**) | `174.25` (**`1.33×`**) | `20.21` (**`1.33×`**) | `39.59` (**`1.33×`**) | `100.03` (**`1.33×`**) | `201.10` (**`1.33×`**) |
+| `trunk_4L_ffn_only_ceil` *(no attention)* | `10.10` (`2.35×`) | `19.52` (`2.40×`) | `51.69` (`2.23×`) | `104.62` (`2.22×`) | `13.13` (`2.04×`) | `25.59` (`2.06×`) | `67.14` (`1.98×`) | `134.98` (`1.98×`) |
+
+- **Gate G0 takeaway on Apple Silicon:** Unlike H100 CUDA BF16 (where FlashAttention-3 Tensor Core fusion made strip/row-col mixers `0.50–0.86×` *slower* than global SDPA), on M4 MPS FP16 the hybrid mixers (`GMMG_rowcol15` `1.10–1.18×`, `GMMG_strip_k29` `1.05–1.14×`) do edge out dense global SDPA. However, **both `GMMG` hybrids still lose across every batch size (`64..512`) and width (`4L160`, `4L192`) to simple bitter-lesson controls** (`3L_global` `1.33×`, `4L_half_attn` `1.23–1.31×`). Even the pure-mixer 4-layer ceilings (zero global attention) mostly fail to beat `3L_global`: `MMMM_strip_k29` (`1.11–1.32×`) trails `3L_global` everywhere, and `MMMM_rowcol15` trails `3L_global` on `4L192` (`1.22–1.31×`) while edging ahead only on `4L160` (`1.35–1.43×` vs `1.33×`). Separately, exact zero-retraining `Q=35` (`as_full_sparse_last`) already captures **`1.17–1.19×` end-to-end** on the full `AS` model (`as_full_dense`) with zero architectural change or retraining — confirming Gate G0's rejection on consumer hardware as well as H100.
+
+### 9.5 Exact `v1.2` Apple Silicon Command
+```bash
+./scripts/setup_magpie.sh && make all
+.venv/bin/python scripts/download_weights.py --revision v1.2
+.venv/bin/python scripts/eval_vs_macondo.py \
+  --weights-dir artifacts/weights/v1.2/nwl23 \
+  --macondo-bot bestbot-infer --macondo-threads 4 \
+  --device mps --workers 1 --search-threads 10 --split val --pairs 4
+# Add --search-late-eg-retry for the Rung 13 late-game retry variant
+```

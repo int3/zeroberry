@@ -1367,6 +1367,7 @@ class AfterStateRerankerPolicy:
         model_idx: int | None = None,
         exclude_model_idx: int | None = None,
         opp_racks: np.ndarray | None = None,
+        opp_belief_delta: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Score one already-selected local move per live env with `ZeroBerryASNet`.
 
@@ -1457,6 +1458,7 @@ class AfterStateRerankerPolicy:
             tp_t = _t(tp_arr[s:e])
             bg_t = _t(bg_arr[s:e])
             or_t = _t(opp_racks[live_envs[s:e]]) if opp_racks is not None else None
+            ob_t = _t(ob_live[s:e]) if ob_live is not None else None
 
             probs, sp_f = self._eval_as_batch(
                 bt_t, bb_t, cs_t, csc_t, anc_t, np_t, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
@@ -1464,6 +1466,7 @@ class AfterStateRerankerPolicy:
                 model_idx=model_idx,
                 exclude_model_idx=exclude_model_idx,
                 opp_rack_t=or_t,
+                opp_belief_delta_t=ob_t,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
