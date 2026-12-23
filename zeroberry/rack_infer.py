@@ -569,3 +569,387 @@ class ZeroPriorRackInferrer:
             ess=ess,
             unmatched_count=unmatched_count,
         )
+
+
+# ==============================================================================
+# Stateless Zero-Truncation Logit-Q BMA Inferrer (`q_pure_def`, Rung 14)
+# ==============================================================================
+
+DEFAULT_LOGIT_Q_BETA_GRID: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0)
+# Calibrated strictly on zero-prior self-play dev (AS-10L, Greedy, vocab_gap_lapse)
+# via continuous 1D minimax optimization (`runs/r14-qfull-bma-ablations/report.json`).
+DEFAULT_LOGIT_Q_DEFENSIVE_EPS: float = 0.2585
+
+
+def count_distinct_multiset_leaves(unseen: np.ndarray, k: int, cap: int = 1024) -> int:
+    """Count distinct multisets of size `k` drawable from `unseen[27]` (capped at `cap + 1`)."""
+    if k <= 0:
+        return 1
+    u = np.asarray(unseen, dtype=np.int64).reshape(ALPHABET_SIZE)
+    dp = [0] * (k + 1)
+    dp[0] = 1
+    for c in u:
+        ci = int(c)
+        if ci <= 0:
+            continue
+        ndp = [0] * (k + 1)
+        for s in range(k + 1):
+            v = dp[s]
+            if v == 0:
+                continue
+            lim = min(ci, k - s)
+            for take in range(lim + 1):
+                ns = s + take
+                nv = ndp[ns] + v
+                ndp[ns] = cap + 1 if nv > cap else nv
+        dp = ndp
+    return int(dp[k])
+
+
+def enumerate_multiset_leaves(unseen: np.ndarray, k: int) -> np.ndarray:
+    """Exhaustively enumerate all distinct multisets `[U, 27]` uint8 of size `k` from `unseen`."""
+    u = np.asarray(unseen, dtype=np.int64).reshape(ALPHABET_SIZE)
+    nz = np.flatnonzero(u > 0)
+    out: list[np.ndarray] = []
+    cur = np.zeros((ALPHABET_SIZE,), dtype=np.uint8)
+
+    # Suffix sums of remaining available tiles for tight pruning
+    rem_after = np.zeros((nz.size + 1,), dtype=np.int64)
+    for idx in range(nz.size - 1, -1, -1):
+        rem_after[idx] = rem_after[idx + 1] + int(u[nz[idx]])
+
+    def _rec(pos: int, left: int) -> None:
+        if left == 0:
+            out.append(cur.copy())
+            return
+        if pos >= nz.size or rem_after[pos] < left:
+            return
+        tid = int(nz[pos])
+        max_take = min(int(u[tid]), left)
+        min_take = max(0, left - int(rem_after[pos + 1]))
+        for take in range(min_take, max_take + 1):
+            cur[tid] = take
+            _rec(pos + 1, left - take)
+        cur[tid] = 0
+
+    _rec(0, int(k))
+    if not out:
+        return np.zeros((0, ALPHABET_SIZE), dtype=np.uint8)
+    return np.stack(out, axis=0)
+
+
+def log_hypergeom_leaves(leaves: np.ndarray, unseen: np.ndarray, k: int) -> np.ndarray:
+    """Exact log uniform hypergeometric probability `log P_0(L | unseen, k)` for each row `L`."""
+    u = np.asarray(unseen, dtype=np.int64).reshape(ALPHABET_SIZE)
+    u_tot = int(u.sum())
+    lvs = np.asarray(leaves, dtype=np.int64)
+    log_denom = _log_comb(u_tot, int(k))
+    # Sum_c log C(u[c], L[c])
+    log_num = (
+        _LOG_FACT[u[None, :]]
+        - _LOG_FACT[lvs]
+        - _LOG_FACT[np.maximum(u[None, :] - lvs, 0)]
+    ).sum(axis=1)
+    return log_num - log_denom
+
+
+def _lse_1d(x: np.ndarray) -> float:
+    m = float(np.max(x))
+    return m + float(np.log(np.sum(np.exp(np.clip(x - m, -700.0, 0.0)))))
+
+
+class ZeroPriorLogitBMAInferrer:
+    """Stateless, zero-truncation Bayesian inverse-planning rack inferrer (`q_pure_def`).
+
+    Scores 100% of ALL legal moves for every candidate opponent rack in ONE batched pass of
+    `ZeroBerry-Q` (zero top-K truncation!), computes exact all-action log-likelihoods across an
+    8-tier dyadic `logit(Q_wp)` rationality ladder `{0.5, 1, 2, 4, 8, 16, 32, 64}` with exact
+    rack-vs-leave hypergeometric Jacobian `-sum_c log C(L_c + p_c, p_c)`, and mixes the resulting
+    BMA posterior with the exact leave-space uniform hypergeometric baseline `P_0(L | unseen_after)`:
+      `P_final(L) = (1 - defensive_eps) * P_BMA(L) + defensive_eps * P_0(L)`
+    giving a guaranteed pointwise log-score floor of `log2(defensive_eps)` bits relative to `P_0`.
+
+    Automatically performs exact exhaustive leaf enumeration whenever the number of distinct
+    multiset leaves is `<= exact_enum_max` (defaulting to `num_particles`, covering 100% of
+    `bag 1–2` states with zero MC error at zero extra batch capacity!).
+    """
+
+    def __init__(
+        self,
+        ctx: GameContext,
+        q_policy: NeuralQPolicy,
+        *,
+        num_particles: int = 256,
+        exact_enum_max: int | None = None,
+        beta_grid: tuple[float, ...] = DEFAULT_LOGIT_Q_BETA_GRID,
+        defensive_eps: float = DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+        max_bag: int = 86,
+        min_bag: int = 1,
+        num_threads: int = 2,
+    ) -> None:
+        self.ctx = ctx
+        self.q_policy = q_policy
+        self.num_particles = int(num_particles)
+        self.exact_enum_max = int(self.num_particles if exact_enum_max is None else exact_enum_max)
+        self.beta_grid = np.asarray(beta_grid, dtype=np.float64)
+        if self.beta_grid.ndim != 1 or self.beta_grid.size == 0 or np.any(self.beta_grid <= 0.0):
+            raise ValueError(f"beta_grid must be non-empty positive 1D floats, got {beta_grid}")
+        self.defensive_eps = float(np.clip(defensive_eps, 0.0, 1.0))
+        self.max_bag = int(max_bag)
+        self.min_bag = int(min_bag)
+        self._batch_cap = max(self.num_particles, self.exact_enum_max)
+        self._infer_vec = VecGameEnv(
+            ctx,
+            batch_size=self._batch_cap,
+            num_threads=max(1, int(num_threads)),
+            include_diagnostics=False,
+        )
+
+    def close(self) -> None:
+        if getattr(self, "_infer_vec", None) is not None:
+            self._infer_vec.close()
+            self._infer_vec = None
+
+    def __enter__(self) -> ZeroPriorLogitBMAInferrer:
+        return self
+
+    def __exit__(self, *args) -> None:
+        self.close()
+
+    def infer(
+        self,
+        prev_vec: VecGameEnv,
+        public_move: PublicOppMove,
+        unseen_after: np.ndarray,
+        bag_after: int,
+        rng: np.random.Generator,
+        *,
+        src_slot: int = 0,
+        out_diagnostics: dict | None = None,
+    ) -> RackPosterior | None:
+        """Compute exact zero-truncation BMA `RackPosterior` (or None if uninformative)."""
+        if bag_after < self.min_bag or bag_after > self.max_bag or public_move.bag_before <= 0:
+            return None
+        mtype = int(public_move.move_type)
+        if mtype == 0 and (public_move.tiles_played <= 0 or public_move.tiles_played >= 7):
+            # 7-tile bingo leaves 0 kept tiles -> uniform prior is exact
+            return None
+        if mtype == 1 and (public_move.tiles_played <= 0 or public_move.tiles_played > 7):
+            return None
+
+        unseen = np.asarray(unseen_after, dtype=np.uint8).reshape(ALPHABET_SIZE)
+        pool = np.repeat(np.arange(ALPHABET_SIZE, dtype=np.uint8), unseen.astype(np.int64))
+        n_pool = int(pool.size)
+        k_keep = 7 - int(public_move.tiles_played) if mtype in (0, 1) else 7
+        need_draw = k_keep + (int(public_move.tiles_played) if mtype == 1 else 0)
+        if need_draw <= 0 or need_draw > n_pool:
+            return None
+
+        used_exact_enum = False
+        opp_exch: np.ndarray | None = None
+
+        if mtype == 0:
+            assert public_move.placed_counts is not None
+            placed = np.asarray(public_move.placed_counts, dtype=np.uint8).reshape(ALPHABET_SIZE)
+            n_dist = count_distinct_multiset_leaves(unseen, k_keep, cap=self.exact_enum_max)
+            if 0 < n_dist <= self.exact_enum_max:
+                opp_leaves = enumerate_multiset_leaves(unseen, k_keep)
+                log_q_w = log_hypergeom_leaves(opp_leaves, unseen, k_keep)
+                used_exact_enum = True
+            else:
+                N = self.num_particles
+                raw_lvs = np.zeros((N, ALPHABET_SIZE), dtype=np.uint8)
+                for i in range(N):
+                    pick = pool[rng.choice(n_pool, size=k_keep, replace=False)]
+                    raw_lvs[i] = np.bincount(pick, minlength=ALPHABET_SIZE).astype(np.uint8)
+                opp_leaves, counts = np.unique(raw_lvs, axis=0, return_counts=True)
+                log_q_w = np.log(counts.astype(np.float64)) - math.log(float(N))
+            target_racks = opp_leaves + placed[None, :]
+            # Exact rack-vs-leave Jacobian: -sum_c log C(L_c + p_c, p_c)
+            p_i = placed.astype(np.int64)
+            p_nz = np.flatnonzero(p_i > 0)
+            log_jac = np.zeros((opp_leaves.shape[0],), dtype=np.float64)
+            for tid in p_nz:
+                pi = int(p_i[tid])
+                log_jac -= _LOG_COMB[opp_leaves[:, tid].astype(np.int64) + pi, pi]
+        elif mtype == 1:
+            N = self.num_particles
+            raw_pair = np.zeros((N, 2 * ALPHABET_SIZE), dtype=np.uint8)
+            for i in range(N):
+                idx = rng.choice(n_pool, size=need_draw, replace=False)
+                drawn = pool[idx]
+                if k_keep > 0:
+                    raw_pair[i, :ALPHABET_SIZE] = np.bincount(drawn[:k_keep], minlength=ALPHABET_SIZE).astype(np.uint8)
+                raw_pair[i, ALPHABET_SIZE:] = np.bincount(drawn[k_keep:], minlength=ALPHABET_SIZE).astype(np.uint8)
+            uniq_pair, counts = np.unique(raw_pair, axis=0, return_counts=True)
+            opp_leaves = uniq_pair[:, :ALPHABET_SIZE]
+            opp_exch = uniq_pair[:, ALPHABET_SIZE:]
+            target_racks = opp_leaves + opp_exch
+            log_q_w = np.log(counts.astype(np.float64)) - math.log(float(N))
+            # Exact Jacobian for disjoint (L, E) proposal: -sum_c log C(L_c + E_c, E_c)
+            l_i = opp_leaves.astype(np.int64)
+            e_i = opp_exch.astype(np.int64)
+            log_jac = -_LOG_COMB[l_i + e_i, e_i].sum(axis=1)
+        else:
+            # Pass (mtype == 2): L == R, k_keep == 7, Jacobian == 0
+            n_dist = count_distinct_multiset_leaves(unseen, k_keep, cap=self.exact_enum_max)
+            if 0 < n_dist <= self.exact_enum_max:
+                opp_leaves = enumerate_multiset_leaves(unseen, k_keep)
+                log_q_w = log_hypergeom_leaves(opp_leaves, unseen, k_keep)
+                used_exact_enum = True
+            else:
+                N = self.num_particles
+                raw_lvs = np.zeros((N, ALPHABET_SIZE), dtype=np.uint8)
+                for i in range(N):
+                    pick = pool[rng.choice(n_pool, size=k_keep, replace=False)]
+                    raw_lvs[i] = np.bincount(pick, minlength=ALPHABET_SIZE).astype(np.uint8)
+                opp_leaves, counts = np.unique(raw_lvs, axis=0, return_counts=True)
+                log_q_w = np.log(counts.astype(np.float64)) - math.log(float(N))
+            target_racks = opp_leaves.copy()
+            log_jac = np.zeros((opp_leaves.shape[0],), dtype=np.float64)
+
+        U = int(opp_leaves.shape[0])
+        if U == 0:
+            return None
+
+        src_idx = np.full((self._batch_cap,), -1, dtype=np.int32)
+        src_idx[:U] = int(src_slot)
+        racks_pad = np.zeros((self._batch_cap, ALPHABET_SIZE), dtype=np.uint8)
+        racks_pad[:U] = target_racks
+
+        obs_inf, csr_inf = self._infer_vec.fork_set_mover_rack_csr(
+            prev_vec, src_idx, racks_pad, sort_by_equity=False, sort_moves=False
+        )
+        live_envs = np.arange(U, dtype=np.int32)
+        with torch.inference_mode():
+            _, q_wp_t, _, _, _, _ = self.q_policy._score_csr_tensors_with_probs(
+                obs_inf, csr_inf, live_envs
+            )
+        q_wp = q_wp_t.cpu().numpy().astype(np.float64)
+
+        offsets = csr_inf.move_offsets
+        mtypes_csr = csr_inf.move_type
+        K_b = int(self.beta_grid.size)
+        lp = np.full((K_b, U), -1e9, dtype=np.float64)
+        regrets = np.full((U,), -1e9, dtype=np.float64)
+        unmatched_count = 0
+
+        for i in range(U):
+            lo, hi = int(offsets[i]), int(offsets[i + 1])
+            if hi <= lo:
+                unmatched_count += 1
+                continue
+            matched = -1
+            if mtype == 0:
+                assert public_move.tiles is not None and public_move.tile_is_blank is not None
+                tlen = int(public_move.tiles_length)
+                cand = np.flatnonzero(
+                    (mtypes_csr[lo:hi] == 0)
+                    & (csr_inf.row[lo:hi] == public_move.row)
+                    & (csr_inf.col[lo:hi] == public_move.col)
+                    & (csr_inf.dir[lo:hi] == public_move.direction)
+                    & (csr_inf.tiles_length[lo:hi] == tlen)
+                )
+                for loc in cand:
+                    g = lo + int(loc)
+                    if (
+                        np.array_equal(csr_inf.tiles[g, :tlen], public_move.tiles[:tlen])
+                        and np.array_equal(
+                            csr_inf.tile_is_blank[g, :tlen], public_move.tile_is_blank[:tlen]
+                        )
+                    ):
+                        matched = int(loc)
+                        break
+            elif mtype == 1:
+                cand = np.flatnonzero(
+                    (mtypes_csr[lo:hi] == 1) & (csr_inf.tiles_played[lo:hi] == public_move.tiles_played)
+                )
+                for loc in cand:
+                    g = lo + int(loc)
+                    if np.array_equal(csr_inf.leave_counts[g], opp_leaves[i]):
+                        matched = int(loc)
+                        break
+            else:
+                cand = np.flatnonzero(mtypes_csr[lo:hi] == 2)
+                if cand.size > 0:
+                    matched = int(cand[0])
+
+            if matched < 0:
+                unmatched_count += 1
+                continue
+
+            seg_wp = np.clip(q_wp[lo:hi], 1e-4, 1.0 - 1e-4)
+            lgt = np.log(seg_wp / (1.0 - seg_wp))
+            best_l = float(np.max(lgt))
+            act_l = float(lgt[matched])
+            regrets[i] = min(0.0, act_l - best_l)
+            diff_l = lgt - best_l
+            act_dl = act_l - best_l
+            for bi in range(K_b):
+                b = float(self.beta_grid[bi])
+                lse_b = float(np.log(np.sum(np.exp(np.clip(b * diff_l, -700.0, 0.0)))))
+                lp[bi, i] = b * act_dl - lse_b
+
+        if unmatched_count >= U:
+            return None
+
+        # Exact feasible-rack prior weights `P_unif(R = L + p | R >= p)` for Bayes' rule,
+        # and exact leave-space uniform hypergeometric `P_0(L | unseen_after)` for defensive mixing
+        # (matching `r14_qfull_bma_ablations.py` bit-for-bit with exact `log2(eps)` pointwise floor!).
+        log_z_unif = _lse_1d(log_q_w)
+        w_unif_l = np.exp(np.clip(log_q_w - log_z_unif, -700.0, 0.0))
+        w_unif_l /= float(w_unif_l.sum())
+
+        log_prior_u = log_q_w + log_jac
+        log_z_prior = _lse_1d(log_prior_u)
+        w_prior = np.exp(np.clip(log_prior_u - log_z_prior, -700.0, 0.0))
+        w_prior /= float(w_prior.sum())
+
+        # Exact stateless BMA over the dyadic logit(Q) rationality ladder
+        log_ev = np.empty((K_b,), dtype=np.float64)
+        w_tiers = np.empty((K_b, U), dtype=np.float64)
+        for bi in range(K_b):
+            lj = log_prior_u + lp[bi]
+            lz = _lse_1d(lj)
+            log_ev[bi] = lz - log_z_prior
+            wt = np.exp(np.clip(lj - lz, -700.0, 0.0))
+            ws = float(wt.sum())
+            w_tiers[bi] = (wt / ws) if (ws > 0.0 and np.isfinite(ws)) else w_prior
+
+        log_w_m = log_ev - _lse_1d(log_ev)
+        w_m = np.exp(np.clip(log_w_m, -700.0, 0.0))
+        w_m /= float(w_m.sum())
+        w_bma = (w_m[:, None] * w_tiers).sum(axis=0)
+        wb_sum = float(w_bma.sum())
+        w_bma = (w_bma / wb_sum) if (wb_sum > 0.0 and np.isfinite(wb_sum)) else w_prior
+
+        # Separate defensive posterior mixture (pointwise floor `log2(defensive_eps)` bits vs P_0)
+        eps = self.defensive_eps
+        weights = (1.0 - eps) * w_bma + eps * w_unif_l
+        weights /= float(weights.sum())
+        ess = float(1.0 / np.sum(weights * weights))
+
+        if out_diagnostics is not None:
+            out_diagnostics.clear()
+            out_diagnostics.update(
+                {
+                    "exact_enum": used_exact_enum,
+                    "n_unique_leaves": U,
+                    "unmatched_count": unmatched_count,
+                    "ess": ess,
+                    "defensive_eps": eps,
+                    "beta_grid": self.beta_grid.tolist(),
+                    "tier_weights": w_m.tolist(),
+                    "effective_beta": float(np.dot(w_m, self.beta_grid)),
+                }
+            )
+
+        return RackPosterior(
+            opp_leaves=opp_leaves,
+            opp_exchanged=opp_exch,
+            weights=weights,
+            prior_weights=w_prior,
+            regrets=regrets,
+            ess=ess,
+            unmatched_count=unmatched_count,
+        )

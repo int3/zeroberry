@@ -58,11 +58,18 @@ def _load_dirs_npz(dir_paths: list[str | Path]) -> dict[str, np.ndarray]:
         "bag_size",
     ]
     buckets: dict[str, list[np.ndarray]] = {k: [] for k in keys}
+    pid_list: list[np.ndarray] = []
     for f in files:
         with np.load(f) as d:
             for k in keys:
                 buckets[k].append(d[k])
-    return {k: np.concatenate(v, axis=0) for k, v in buckets.items()}
+            if "policy_id" in d.files:
+                pid_list.append(d["policy_id"].astype(np.int32))
+            else:
+                pid_list.append(np.full((len(d["k_keep"]),), -1, dtype=np.int32))
+    out = {k: np.concatenate(v, axis=0) for k, v in buckets.items()}
+    out["policy_id"] = np.concatenate(pid_list, axis=0)
+    return out
 
 
 @torch.no_grad()
@@ -132,7 +139,7 @@ def _eval_val(
     def _mean_where(arr: np.ndarray, m: np.ndarray) -> float:
         return float(arr[m].mean()) if np.any(m) else 0.0
 
-    return {
+    out_stats: dict[str, float] = {
         "val_bits_keep_all": _mean_where(d_keep_all, mk),
         "val_nll_bits_keep": _mean_where(nll_keep_all, mk),
         "val_unif_bits_keep": _mean_where(nll_unif_all, mk),
@@ -147,6 +154,20 @@ def _eval_val(
         "val_bits_k3_4": _mean_where(d_keep_all, mk & (kk_np >= 3) & (kk_np <= 4)),
         "val_bits_k5_7": _mean_where(d_keep_all, mk & (kk_np >= 5)),
     }
+    pid_np = val_data.get("policy_id")
+    if pid_np is not None:
+        uniq = sorted(int(x) for x in np.unique(pid_np) if int(x) >= 0)
+        if len(uniq) > 1:
+            fam_vals = []
+            for fid in uniq:
+                fm = mk & (mt_np == 0) & (pid_np == fid)
+                if np.any(fm):
+                    fv = float(d_keep_all[fm].mean())
+                    out_stats[f"val_bits_place_fam{fid}"] = fv
+                    fam_vals.append(fv)
+            if fam_vals:
+                out_stats["val_bits_place_worst_fam"] = float(min(fam_vals))
+    return out_stats
 
 
 def main() -> int:
@@ -163,6 +184,7 @@ def main() -> int:
     p.add_argument("--n-mix", type=int, default=4)
     p.add_argument("--use-unif-component", action="store_true", help="Include fixed exact-uniform hypergeometric prior as component 0 with learned state-dependent gate.")
     p.add_argument("--no-cf", action="store_true")
+    p.add_argument("--head-init-std", type=float, default=0.01, help="Small symmetry-breaking init std for mixture heads (Astra A01).")
     p.add_argument("--dropout", type=float, default=0.05)
     p.add_argument("--batch-size", type=int, default=256, help="Per-GPU batch size.")
     p.add_argument("--epochs", type=int, default=12)
@@ -173,6 +195,12 @@ def main() -> int:
     p.add_argument("--init-checkpoint", default=None, help="Optional warm-start Belief checkpoint (loads ema_state_dict or model_state_dict).")
     p.add_argument("--cf-dropout", type=float, default=0.0, help="Per-sample probability of zeroing cf_feats during training for cross-actor calibration.")
     p.add_argument("--late-bag-weight", type=float, default=1.0, help="Loss upweight factor for bag_size <= 14 samples.")
+    p.add_argument("--exch-loss-weight", type=float, default=0.25, help="Weight on exchanged-tile NLL (set 1.0 for neutral loss).")
+    p.add_argument("--exch-per-sample-norm", action="store_true", help="Normalize exchange NLL by total batch size B (true unweighted joint per-sample NLL) instead of n_exch.")
+    p.add_argument("--aux-pres-weight", type=float, default=0.05, help="Weight on auxiliary presence BCE (set 0.0 for neutral loss).")
+    p.add_argument("--exclude-family", type=int, nargs="*", default=None, help="Optional policy_id(s) to exclude from training (for rotated LOO folds).")
+    p.add_argument("--max-train-samples", type=int, default=0, help="If >0, deterministically subsample training set to this size (for matched-N ablations).")
+    p.add_argument("--no-index", action="store_true", help="Do not append this run to runs/index.jsonl (e.g. intermediate LOO fold checkpoints).")
     p.add_argument("--rung", type=int, default=7)
     p.add_argument("--gen", type=int, default=10)
     p.add_argument("--seed", type=int, default=8501)
@@ -195,10 +223,17 @@ def main() -> int:
     np.random.seed(args.seed + rank)
 
     train_all = _load_dirs_npz(args.train_dir)
+    if args.exclude_family:
+        excl = set(int(x) for x in args.exclude_family)
+        keep_mask = ~np.isin(train_all["policy_id"], list(excl))
+        train_all = {k: v[keep_mask] for k, v in train_all.items()}
     n_total = len(train_all["k_keep"])
     # Deterministic global permutation so every DDP rank gets a balanced mix of all policies/search shards
     shuf_rng = np.random.default_rng(args.seed)
     gperm = shuf_rng.permutation(n_total)
+    if args.max_train_samples > 0 and args.max_train_samples < n_total:
+        gperm = gperm[: args.max_train_samples]
+        n_total = args.max_train_samples
     n_local = n_total // world_size
     loc_idx = gperm[rank * n_local : (rank + 1) * n_local]
     train_data = {k: v[loc_idx] for k, v in train_all.items()}
@@ -238,6 +273,7 @@ def main() -> int:
             hist_len=hist_len,
             use_unif_component=bool(args.use_unif_component),
             dropout=args.dropout,
+            head_init_std=float(args.head_init_std),
         )
         model = ZeroBerryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
     ema_model = copy.deepcopy(model).eval() if is_main else None
@@ -338,20 +374,27 @@ def main() -> int:
                         ke[me],
                         model.log_comb_table,
                     )
-                    loss_exch = (-lp_e).mean()
+                    if args.exch_per_sample_norm:
+                        loss_exch = (-lp_e).sum() / float(len(ke))
+                    else:
+                        loss_exch = (-lp_e).mean()
                 else:
                     # Keep f_exch in graph with 0 weight for DDP consistency
                     loss_exch = out["f_exch"].sum() * 0.0
 
-                # Mild auxiliary per-tile presence BCE (masked to unseen > 0 & k_keep > 0)
-                pres_tgt = (lv > 0).float()
-                pres_mask = ((u > 0) & mk.unsqueeze(1)).float()
-                bce_raw = F.binary_cross_entropy_with_logits(
-                    out["aux_pres_logits"].float(), pres_tgt, reduction="none"
-                )
-                loss_pres = (bce_raw * pres_mask).sum() / pres_mask.sum().clamp(min=1.0)
+                # Auxiliary per-tile presence BCE (masked to unseen > 0 & k_keep > 0)
+                if args.aux_pres_weight > 0.0:
+                    pres_tgt = (lv > 0).float()
+                    pres_mask = ((u > 0) & mk.unsqueeze(1)).float()
+                    bce_raw = F.binary_cross_entropy_with_logits(
+                        out["aux_pres_logits"].float(), pres_tgt, reduction="none"
+                    )
+                    loss_pres = (bce_raw * pres_mask).sum() / pres_mask.sum().clamp(min=1.0)
+                else:
+                    # Keep aux_pres_logits in graph with 0 weight for DDP consistency
+                    loss_pres = out["aux_pres_logits"].sum() * 0.0
 
-                loss = loss_keep + 0.25 * loss_exch + 0.05 * loss_pres
+                loss = loss_keep + float(args.exch_loss_weight) * loss_exch + float(args.aux_pres_weight) * loss_pres
                 loss.backward()
                 grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), 2.0).item())
                 opt.step()
@@ -463,8 +506,9 @@ def main() -> int:
                 "status": "complete",
                 "takeaway": args.takeaway or f"ZeroBerry-Belief ({n_params/1e6:.2f}M, M={mcfg.n_mix}, cf={mcfg.use_cf}): held-out cross-policy dI={best_bits:+.4f} bits over uniform hypergeometric.",
             }
-            with open("runs/index.jsonl", "a") as f:
-                f.write(json.dumps(rec_idx) + "\n")
+            if not args.no_index:
+                with open("runs/index.jsonl", "a") as f:
+                    f.write(json.dumps(rec_idx) + "\n")
     finally:
         if metrics_f is not None:
             metrics_f.close()

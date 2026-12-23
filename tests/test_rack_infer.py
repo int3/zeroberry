@@ -9,7 +9,14 @@ from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
 from zeroberry.models.policy import NeuralQPolicy
 from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
-from zeroberry.rack_infer import ZeroPriorRackInferrer, extract_public_opp_move
+from zeroberry.rack_infer import (
+    ZeroPriorLogitBMAInferrer,
+    ZeroPriorRackInferrer,
+    count_distinct_multiset_leaves,
+    enumerate_multiset_leaves,
+    extract_public_opp_move,
+    log_hypergeom_leaves,
+)
 from zeroberry.search import OnlineASSearchPolicy, SearchConfig
 
 
@@ -136,6 +143,13 @@ def test_rack_inference_hidden_rack_invariance():
             assert np.array_equal(post_a.opp_leaves, post_b.opp_leaves)
             assert np.allclose(post_a.weights, post_b.weights, atol=1e-7)
 
+            with ZeroPriorLogitBMAInferrer(ctx, as_pol.proposal_policy, num_particles=16, num_threads=1) as inf_bma:
+                pbma_a = inf_bma.infer(prev_a, pub_a, obs_a2.unseen_counts[0], int(obs_a2.bag_size[0]), np.random.default_rng(77))
+                pbma_b = inf_bma.infer(prev_b, pub_b, obs_b2.unseen_counts[0], int(obs_b2.bag_size[0]), np.random.default_rng(77))
+            assert pbma_a is not None and pbma_b is not None
+            assert np.array_equal(pbma_a.opp_leaves, pbma_b.opp_leaves)
+            assert np.allclose(pbma_a.weights, pbma_b.weights, atol=1e-12)
+
             cfg = SearchConfig(
                 prop_k=6, search_m=4, worlds_r1=4, halve_m2=2, worlds_r2=4,
                 early_exit_wp_gap=0.9, prune_wp_gap=0.9, num_threads=1,
@@ -194,4 +208,99 @@ def test_as_likelihood_and_sequential_smc_rack_inference():
                     prev_unseen = obs.unseen_counts[0].copy()
                     opp_inferences += 1
             assert opp_inferences >= 2
+        as_pol.close()
+
+
+def test_multiset_enum_and_hypergeom_exact_normalization():
+    """Verify exact multiset counting, exhaustive enumeration, and hypergeometric sum == 1.0."""
+    unseen = np.zeros((27,), dtype=np.uint8)
+    # 9 unseen tiles (bag==2): e.g. 2 E's, 2 A's, 1 S, 1 T, 1 R, 1 N, 1 ?
+    unseen[0] = 1
+    unseen[1] = 2
+    unseen[5] = 2
+    unseen[14] = 1
+    unseen[18] = 1
+    unseen[19] = 1
+    unseen[20] = 1
+    for k in (1, 2, 3, 5, 7):
+        cnt = count_distinct_multiset_leaves(unseen, k, cap=1024)
+        lvs = enumerate_multiset_leaves(unseen, k)
+        assert lvs.shape == (cnt, 27)
+        assert np.all(lvs.sum(axis=1) == k)
+        assert np.all(lvs <= unseen[None, :])
+        # All rows strictly unique
+        assert np.unique(lvs, axis=0).shape[0] == cnt
+        log_p0 = log_hypergeom_leaves(lvs, unseen, k)
+        assert np.isclose(np.exp(log_p0).sum(), 1.0, atol=1e-12), f"k={k} sum={np.exp(log_p0).sum()}"
+
+
+def test_logit_bma_inferrer_exact_floor_hidden_rack_invariance_and_exchange():
+    """Verify `ZeroPriorLogitBMAInferrer`:
+    1. Exact zero-leak hidden-rack invariance.
+    2. Guaranteed pointwise floor `w_i >= eps * P_0(L_i)` on exact enumeration.
+    3. Clean support for placement, exchange, and pass with zero unmatched particles.
+    """
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec, VecGameEnv(ctx, batch_size=1, num_threads=1) as prev_vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        vec.reset_paired(np.array([100_041], dtype=np.uint64), np.array([1], dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+        cands = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 2) & (csr.tiles_played[lo:hi] <= 5))
+        mv_loc = int(cands[0])
+        prev_vec.copy_slot_from(vec, 0, 0)
+        pub_mv = extract_public_opp_move(obs.board_tiles[0].copy(), int(obs.bag_size[0]), csr, lo + mv_loc)
+        obs_after, _ = vec.step_obs_gen_csr(np.array([mv_loc], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+
+        eps = 0.2585
+        diag: dict = {}
+        with ZeroPriorLogitBMAInferrer(
+            ctx, as_pol.proposal_policy, num_particles=32, exact_enum_max=64, defensive_eps=eps, num_threads=1
+        ) as inf:
+            post = inf.infer(
+                prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]),
+                np.random.default_rng(123), out_diagnostics=diag,
+            )
+            assert post is not None
+            assert post.unmatched_count == 0
+            assert np.isclose(post.weights.sum(), 1.0, atol=1e-12)
+            assert np.isclose(sum(diag["tier_weights"]), 1.0, atol=1e-12)
+            assert post.ess >= 1.0
+
+            # Also verify exchange support
+            vec.reset_paired(np.array([100_042], dtype=np.uint64), np.array([1], dtype=np.int32))
+            obs_e, csr_e = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            lo_e, hi_e = int(csr_e.move_offsets[0]), int(csr_e.move_offsets[1])
+            ex_cands = np.flatnonzero((csr_e.move_type[lo_e:hi_e] == 1) & (csr_e.tiles_played[lo_e:hi_e] == 3))
+            assert ex_cands.size > 0
+            prev_vec.copy_slot_from(vec, 0, 0)
+            pub_ex = extract_public_opp_move(obs_e.board_tiles[0].copy(), int(obs_e.bag_size[0]), csr_e, lo_e + int(ex_cands[0]))
+            obs_ea, _ = vec.step_obs_gen_csr(np.array([int(ex_cands[0])], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+            post_ex = inf.infer(
+                prev_vec, pub_ex, obs_ea.unseen_counts[0], int(obs_ea.bag_size[0]),
+                np.random.default_rng(456),
+            )
+            assert post_ex is not None
+            assert post_ex.opp_exchanged is not None
+            assert post_ex.unmatched_count == 0
+            assert np.isclose(post_ex.weights.sum(), 1.0, atol=1e-12)
+
+            # Verify exact enumeration + pointwise floor `w_i >= eps * P_0(L_i)` on a small bag==2 CGP
+            cgp = "14P/13TI/13RE/11C1OD/10AA1O1/3T5HERTZ1/3OP1JEU2T2F/3ME2ADOBO2U/2V1t1ERODING1N/1WILIER2ET3D/2N1O2RoSEBAYS/2I1L2A3A3/2N1E2V2QUA1M/2G1S2I1HILLOA/7N3K2X AEIIRTU/CEFGNWY 337/375 0 lex NWL23;"
+            vec.load_cgp(cgp, slot=0, turn_number=28)
+            obs_l, csr_l = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            lo_l, hi_l = int(csr_l.move_offsets[0]), int(csr_l.move_offsets[1])
+            pl_cands = np.flatnonzero((csr_l.move_type[lo_l:hi_l] == 0) & (csr_l.tiles_played[lo_l:hi_l] == 1))
+            if pl_cands.size > 0:
+                prev_vec.copy_slot_from(vec, 0, 0)
+                pub_l = extract_public_opp_move(obs_l.board_tiles[0].copy(), int(obs_l.bag_size[0]), csr_l, lo_l + int(pl_cands[0]))
+                obs_la, _ = vec.step_obs_gen_csr(np.array([int(pl_cands[0])], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+                if int(obs_la.bag_size[0]) >= 1:
+                    diag_l: dict = {}
+                    post_l = inf.infer(
+                        prev_vec, pub_l, obs_la.unseen_counts[0], int(obs_la.bag_size[0]),
+                        np.random.default_rng(789), out_diagnostics=diag_l,
+                    )
+                    assert post_l is not None and diag_l["exact_enum"] is True
+                    p0 = np.exp(log_hypergeom_leaves(post_l.opp_leaves, obs_la.unseen_counts[0], 6))
+                    assert np.all(post_l.weights >= eps * p0 - 1e-12), "Defensive floor violated!"
         as_pol.close()

@@ -1,0 +1,276 @@
+{
+  "args": {
+    "val_dir": "artifacts/selfplay_data/r14_belief_v5/val",
+    "calib_ood_dir": "artifacts/selfplay_data/r14_belief_v5/calib_ood",
+    "val_search_dir": "artifacts/selfplay_data/r8_belief_v4/val_search",
+    "ckpt": "artifacts/checkpoints/r14-belief-v5-ep4-s2/ckpt_final.pt",
+    "loo_pattern": null,
+    "no_ema": false,
+    "optimize": false,
+    "logit_scale": 1.0,
+    "defensive_eps": 0.0,
+    "device": "cuda:0",
+    "out": "runs/r14-belief-v5-ep4-s2/eval7fam.json"
+  },
+  "raw_1.0_0.0": {
+    "n_keep": 83783,
+    "n_place": 76042,
+    "all_bits": 0.6138,
+    "all_cvar5": -2.206,
+    "place_bits": 0.6375,
+    "place_cvar5": -2.2257,
+    "exch_keep_bits": 0.3646,
+    "mid_place_bits": 0.6552,
+    "late_place_bits": 0.5659,
+    "bag_ge35": 0.6385,
+    "bag_15_34": 0.693,
+    "bag_8_14": 0.6422,
+    "bag_1_7": 0.5014,
+    "worst_fam_mean": 0.0405,
+    "worst_fam_cvar5": -2.4334,
+    "mean_fam_mean": 0.6273,
+    "per_family": {
+      "greedy": {
+        "n": 11419,
+        "mean_bits": 0.6725,
+        "cvar5_bits": -2.277,
+        "mid_bits": 0.6819,
+        "late_bits": 0.6317
+      },
+      "q_2l128": {
+        "n": 10693,
+        "mean_bits": 0.7186,
+        "cvar5_bits": -1.9951,
+        "mid_bits": 0.7304,
+        "late_bits": 0.6707
+      },
+      "q_3l160": {
+        "n": 10559,
+        "mean_bits": 0.7142,
+        "cvar5_bits": -1.9537,
+        "mid_bits": 0.736,
+        "late_bits": 0.6237
+      },
+      "q_18m": {
+        "n": 10907,
+        "mean_bits": 0.7264,
+        "cvar5_bits": -1.9183,
+        "mid_bits": 0.7522,
+        "late_bits": 0.6222
+      },
+      "as_4l160": {
+        "n": 11355,
+        "mean_bits": 0.7749,
+        "cvar5_bits": -2.4182,
+        "mid_bits": 0.8138,
+        "late_bits": 0.6268
+      },
+      "as_10l": {
+        "n": 11359,
+        "mean_bits": 0.7443,
+        "cvar5_bits": -2.4268,
+        "mid_bits": 0.7639,
+        "late_bits": 0.6685
+      },
+      "vocab_gap": {
+        "n": 9750,
+        "mean_bits": 0.0405,
+        "cvar5_bits": -2.4334,
+        "mid_bits": 0.04,
+        "late_bits": 0.0423
+      }
+    }
+  },
+  "prod_1.0_0.15": {
+    "n_keep": 83783,
+    "n_place": 76042,
+    "all_bits": 0.5993,
+    "all_cvar5": -1.523,
+    "place_bits": 0.6209,
+    "place_cvar5": -1.5315,
+    "exch_keep_bits": 0.3715,
+    "mid_place_bits": 0.6372,
+    "late_place_bits": 0.5553,
+    "bag_ge35": 0.6223,
+    "bag_15_34": 0.6709,
+    "bag_8_14": 0.6276,
+    "bag_1_7": 0.4942,
+    "worst_fam_mean": 0.0871,
+    "worst_fam_cvar5": -1.6538,
+    "mean_fam_mean": 0.6117,
+    "per_family": {
+      "greedy": {
+        "n": 11419,
+        "mean_bits": 0.656,
+        "cvar5_bits": -1.5523,
+        "mid_bits": 0.665,
+        "late_bits": 0.6171
+      },
+      "q_2l128": {
+        "n": 10693,
+        "mean_bits": 0.6878,
+        "cvar5_bits": -1.4099,
+        "mid_bits": 0.6995,
+        "late_bits": 0.6407
+      },
+      "q_3l160": {
+        "n": 10559,
+        "mean_bits": 0.6832,
+        "cvar5_bits": -1.3805,
+        "mid_bits": 0.7037,
+        "late_bits": 0.5985
+      },
+      "q_18m": {
+        "n": 10907,
+        "mean_bits": 0.6935,
+        "cvar5_bits": -1.3673,
+        "mid_bits": 0.7165,
+        "late_bits": 0.6007
+      },
+      "as_4l160": {
+        "n": 11355,
+        "mean_bits": 0.7506,
+        "cvar5_bits": -1.627,
+        "mid_bits": 0.7847,
+        "late_bits": 0.6209
+      },
+      "as_10l": {
+        "n": 11359,
+        "mean_bits": 0.7237,
+        "cvar5_bits": -1.6259,
+        "mid_bits": 0.7411,
+        "late_bits": 0.6565
+      },
+      "vocab_gap": {
+        "n": 9750,
+        "mean_bits": 0.0871,
+        "cvar5_bits": -1.6538,
+        "mid_bits": 0.0882,
+        "late_bits": 0.0826
+      }
+    }
+  },
+  "req_1.0_0.0": {
+    "n_keep": 83783,
+    "n_place": 76042,
+    "all_bits": 0.6138,
+    "all_cvar5": -2.206,
+    "place_bits": 0.6375,
+    "place_cvar5": -2.2257,
+    "exch_keep_bits": 0.3646,
+    "mid_place_bits": 0.6552,
+    "late_place_bits": 0.5659,
+    "bag_ge35": 0.6385,
+    "bag_15_34": 0.693,
+    "bag_8_14": 0.6422,
+    "bag_1_7": 0.5014,
+    "worst_fam_mean": 0.0405,
+    "worst_fam_cvar5": -2.4334,
+    "mean_fam_mean": 0.6273,
+    "per_family": {
+      "greedy": {
+        "n": 11419,
+        "mean_bits": 0.6725,
+        "cvar5_bits": -2.277,
+        "mid_bits": 0.6819,
+        "late_bits": 0.6317
+      },
+      "q_2l128": {
+        "n": 10693,
+        "mean_bits": 0.7186,
+        "cvar5_bits": -1.9951,
+        "mid_bits": 0.7304,
+        "late_bits": 0.6707
+      },
+      "q_3l160": {
+        "n": 10559,
+        "mean_bits": 0.7142,
+        "cvar5_bits": -1.9537,
+        "mid_bits": 0.736,
+        "late_bits": 0.6237
+      },
+      "q_18m": {
+        "n": 10907,
+        "mean_bits": 0.7264,
+        "cvar5_bits": -1.9183,
+        "mid_bits": 0.7522,
+        "late_bits": 0.6222
+      },
+      "as_4l160": {
+        "n": 11355,
+        "mean_bits": 0.7749,
+        "cvar5_bits": -2.4182,
+        "mid_bits": 0.8138,
+        "late_bits": 0.6268
+      },
+      "as_10l": {
+        "n": 11359,
+        "mean_bits": 0.7443,
+        "cvar5_bits": -2.4268,
+        "mid_bits": 0.7639,
+        "late_bits": 0.6685
+      },
+      "vocab_gap": {
+        "n": 9750,
+        "mean_bits": 0.0405,
+        "cvar5_bits": -2.4334,
+        "mid_bits": 0.04,
+        "late_bits": 0.0423
+      }
+    }
+  },
+  "search_raw": {
+    "n_keep": 3979,
+    "n_place": 3798,
+    "all_bits": 0.8491,
+    "all_cvar5": -2.6739,
+    "place_bits": 0.8302,
+    "place_cvar5": -2.6645,
+    "exch_keep_bits": 1.3259,
+    "mid_place_bits": 0.8841,
+    "late_place_bits": 0.6172,
+    "bag_ge35": 0.9426,
+    "bag_15_34": 0.7454,
+    "bag_8_14": 0.5996,
+    "bag_1_7": 0.6329,
+    "worst_fam_mean": 0.8302,
+    "worst_fam_cvar5": -2.6645,
+    "mean_fam_mean": 0.8302,
+    "per_family": {
+      "fam120": {
+        "n": 3798,
+        "mean_bits": 0.8302,
+        "cvar5_bits": -2.6645,
+        "mid_bits": 0.8841,
+        "late_bits": 0.6172
+      }
+    }
+  },
+  "search_cal": {
+    "n_keep": 3979,
+    "n_place": 3798,
+    "all_bits": 0.8491,
+    "all_cvar5": -2.6739,
+    "place_bits": 0.8302,
+    "place_cvar5": -2.6645,
+    "exch_keep_bits": 1.3259,
+    "mid_place_bits": 0.8841,
+    "late_place_bits": 0.6172,
+    "bag_ge35": 0.9426,
+    "bag_15_34": 0.7454,
+    "bag_8_14": 0.5996,
+    "bag_1_7": 0.6329,
+    "worst_fam_mean": 0.8302,
+    "worst_fam_cvar5": -2.6645,
+    "mean_fam_mean": 0.8302,
+    "per_family": {
+      "fam120": {
+        "n": 3798,
+        "mean_bits": 0.8302,
+        "cvar5_bits": -2.6645,
+        "mid_bits": 0.8841,
+        "late_bits": 0.6172
+      }
+    }
+  }
+}

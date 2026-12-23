@@ -42,7 +42,13 @@ from zeroberry.models.afterstate import AfterStateRerankerPolicy
 from zeroberry.models.belief import HIST_LEN, NeuralRackBeliefPolicy, PublicHistoryTracker
 from zeroberry.models.qnet import DEFAULT_TILE_COUNTS, compute_rank_score_from_wp
 from zeroberry.models.vleaf import CachedVLeafEvaluator
-from zeroberry.rack_infer import PublicOppMove, RackPosterior, extract_public_opp_move
+from zeroberry.rack_infer import (
+    DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+    PublicOppMove,
+    RackPosterior,
+    ZeroPriorLogitBMAInferrer,
+    extract_public_opp_move,
+)
 from zeroberry.search import OnlineASSearchPolicy, SearchCancelledError, SearchConfig
 
 LETTER_CHARS = "?ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -599,8 +605,20 @@ class LocalZeroberryEngine:
                 num_threads=pool_threads,
             )
 
+        self.belief_mode: str = str(self.spec.get("belief_mode", "neural")).lower()
         self.belief_pol: NeuralRackBeliefPolicy | None = None
-        if self.spec.get("belief_checkpoint"):
+        self.logit_bma_inferrer: ZeroPriorLogitBMAInferrer | None = None
+        if self.belief_mode == "logit_bma":
+            self.logit_bma_inferrer = ZeroPriorLogitBMAInferrer(
+                ctx=self.ctx,
+                q_policy=self.as_ens3.proposal_policy,
+                num_particles=int(self.spec.get("belief_bma_particles", 256)),
+                defensive_eps=float(self.spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+                max_bag=int(self.spec.get("belief_max_bag", 86)),
+                min_bag=int(self.spec.get("belief_min_bag", 1)),
+                num_threads=pool_threads,
+            )
+        elif self.spec.get("belief_checkpoint"):
             self.belief_pol = NeuralRackBeliefPolicy.from_checkpoint(
                 str(self.spec["belief_checkpoint"]),
                 ctx=self.ctx,
@@ -660,6 +678,7 @@ class LocalZeroberryEngine:
             eg_hard_sec=float(self.spec.get("eg_hard_ms", 3000.0)) / 1000.0,
             eg_movegen_budget=int(self.spec.get("eg_movegen_budget", 256_000)),
             eg_close_fw_margin=int(self.spec.get("eg_close_fw_margin", 20)),
+            eg_close_fw_exact_only=bool(self.spec.get("eg_close_fw_exact_only", False)),
             eg_margin=int(self.spec.get("eg_margin", 0)),
             late_eg_solve=bool(self.spec.get("search_late_eg_solve", True)),
             late_eg_max_bag=int(self.spec.get("search_late_eg_max_bag", 14)),
@@ -667,6 +686,13 @@ class LocalZeroberryEngine:
             late_eg_hard_sec=float(self.spec.get("search_late_eg_hard_ms", 30.0)) / 1000.0,
             late_eg_movegen_budget=int(self.spec.get("search_late_eg_movegen_budget", 8_000)),
             late_eg_retry=bool(self.spec.get("search_late_eg_retry", False)),
+            late_eg_no_trunc_fw=bool(self.spec.get("search_late_eg_no_trunc_fw", False)),
+            bag12_eg_no_trunc_fw=(
+                None
+                if self.spec.get("search_bag12_eg_no_trunc_fw") is None
+                else bool(self.spec.get("search_bag12_eg_no_trunc_fw"))
+            ),
+            late_eg_dual_fb=bool(self.spec.get("search_late_eg_dual_fb", False)),
             use_exact_bag1=bool(self.spec.get("search_exact_bag1", True)),
             bag1_m=int(self.spec.get("search_bag1_m", 48)),
             bag1_eg_soft_sec=float(self.spec.get("search_bag1_eg_soft_ms", 30.0)) / 1000.0,
@@ -678,6 +704,10 @@ class LocalZeroberryEngine:
             bag2_eg_hard_sec=float(self.spec.get("search_bag2_eg_hard_ms", 150.0)) / 1000.0,
             bag2_eg_movegen_budget=int(self.spec.get("search_bag2_eg_movegen_budget", 32_000)),
             bag12_branch_and_bound=bool(self.spec.get("search_bag12_bnb", True)),
+            bag12_interval_bnb=bool(self.spec.get("search_bag12_interval_bnb", False)),
+            bag12_minimax_select=bool(self.spec.get("search_bag12_minimax_select", False)),
+            bag12_escalate_budget=int(self.spec.get("search_bag12_escalate_budget", 0)),
+            bag12_cand0_first=bool(self.spec.get("search_bag12_cand0_first", False)),
             infer_max_bag=int(self.spec.get("belief_max_bag", 86)),
             num_threads=pool_threads,
             seed=20261220,
@@ -722,6 +752,13 @@ class LocalZeroberryEngine:
             late_eg_hard_sec=0.03,
             late_eg_movegen_budget=int(self.spec.get("search_late_eg_movegen_budget", 8_000)),
             late_eg_retry=bool(self.spec.get("search_late_eg_retry", False)),
+            late_eg_no_trunc_fw=bool(self.spec.get("search_late_eg_no_trunc_fw", False)),
+            bag12_eg_no_trunc_fw=(
+                None
+                if self.spec.get("search_bag12_eg_no_trunc_fw") is None
+                else bool(self.spec.get("search_bag12_eg_no_trunc_fw"))
+            ),
+            late_eg_dual_fb=bool(self.spec.get("search_late_eg_dual_fb", False)),
             use_exact_bag1=True,
             bag1_m=12,
             bag1_eg_soft_sec=0.03,
@@ -733,6 +770,10 @@ class LocalZeroberryEngine:
             bag2_eg_hard_sec=0.10,
             bag2_eg_movegen_budget=min(24_000, int(self.spec.get("search_bag2_eg_movegen_budget", 32_000))),
             bag12_branch_and_bound=bool(self.spec.get("search_bag12_bnb", True)),
+            bag12_interval_bnb=bool(self.spec.get("search_bag12_interval_bnb", False)),
+            bag12_minimax_select=bool(self.spec.get("search_bag12_minimax_select", False)),
+            bag12_escalate_budget=int(self.spec.get("search_bag12_escalate_budget", 0)),
+            bag12_cand0_first=bool(self.spec.get("search_bag12_cand0_first", False)),
             infer_max_bag=int(self.spec.get("belief_max_bag", 86)),
             num_threads=pool_threads,
             seed=20261221,
@@ -762,6 +803,7 @@ class LocalZeroberryEngine:
                 self.search_full,
                 self.search_fast,
                 self.belief_pol,
+                self.logit_bma_inferrer,
                 self.cached_vleaf,
                 self.rollout_as,
                 self.as_single,
@@ -1344,25 +1386,47 @@ class LocalZeroberryEngine:
         last_opp_move_str: str,
         seed: int,
     ) -> tuple[RackPosterior | None, dict[str, Any] | None]:
-        """Run `Belief v2` and compute both `RackPosterior` (for search) and `RackBeliefResult` (for UI)."""
-        if self.belief_pol is None or prev_opp_cgp is None or prev_opp_board is None or last_opp_move is None:
+        """Run rack belief (`Belief v2/v5` or stateless `ZeroPriorLogitBMAInferrer`) and compute UI summary."""
+        if prev_opp_cgp is None or prev_opp_board is None or last_opp_move is None:
             return None, None
         bag_sz = int(obs.bag_size[0])
         opp_rs = int(obs.opp_rack_size[0])
-        if bag_sz < self.belief_pol.min_bag or bag_sz > self.belief_pol.max_bag or opp_rs <= 0:
+        if opp_rs <= 0:
             return None, None
 
         t0 = time.perf_counter()
-        self._prev_vec.load_cgp(prev_opp_cgp, slot=0, turn_number=prev_opp_turn)
-        opp_post = self.belief_pol.infer(
-            obs,
-            self._prev_vec,
-            prev_opp_board,
-            last_opp_move,
-            int(last_opp_score),
-            opp_hist_array,
-            np.random.default_rng(seed),
-        )
+        bma_diag: dict[str, Any] = {}
+        if self.logit_bma_inferrer is not None:
+            if bag_sz < self.logit_bma_inferrer.min_bag or bag_sz > self.logit_bma_inferrer.max_bag:
+                return None, None
+            self._prev_vec.load_cgp(prev_opp_cgp, slot=0, turn_number=prev_opp_turn)
+            opp_post = self.logit_bma_inferrer.infer(
+                self._prev_vec,
+                last_opp_move,
+                obs.unseen_counts[0],
+                bag_sz,
+                np.random.default_rng(seed),
+                out_diagnostics=bma_diag,
+            )
+            eff_eps = float(self.logit_bma_inferrer.defensive_eps)
+            used_cf_q = True
+        elif self.belief_pol is not None:
+            if bag_sz < self.belief_pol.min_bag or bag_sz > self.belief_pol.max_bag:
+                return None, None
+            self._prev_vec.load_cgp(prev_opp_cgp, slot=0, turn_number=prev_opp_turn)
+            opp_post = self.belief_pol.infer(
+                obs,
+                self._prev_vec,
+                prev_opp_board,
+                last_opp_move,
+                int(last_opp_score),
+                opp_hist_array,
+                np.random.default_rng(seed),
+            )
+            eff_eps = float(self.belief_pol.defensive_eps)
+            used_cf_q = bool(self.belief_pol.model.config.use_cf)
+        else:
+            return None, None
         if opp_post is None or opp_post.opp_leaves.shape[0] == 0:
             return None, None
 
@@ -1449,12 +1513,15 @@ class LocalZeroberryEngine:
             "uniformHoldProbs": unif_hold_probs,
             "predictedRack": predicted_rack,
             "topLeaves": top_leaves,
-            "unifGateProb": float(self.belief_pol.defensive_eps),
+            "unifGateProb": eff_eps,
             "kKeep": k_keep,
             "kExch": k_exch,
             "oppRackSize": opp_rs,
             "lastOppMoveStr": last_opp_move_str,
-            "usedCounterfactualQ": bool(self.belief_pol.model.config.use_cf),
+            "usedCounterfactualQ": used_cf_q,
+            "beliefMode": "logit_bma" if self.logit_bma_inferrer is not None else "neural",
+            "effectiveBeta": bma_diag.get("effective_beta"),
+            "exactEnum": bma_diag.get("exact_enum"),
             "latencyMs": (time.perf_counter() - t0) * 1000.0,
         }
         return opp_post, ui_belief
@@ -2093,7 +2160,8 @@ class LocalZeroberryEngine:
             scores_before = (int(scores[0]), int(scores[1]))
             prefix_gcg = "\n".join(header_lines + valid_lines_so_far) + "\n"
             payload = redact_gcg_to_public_payload(prefix_gcg, ev["rack"])
-            st = reconstruct_public_state(payload, hist_len=HIST_LEN)
+            hist_len = int(self.belief_pol.model.config.hist_len) if self.belief_pol is not None else HIST_LEN
+            st = reconstruct_public_state(payload, hist_len=hist_len)
 
             # Reconstruct real racks strictly for UI obs display (NEVER fed to model/belief/search!)
             r0_str = next_rack_by_player.get((idx, 0), "")
