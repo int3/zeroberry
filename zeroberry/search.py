@@ -100,6 +100,7 @@ class SearchConfig:
     eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget (overrides eg_soft_sec/eg_hard_sec)
     eg_first_win: bool = False
     eg_close_fw_margin: int = 0  # if >0 and not eg_first_win, fallback to first_win only when |lead|<=margin & unsolved!
+    eg_close_fw_exact_only: bool = False  # if True, adopt close-game first_win fallback ONLY when fw_exact and fw_not_loss
     eg_margin: int = 100
     eg_min_depth: int = 2
     late_eg_solve: bool = False
@@ -108,6 +109,13 @@ class SearchConfig:
     late_eg_hard_sec: float = 0.025
     late_eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget for late_eg_solve
     late_eg_retry: bool = False  # if True, retry solve_endgame on subsequent bag==0 plies after a budget cap
+    late_eg_no_trunc_fw: bool = False  # if True, never execute non-exact first_win moves (route directly to neural fallback)
+    bag12_eg_no_trunc_fw: bool | None = None  # optional override of late_eg_no_trunc_fw specifically for bag 1-2 (None = inherit)
+    late_eg_dual_fb: bool = False  # if True, intersect neural + truncated-EG fallback bounds on unproven bag 1-2 worlds
+    bag12_interval_bnb: bool = False  # if True, certified interval BnB pruning (`ub < inc_lb`) on bag 1-2
+    bag12_minimax_select: bool = False  # if True (with bag12_interval_bnb), select unresolved moves by minimax worst-case regret R_m (else est)
+    bag12_escalate_budget: int = 0  # if >0 (with bag12_interval_bnb & base_budget>0), Phase-3 targeted EG escalation budget on overlapping unproven worlds
+    bag12_cand0_first: bool = False  # if True, evaluate candidate 0 alone first when c_wp[0] >= decided_wp_thresh (fast 1.000 certification)
     use_exact_bag1: bool = False  # exact pure-rules hypergeometric enumeration over all <=8 bag tiles when bag==1!
     bag1_m: int = 10
     bag1_eg_soft_sec: float = 0.030
@@ -294,14 +302,23 @@ class OnlineASSearchPolicy:
         self.bag1_exact_worlds = 0
         self.bag1_fallback_worlds = 0
         self.bag1_retry_exact_worlds = 0
+        self.bag1_proven_worlds = 0
+        self.bag1_unproven_worlds = 0
+        self.bag1_retry_proven_worlds = 0
+        self.bag1_retry_unproven_worlds = 0
         self.bag1_pruned_worlds = 0
         self.bag1_bnb_total_worlds = 0
         self.bag2_solved_moves = 0
         self.bag2_exact_worlds = 0
         self.bag2_fallback_worlds = 0
         self.bag2_retry_exact_worlds = 0
+        self.bag2_proven_worlds = 0
+        self.bag2_unproven_worlds = 0
+        self.bag2_retry_proven_worlds = 0
+        self.bag2_retry_unproven_worlds = 0
         self.bag2_pruned_worlds = 0
         self.bag2_bnb_total_worlds = 0
+        self.interval_contradictions = 0
         self._exact_bnb_pruning = bool(cfg.bag12_branch_and_bound)
         self._overlap_eg_gpu = self.as_policy.device.type in ("mps", "cuda")
         self.early_exit_moves = 0
@@ -1117,22 +1134,55 @@ class OnlineASSearchPolicy:
         eff_leaf_mode: str,
         term_wp_fn: Any,
         stats_bag: int = 0,
+        no_trunc_fw_override: bool | None = None,
+        lo_chunk: np.ndarray | None = None,
+        hi_chunk: np.ndarray | None = None,
+        eg_capped_chunk: np.ndarray | None = None,
+        bag_unp_chunk: np.ndarray | None = None,
+        any_trunc_chunk: np.ndarray | None = None,
+        ply0_trunc_move_chunk: np.ndarray | None = None,
+        ply0_cached_trunc_moves: np.ndarray | None = None,
     ) -> None:
         """Roll out `live_cur` worlds to terminal with exact `bag==0` solves overlapped with GPU/ANE rollouts."""
         S = self.sim_batch_size
         tried_eg = np.zeros((S,), dtype=bool)
+        root_moved_unproven = np.zeros((S,), dtype=bool)
+        opp_moved_unproven = np.zeros((S,), dtype=bool)
         retry_eg = bool(self.cfg.late_eg_retry)
+        no_trunc_fw = (
+            bool(self.cfg.late_eg_no_trunc_fw)
+            if no_trunc_fw_override is None
+            else bool(no_trunc_fw_override)
+        )
         for _ply in range(self.cfg.late_max_plies):
             if not np.any(live_cur):
                 break
             acts_cur = np.full((S,), -1, dtype=np.int32)
+            pre_acted = np.zeros((S,), dtype=bool)
+            skip_eg_ply0 = np.zeros((S,), dtype=bool)
+            if _ply == 0 and ply0_cached_trunc_moves is not None:
+                # Phase-3a exact ply-0 cache: reuse the deterministic ply-0 EG_NODE_LIMIT result
+                # instead of re-running the full base_budget C endgame solve from scratch!
+                n_pc = int(ply0_cached_trunc_moves.size)
+                for bi in range(n_pc):
+                    if not live_cur[bi] or int(obs_cur.bag_size[bi]) != 0:
+                        continue
+                    cm = int(ply0_cached_trunc_moves[bi])
+                    if cm != -1:
+                        skip_eg_ply0[bi] = True
+                        tried_eg[bi] = True
+                        if eg_capped_chunk is not None:
+                            eg_capped_chunk[bi] = True
+                        if (not no_trunc_fw) and cm >= 0:
+                            acts_cur[bi] = cm
+                            pre_acted[bi] = True
             eg_m = (
-                (live_cur & (obs_cur.bag_size == 0) & (True if retry_eg else (~tried_eg)))
+                (live_cur & (obs_cur.bag_size == 0) & (~skip_eg_ply0) & (True if retry_eg else (~tried_eg)))
                 if run_eg
                 else None
             )
             has_eg = (eg_m is not None) and bool(np.any(eg_m))
-            gpu_m = (live_cur & (~eg_m)) if has_eg else live_cur
+            gpu_m = (live_cur & (~pre_acted) & (~eg_m)) if has_eg else (live_cur & (~pre_acted))
             has_gpu = bool(np.any(gpu_m))
 
             eb_res: tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]] | None = None
@@ -1203,6 +1253,10 @@ class OnlineASSearchPolicy:
                                 self.bag1_fallback_worlds += 1
                             elif stats_bag == 2:
                                 self.bag2_fallback_worlds += 1
+                        if eg_capped_chunk is not None:
+                            eg_capped_chunk[bi] = True
+                        if _ply == 0 and ply0_trunc_move_chunk is not None:
+                            ply0_trunc_move_chunk[bi] = -2
                         fb_m[bi] = True
                         continue
                     lead_m = int(obs_cur.my_score[bi]) - int(obs_cur.opp_score[bi])
@@ -1213,31 +1267,78 @@ class OnlineASSearchPolicy:
                             if int(obs_cur.player_on_turn[bi]) == root_mover
                             else -fin_mover_sp
                         )
-                        wp_chunk[bi] = 1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
+                        wp_i = 1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
+                        wp_chunk[bi] = wp_i
+                        if lo_chunk is not None and hi_chunk is not None:
+                            lo_chunk[bi] = 0.0 if opp_moved_unproven[bi] else wp_i
+                            hi_chunk[bi] = 1.0 if root_moved_unproven[bi] else wp_i
                         live_cur[bi] = False
+                        # Game-theoretic WDL proof check across ALL prior non-exact moves (including
+                        # bag==1 PASS or bag==2 1-tile plays where a heuristic move preceded first EG):
+                        # - No prior unproven moves -> exact WDL (win/draw/loss)
+                        # - Root win with no opponent unproven moves -> proven win
+                        # - Root loss with no root unproven moves -> proven loss
+                        # - Exact draw with any prior unproven move counts as unproven (one-sided bound).
+                        is_proven = (
+                            (not root_moved_unproven[bi] and not opp_moved_unproven[bi])
+                            or (root_sp > 0 and not opp_moved_unproven[bi])
+                            or (root_sp < 0 and not root_moved_unproven[bi])
+                        )
                         if stats_bag == 1:
+                            if is_proven:
+                                self.bag1_proven_worlds += 1
+                            else:
+                                self.bag1_unproven_worlds += 1
                             if is_first:
                                 self.bag1_exact_worlds += 1
                             else:
                                 self.bag1_retry_exact_worlds += 1
+                                if is_proven:
+                                    self.bag1_retry_proven_worlds += 1
+                                else:
+                                    self.bag1_retry_unproven_worlds += 1
                         elif stats_bag == 2:
+                            if is_proven:
+                                self.bag2_proven_worlds += 1
+                            else:
+                                self.bag2_unproven_worlds += 1
                             if is_first:
                                 self.bag2_exact_worlds += 1
                             else:
                                 self.bag2_retry_exact_worlds += 1
+                                if is_proven:
+                                    self.bag2_retry_proven_worlds += 1
+                                else:
+                                    self.bag2_retry_unproven_worlds += 1
                     else:
                         if is_first:
                             if stats_bag == 1:
                                 self.bag1_fallback_worlds += 1
                             elif stats_bag == 2:
                                 self.bag2_fallback_worlds += 1
-                        if int(eb_d[bi]) >= 2:
+                        if eg_capped_chunk is not None:
+                            eg_capped_chunk[bi] = True
+                        has_trunc_mv = int(eb_d[bi]) >= 2
+                        if has_trunc_mv and any_trunc_chunk is not None:
+                            any_trunc_chunk[bi] = True
+                        if _ply == 0 and ply0_trunc_move_chunk is not None:
+                            ply0_trunc_move_chunk[bi] = int(eb_i[bi]) if has_trunc_mv else -2
+                        if (not no_trunc_fw) and has_trunc_mv:
                             acts_cur[bi] = int(eb_i[bi])
                         else:
                             fb_m[bi] = True
 
             if not np.any(live_cur):
                 break
+            has_choice = (csr_cur.move_offsets[1 : S + 1] - csr_cur.move_offsets[:S]) > 1
+            unp_step = live_cur & has_choice
+            if bag_unp_chunk is not None:
+                non_empty_step = unp_step & (obs_cur.bag_size > 0)
+                if np.any(non_empty_step):
+                    bag_unp_chunk[np.flatnonzero(non_empty_step)] = True
+            is_root_turn = obs_cur.player_on_turn == root_mover
+            root_moved_unproven |= unp_step & is_root_turn
+            opp_moved_unproven |= unp_step & (~is_root_turn)
             rem_pol = fb_m if (has_eg and has_gpu and self._overlap_eg_gpu) else (
                 (gpu_m | fb_m) if has_eg else gpu_m
             )
@@ -1261,6 +1362,12 @@ class OnlineASSearchPolicy:
             )
             term_now = live_cur & (obs_cur.game_over == 1)
             term_wp_fn(term_now, wp_chunk)
+            if lo_chunk is not None and hi_chunk is not None and np.any(term_now):
+                for ti in np.flatnonzero(term_now):
+                    bi = int(ti)
+                    wp_i = float(wp_chunk[bi])
+                    lo_chunk[bi] = 0.0 if opp_moved_unproven[bi] else wp_i
+                    hi_chunk[bi] = 1.0 if root_moved_unproven[bi] else wp_i
             live_cur = live_cur & (obs_cur.game_over == 0)
 
         if np.any(live_cur):
@@ -1279,6 +1386,379 @@ class OnlineASSearchPolicy:
             wp_mover = wdl_rem[rem_idx, 2] + 0.5 * wdl_rem[rem_idx, 1]
             same_side = obs_cur.player_on_turn[rem_idx] == root_mover
             wp_chunk[rem_idx] = np.clip(np.where(same_side, wp_mover, 1.0 - wp_mover), 0.0, 1.0)
+            if lo_chunk is not None and hi_chunk is not None:
+                lo_chunk[rem_idx] = 0.0
+                hi_chunk[rem_idx] = 1.0
+
+    def _run_certified_interval_bag12_bnb(
+        self,
+        *,
+        M: int,
+        world_weights: list[np.ndarray],
+        eval_worlds_fn: Callable[[np.ndarray, np.ndarray, int, bool | None, bool], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+        prior_wp: np.ndarray,
+        prior_sp: np.ndarray,
+        anchor_cap: int,
+        base_budget: int,
+        stats_bag: int,
+        all_legal: bool = False,
+        cand0_first: bool = False,
+    ) -> tuple[int, dict[str, Any]]:
+        """Certified Interval Branch-and-Bound + Phase-3a Dual-Fallback + Phase-3b Targeted Escalation.
+
+        Maintains exact per-world minimax WDL intervals `[lo_i, hi_i]` (and point estimate `est_i`):
+          - `lb[m] = sum_i w_i * lo_i` (guaranteed lower bound on candidate m's WDL)
+          - `ub[m] = sum_i w_i * hi_i + rem_weight[m]` (guaranteed upper bound)
+          - Prunes `m != inc_m` ONLY when `ub[m] < lb[inc_m] - tol` (100% certified suboptimal).
+          - Phase 3a (when `late_eg_dual_fb=True`): intersects the alternate fallback (`no_trunc_fw` flipped)
+            ONLY on overlapping `EG_NODE_LIMIT` unproven worlds (`~bag_unp`), avoiding wasted work on pruned moves.
+          - Phase 3b (when `base_budget > 0` and `bag12_escalate_budget > base_budget`): escalates remaining
+            overlapping `EG_NODE_LIMIT` unproven worlds to `bag12_escalate_budget`, intersecting bounds wave by wave.
+          - Unresolved selection uses zero-constant minimax worst-case regret `R_m = max(0, max_{j!=m} U_j - L_m)`
+            when `bag12_minimax_select=True` (or `argmax est` otherwise for isolated ablation).
+        """
+        S = self.sim_batch_size
+        tol = 1e-12  # unified float tolerance for probability-sum bounds
+        n_worlds = np.array([int(w.size) for w in world_weights], dtype=np.int32)
+        cum_ps = [np.concatenate(([0.0], np.cumsum(w))) for w in world_weights]
+        total_mass = np.array([float(cp[-1]) for cp in cum_ps], dtype=np.float64)
+
+        w_est = [np.zeros((int(n_worlds[m]),), dtype=np.float64) for m in range(M)]
+        w_lo = [np.zeros((int(n_worlds[m]),), dtype=np.float64) for m in range(M)]
+        w_hi = [np.ones((int(n_worlds[m]),), dtype=np.float64) for m in range(M)]
+        w_eg_cap = [np.zeros((int(n_worlds[m]),), dtype=bool) for m in range(M)]
+        w_bag_unp = [np.zeros((int(n_worlds[m]),), dtype=bool) for m in range(M)]
+        w_any_trunc = [np.zeros((int(n_worlds[m]),), dtype=bool) for m in range(M)]
+        w_ply0_trunc = [np.full((int(n_worlds[m]),), -1, dtype=np.int32) for m in range(M)]
+        w_dual_done = [np.zeros((int(n_worlds[m]),), dtype=bool) for m in range(M)]
+        w_esc = [np.zeros((int(n_worlds[m]),), dtype=bool) for m in range(M)]
+
+        lb = np.zeros((M,), dtype=np.float64)
+        ub = total_mass.copy()
+        est = np.zeros((M,), dtype=np.float64)
+        cursor = np.zeros((M,), dtype=np.int32)
+        done = np.zeros((M,), dtype=bool)
+        pruned = np.zeros((M,), dtype=bool)
+
+        def _call_eval(
+            bm: np.ndarray,
+            bw: np.ndarray,
+            bud: int,
+            nt_ov: bool | None,
+            c_st: bool,
+            p0_cache: np.ndarray | None = None,
+        ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None]:
+            if p0_cache is not None:
+                res = eval_worlds_fn(bm, bw, bud, nt_ov, c_st, p0_cache)
+            else:
+                res = eval_worlds_fn(bm, bw, bud, nt_ov, c_st)
+            if len(res) >= 7:
+                return res[0], res[1], res[2], res[3], res[4], res[5], res[6]
+            return res[0], res[1], res[2], res[3], res[4], None, None
+
+        def _record_eval(
+            bm: np.ndarray,
+            bw: np.ndarray,
+            wp_c: np.ndarray,
+            lo_c: np.ndarray,
+            hi_c: np.ndarray,
+            eg_c: np.ndarray,
+            bag_c: np.ndarray,
+            any_t_c: np.ndarray | None = None,
+            p0_t_c: np.ndarray | None = None,
+            intersect: bool = False,
+        ) -> None:
+            touched: set[int] = set()
+            for idx_i in range(int(bm.size)):
+                mi = int(bm[idx_i])
+                wi = int(bw[idx_i])
+                touched.add(mi)
+                l_new = float(lo_c[idx_i])
+                h_new = float(hi_c[idx_i])
+                e_new = float(wp_c[idx_i])
+                if intersect:
+                    l_old = float(w_lo[mi][wi])
+                    h_old = float(w_hi[mi][wi])
+                    l_comb = max(l_old, l_new)
+                    h_comb = min(h_old, h_new)
+                    if l_comb > h_comb + 1e-9:
+                        # Contradiction between valid bounds: widen to conservative hull and count!
+                        self.interval_contradictions += 1
+                        l_comb = min(l_old, l_new)
+                        h_comb = max(h_old, h_new)
+                    elif l_comb > h_comb:
+                        mid = 0.5 * (l_comb + h_comb)
+                        l_comb = h_comb = mid
+                    w_lo[mi][wi] = l_comb
+                    w_hi[mi][wi] = h_comb
+                    w_est[mi][wi] = l_comb if abs(h_comb - l_comb) <= tol else float(np.clip(e_new, l_comb, h_comb))
+                else:
+                    w_lo[mi][wi] = l_new
+                    w_hi[mi][wi] = h_new
+                    w_est[mi][wi] = e_new
+                    w_any_trunc[mi][wi] = bool(any_t_c[idx_i]) if any_t_c is not None else bool(eg_c[idx_i])
+                    if p0_t_c is not None:
+                        w_ply0_trunc[mi][wi] = int(p0_t_c[idx_i])
+                w_eg_cap[mi][wi] = bool(eg_c[idx_i])
+                w_bag_unp[mi][wi] = bool(bag_c[idx_i])
+            for mi in touched:
+                c_now = int(cursor[mi])
+                ww = world_weights[mi]
+                if c_now > 0:
+                    lb[mi] = float(np.dot(ww[:c_now], w_lo[mi][:c_now]))
+                    est[mi] = float(np.dot(ww[:c_now], w_est[mi][:c_now]))
+                    rem_m = float(total_mass[mi] - cum_ps[mi][c_now]) if c_now < int(n_worlds[mi]) else 0.0
+                    ub[mi] = float(np.dot(ww[:c_now], w_hi[mi][:c_now])) + rem_m
+                if c_now >= int(n_worlds[mi]):
+                    done[mi] = True
+
+        def _incumbent() -> int:
+            lb_k = np.where(pruned, -1.0, lb)
+            est_k = np.where(pruned, -1.0, est)
+            return int(np.lexsort((-prior_sp, -prior_wp, -np.round(est_k, 12), -np.round(lb_k, 12)))[0])
+
+        def _prune_against_inc(inc_m: int) -> None:
+            inc_lb = float(lb[inc_m])
+            inc_perfect = inc_lb >= float(total_mass[inc_m]) - tol
+            inc_key = (float(prior_wp[inc_m]), float(prior_sp[inc_m]))
+            for mi in range(M):
+                if pruned[mi] or mi == inc_m:
+                    continue
+                if float(ub[mi]) < inc_lb - tol or (
+                    inc_perfect
+                    and float(ub[mi]) <= inc_lb + tol
+                    and inc_key > (float(prior_wp[mi]), float(prior_sp[mi]))
+                ):
+                    pruned[mi] = True
+                    rem_cnt = int(n_worlds[mi] - cursor[mi])
+                    if stats_bag == 1:
+                        self.bag1_pruned_worlds += rem_cnt
+                    elif stats_bag == 2:
+                        self.bag2_pruned_worlds += rem_cnt
+
+        if stats_bag == 1:
+            self.bag1_bnb_total_worlds += int(n_worlds.sum())
+        elif stats_bag == 2:
+            self.bag2_bnb_total_worlds += int(n_worlds.sum())
+
+        if not self._exact_bnb_pruning or M <= 1:
+            all_m = np.concatenate([np.full((int(n_worlds[m]),), m, dtype=np.int32) for m in range(M)])
+            all_w = np.concatenate([np.arange(int(n_worlds[m]), dtype=np.int32) for m in range(M)])
+            for st in range(0, all_m.size, S):
+                en = min(st + S, all_m.size)
+                bm_s, bw_s = all_m[st:en], all_w[st:en]
+                for mi in np.unique(bm_s):
+                    cursor[int(mi)] = max(int(cursor[int(mi)]), int(bw_s[bm_s == mi].max()) + 1)
+                wp_c, lo_c, hi_c, eg_c, bag_c, at_c, p0_c = _call_eval(bm_s, bw_s, base_budget, None, True)
+                _record_eval(bm_s, bw_s, wp_c, lo_c, hi_c, eg_c, bag_c, at_c, p0_c, intersect=False)
+        else:
+            # Phase 1 (Anchor): optional candidate-0-first fast path for decided_wp >= 0.99
+            eff_anchor_cap = int(n_worlds[0]) if cand0_first else anchor_cap
+            bm_list: list[np.ndarray] = []
+            bw_list: list[np.ndarray] = []
+            used = 0
+            for mi in range(M):
+                nw = int(n_worlds[mi])
+                if used + nw > S or (used > 0 and used + nw > eff_anchor_cap):
+                    break
+                bm_list.append(np.full((nw,), mi, dtype=np.int32))
+                bw_list.append(np.arange(nw, dtype=np.int32))
+                cursor[mi] = nw
+                used += nw
+                if cand0_first:
+                    break
+            if bm_list:
+                bm = np.concatenate(bm_list)
+                bw = np.concatenate(bw_list)
+                wp_c, lo_c, hi_c, eg_c, bag_c, at_c, p0_c = _call_eval(bm, bw, base_budget, None, True)
+                _record_eval(bm, bw, wp_c, lo_c, hi_c, eg_c, bag_c, at_c, p0_c, intersect=False)
+            else:
+                nw0 = int(n_worlds[0])
+                for st0 in range(0, nw0, S):
+                    en0 = min(st0 + S, nw0)
+                    bm0 = np.zeros((en0 - st0,), dtype=np.int32)
+                    bw0 = np.arange(st0, en0, dtype=np.int32)
+                    cursor[0] = en0
+                    wp_c, lo_c, hi_c, eg_c, bag_c, at_c, p0_c = _call_eval(bm0, bw0, base_budget, None, True)
+                    _record_eval(bm0, bw0, wp_c, lo_c, hi_c, eg_c, bag_c, at_c, p0_c, intersect=False)
+
+            # Phase 2: Certified Interval Adaptive-k_min BnB
+            while True:
+                inc_m = _incumbent()
+                _prune_against_inc(inc_m)
+                active_ms = [mi for mi in range(M) if (not done[mi]) and (not pruned[mi])]
+                if not active_ms:
+                    break
+                inc_lb = float(lb[inc_m])
+                active_ms.sort(
+                    key=lambda mi: (
+                        0 if mi == inc_m else 1,
+                        -float(ub[mi]),
+                        -float(prior_wp[mi]),
+                        -float(prior_sp[mi]),
+                    )
+                )
+                bm_list = []
+                bw_list = []
+                used = 0
+                for mi in active_ms:
+                    nw = int(n_worlds[mi])
+                    c0 = int(cursor[mi])
+                    rem_i = nw - c0
+                    if mi == inc_m:
+                        k_need = rem_i
+                    else:
+                        target = float(cum_ps[mi][c0]) + max(0.0, float(ub[mi]) - inc_lb) + 2e-9
+                        end_j = min(nw, max(c0 + 1, int(np.searchsorted(cum_ps[mi], target, side="right"))))
+                        k_need = end_j - c0
+                    take = min(rem_i, k_need, S - used)
+                    if take <= 0:
+                        break
+                    bm_list.append(np.full((take,), mi, dtype=np.int32))
+                    bw_list.append(np.arange(c0, c0 + take, dtype=np.int32))
+                    cursor[mi] = c0 + take
+                    used += take
+                    if used >= S:
+                        break
+                bm = np.concatenate(bm_list)
+                bw = np.concatenate(bw_list)
+                wp_c, lo_c, hi_c, eg_c, bag_c, at_c, p0_c = _call_eval(bm, bw, base_budget, None, True)
+                _record_eval(bm, bw, wp_c, lo_c, hi_c, eg_c, bag_c, at_c, p0_c, intersect=False)
+
+        # Phase 3a (targeted dual-fallback intersection) & Phase 3b (targeted EG budget escalation).
+        # Compute batch size scales cleanly with thread count (pure compute knob; bounds are wave-invariant).
+        dual_batch = min(S, max(32, int(self.cfg.num_threads) * 16))
+        esc_batch = min(S, max(8, int(self.cfg.num_threads) * 4))
+        dual_fb_worlds = 0
+        if self.cfg.late_eg_dual_fb:
+            base_no_trunc = (
+                bool(self.cfg.late_eg_no_trunc_fw)
+                if self.cfg.bag12_eg_no_trunc_fw is None
+                else bool(self.cfg.bag12_eg_no_trunc_fw)
+            )
+            alt_no_trunc = not base_no_trunc
+            while True:
+                inc_m = _incumbent()
+                _prune_against_inc(inc_m)
+                challengers = [
+                    mi for mi in range(M)
+                    if (not pruned[mi]) and mi != inc_m and float(ub[mi]) > float(lb[inc_m]) + tol
+                ]
+                if not challengers:
+                    break
+                tasks_df: list[tuple[float, int, int]] = []
+                for mi in [inc_m] + challengers:
+                    ww = world_weights[mi]
+                    c_now = int(cursor[mi])
+                    for wi in range(c_now):
+                        gap_w = float(w_hi[mi][wi] - w_lo[mi][wi])
+                        if (
+                            gap_w > tol
+                            and bool(w_eg_cap[mi][wi])
+                            and bool(w_any_trunc[mi][wi])
+                            and (not bool(w_bag_unp[mi][wi]))
+                            and (not bool(w_dual_done[mi][wi]))
+                        ):
+                            tasks_df.append((float(ww[wi]) * gap_w, mi, wi))
+                if not tasks_df:
+                    break
+                tasks_df.sort(key=lambda x: -x[0])
+                wave = tasks_df[:dual_batch]
+                bm_d = np.array([x[1] for x in wave], dtype=np.int32)
+                bw_d = np.array([x[2] for x in wave], dtype=np.int32)
+                p0_d = np.array([w_ply0_trunc[x[1]][x[2]] for x in wave], dtype=np.int32)
+                has_p0 = bool(np.any(p0_d != -1))
+                for _, mi, wi in wave:
+                    w_dual_done[mi][wi] = True
+                dual_fb_worlds += len(wave)
+                wp_c, lo_c, hi_c, eg_c, bag_c, _, _ = _call_eval(
+                    bm_d, bw_d, base_budget, alt_no_trunc, False, p0_d if has_p0 else None
+                )
+                _record_eval(bm_d, bw_d, wp_c, lo_c, hi_c, eg_c, bag_c, intersect=True)
+
+        esc_budget = int(self.cfg.bag12_escalate_budget)
+        escalated_worlds = 0
+        if self.cfg.bag12_interval_bnb and int(base_budget) > 0 and esc_budget > int(base_budget):
+            while True:
+                inc_m = _incumbent()
+                _prune_against_inc(inc_m)
+                challengers = [
+                    mi for mi in range(M)
+                    if (not pruned[mi]) and mi != inc_m and float(ub[mi]) > float(lb[inc_m]) + tol
+                ]
+                if not challengers:
+                    break
+                tasks_esc: list[tuple[float, int, int]] = []
+                for mi in [inc_m] + challengers:
+                    ww = world_weights[mi]
+                    c_now = int(cursor[mi])
+                    for wi in range(c_now):
+                        gap_w = float(w_hi[mi][wi] - w_lo[mi][wi])
+                        if gap_w > tol and bool(w_eg_cap[mi][wi]) and (not bool(w_bag_unp[mi][wi])) and (not bool(w_esc[mi][wi])):
+                            tasks_esc.append((float(ww[wi]) * gap_w, mi, wi))
+                if not tasks_esc:
+                    break
+                tasks_esc.sort(key=lambda x: -x[0])
+                wave = tasks_esc[:esc_batch]
+                bm_e = np.array([x[1] for x in wave], dtype=np.int32)
+                bw_e = np.array([x[2] for x in wave], dtype=np.int32)
+                for _, mi, wi in wave:
+                    w_esc[mi][wi] = True
+                escalated_worlds += len(wave)
+                wp_c, lo_c, hi_c, eg_c, bag_c, _, _ = _call_eval(bm_e, bw_e, esc_budget, None, False)
+                _record_eval(bm_e, bw_e, wp_c, lo_c, hi_c, eg_c, bag_c, intersect=True)
+
+        # Final pruning + certified minimax worst-case decision regret R_m = max(0, max_{j!=m} U_j - L_m)
+        inc_m = _incumbent()
+        _prune_against_inc(inc_m)
+        lb_eff = np.where(pruned, -1.0, lb)
+        ub_eff = np.where(pruned, -1.0, ub)
+        est_eff = np.where(pruned, -1.0, est)
+
+        regret_arr = np.full((M,), np.inf, dtype=np.float64)
+        live_ms = [mi for mi in range(M) if not pruned[mi]]
+        if len(live_ms) == 1:
+            regret_arr[live_ms[0]] = 0.0
+        elif len(live_ms) >= 2:
+            top_u_ord = sorted(live_ms, key=lambda mi: float(ub_eff[mi]), reverse=True)
+            u1_m = top_u_ord[0]
+            u1_val = float(ub_eff[u1_m])
+            u2_val = float(ub_eff[top_u_ord[1]])
+            for mi in live_ms:
+                max_other_u = u2_val if mi == u1_m else u1_val
+                regret_arr[mi] = max(0.0, max_other_u - float(lb_eff[mi]))
+
+        if self.cfg.bag12_interval_bnb and self.cfg.bag12_minimax_select:
+            best_m = int(
+                np.lexsort(
+                    (-prior_sp, -prior_wp, -np.round(est_eff, 12), np.round(regret_arr, 12))
+                )[0]
+            )
+        else:
+            best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(est_eff, 12)))[0])
+
+        best_reg = float(regret_arr[best_m])
+        if best_reg <= tol:
+            cert_status = (
+                "GLOBAL_WDL_CERTIFIED"
+                if (all_legal or float(lb_eff[best_m]) >= float(total_mass[best_m]) - tol)
+                else "CANDIDATE_SET_WDL_CERTIFIED"
+            )
+        else:
+            cert_status = "BUDGET_EXHAUSTED"
+
+        meta_out = {
+            "exact_wp": est_eff.copy(),
+            "lb": lb_eff.copy(),
+            "ub": ub_eff.copy(),
+            "regret_bounds": regret_arr.copy(),
+            "regret_bound": best_reg,
+            "cert_status": cert_status,
+            "certified": bool(best_reg <= tol),
+            "dual_fb_worlds": int(dual_fb_worlds),
+            "escalated_worlds": int(escalated_worlds),
+        }
+        return best_m, meta_out
 
     def _solve_bag1_exact(
         self,
@@ -1292,6 +1772,8 @@ class OnlineASSearchPolicy:
         cancel_event: threading.Event | None = None,
         progress_cb: Callable[[str, str, int, int], None] | None = None,
         out_exact_wp: dict[str, Any] | None = None,
+        all_legal: bool = False,
+        cand0_first: bool = False,
     ) -> int:
         """Exact pure-rules bag==1 pre-endgame solver: enumerates every distinct unseen tile
         in the 1-tile bag weighted by exact hypergeometric (or Bayesian rack-inferred)
@@ -1368,8 +1850,77 @@ class OnlineASSearchPolicy:
                     eff_leaf_mode="",
                     term_wp_fn=_term_wp,
                     stats_bag=1,
+                    no_trunc_fw_override=self.cfg.bag12_eg_no_trunc_fw,
                 )
             return np.clip(wp_chunk, 0.0, 1.0)
+
+        if self.cfg.bag12_interval_bnb or self.cfg.late_eg_dual_fb:
+            def _eval_worlds_b1(
+                b_m: np.ndarray,
+                b_u: np.ndarray,
+                eg_bud: int,
+                no_trunc_ov: bool | None,
+                count_stats: bool,
+                p0_cache: np.ndarray | None = None,
+            ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+                nonlocal eval_done
+                if cancel_event is not None and cancel_event.is_set():
+                    raise SearchCancelledError("Search cancelled")
+                nu = int(b_m.size)
+                if progress_cb is not None and count_stats:
+                    progress_cb("Exact Bag=1", f"{M} candidates × {U} tiles", eval_done, total_evals)
+                if count_stats:
+                    eval_done += nu
+                src_buf[:nu] = 0
+                if nu < S:
+                    src_buf[nu:] = -1
+                cand_buf[:nu] = cand_locals[b_m]
+                tile_buf[:nu] = u_letters[b_u]
+                obs_cur, csr_cur = self._sim_vec.fork_bag1_exact_csr(
+                    parent_vec, src_buf, cand_buf, tile_buf, sort_by_equity=False, sort_moves=False
+                )
+                wp_c = np.zeros((nu,), dtype=np.float64)
+                lo_c = np.zeros((nu,), dtype=np.float64)
+                hi_c = np.ones((nu,), dtype=np.float64)
+                eg_c = np.zeros((nu,), dtype=bool)
+                bag_c = np.zeros((nu,), dtype=bool)
+                any_t_c = np.zeros((nu,), dtype=bool)
+                p0_t_c = np.full((nu,), -1, dtype=np.int32)
+                active = np.zeros((S,), dtype=bool)
+                active[:nu] = True
+                term = active & (obs_cur.game_over == 1)
+                live_cur = active & (obs_cur.game_over == 0)
+                _term_wp(term, wp_c)
+                if np.any(term):
+                    ti = np.flatnonzero(term)
+                    lo_c[ti] = wp_c[ti]
+                    hi_c[ti] = wp_c[ti]
+                if np.any(live_cur):
+                    self._run_late_playout_loop(
+                        obs_cur=obs_cur, csr_cur=csr_cur, live_cur=live_cur, wp_chunk=wp_c,
+                        root_mover=root_mover, bag_ref=1, run_eg=True,
+                        eg_soft_sec=self.cfg.bag1_eg_soft_sec, eg_hard_sec=self.cfg.bag1_eg_hard_sec,
+                        eg_movegen_budget=eg_bud, allow_late_as=True, eff_leaf_mode="",
+                        term_wp_fn=_term_wp, stats_bag=(1 if count_stats else 0),
+                        no_trunc_fw_override=(self.cfg.bag12_eg_no_trunc_fw if no_trunc_ov is None else no_trunc_ov),
+                        lo_chunk=lo_c, hi_chunk=hi_c, eg_capped_chunk=eg_c, bag_unp_chunk=bag_c,
+                        any_trunc_chunk=any_t_c, ply0_trunc_move_chunk=p0_t_c,
+                        ply0_cached_trunc_moves=p0_cache,
+                    )
+                return np.clip(wp_c, 0.0, 1.0), np.clip(lo_c, 0.0, 1.0), np.clip(hi_c, 0.0, 1.0), eg_c, bag_c, any_t_c, p0_t_c
+
+            anchor_cap = min(S, max(U, min(48, max(24, int(self.cfg.num_threads) * 6))))
+            best_m, meta_out = self._run_certified_interval_bag12_bnb(
+                M=M, world_weights=[u_probs for _ in range(M)], eval_worlds_fn=_eval_worlds_b1,
+                prior_wp=prior_wp, prior_sp=prior_sp, anchor_cap=anchor_cap,
+                base_budget=int(self.cfg.bag1_eg_movegen_budget), stats_bag=1,
+                all_legal=all_legal, cand0_first=cand0_first,
+            )
+            if out_exact_wp is not None:
+                out_exact_wp["cand_locals"] = cand_locals.copy()
+                out_exact_wp["worlds"] = int(U)
+                out_exact_wp.update(meta_out)
+            return int(cand_locals[best_m])
 
         total_w = float(u_probs.sum())
         win_so_far = np.zeros((M,), dtype=np.float64)
@@ -1514,6 +2065,8 @@ class OnlineASSearchPolicy:
         cancel_event: threading.Event | None = None,
         progress_cb: Callable[[str, str, int, int], None] | None = None,
         out_exact_wp: dict[str, Any] | None = None,
+        all_legal: bool = False,
+        cand0_first: bool = False,
     ) -> int:
         """Exact pure-rules bag==2 pre-endgame solver: enumerates every distinct tile pair
         in the 2-tile bag weighted by exact hypergeometric (or Bayesian rack-inferred)
@@ -1643,8 +2196,82 @@ class OnlineASSearchPolicy:
                     eff_leaf_mode="",
                     term_wp_fn=_term_wp,
                     stats_bag=2,
+                    no_trunc_fw_override=self.cfg.bag12_eg_no_trunc_fw,
                 )
             return np.clip(wp_chunk, 0.0, 1.0)
+
+        if self.cfg.bag12_interval_bnb or self.cfg.late_eg_dual_fb:
+            world_weights_b2 = [unord_p_arr if is_empty_bag[m] else ord_p_arr for m in range(M)]
+
+            def _eval_worlds_b2(
+                b_m: np.ndarray,
+                b_w: np.ndarray,
+                eg_bud: int,
+                no_trunc_ov: bool | None,
+                count_stats: bool,
+                p0_cache: np.ndarray | None = None,
+            ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+                nonlocal eval_done
+                if cancel_event is not None and cancel_event.is_set():
+                    raise SearchCancelledError("Search cancelled")
+                nu = int(b_m.size)
+                if progress_cb is not None and count_stats:
+                    progress_cb("Exact Bag=2", f"{M} candidates ({total_evals} worlds)", eval_done, total_evals)
+                if count_stats:
+                    eval_done += nu
+                b_t0 = np.array([unord_t0_arr[int(b_w[i])] if is_empty_bag[int(b_m[i])] else ord_t0_arr[int(b_w[i])] for i in range(nu)], dtype=np.uint8)
+                b_t1 = np.array([unord_t1_arr[int(b_w[i])] if is_empty_bag[int(b_m[i])] else ord_t1_arr[int(b_w[i])] for i in range(nu)], dtype=np.uint8)
+                src_buf[:nu] = 0
+                if nu < S:
+                    src_buf[nu:] = -1
+                cand_buf[:nu] = cand_locals[b_m]
+                t0_buf[:nu] = b_t0
+                t1_buf[:nu] = b_t1
+                obs_cur, csr_cur = self._sim_vec.fork_bag2_exact_csr(
+                    parent_vec, src_buf, cand_buf, t0_buf, t1_buf, sort_by_equity=False, sort_moves=False
+                )
+                wp_c = np.zeros((nu,), dtype=np.float64)
+                lo_c = np.zeros((nu,), dtype=np.float64)
+                hi_c = np.ones((nu,), dtype=np.float64)
+                eg_c = np.zeros((nu,), dtype=bool)
+                bag_c = np.zeros((nu,), dtype=bool)
+                any_t_c = np.zeros((nu,), dtype=bool)
+                p0_t_c = np.full((nu,), -1, dtype=np.int32)
+                active = np.zeros((S,), dtype=bool)
+                active[:nu] = True
+                term = active & (obs_cur.game_over == 1)
+                live_cur = active & (obs_cur.game_over == 0)
+                _term_wp(term, wp_c)
+                if np.any(term):
+                    ti = np.flatnonzero(term)
+                    lo_c[ti] = wp_c[ti]
+                    hi_c[ti] = wp_c[ti]
+                if np.any(live_cur):
+                    self._run_late_playout_loop(
+                        obs_cur=obs_cur, csr_cur=csr_cur, live_cur=live_cur, wp_chunk=wp_c,
+                        root_mover=root_mover, bag_ref=2, run_eg=True,
+                        eg_soft_sec=self.cfg.bag2_eg_soft_sec, eg_hard_sec=self.cfg.bag2_eg_hard_sec,
+                        eg_movegen_budget=eg_bud, allow_late_as=True, eff_leaf_mode="",
+                        term_wp_fn=_term_wp, stats_bag=(2 if count_stats else 0),
+                        no_trunc_fw_override=(self.cfg.bag12_eg_no_trunc_fw if no_trunc_ov is None else no_trunc_ov),
+                        lo_chunk=lo_c, hi_chunk=hi_c, eg_capped_chunk=eg_c, bag_unp_chunk=bag_c,
+                        any_trunc_chunk=any_t_c, ply0_trunc_move_chunk=p0_t_c,
+                        ply0_cached_trunc_moves=p0_cache,
+                    )
+                return np.clip(wp_c, 0.0, 1.0), np.clip(lo_c, 0.0, 1.0), np.clip(hi_c, 0.0, 1.0), eg_c, bag_c, any_t_c, p0_t_c
+
+            anchor_cap = min(S, max(int(n_worlds[0]), min(128, max(64, int(self.cfg.num_threads) * 12))))
+            best_m, meta_out = self._run_certified_interval_bag12_bnb(
+                M=M, world_weights=world_weights_b2, eval_worlds_fn=_eval_worlds_b2,
+                prior_wp=prior_wp, prior_sp=prior_sp, anchor_cap=anchor_cap,
+                base_budget=int(self.cfg.bag2_eg_movegen_budget), stats_bag=2,
+                all_legal=all_legal, cand0_first=cand0_first,
+            )
+            if out_exact_wp is not None:
+                out_exact_wp["cand_locals"] = cand_locals.copy()
+                out_exact_wp["worlds"] = int(len(unord_t0))
+                out_exact_wp.update(meta_out)
+            return int(cand_locals[best_m])
 
         win_so_far = np.zeros((M,), dtype=np.float64)
         rem_weight = np.where(is_empty_bag, unord_total_w, ord_total_w).astype(np.float64)
@@ -2090,11 +2717,14 @@ class OnlineASSearchPolicy:
                 fw_exact = bool(fw_st["is_exact"][0])
                 fw_not_loss = (lead_now + int(fw_sp[0])) >= 0
                 # Adopt an exact first_win move only if it proves a win/draw (never overwrite a deeper
-                # spread-maximizing move with an arbitrary proven-loss fail-low move!).
-                if int(fw_idx[0]) >= 0 and (
-                    (fw_exact and fw_not_loss)
-                    or ((not fw_exact) and int(fw_dep[0]) > int(b_dep[0]))
-                ):
+                # spread-maximizing move with an arbitrary proven-loss fail-low move!). When
+                # `eg_close_fw_exact_only=True`, also forbid adopting non-exact first_win depth cutoffs.
+                adopt_fw = (fw_exact and fw_not_loss) or (
+                    (not self.cfg.eg_close_fw_exact_only)
+                    and (not fw_exact)
+                    and int(fw_dep[0]) > int(b_dep[0])
+                )
+                if int(fw_idx[0]) >= 0 and adopt_fw:
                     b_idx, b_sp, b_dep, b_st = fw_idx, fw_sp, fw_dep, fw_st
             if int(b_idx[0]) >= 0 and int(b_dep[0]) >= self.cfg.eg_min_depth:
                 self.eg_solved_moves += 1
@@ -2237,7 +2867,7 @@ class OnlineASSearchPolicy:
         if (
             self.cfg.use_exact_bag1
             and bag_sz == 1
-            and float(c_wp[0]) < self.cfg.decided_wp_thresh
+            and (float(c_wp[0]) < self.cfg.decided_wp_thresh or self.cfg.bag12_cand0_first)
             and float(c_wp[0]) > (1.0 - self.cfg.decided_wp_thresh)
             and (self.cfg.eg_margin <= 0 or abs(lead_now) <= self.cfg.eg_margin)
         ):
@@ -2259,6 +2889,8 @@ class OnlineASSearchPolicy:
                 cancel_event=cancel_event,
                 progress_cb=progress_cb,
                 out_exact_wp=b1_out if out_details is not None else None,
+                all_legal=(all_legal_peg and int(keep_b1.size) >= n_moves),
+                cand0_first=(self.cfg.bag12_cand0_first and float(c_wp[0]) >= self.cfg.decided_wp_thresh),
             )
             stage_timings_ms["exact_bag1"] = (time.perf_counter() - t_b1) * 1000.0
             if out_details is not None:
@@ -2273,7 +2905,7 @@ class OnlineASSearchPolicy:
         if (
             self.cfg.use_exact_bag2
             and bag_sz == 2
-            and float(c_wp[0]) < self.cfg.decided_wp_thresh
+            and (float(c_wp[0]) < self.cfg.decided_wp_thresh or self.cfg.bag12_cand0_first)
             and float(c_wp[0]) > (1.0 - self.cfg.decided_wp_thresh)
             and (self.cfg.eg_margin <= 0 or abs(lead_now) <= self.cfg.eg_margin)
         ):
@@ -2295,6 +2927,8 @@ class OnlineASSearchPolicy:
                 cancel_event=cancel_event,
                 progress_cb=progress_cb,
                 out_exact_wp=b2_out if out_details is not None else None,
+                all_legal=(all_legal_peg and int(keep_b2.size) >= n_moves),
+                cand0_first=(self.cfg.bag12_cand0_first and float(c_wp[0]) >= self.cfg.decided_wp_thresh),
             )
             stage_timings_ms["exact_bag2"] = (time.perf_counter() - t_b2) * 1000.0
             if out_details is not None:

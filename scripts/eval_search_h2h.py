@@ -159,6 +159,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             eg_movegen_budget=int(spec.get("eg_movegen_budget", 0)),
             eg_first_win=bool(spec.get("eg_first_win", False)),
             eg_close_fw_margin=int(spec.get("eg_close_fw_margin", 35)),
+            eg_close_fw_exact_only=bool(spec.get("eg_close_fw_exact_only", False)),
             eg_margin=int(spec.get("eg_margin", 150)),
             late_eg_solve=bool(spec.get("search_late_eg_solve", True)),
             late_eg_max_bag=int(spec.get("search_late_eg_max_bag", 14)),
@@ -166,6 +167,11 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             late_eg_hard_sec=float(spec.get("search_late_eg_hard_ms", 80.0)) / 1000.0,
             late_eg_movegen_budget=int(spec.get("search_late_eg_movegen_budget", 0)),
             late_eg_retry=bool(spec.get("search_late_eg_retry", False)),
+            late_eg_no_trunc_fw=bool(spec.get("search_late_eg_no_trunc_fw", False)),
+            bag12_eg_no_trunc_fw=(
+                None if spec.get("search_bag12_eg_no_trunc_fw") is None else bool(spec.get("search_bag12_eg_no_trunc_fw"))
+            ),
+            late_eg_dual_fb=bool(spec.get("search_late_eg_dual_fb", False)),
             use_exact_bag1=bool(spec.get("search_exact_bag1", True)),
             bag1_m=int(spec.get("search_bag1_m", 12)),
             bag1_eg_soft_sec=float(spec.get("search_bag1_eg_soft_ms", 80.0)) / 1000.0,
@@ -179,6 +185,10 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             bag12_branch_and_bound=bool(
                 spec.get("search_bag12_bnb", spec.get("search_bag12_branch_and_bound", True))
             ),
+            bag12_interval_bnb=bool(spec.get("search_bag12_interval_bnb", False)),
+            bag12_minimax_select=bool(spec.get("search_bag12_minimax_select", False)),
+            bag12_escalate_budget=int(spec.get("search_bag12_escalate_budget", 0)),
+            bag12_cand0_first=bool(spec.get("search_bag12_cand0_first", False)),
             infer_importance_weight=(
                 False if spec.get("belief_checkpoint") else bool(spec.get("search_infer_iw", False))
             ),

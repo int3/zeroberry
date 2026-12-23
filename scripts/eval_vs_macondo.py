@@ -363,6 +363,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 eg_movegen_budget=int(cfg.get("eg_movegen_budget", 0)),
                 eg_first_win=bool(cfg["eg_first_win"]),
                 eg_close_fw_margin=int(cfg["eg_close_fw_margin"]),
+                eg_close_fw_exact_only=bool(cfg.get("eg_close_fw_exact_only", False)),
                 eg_margin=int(cfg["eg_margin"]),
                 late_eg_solve=bool(cfg["search_late_eg_solve"]),
                 late_eg_max_bag=int(cfg.get("search_late_eg_max_bag", 14)),
@@ -370,6 +371,13 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 late_eg_hard_sec=float(cfg["search_late_eg_hard_ms"]) / 1000.0,
                 late_eg_movegen_budget=int(cfg.get("search_late_eg_movegen_budget", 0)),
                 late_eg_retry=bool(cfg.get("search_late_eg_retry", False)),
+                late_eg_no_trunc_fw=bool(cfg.get("search_late_eg_no_trunc_fw", False)),
+                bag12_eg_no_trunc_fw=(
+                    None
+                    if cfg.get("search_bag12_eg_no_trunc_fw") is None
+                    else bool(cfg.get("search_bag12_eg_no_trunc_fw"))
+                ),
+                late_eg_dual_fb=bool(cfg.get("search_late_eg_dual_fb", False)),
                 use_exact_bag1=bool(cfg["search_exact_bag1"]),
                 bag1_m=int(cfg["search_bag1_m"]),
                 bag1_eg_soft_sec=float(cfg["search_bag1_eg_soft_ms"]) / 1000.0,
@@ -381,6 +389,10 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 bag2_eg_hard_sec=float(cfg["search_bag2_eg_hard_ms"]) / 1000.0,
                 bag2_eg_movegen_budget=int(cfg.get("search_bag2_eg_movegen_budget", 0)),
                 bag12_branch_and_bound=bool(cfg.get("search_bag12_bnb", True)),
+                bag12_interval_bnb=bool(cfg.get("search_bag12_interval_bnb", False)),
+                bag12_minimax_select=bool(cfg.get("search_bag12_minimax_select", False)),
+                bag12_escalate_budget=int(cfg.get("search_bag12_escalate_budget", 0)),
+                bag12_cand0_first=bool(cfg.get("search_bag12_cand0_first", False)),
                 infer_importance_weight=(
                     False if cfg.get("belief_checkpoint") else bool(cfg["search_infer_iw"])
                 ),
@@ -1060,6 +1072,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--eg-hard-ms", type=float, default=60.0, help="Endgame solver hard time limit (ms).")
     p.add_argument("--eg-first-win", action="store_true", help="Use [-1,+1] win/loss/draw window in endgame solver.")
     p.add_argument("--eg-close-fw-margin", type=int, default=0, help="Fallback to first_win only when |lead|<=margin and exact-spread did not finish full depth.")
+    p.add_argument("--eg-close-fw-exact-only", action=argparse.BooleanOptionalAction, default=False, help="Adopt close-game first_win fallback ONLY when fw_exact and fw_not_loss.")
     p.add_argument("--eg-margin", type=int, default=0, help="If >0, only invoke endgame solver when |spread| <= margin.")
     p.add_argument("--eg-movegen-budget", type=int, default=256000, help="If >0, deterministic MAGPIE MovegenBudget for root bag==0 endgame solver (0 = legacy wall-clock timers).")
     # Online GPU CRN search wrapping ZeroBerry-AS
@@ -1115,6 +1128,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-late-eg-hard-ms", type=float, default=25.0, help="Hard ms for late_eg_solve.")
     p.add_argument("--search-late-eg-movegen-budget", type=int, default=8000, help="If >0, deterministic MovegenBudget for late_eg_solve (0 = legacy timers).")
     p.add_argument("--search-late-eg-retry", action=argparse.BooleanOptionalAction, default=False, help="Retry solve_endgame on subsequent bag==0 plies after a budget cap (R13 fix).")
+    p.add_argument("--search-late-eg-no-trunc-fw", action=argparse.BooleanOptionalAction, default=False, help="Route non-exact first_win solves directly to neural fallback instead of executing truncated depth>=2 moves.")
+    p.add_argument("--search-bag12-eg-no-trunc-fw", action=argparse.BooleanOptionalAction, default=None, help="Optional override of --search-late-eg-no-trunc-fw specifically for bag 1-2 (None = inherit).")
+    p.add_argument("--search-late-eg-dual-fb", action=argparse.BooleanOptionalAction, default=False, help="Targeted Phase-3a dual-fallback bound intersection on overlapping EG_NODE_LIMIT unproven worlds.")
     p.add_argument("--search-exact-bag1", action="store_true", help="Enable exact pure-rules bag==1 hypergeometric PEG solver.")
     p.add_argument("--search-bag1-m", type=int, default=10, help="Top-M AS candidates (+ PASS) evaluated in exact bag==1 solver.")
     p.add_argument("--search-bag1-eg-soft-ms", type=float, default=30.0, help="Soft ms per bag==0 solve inside exact bag==1.")
@@ -1126,6 +1142,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-bag2-eg-hard-ms", type=float, default=150.0, help="Hard ms per bag==0 solve inside exact bag==2.")
     p.add_argument("--search-bag2-eg-movegen-budget", type=int, default=32000, help="If >0, deterministic MovegenBudget for bag==2 solves (0 = legacy timers).")
     p.add_argument("--search-bag12-bnb", action=argparse.BooleanOptionalAction, default=True, help="Enable exact branch-and-bound pruning in exact bag==1 and bag==2 PEG solvers.")
+    p.add_argument("--search-bag12-interval-bnb", action=argparse.BooleanOptionalAction, default=False, help="Enable certified exact interval BnB in bag==1 and bag==2 PEG solvers.")
+    p.add_argument("--search-bag12-minimax-select", action=argparse.BooleanOptionalAction, default=False, help="Select unresolved candidates by minimax worst-case regret R_m inside certified interval BnB.")
+    p.add_argument("--search-bag12-escalate-budget", type=int, default=0, help="Targeted Phase-3b EG movegen budget for overlapping unproven worlds (0 = off).")
+    p.add_argument("--search-bag12-cand0-first", action=argparse.BooleanOptionalAction, default=False, help="Evaluate candidate 0 alone first when Stage-1 prior >= 0.99 for fast 1.000 certification.")
     p.add_argument("--search-rack-infer", action="store_true", help="Enable strictly zero-prior Bayesian opponent-rack inference.")
     p.add_argument("--search-infer-use-as", action="store_true", help="Use ZeroBerry-AS top-K likelihood instead of Q-only for rack inference.")
     p.add_argument("--search-infer-as-k", type=int, default=12, help="Top-K Q proposals reranked by AS per rack particle.")
@@ -1298,6 +1318,7 @@ def main(argv: list[str] | None = None) -> int:
                 "eg_movegen_budget": int(args.eg_movegen_budget),
                 "eg_first_win": args.eg_first_win,
                 "eg_close_fw_margin": args.eg_close_fw_margin,
+                "eg_close_fw_exact_only": bool(args.eg_close_fw_exact_only),
                 "eg_margin": args.eg_margin,
                 "use_search": args.search,
                 "search_m": args.search_m,
@@ -1349,6 +1370,9 @@ def main(argv: list[str] | None = None) -> int:
                 "search_late_eg_hard_ms": args.search_late_eg_hard_ms,
                 "search_late_eg_movegen_budget": int(args.search_late_eg_movegen_budget),
                 "search_late_eg_retry": bool(args.search_late_eg_retry),
+                "search_late_eg_no_trunc_fw": bool(args.search_late_eg_no_trunc_fw),
+                "search_bag12_eg_no_trunc_fw": args.search_bag12_eg_no_trunc_fw,
+                "search_late_eg_dual_fb": bool(args.search_late_eg_dual_fb),
                 "search_exact_bag1": args.search_exact_bag1,
                 "search_bag1_m": args.search_bag1_m,
                 "search_bag1_eg_soft_ms": args.search_bag1_eg_soft_ms,
@@ -1360,6 +1384,10 @@ def main(argv: list[str] | None = None) -> int:
                 "search_bag2_eg_hard_ms": args.search_bag2_eg_hard_ms,
                 "search_bag2_eg_movegen_budget": int(args.search_bag2_eg_movegen_budget),
                 "search_bag12_bnb": bool(args.search_bag12_bnb),
+                "search_bag12_interval_bnb": bool(args.search_bag12_interval_bnb),
+                "search_bag12_minimax_select": bool(args.search_bag12_minimax_select),
+                "search_bag12_escalate_budget": int(args.search_bag12_escalate_budget),
+                "search_bag12_cand0_first": bool(args.search_bag12_cand0_first),
                 "search_rack_infer": args.search_rack_infer,
                 "search_infer_use_as": args.search_infer_use_as,
                 "search_infer_as_k": args.search_infer_as_k,

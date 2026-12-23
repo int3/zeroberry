@@ -1463,3 +1463,259 @@ def test_crn_sim_late_eg_retry_parity():
             as_pol.close()
 
 
+def test_late_eg_no_trunc_fw_and_root_fw_exact_guard():
+    """Verify:
+    1. `late_eg_no_trunc_fw=True` never executes non-exact `first_win` moves (`eb_d >= 2, is_exact=False`),
+       routing them directly to `_eval_late_policy_into` instead, and tracks proven vs unproven retry solves.
+    2. Root `bag == 0` close-game `first_win` fallback NEVER adopts a non-exact `first_win` move
+       even when `fw_dep > b_dep`, and DOES adopt `(fw_exact=True, fw_not_loss=True)`.
+    """
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        as_pol.proposal_policy.tie_tol = 0.0
+        try:
+            # Reach a bag==0 endgame position
+            vec.reset_paired(np.array([100_021], dtype=np.uint64), np.array([0], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            while not bool(obs.game_over[0]) and int(obs.bag_size[0]) > 0:
+                lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                pick = int(np.argmax(csr.score[lo:hi]))
+                obs, csr = vec.step_obs_gen_csr(np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+            assert not bool(obs.game_over[0]) and int(obs.bag_size[0]) == 0
+            lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+            n_legal = hi - lo
+            assert n_legal >= 2
+
+            # 1. Root close-game first_win guard (`eg_close_fw_exact_only=True`):
+            #    - non-exact fw with higher depth must NOT overwrite full-spread move
+            #    - exact proven loss must NOT overwrite full-spread move
+            #    - exact draw boundary (lead_now + fw_sp == 0) MUST be adopted
+            #    - invalid b_idx (<0) + non-exact fw must fall through to neural policy (not adopt fw_idx)
+            cfg_root = SearchConfig(
+                use_endgame_solver=True, eg_first_win=False, eg_close_fw_margin=1000,
+                eg_close_fw_exact_only=True, eg_margin=0, eg_min_depth=2,
+                prop_k=4, search_m=2, worlds_r1=2, num_threads=1,
+            )
+            lead_now = int(obs.my_score[0]) - int(obs.opp_score[0])
+            with OnlineASSearchPolicy(ctx, as_pol, cfg_root) as sr:
+                calls = []
+                def fake_solve_non_exact(v, **kw):
+                    calls.append(bool(kw.get("first_win", False)))
+                    if not kw.get("first_win", False):
+                        return (np.array([0], dtype=np.int32), np.array([5], dtype=np.int32),
+                                np.array([2], dtype=np.int32), {"is_exact": np.array([False])})
+                    return (np.array([1], dtype=np.int32), np.array([10], dtype=np.int32),
+                            np.array([5], dtype=np.int32), {"is_exact": np.array([False])})
+                sr._solve_eg = fake_solve_non_exact  # type: ignore[method-assign]
+                assert sr.choose_move(vec, obs, csr) == 0
+                assert calls == [False, True]
+
+                # Exact proven loss rejected
+                def fake_solve_exact_loss(v, **kw):
+                    if not kw.get("first_win", False):
+                        return (np.array([0], dtype=np.int32), np.array([-5], dtype=np.int32),
+                                np.array([2], dtype=np.int32), {"is_exact": np.array([False])})
+                    return (np.array([1], dtype=np.int32), np.array([-1 - lead_now], dtype=np.int32),
+                            np.array([5], dtype=np.int32), {"is_exact": np.array([True])})
+                sr._solve_eg = fake_solve_exact_loss  # type: ignore[method-assign]
+                assert sr.choose_move(vec, obs, csr) == 0
+
+                # Exact draw boundary adopted
+                def fake_solve_exact_draw(v, **kw):
+                    if not kw.get("first_win", False):
+                        return (np.array([0], dtype=np.int32), np.array([-5], dtype=np.int32),
+                                np.array([2], dtype=np.int32), {"is_exact": np.array([False])})
+                    return (np.array([1], dtype=np.int32), np.array([-lead_now], dtype=np.int32),
+                            np.array([5], dtype=np.int32), {"is_exact": np.array([True])})
+                sr._solve_eg = fake_solve_exact_draw  # type: ignore[method-assign]
+                assert sr.choose_move(vec, obs, csr) == 1
+
+                # b_idx < 0 + non-exact fw falls through to neural policy (not depth_bag0)
+                def fake_solve_invalid_b(v, **kw):
+                    if not kw.get("first_win", False):
+                        return (np.array([-1], dtype=np.int32), np.array([0], dtype=np.int32),
+                                np.array([-1], dtype=np.int32), {"is_exact": np.array([False])})
+                    return (np.array([1], dtype=np.int32), np.array([10], dtype=np.int32),
+                            np.array([5], dtype=np.int32), {"is_exact": np.array([False])})
+                sr._solve_eg = fake_solve_invalid_b  # type: ignore[method-assign]
+                dt_fall: dict = {}
+                _ = sr.choose_move(vec, obs, csr, out_details=dt_fall)
+                assert dt_fall.get("mode") != "depth_bag0" and dt_fall.get("mode") != "exact_bag0"
+
+            # 2. _run_late_playout_loop: non-exact depth=3 first_win routes to neural fallback when late_eg_no_trunc_fw=True,
+            #    and classifies proven root loss (opp moved unproven -> root loses) vs unproven root win (opp moved unproven -> root wins).
+            for no_trunc, ply2_sp, exp_prov, exp_unp in [
+                (False, -500, 1, 0),
+                (True, -500, 1, 0),
+                (True, +500, 0, 1),
+            ]:
+                cfg_lp = SearchConfig(
+                    late_eg_solve=True, late_eg_retry=True, late_eg_no_trunc_fw=no_trunc,
+                    late_max_plies=2, late_rollout_as_k=0, search_m=1, worlds_r1=2, num_threads=1,
+                )
+                with OnlineASSearchPolicy(ctx, as_pol, cfg_lp) as sr:
+                    S = sr.sim_batch_size
+                    sr._overlap_eg_gpu = False
+                    sr._sim_vec.copy_slot_from(vec, 0, 0)
+                    env_m = np.zeros((S,), dtype=np.uint8)
+                    env_m[0] = 1
+                    obs_c, csr_c = sr._sim_vec.observe_and_gen_csr(
+                        env_mask=env_m, sort_moves=False, sort_by_equity=False
+                    )
+                    # Pick a guaranteed non-going-out move (e.g. PASS or lowest-tiles move) as the fake depth-3 move
+                    lo_c, hi_c = int(csr_c.move_offsets[0]), int(csr_c.move_offsets[1])
+                    non_out_idx = int(np.argmin(csr_c.tiles_played[lo_c:hi_c]))
+                    call_n = {"n": 0}
+                    fb_called = {"n": 0}
+                    def fake_eg(v, **kw):
+                        call_n["n"] += 1
+                        idx_arr = np.full((S,), -1, dtype=np.int32)
+                        sp_arr = np.zeros((S,), dtype=np.int32)
+                        d_arr = np.full((S,), -1, dtype=np.int32)
+                        ex_arr = np.zeros((S,), dtype=bool)
+                        if call_n["n"] == 1:
+                            idx_arr[0] = non_out_idx; sp_arr[0] = 10; d_arr[0] = 3; ex_arr[0] = False
+                        else:
+                            idx_arr[0] = 0; sp_arr[0] = ply2_sp; d_arr[0] = 4; ex_arr[0] = True
+                        return idx_arr, sp_arr, d_arr, {"is_exact": ex_arr}
+                    orig_eval = sr._eval_late_policy_into
+                    def spy_eval(o, c, mask, acts, **kw):
+                        if bool(mask[0]):
+                            fb_called["n"] += 1
+                            acts[0] = non_out_idx  # deterministic non-going-out fallback move
+                            return
+                        return orig_eval(o, c, mask, acts, **kw)
+                    sr._solve_eg = fake_eg  # type: ignore[method-assign]
+                    sr._eval_late_policy_into = spy_eval  # type: ignore[method-assign]
+                    wp_c = np.zeros((S,), dtype=np.float64)
+                    lo_c = np.zeros((S,), dtype=np.float64)
+                    hi_c = np.ones((S,), dtype=np.float64)
+                    eg_c = np.zeros((S,), dtype=bool)
+                    bag_c = np.zeros((S,), dtype=bool)
+                    live_c = np.zeros((S,), dtype=bool)
+                    live_c[0] = True
+                    root_mv = 1 - int(obs_c.player_on_turn[0])  # opponent on turn at ply 0; root on turn at ply 1
+                    sr._run_late_playout_loop(
+                        obs_cur=obs_c, csr_cur=csr_c, live_cur=live_c, wp_chunk=wp_c,
+                        root_mover=root_mv, bag_ref=1, run_eg=True,
+                        eg_soft_sec=0.01, eg_hard_sec=0.03, eg_movegen_budget=32000,
+                        allow_late_as=False, eff_leaf_mode="",
+                        term_wp_fn=lambda m, a: None, stats_bag=1,
+                        lo_chunk=lo_c, hi_chunk=hi_c, eg_capped_chunk=eg_c, bag_unp_chunk=bag_c,
+                    )
+                    if no_trunc:
+                        assert fb_called["n"] == 1
+                    else:
+                        assert fb_called["n"] == 0
+                    assert bool(eg_c[0]) is True and bool(bag_c[0]) is False
+                    if ply2_sp < 0:
+                        assert lo_c[0] == 0.0 and hi_c[0] == 0.0  # proven root loss [0, 0]
+                    else:
+                        assert lo_c[0] == 0.0 and hi_c[0] == 1.0  # unproven root win [0, 1]
+                    assert sr.bag1_retry_exact_worlds == 1
+                    assert sr.bag1_retry_proven_worlds == exp_prov
+                    assert sr.bag1_retry_unproven_worlds == exp_unp
+                    assert sr.bag1_proven_worlds == exp_prov
+                    assert sr.bag1_unproven_worlds == exp_unp
+        finally:
+            as_pol.close()
+
+
+def test_certified_interval_bnb_minimax_escalation_and_soundness():
+    """Verify Workstream 1e Certified Interval BnB + Phase-3a Dual-Fallback + Phase-3b Escalation:
+    1. Minimax worst-case regret rejects an optimistic hallucinated loser (`[0.0, 1.0]`, est=0.95)
+       in favor of a proven winner (`[0.6, 0.6]`, est=0.6) even without escalation.
+    2. Phase-3b targeted escalation escalates ONLY live overlapping EG_NODE_LIMIT worlds (skipping
+       live non-empty-bag `bag_unp=True` challenger Cand 2 with `hi=1.0`!), intersects bounds, and
+       achieves `CANDIDATE_SET_WDL_CERTIFIED` (`regret_bound == 0.0`).
+    3. `cand0_first=True` evaluates candidate 0 alone first and certifies `1.000` in 1 batch.
+    """
+    with GameContext() as ctx:
+        as_pol = _make_tiny_as_policy(ctx)
+        try:
+            # 1. Minimax regret rejects optimistic hallucinator Cand 1 ([0.0, 1.0], est=0.95, R=0.6)
+            #    in favor of proven Cand 0 ([0.6, 0.6], R=0.4)!
+            cfg_no_esc = SearchConfig(
+                bag12_interval_bnb=True, bag12_minimax_select=True, bag12_escalate_budget=0,
+                bag12_branch_and_bound=True, search_m=1, worlds_r1=2, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg_no_esc) as sr:
+                ww = [np.array([0.6, 0.4]), np.array([0.6, 0.4])]
+                def eval_dom(bm, bw, bud, nt_ov, c_st):
+                    n = bm.size
+                    wp = np.zeros((n,)); lo = np.zeros((n,)); hi = np.ones((n,))
+                    eg = np.zeros((n,), dtype=bool); bag = np.zeros((n,), dtype=bool)
+                    for i in range(n):
+                        if bm[i] == 0:
+                            wp[i] = lo[i] = hi[i] = 1.0 if bw[i] == 0 else 0.0
+                        else:
+                            wp[i] = 0.95; lo[i] = 0.0; hi[i] = 1.0; eg[i] = True
+                    return wp, lo, hi, eg, bag
+                best_m, meta = sr._run_certified_interval_bag12_bnb(
+                    M=2, world_weights=ww, eval_worlds_fn=eval_dom,
+                    prior_wp=np.array([0.4, 0.6]), prior_sp=np.array([0.0, 0.0]),
+                    anchor_cap=4, base_budget=32000, stats_bag=1, all_legal=True,
+                )
+                assert best_m == 0
+                assert meta["cert_status"] == "BUDGET_EXHAUSTED"
+                assert abs(meta["regret_bound"] - 0.4) < 1e-9
+
+            # 2. Phase-3b Escalation: Cand 2 has hi=1.0 (LIVE overlapping challenger!) with bag_unp=True ->
+            #    MUST be skipped by EG escalation while Cand 1 (eg_cap=True, bag_unp=False) IS escalated!
+            cfg_esc = SearchConfig(
+                bag12_interval_bnb=True, bag12_minimax_select=True, bag12_escalate_budget=256000,
+                bag12_branch_and_bound=True, search_m=1, worlds_r1=2, num_threads=1,
+            )
+            with OnlineASSearchPolicy(ctx, as_pol, cfg_esc) as sr:
+                ww = [np.array([0.6, 0.4]), np.array([0.6, 0.4]), np.array([0.6, 0.4])]
+                esc_calls = []
+                def eval_esc(bm, bw, bud, nt_ov, c_st):
+                    n = bm.size
+                    wp = np.zeros((n,)); lo = np.zeros((n,)); hi = np.ones((n,))
+                    eg = np.zeros((n,), dtype=bool); bag = np.zeros((n,), dtype=bool)
+                    if bud > 32000:
+                        esc_calls.extend(list(zip(bm.tolist(), bw.tolist())))
+                    for i in range(n):
+                        m_i, w_i = int(bm[i]), int(bw[i])
+                        if m_i == 0:
+                            wp[i] = lo[i] = hi[i] = 1.0 if w_i == 0 else 0.0  # proven 0.6
+                        elif m_i == 1:
+                            if bud <= 32000:
+                                wp[i] = 0.9; lo[i] = 0.0; hi[i] = 1.0; eg[i] = True
+                            else:
+                                wp[i] = lo[i] = hi[i] = 0.0  # escalation proves Cand 1 loses!
+                        else:
+                            # LIVE challenger (ub=1.0 > lb_0=0.6) with bag_unp=True -> MUST NOT be escalated!
+                            wp[i] = 0.5; lo[i] = 0.0; hi[i] = 1.0; eg[i] = True; bag[i] = True
+                    return wp, lo, hi, eg, bag
+                best_m, meta = sr._run_certified_interval_bag12_bnb(
+                    M=3, world_weights=ww, eval_worlds_fn=eval_esc,
+                    prior_wp=np.array([0.5, 0.4, 0.3]), prior_sp=np.array([0.0, 0.0, 0.0]),
+                    anchor_cap=6, base_budget=32000, stats_bag=2, all_legal=False,
+                )
+                assert best_m == 0
+                assert len(esc_calls) > 0 and all(m == 1 for m, _ in esc_calls)  # Cand 1 escalated, live Cand 2 skipped!
+                assert meta["ub"][1] <= 1e-12  # Cand 1 resolved & pruned!
+                assert meta["ub"][2] == 1.0 and meta["cert_status"] == "BUDGET_EXHAUSTED"
+
+            # 3. cand0_first fast path: certifies 1.000 in 1 batch without ever touching Cand 1!
+            with OnlineASSearchPolicy(ctx, as_pol, cfg_esc) as sr:
+                ww = [np.array([0.5, 0.5]), np.array([0.5, 0.5])]
+                seen_ms = set()
+                def eval_c0(bm, bw, bud, nt_ov, c_st):
+                    seen_ms.update(bm.tolist())
+                    n = bm.size
+                    return np.ones((n,)), np.ones((n,)), np.ones((n,)), np.zeros((n,), dtype=bool), np.zeros((n,), dtype=bool)
+                best_m, meta = sr._run_certified_interval_bag12_bnb(
+                    M=2, world_weights=ww, eval_worlds_fn=eval_c0,
+                    prior_wp=np.array([0.995, 0.5]), prior_sp=np.array([0.0, 0.0]),
+                    anchor_cap=4, base_budget=32000, stats_bag=1, all_legal=False, cand0_first=True,
+                )
+                assert best_m == 0
+                assert seen_ms == {0}
+                assert meta["cert_status"] == "GLOBAL_WDL_CERTIFIED"
+        finally:
+            as_pol.close()
+
+
+

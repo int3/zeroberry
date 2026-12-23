@@ -167,6 +167,7 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 eg_hard_sec=float(cfg["eg_hard_ms"]) / 1000.0,
                 eg_movegen_budget=int(cfg.get("eg_movegen_budget", 256_000)),
                 eg_close_fw_margin=int(cfg["eg_close_fw_margin"]),
+                eg_close_fw_exact_only=bool(cfg.get("eg_close_fw_exact_only", False)),
                 eg_margin=int(cfg["eg_margin"]),
                 late_eg_solve=bool(cfg["search_late_eg_solve"]),
                 late_eg_max_bag=int(cfg.get("search_late_eg_max_bag", 14)),
@@ -174,6 +175,13 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 late_eg_hard_sec=float(cfg["search_late_eg_hard_ms"]) / 1000.0,
                 late_eg_movegen_budget=int(cfg.get("search_late_eg_movegen_budget", 8_000)),
                 late_eg_retry=bool(cfg.get("search_late_eg_retry", False)),
+                late_eg_no_trunc_fw=bool(cfg.get("search_late_eg_no_trunc_fw", False)),
+                bag12_eg_no_trunc_fw=(
+                    None
+                    if cfg.get("search_bag12_eg_no_trunc_fw") is None
+                    else bool(cfg.get("search_bag12_eg_no_trunc_fw"))
+                ),
+                late_eg_dual_fb=bool(cfg.get("search_late_eg_dual_fb", False)),
                 use_exact_bag1=bool(cfg["search_exact_bag1"]),
                 bag1_m=int(cfg["search_bag1_m"]),
                 bag1_eg_soft_sec=float(cfg["search_bag1_eg_soft_ms"]) / 1000.0,
@@ -185,6 +193,10 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 bag2_eg_hard_sec=float(cfg["search_bag2_eg_hard_ms"]) / 1000.0,
                 bag2_eg_movegen_budget=int(cfg.get("search_bag2_eg_movegen_budget", 32_000)),
                 bag12_branch_and_bound=bool(cfg.get("search_bag12_bnb", True)),
+                bag12_interval_bnb=bool(cfg.get("search_bag12_interval_bnb", False)),
+                bag12_minimax_select=bool(cfg.get("search_bag12_minimax_select", False)),
+                bag12_escalate_budget=int(cfg.get("search_bag12_escalate_budget", 0)),
+                bag12_cand0_first=bool(cfg.get("search_bag12_cand0_first", False)),
                 infer_importance_weight=False,
                 infer_max_bag=int(cfg["belief_max_bag"]),
                 num_threads=int(cfg["search_threads"]),
