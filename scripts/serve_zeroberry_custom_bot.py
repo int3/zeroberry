@@ -96,6 +96,7 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
         cached_vleaf = None
         search_pol = None
         belief_pol = None
+        inferrer_pol = None
         prev_vec = None
         if bool(cfg.get("use_search", True)):
             if cfg.get("rollout_as_checkpoint"):
@@ -198,7 +199,11 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 bag12_escalate_budget=int(cfg.get("search_bag12_escalate_budget", 0)),
                 bag12_cand0_first=bool(cfg.get("search_bag12_cand0_first", False)),
                 infer_importance_weight=False,
-                infer_max_bag=int(cfg["belief_max_bag"]),
+                infer_max_bag=(
+                    int(cfg["belief_bma_max_bag"] if cfg.get("belief_bma_max_bag") is not None else cfg["belief_max_bag"])
+                    if str(cfg.get("belief_mode", "neural")).lower() == "logit_bma"
+                    else int(cfg["belief_max_bag"])
+                ),
                 num_threads=int(cfg["search_threads"]),
                 seed=20261216 + int(cfg["worker_id"]) * 997,
             )
@@ -210,10 +215,30 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                 cached_vleaf=cached_vleaf,
                 rollout_as_policy=rollout_as_pol,
             )
-            if cfg.get("belief_checkpoint"):
+            b_mode = str(cfg.get("belief_mode", "neural")).lower()
+            bma_max_bag_val = cfg.get("belief_bma_max_bag")
+            if bma_max_bag_val is None:
+                bma_max_bag_val = cfg["belief_max_bag"]
+            inferrer_pol = None
+            if b_mode == "lagged_bma" and not cfg.get("belief_checkpoint"):
+                raise ValueError("belief_mode='lagged_bma' requires 'belief_checkpoint'")
+            if b_mode == "logit_bma":
+                from zeroberry.rack_infer import DEFAULT_LOGIT_Q_DEFENSIVE_EPS, ZeroPriorLogitBMAInferrer
+
+                inferrer_pol = ZeroPriorLogitBMAInferrer(
+                    ctx=ctx,
+                    q_policy=as_pol.proposal_policy,
+                    num_particles=int(cfg.get("belief_bma_particles", 128)),
+                    defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+                    max_bag=int(bma_max_bag_val),
+                    min_bag=int(cfg["belief_min_bag"]),
+                    num_threads=int(cfg["search_threads"]),
+                )
+                prev_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
+            elif cfg.get("belief_checkpoint"):
                 from zeroberry.models.belief import NeuralRackBeliefPolicy
 
-                belief_pol = NeuralRackBeliefPolicy.from_checkpoint(
+                neural_b = NeuralRackBeliefPolicy.from_checkpoint(
                     str(cfg["belief_checkpoint"]),
                     ctx=ctx,
                     device=device,
@@ -221,7 +246,7 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                     observer_q_ckpt=cfg.get("belief_observer_q"),
                     compile_observer=bool(cfg["compile"]),
                     rerank_scale=float(cfg["belief_rerank_scale"]),
-                    # Keep Belief v2 in FP32 on MPS (faster & 1000x tighter than FP16).
+                    # Keep Belief v2/v5 in FP32 on MPS (faster & 1000x tighter than FP16).
                     use_bf16=device.startswith("cuda") if (amp_dtype is None or device.startswith("mps")) else use_amp_flag,
                     amp_dtype=None if device.startswith("mps") else amp_dtype,
                     num_samples=int(cfg["belief_samples"]),
@@ -232,6 +257,25 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                     num_threads=int(cfg["search_threads"]),
                     q_policy=as_pol.proposal_policy,
                 )
+                if b_mode == "lagged_bma":
+                    from zeroberry.rack_infer import (
+                        DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+                        ZeroPriorLaggedBMAPolicy,
+                        ZeroPriorLogitBMAInferrer,
+                    )
+
+                    bma_inf = ZeroPriorLogitBMAInferrer(
+                        ctx=ctx,
+                        q_policy=as_pol.proposal_policy,
+                        num_particles=int(cfg.get("belief_bma_particles", 128)),
+                        defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+                        max_bag=int(bma_max_bag_val),
+                        min_bag=int(cfg["belief_min_bag"]),
+                        num_threads=int(cfg["search_threads"]),
+                    )
+                    belief_pol = ZeroPriorLaggedBMAPolicy(neural_b, bma_inf)
+                else:
+                    belief_pol = neural_b
                 prev_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
 
         live1 = np.array([True], dtype=np.bool_)
@@ -273,6 +317,9 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                                 and st.last_public_opp_move is not None
                                 and int(belief_pol.min_bag) <= st.bag_size <= int(belief_pol.max_bag)
                             ):
+                                # Stateless HTTP server: reset lagged state per request so games never cross-contaminate!
+                                if hasattr(belief_pol, "reset"):
+                                    belief_pol.reset()
                                 prev_vec.load_cgp(
                                     st.prev_opp_cgp, slot=0, turn_number=st.prev_opp_turn_number
                                 )
@@ -283,6 +330,24 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                                     st.last_public_opp_move,
                                     st.last_opp_score,
                                     st.opp_hist_array,
+                                    np.random.default_rng(inf_s),
+                                )
+                            elif (
+                                inferrer_pol is not None
+                                and prev_vec is not None
+                                and st.has_prev_opp
+                                and st.prev_opp_cgp is not None
+                                and st.last_public_opp_move is not None
+                                and int(inferrer_pol.min_bag) <= st.bag_size <= int(inferrer_pol.max_bag)
+                            ):
+                                prev_vec.load_cgp(
+                                    st.prev_opp_cgp, slot=0, turn_number=st.prev_opp_turn_number
+                                )
+                                opp_post = inferrer_pol.infer(
+                                    prev_vec,
+                                    st.last_public_opp_move,
+                                    obs.unseen_counts[0],
+                                    st.bag_size,
                                     np.random.default_rng(inf_s),
                                 )
                             move_local = search_pol.choose_move(
@@ -300,7 +365,7 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                         import traceback
                         resp_q.put(("err", req_id, f"{exc}\n{traceback.format_exc()}"))
         finally:
-            for x in (belief_pol, prev_vec, search_pol, cached_vleaf, rollout_as_pol, leaf_as_pol, as_pol):
+            for x in (inferrer_pol, belief_pol, prev_vec, search_pol, cached_vleaf, rollout_as_pol, leaf_as_pol, as_pol):
                 if x is not None:
                     x.close()
 

@@ -606,20 +606,25 @@ class LocalZeroberryEngine:
             )
 
         self.belief_mode: str = str(self.spec.get("belief_mode", "neural")).lower()
-        self.belief_pol: NeuralRackBeliefPolicy | None = None
+        self.belief_pol: Any | None = None
         self.logit_bma_inferrer: ZeroPriorLogitBMAInferrer | None = None
+        bma_max_bag_val = self.spec.get("belief_bma_max_bag")
+        if bma_max_bag_val is None:
+            bma_max_bag_val = self.spec.get("belief_max_bag", 86)
+        if self.belief_mode == "lagged_bma" and not self.spec.get("belief_checkpoint"):
+            raise ValueError("belief_mode='lagged_bma' requires 'belief_checkpoint'")
         if self.belief_mode == "logit_bma":
             self.logit_bma_inferrer = ZeroPriorLogitBMAInferrer(
                 ctx=self.ctx,
                 q_policy=self.as_ens3.proposal_policy,
                 num_particles=int(self.spec.get("belief_bma_particles", 256)),
                 defensive_eps=float(self.spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                max_bag=int(self.spec.get("belief_max_bag", 86)),
+                max_bag=int(bma_max_bag_val),
                 min_bag=int(self.spec.get("belief_min_bag", 1)),
                 num_threads=pool_threads,
             )
         elif self.spec.get("belief_checkpoint"):
-            self.belief_pol = NeuralRackBeliefPolicy.from_checkpoint(
+            neural_b = NeuralRackBeliefPolicy.from_checkpoint(
                 str(self.spec["belief_checkpoint"]),
                 ctx=self.ctx,
                 device=self.device,
@@ -635,6 +640,21 @@ class LocalZeroberryEngine:
                 num_threads=pool_threads,
                 q_policy=self.as_ens3.proposal_policy,
             )
+            if self.belief_mode == "lagged_bma":
+                from zeroberry.rack_infer import ZeroPriorLaggedBMAPolicy
+
+                bma_inf = ZeroPriorLogitBMAInferrer(
+                    ctx=self.ctx,
+                    q_policy=self.as_ens3.proposal_policy,
+                    num_particles=int(self.spec.get("belief_bma_particles", 128)),
+                    defensive_eps=float(self.spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+                    max_bag=int(bma_max_bag_val),
+                    min_bag=int(self.spec.get("belief_min_bag", 1)),
+                    num_threads=pool_threads,
+                )
+                self.belief_pol = ZeroPriorLaggedBMAPolicy(neural_b, bma_inf)
+            else:
+                self.belief_pol = neural_b
 
         cal_tau = self.spec.get("search_calibrated_tau")
         tau_tuple = tuple(float(x) for x in cal_tau) if cal_tau is not None else None
@@ -1413,6 +1433,8 @@ class LocalZeroberryEngine:
         elif self.belief_pol is not None:
             if bag_sz < self.belief_pol.min_bag or bag_sz > self.belief_pol.max_bag:
                 return None, None
+            if hasattr(self.belief_pol, "reset"):
+                self.belief_pol.reset()
             self._prev_vec.load_cgp(prev_opp_cgp, slot=0, turn_number=prev_opp_turn)
             opp_post = self.belief_pol.infer(
                 obs,
