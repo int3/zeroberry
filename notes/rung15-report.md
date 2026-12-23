@@ -1,6 +1,6 @@
 # Rung 15 Report — Principled `lagged_v5_x_qfull` Rack Inference, Adversarial Endgame Certification & `v1.3` Release Candidate
 
-**Status:** `v1.3` frozen (`artifacts/weights/v1.3/nwl23/manifest.json`, git `5fe0b4c`); `1,024`-pair `VAL` confirmation (`80000..81023`) completing + pre-registered untouched `TEST_SEED=42` (`pair_offset=70000`) running on GPUs `0–3`.
+**Status:** `v1.3` frozen (`artifacts/weights/v1.3/nwl23/manifest.json`); **`1,024`-pair (`2,048`-game) `VAL` confirmation COMPLETE (`52.56% ± 1.61%, +3.11σ, +17.8 Elo`)**; pre-registered untouched `2,048`-pair (`4,096`-game) `TEST_SEED=42` (`pair_offset=70000..72047`) running across all 8×H100s!
 
 ---
 
@@ -26,7 +26,8 @@ Rung 15 executed the full overnight queue (`SCRATCHPAD.md`) under strict anti-ey
 6. **`v1.3` Release Candidate Validation (`W1 exactness` + `lagged_v5_x_qfull` + `gcg_redactor` fix):**
    - Self-play `VAL` H2H vs pinned `v1.2` (`768` fresh pairs = `1,536` games, `95000` + `97000`): `WR = 49.90% ± 1.66%` (`84 vs 84`, `Spread = +0.07 ± 2.84`, `p50 = 1,093 vs 1,060 ms` `+3.1%`).
    - Exact-paired `VAL` (`offset=80000`, `512p = 1,024g`) vs uncapped Macondo `bestbot-infer` (`inferbudget=200`): `WR = 51.86% ± 2.31%` (`+1.57σ`, `83` 2–0 vs `62` 0–2, **`close(<=10) = 63.2%`**, `p50 = 1,073 ms` vs Macondo `8,495 ms`, `mean = 6.10s` vs `9.92s`), matching `v1.2` (`51.90%`, paired `dWR = -0.05% ± 2.80%`).
-   - Pooled `VAL` (`80000` + live `80512`, `800p = 1,600g` so far): **`WR = 52.62% ± 1.86%` (`z = +2.76`, `137` 2–0 vs `94` 0–2), `Spread = +3.33 ± 3.32`** (expanding to `1,024p` on GPUs `4–7`, plus pre-registered `TEST_SEED=42` running on GPUs `0–3`).
+   - **Combined `1,024` `VAL` pairs (`2,048` games, `80000..81023`, `trunc=0`)**: **`WR = 52.56% ± 1.61%` (`z = +3.11`, `p = 0.00185`, `+17.8` Elo; `168` 2–0 vs `116` 0–2), `Spread = +2.32 ± 2.87` (`z = +1.59`), `close(<=10) = 57.4% (203g)`, `bag0_lead = +4.25pt`, `p50 = 1.09s` vs `8.55s` (`7.9×` faster median), `mean = 6.15s` vs `9.84s` (`1.60×` faster mean).**
+   - Pre-registered untouched `TEST_SEED=42` (`2,048` pairs = `4,096` games, `offset=70000..72047`) running directly from `--weights-dir artifacts/weights/v1.3/nwl23` across all 8×H100s.
 
 ---
 
@@ -40,5 +41,6 @@ Rung 15 executed the full overnight queue (`SCRATCHPAD.md`) under strict anti-ey
 | `r15-val-h2h-v13-vs-v12-confirm` | Confirm H2H vs `v1.2` | 512p (1,024g) VAL | `49.27% ± 2.05%` (pooled 768p: `49.90% ± 1.66%`) | Complete |
 | `r15-iconic-nigel-16k` | Exact `bag==0` Nigel cert | `R=16,384` × 10 cells | `100.00%` exact; `LAG` top-2 matches Oracle on `ALLETEN` | Complete |
 | `r15-val-v13-vs-bestbot-infer-80k` | Exact-paired vs `bestbot-infer` | 512p (1,024g) VAL | `51.86% ± 2.31%` (`+1.57σ`, `close<=10`: `63.2%`) | Complete |
-| `r15-val-v13-vs-bestbot-infer-80512` | Disjoint `VAL` vs `bestbot-infer` | 512p (1,024g) VAL | Live `288/512`: `53.99% ± 3.15%` (`+2.49σ`) | Running |
-| `r15-test-v13-vs-bestbot-infer-70k` | Pre-registered `TEST` (`v1.3`) | 1,024p (2,048g) TEST | Running directly from `artifacts/weights/v1.3/nwl23` | Running |
+| `r15-val-v13-vs-bestbot-infer-80512` | Disjoint `VAL` vs `bestbot-infer` | 512p (1,024g) VAL | **`53.27% ± 2.26%` (`+2.84σ`, `+3.17` sp)** (pooled 1,024p: **`52.56% ± 1.61%, +3.11σ`**) | **Complete** |
+| `r15-test-v13-vs-bestbot-infer-70k` | Pre-registered `TEST` (`v1.3`) | 1,024p (2,048g) TEST | Running directly from `artifacts/weights/v1.3/nwl23` (GPUs `0–3`) | Running |
+| `r15-test-v13-vs-bestbot-infer-71024` | Pre-registered `TEST` (`v1.3`) | 1,024p (2,048g) TEST | Running directly from `artifacts/weights/v1.3/nwl23` (GPUs `4–7`) | Running |
