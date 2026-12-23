@@ -190,12 +190,18 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             bag12_escalate_budget=int(spec.get("search_bag12_escalate_budget", 0)),
             bag12_cand0_first=bool(spec.get("search_bag12_cand0_first", False)),
             infer_importance_weight=(
-                False if spec.get("belief_checkpoint") else bool(spec.get("search_infer_iw", False))
+                False
+                if (spec.get("belief_checkpoint") or str(spec.get("belief_mode", "neural")).lower() in ("lagged_bma", "logit_bma"))
+                else bool(spec.get("search_infer_iw", False))
             ),
             infer_max_bag=(
-                int(spec.get("belief_max_bag", 86))
-                if spec.get("belief_checkpoint")
-                else int(spec.get("search_infer_max_bag", 86))
+                int(spec["belief_bma_max_bag"] if spec.get("belief_bma_max_bag") is not None else spec.get("belief_max_bag", 86))
+                if str(spec.get("belief_mode", "neural")).lower() == "logit_bma"
+                else (
+                    int(spec.get("belief_max_bag", 86))
+                    if (spec.get("belief_checkpoint") or str(spec.get("belief_mode", "neural")).lower() == "lagged_bma")
+                    else int(spec.get("search_infer_max_bag", 86))
+                )
             ),
             use_draw_cv=bool(spec.get("search_draw_cv", False)),
             num_threads=int(spec.get("search_threads", 2)),
@@ -210,6 +216,11 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             rollout_as_policy=rollout_as_pol,
         )
         b_mode = str(spec.get("belief_mode", "neural")).lower()
+        bma_max_bag_val = spec.get("belief_bma_max_bag")
+        if bma_max_bag_val is None:
+            bma_max_bag_val = spec.get("belief_max_bag", 86)
+        if b_mode == "lagged_bma" and not spec.get("belief_checkpoint"):
+            raise ValueError("belief_mode='lagged_bma' requires 'belief_checkpoint' in spec")
         if b_mode == "logit_bma":
             from zeroberry.rack_infer import DEFAULT_LOGIT_Q_DEFENSIVE_EPS, ZeroPriorLogitBMAInferrer
 
@@ -218,7 +229,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
                 q_policy=as_pol.proposal_policy,
                 num_particles=int(spec.get("belief_bma_particles", 128)),
                 defensive_eps=float(spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                max_bag=int(spec.get("belief_max_bag", 86)),
+                max_bag=int(bma_max_bag_val),
                 min_bag=int(spec.get("belief_min_bag", 1)),
                 num_threads=int(spec.get("search_threads", 2)),
             )
@@ -257,7 +268,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
                     q_policy=as_pol.proposal_policy,
                     num_particles=int(spec.get("belief_bma_particles", 128)),
                     defensive_eps=float(spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                    max_bag=int(spec.get("belief_max_bag", 86)),
+                    max_bag=int(bma_max_bag_val),
                     min_bag=int(spec.get("belief_min_bag", 1)),
                     num_threads=int(spec.get("search_threads", 2)),
                 )

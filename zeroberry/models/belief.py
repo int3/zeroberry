@@ -378,7 +378,9 @@ def compute_counterfactual_27(
         feats[ci, 3] = 1.0 if (p == 6 and max_tp == 7) else 0.0
 
     if int(cf_dim) >= 6 and q_policy is not None:
-        live_envs = active_c.astype(np.int32)
+        # Score fixed full batch `obs_cf.board_tiles.shape[0]` (`cf_vec.batch_size`) so unused
+        # slots (0 CSR moves) avoid per-len(active_c) cuDNN shape autotune penalties.
+        live_envs = np.arange(int(obs_cf.board_tiles.shape[0]), dtype=np.int32)
         with torch.inference_mode():
             _, q_wp_t, q_sp_t, _, _, valid_mask = q_policy._score_csr_tensors_with_probs(
                 obs_cf, csr_cf, live_envs

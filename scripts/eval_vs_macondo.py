@@ -394,12 +394,18 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 bag12_escalate_budget=int(cfg.get("search_bag12_escalate_budget", 0)),
                 bag12_cand0_first=bool(cfg.get("search_bag12_cand0_first", False)),
                 infer_importance_weight=(
-                    False if cfg.get("belief_checkpoint") else bool(cfg["search_infer_iw"])
+                    False
+                    if (cfg.get("belief_checkpoint") or str(cfg.get("belief_mode", "neural")) in ("lagged_bma", "logit_bma"))
+                    else bool(cfg["search_infer_iw"])
                 ),
                 infer_max_bag=(
-                    int(cfg.get("belief_max_bag", 86))
-                    if cfg.get("belief_checkpoint")
-                    else int(cfg["search_infer_max_bag"])
+                    int(cfg.get("belief_bma_max_bag", cfg.get("belief_max_bag", 86)))
+                    if str(cfg.get("belief_mode", "neural")) == "logit_bma"
+                    else (
+                        int(cfg.get("belief_max_bag", 86))
+                        if (cfg.get("belief_checkpoint") or str(cfg.get("belief_mode", "neural")) == "lagged_bma")
+                        else int(cfg["search_infer_max_bag"])
+                    )
                 ),
                 use_draw_cv=bool(cfg.get("search_draw_cv", False)),
                 num_threads=int(cfg["search_threads"]),
@@ -413,11 +419,34 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 cached_vleaf=cached_vleaf_ctx,
                 rollout_as_policy=rollout_as_ctx,
             )
-            if cfg.get("belief_checkpoint"):
+            b_mode = str(cfg.get("belief_mode", "neural"))
+            b_ckpt = cfg.get("belief_checkpoint")
+            if b_mode == "lagged_bma" and not b_ckpt:
+                raise ValueError("belief_mode='lagged_bma' requires --belief-checkpoint")
+            if b_mode == "logit_bma":
+                from zeroberry.rack_infer import (
+                    DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+                    ZeroPriorLogitBMAInferrer,
+                )
+
+                bma_max_bag = cfg.get("belief_bma_max_bag")
+                if bma_max_bag is None:
+                    bma_max_bag = cfg.get("belief_max_bag", 86)
+                inferrer_ctx = ZeroPriorLogitBMAInferrer(
+                    ctx=ctx,
+                    q_policy=as_pol_ctx.proposal_policy,
+                    num_particles=int(cfg.get("belief_bma_particles", 128)),
+                    defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+                    max_bag=int(bma_max_bag),
+                    min_bag=int(cfg.get("belief_min_bag", 1)),
+                    num_threads=int(cfg["search_threads"]),
+                )
+                prev_opp_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
+            elif b_ckpt:
                 from zeroberry.models.belief import NeuralRackBeliefPolicy
 
-                belief_ctx = NeuralRackBeliefPolicy.from_checkpoint(
-                    cfg["belief_checkpoint"],
+                neural_b = NeuralRackBeliefPolicy.from_checkpoint(
+                    b_ckpt,
                     ctx=ctx,
                     device=device,
                     rerank_ckpt=cfg.get("belief_rerank_checkpoint"),
@@ -435,6 +464,28 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                     num_threads=int(cfg["search_threads"]),
                     q_policy=as_pol_ctx.proposal_policy,
                 )
+                if b_mode == "lagged_bma":
+                    from zeroberry.rack_infer import (
+                        DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+                        ZeroPriorLaggedBMAPolicy,
+                        ZeroPriorLogitBMAInferrer,
+                    )
+
+                    bma_max_bag = cfg.get("belief_bma_max_bag")
+                    if bma_max_bag is None:
+                        bma_max_bag = cfg.get("belief_max_bag", 86)
+                    bma_inf = ZeroPriorLogitBMAInferrer(
+                        ctx=ctx,
+                        q_policy=as_pol_ctx.proposal_policy,
+                        num_particles=int(cfg.get("belief_bma_particles", 128)),
+                        defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+                        max_bag=int(bma_max_bag),
+                        min_bag=int(cfg.get("belief_min_bag", 1)),
+                        num_threads=int(cfg["search_threads"]),
+                    )
+                    belief_ctx = ZeroPriorLaggedBMAPolicy(neural_b, bma_inf)
+                else:
+                    belief_ctx = neural_b
                 prev_opp_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
             elif cfg.get("search_rack_infer", False):
                 from zeroberry.rack_infer import ZeroPriorRackInferrer
@@ -559,6 +610,8 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                         if belief_ctx is not None:
                             from zeroberry.models.belief import PublicHistoryTracker
 
+                            if hasattr(belief_ctx, "reset"):
+                                belief_ctx.reset()
                             opp_hist_tracker = PublicHistoryTracker(
                                 hist_len=int(belief_ctx.model.config.hist_len)
                             )
@@ -642,20 +695,31 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                                         and prev_opp_vec is not None
                                         and has_prev_opp
                                         and last_public_opp_move is not None
-                                        and 1 <= bag_sz_now <= int(cfg["search_infer_max_bag"])
+                                        and 1 <= bag_sz_now <= int(getattr(inferrer_ctx, "max_bag", cfg["search_infer_max_bag"]))
                                     ):
                                         inf_s = _derived_seed("zb_infer", base_seed, p_idx, start_seat, ply)
-                                        opp_post = inferrer_ctx.infer(
-                                            prev_opp_vec,
-                                            last_public_opp_move,
-                                            obs.unseen_counts[0],
-                                            bag_sz_now,
-                                            np.random.default_rng(inf_s),
-                                            prev_posterior=prev_opp_post,
-                                            prev_unseen=prev_opp_unseen,
-                                        )
-                                        prev_opp_post = opp_post
-                                        prev_opp_unseen = obs.unseen_counts[0].copy() if opp_post is not None else None
+                                        from zeroberry.rack_infer import ZeroPriorLogitBMAInferrer
+
+                                        if isinstance(inferrer_ctx, ZeroPriorLogitBMAInferrer):
+                                            opp_post = inferrer_ctx.infer(
+                                                prev_opp_vec,
+                                                last_public_opp_move,
+                                                obs.unseen_counts[0],
+                                                bag_sz_now,
+                                                np.random.default_rng(inf_s),
+                                            )
+                                        else:
+                                            opp_post = inferrer_ctx.infer(
+                                                prev_opp_vec,
+                                                last_public_opp_move,
+                                                obs.unseen_counts[0],
+                                                bag_sz_now,
+                                                np.random.default_rng(inf_s),
+                                                prev_posterior=prev_opp_post,
+                                                prev_unseen=prev_opp_unseen,
+                                            )
+                                            prev_opp_post = opp_post
+                                            prev_opp_unseen = obs.unseen_counts[0].copy() if opp_post is not None else None
                                     move_local = search_ctx.choose_move(
                                         vec, obs, csr, det_seed=det_s, opp_posterior=opp_post,
                                         out_details=zb_details,
@@ -1165,6 +1229,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--belief-samples", type=int, default=1024, help="Number of sampled posterior leaves per turn for ZeroBerry-Belief.")
     p.add_argument("--belief-min-bag", type=int, default=1, help="Minimum bag size to apply ZeroBerry-Belief.")
     p.add_argument("--belief-max-bag", type=int, default=86, help="Maximum bag size to apply ZeroBerry-Belief.")
+    from zeroberry.rack_infer import DEFAULT_LOGIT_Q_DEFENSIVE_EPS
+
+    p.add_argument("--belief-mode", choices=["neural", "lagged_bma", "logit_bma"], default="neural", help="Rack inference backend: neural (amortized Belief v2/v5), lagged_bma (Belief v5 DP prior x full-action logit-Q BMA), or logit_bma (stateless full-action logit-Q BMA).")
+    p.add_argument("--belief-bma-particles", type=int, default=128, help="Monte Carlo leave particles (and exact enum cap) for lagged_bma / logit_bma.")
+    p.add_argument("--belief-bma-eps", type=float, default=DEFAULT_LOGIT_Q_DEFENSIVE_EPS, help="Defensive uniform mixture epsilon for lagged_bma / logit_bma.")
+    p.add_argument("--belief-bma-max-bag", type=int, default=None, help="Optional max bag for BMA pass in lagged_bma/logit_bma (defaults to --belief-max-bag; above this, lagged_bma falls back to amortized Belief v5).")
     p.add_argument("--leaf-as-checkpoint", default=None, help="Optional opponent-rack-aware V_leaf(s', my_rack, opp_rack) or fast student AS checkpoint used at simulated search leaves.")
     p.add_argument("--leaf-q-checkpoint", default=None, help="Optional fast Q checkpoint used as proposal/rollout policy inside leaf_as_policy.")
     p.add_argument("--leaf-as-extra-checkpoints", nargs="*", default=None, help="Optional extra V_leaf checkpoints for leaf ensembling.")
@@ -1232,6 +1302,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--preset requires --weights-dir")
     if args.preset == "single-pass" and args.search:
         p.error("--preset single-pass cannot be combined with --search; use --preset search instead")
+    if args.belief_mode == "lagged_bma" and not args.belief_checkpoint:
+        p.error("--belief-mode lagged_bma requires --belief-checkpoint")
     if (
         manifest_defaults.get("cached_vleaf_checkpoint") is not None
         and args.cached_vleaf_checkpoint != manifest_defaults.get("cached_vleaf_checkpoint")
@@ -1406,6 +1478,10 @@ def main(argv: list[str] | None = None) -> int:
                 "belief_samples": args.belief_samples,
                 "belief_min_bag": args.belief_min_bag,
                 "belief_max_bag": args.belief_max_bag,
+                "belief_mode": args.belief_mode,
+                "belief_bma_particles": int(args.belief_bma_particles),
+                "belief_bma_eps": float(args.belief_bma_eps),
+                "belief_bma_max_bag": int(args.belief_bma_max_bag if args.belief_bma_max_bag is not None else args.belief_max_bag),
                 "leaf_as_checkpoint": args.leaf_as_checkpoint,
                 "leaf_q_checkpoint": args.leaf_q_checkpoint,
                 "leaf_as_extra_checkpoints": list(args.leaf_as_extra_checkpoints or []),

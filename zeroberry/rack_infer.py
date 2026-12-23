@@ -821,7 +821,9 @@ class ZeroPriorLogitBMAInferrer:
         obs_inf, csr_inf = self._infer_vec.fork_set_mover_rack_csr(
             prev_vec, src_idx, racks_pad, sort_by_equity=False, sort_moves=False
         )
-        live_envs = np.arange(U, dtype=np.int32)
+        # Score fixed full batch `_batch_cap` (`all_live=True`) so unused slots (0 CSR moves)
+        # avoid per-U cuDNN/Inductor shape recompilation (~380ms/turn!) with 0.000 math change.
+        live_envs = np.arange(self._batch_cap, dtype=np.int32)
         with torch.inference_mode():
             _, q_wp_t, _, _, _, _ = self.q_policy._score_csr_tensors_with_probs(
                 obs_inf, csr_inf, live_envs
