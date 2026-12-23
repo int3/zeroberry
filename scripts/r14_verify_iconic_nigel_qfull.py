@@ -31,7 +31,11 @@ from zeroberry.macondo_bridge import csr_move_to_siu
 from zeroberry.manifest import load_release_defaults
 from zeroberry.models.afterstate import AfterStateRerankerPolicy
 from zeroberry.models.belief import NeuralRackBeliefPolicy
-from zeroberry.rack_infer import ZeroPriorLogitBMAInferrer
+from zeroberry.rack_infer import (
+    DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+    ZeroPriorLaggedBMAPolicy,
+    ZeroPriorLogitBMAInferrer,
+)
 
 ALLETEN_CANDS = [
     "8K.(YE)NTE",
@@ -222,15 +226,29 @@ def _run_position(
     v5_ckpt: str | None = None,
     v5_scale: float = 1.0,
     v5_eps: float = 0.15,
+    prev_my_rack: str | None = None,
+    prev_stop_tok: str | None = None,
+    include_lagged: bool = False,
+    skip_v2: bool = False,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
+    all_lines = Path(gcg_path).read_text().splitlines()
     prefix = []
-    for ln in Path(gcg_path).read_text().splitlines():
+    for ln in all_lines:
         if stop_tok in ln:
             break
         prefix.append(ln)
     payload = redact_gcg_to_public_payload("\n".join(prefix), my_rack)
     pub = reconstruct_public_state(payload, hist_len=12)
+    pub_prev = None
+    if include_lagged and prev_my_rack and prev_stop_tok:
+        prefix_prev = []
+        for ln in all_lines:
+            if prev_stop_tok in ln:
+                break
+            prefix_prev.append(ln)
+        payload_prev = redact_gcg_to_public_payload("\n".join(prefix_prev), prev_my_rack)
+        pub_prev = reconstruct_public_state(payload_prev, hist_len=12)
     rel = load_release_defaults(weights_dir, preset="search")
 
     ctx = GameContext()
@@ -290,17 +308,47 @@ def _run_position(
             lv_q = post_q.opp_leaves[idx_q].copy()
             lv_ora = np.repeat(rack_str_to_counts(oracle_opp_rack)[None, :], n_worlds, axis=0)
 
-            priors = [
+            priors: list[tuple[str, np.ndarray | None]] = [
                 ("uniform", None),
-                ("belief_v2_fixed", lv_v2),
                 ("q_logit_bma_def", lv_q),
                 ("oracle", lv_ora),
             ]
+            if not skip_v2:
+                priors.insert(1, ("belief_v2_fixed", lv_v2))
             if bel_v5 is not None:
                 post_v5 = bel_v5.infer(obs, pvec, pub.prev_opp_board_tiles, pub.last_public_opp_move, pub.last_opp_score, pub.opp_hist_array, np.random.default_rng(103))
                 assert post_v5 is not None
                 idx_v5 = rng.choice(post_v5.weights.size, size=n_worlds, replace=True, p=post_v5.weights)
-                priors.insert(2, ("belief_v5_cal", post_v5.opp_leaves[idx_v5].copy()))
+                priors.insert(1 if skip_v2 else 2, ("belief_v5_cal", post_v5.opp_leaves[idx_v5].copy()))
+                if include_lagged and pub_prev is not None:
+                    bma_lag = ZeroPriorLogitBMAInferrer(
+                        ctx=ctx, q_policy=as_ens.proposal_policy,
+                        num_particles=1024, defensive_eps=DEFAULT_LOGIT_Q_DEFENSIVE_EPS, num_threads=4,
+                    )
+                    lag_pol = ZeroPriorLaggedBMAPolicy(bel_v5, bma_lag)
+                    lag_pol.reset()
+                    with VecGameEnv(ctx, batch_size=1, num_threads=2) as vec_p, VecGameEnv(ctx, batch_size=1, num_threads=2) as pvec_p:
+                        vec_p.load_cgp(pub_prev.current_cgp, slot=0, turn_number=pub_prev.turn_number)
+                        obs_p, _ = vec_p.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                        pvec_p.load_cgp(pub_prev.prev_opp_cgp, slot=0, turn_number=pub_prev.prev_opp_turn_number)
+                        # Step 1: Prime lagged DP state strictly from Nigel's own turn t-1 public state
+                        _ = lag_pol.infer(
+                            obs_p, pvec_p, pub_prev.prev_opp_board_tiles,
+                            pub_prev.last_public_opp_move, pub_prev.last_opp_score,
+                            pub_prev.opp_hist_array, np.random.default_rng(104),
+                        )
+                    # Step 2: Infer turn t lagged_v5_x_qfull posterior
+                    lag_diag: dict[str, Any] = {}
+                    post_lag = lag_pol.infer(
+                        obs, pvec, pub.prev_opp_board_tiles, pub.last_public_opp_move,
+                        pub.last_opp_score, pub.opp_hist_array, np.random.default_rng(105),
+                        out_diagnostics=lag_diag,
+                    )
+                    assert post_lag is not None and lag_diag.get("used_lagged_prior", False), f"Lagged prior failed: {lag_diag}"
+                    bma_diag["lagged_diag"] = lag_diag
+                    idx_lag = rng.choice(post_lag.weights.size, size=n_worlds, replace=True, p=post_lag.weights)
+                    priors.insert(-1, ("lagged_v5_x_qfull", post_lag.opp_leaves[idx_lag].copy()))
+                    bma_lag.close()
         as_ens.close()
         bel_v2.close()
         if bel_v5 is not None:
@@ -402,6 +450,8 @@ def main() -> int:
     ap.add_argument("--v5-ckpt", default=None)
     ap.add_argument("--v5-scale", type=float, default=1.0)
     ap.add_argument("--v5-eps", type=float, default=0.15)
+    ap.add_argument("--include-lagged", action="store_true")
+    ap.add_argument("--skip-v2", action="store_true")
     ap.add_argument("--out", default="runs/r14-iconic-nigel-qfull/report.json")
     args = ap.parse_args()
     gpus = [int(x) for x in args.gpus.split(",") if x.strip()]
@@ -410,16 +460,20 @@ def main() -> int:
         "alleten": _run_position(
             name="ALLETEN Ply 22", gcg_path="web/app/src/data/games/02_johnson_richards_55430.gcg",
             stop_tok="-EELLT", my_rack="ALLETEN", oracle_opp_rack="DUSTIER",
+            prev_stop_tok="O11 FUN", prev_my_rack="FUNATEN",
             target_sius=ALLETEN_CANDS, weights_dir=args.weights_dir, gpus=gpus,
             n_worlds=args.worlds, eg_budget=args.eg_budget,
             v5_ckpt=args.v5_ckpt, v5_scale=args.v5_scale, v5_eps=args.v5_eps,
+            include_lagged=bool(args.include_lagged), skip_v2=bool(args.skip_v2),
         ),
         "trigo": _run_position(
             name="TRIGO Ply 22", gcg_path="web/app/src/data/games/00_schoenbrun_richards_2013_trigo.gcg",
             stop_tok="TRIGO", my_rack="?EGIORT", oracle_opp_rack="CGINNST",
+            prev_stop_tok="OAKIER", prev_my_rack="?EIIKOR",
             target_sius=None, weights_dir=args.weights_dir, gpus=gpus,
             n_worlds=args.worlds, eg_budget=args.eg_budget,
             v5_ckpt=args.v5_ckpt, v5_scale=args.v5_scale, v5_eps=args.v5_eps,
+            include_lagged=bool(args.include_lagged), skip_v2=bool(args.skip_v2),
         ),
     }
     out_p = Path(args.out)
