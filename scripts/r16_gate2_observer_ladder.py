@@ -74,11 +74,13 @@ def _score_all_legal_as(
     K = int(cand_locs.size)
     if K == 0:
         return np.zeros((0,), dtype=np.float64)
-    cl_2d = cand_locs.reshape(1, K).astype(np.int32)
-    nc_1d = np.array([K], dtype=np.int32)
     live = np.array([True], dtype=bool)
-    _, wp_out, _ = as_pol.score_selected_moves(obs, csr, live, cl_2d, nc_1d)
-    return wp_out[0, :K].astype(np.float64)
+    _, cl_out, wp_out, _, nc_out = as_pol.score_top_k(
+        obs, csr, live, top_k=1, force_include_local=cand_locs.astype(np.int32)
+    )
+    n_ret = int(nc_out[0])
+    wp_map = {int(cl_out[0, i]): float(wp_out[0, i]) for i in range(n_ret)}
+    return np.array([wp_map[int(c)] for c in cand_locs], dtype=np.float64)
 
 
 def _collect_observer_worker(cfg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -285,18 +287,8 @@ def _eval_part_b_v5_vs_qfull(gpu_id: int, weights_dir: str, n_games: int = 64) -
                             v5_p: dict[str, Any] = {}
                             _ = bel_v5.infer(obs, prev_vec, bt_b, pub, last_sc, hist.copy_array(), rng, out_params=v5_p)
                             if v5_p and "pi_logits" in v5_p:
-                                eps5 = float(v5_p.get("eps", bel_v5.defensive_eps))
-                                eff_sc = float(v5_p.get("eff_scale", 1.0))
-                                lp_v5_pure = float(
-                                    bel_v5.model.log_prob_leaves(
-                                        v5_p["pi_logits"].unsqueeze(0),
-                                        (v5_p["f_keep"] * eff_sc).unsqueeze(0),
-                                        torch.from_numpy(unseen[None, :].astype(np.int64)).to(v5_p["pi_logits"].device),
-                                        torch.from_numpy(lv_true[None, :].astype(np.int64)).to(v5_p["pi_logits"].device),
-                                    ).item()
-                                )
-                                lp_v5 = float(np.logaddexp(math.log(1.0 - eps5) + lp_v5_pure, math.log(eps5) + lp0))
-                                bits_v5 = (lp_v5 - lp0) * INV_LN2
+                                sc_v5 = bel_v5.score_leave_exact(v5_p, unseen, lv_true)
+                                bits_v5 = float(sc_v5["ll_gain_def"]) * INV_LN2
                             else:
                                 bits_v5 = 0.0
                             # qfull exact leave-ratio via r14 helper on true_leave
@@ -368,15 +360,39 @@ def _nll_2feat(u1_list: list[np.ndarray], u2_list: list[np.ndarray], y_list: lis
     return tot / max(1, len(u1_list))
 
 
-def _cv_observer_bucket(games: list[dict[str, Any]], bag_fn) -> dict[str, Any]:
+def _cv_observer_bucket(games: list[dict[str, Any]], bag_fn, restrict_top_q: int = 0) -> dict[str, Any]:
     """5-fold game-grouped CV on true-rack action NLL (bits) for Q, AS-4L, AS-10L, and nested Q+AS10."""
-    # Filter turns where played move is inside the candidate set (100% of turns at bag <= 14!)
+    # Filter turns where played move is inside the candidate set (100% of turns at bag <= 14 when restrict_top_q==0!)
     g_turns = []
     n_total_b = 0
     for g in games:
         ts = [t for t in g["turns"] if bag_fn(int(t["bag"]))]
         n_total_b += len(ts)
-        ts_ok = [t for t in ts if bool(t["played_in_cands"])]
+        ts_ok = []
+        for t in ts:
+            if not bool(t["played_in_cands"]):
+                continue
+            if restrict_top_q > 0 and len(t["q_sub"]) > restrict_top_q:
+                q_arr = np.asarray(t["q_sub"], dtype=np.float64)
+                top_idx = np.argsort(-q_arr)[:restrict_top_q]
+                hits = np.flatnonzero(top_idx == int(t["played_pos"]))
+                if hits.size == 0:
+                    continue
+                p_new = int(hits[0])
+                a4_arr = np.asarray(t["as4_sub"], dtype=np.float64)[top_idx]
+                a10_arr = np.asarray(t["as10_sub"], dtype=np.float64)[top_idx]
+                q_new = q_arr[top_idx]
+                ts_ok.append({
+                    "q_sub": (q_new - float(q_new.max())).tolist(),
+                    "as4_sub": (a4_arr - float(a4_arr.max())).tolist(),
+                    "as10_sub": (a10_arr - float(a10_arr.max())).tolist(),
+                    "played_pos": p_new,
+                    "q_top1_hit": int(int(np.argmax(q_new)) == p_new),
+                    "as4_top1_hit": int(int(np.argmax(a4_arr)) == p_new),
+                    "as10_top1_hit": int(int(np.argmax(a10_arr)) == p_new),
+                })
+            else:
+                ts_ok.append(t)
         if ts_ok:
             g_turns.append(ts_ok)
     n_g = len(g_turns)
@@ -508,20 +524,23 @@ def main() -> int:
         pop_games[j["pop"]].extend(r)
 
     buckets = [
-        ("ALL", lambda b: True),
-        ("bag_ge15", lambda b: b >= 15),
-        ("bag_le14", lambda b: b <= 14),
-        ("bag_8_14", lambda b: 8 <= b <= 14),
-        ("bag_3_7", lambda b: 3 <= b <= 7),
-        ("bag_1_2", lambda b: 1 <= b <= 2),
+        ("ALL", lambda b: True, 0),
+        ("bag_ge15", lambda b: b >= 15, 0),
+        ("bag_le14", lambda b: b <= 14, 0),
+        ("le14_q48", lambda b: b <= 14, 48),
+        ("bag_8_14", lambda b: 8 <= b <= 14, 0),
+        ("bag_3_7", lambda b: 3 <= b <= 7, 0),
+        ("b3_7_q48", lambda b: 3 <= b <= 7, 48),
+        ("bag_1_2", lambda b: 1 <= b <= 2, 0),
+        ("b1_2_q48", lambda b: 1 <= b <= 2, 48),
     ]
     ladder_summary: dict[str, Any] = {}
     print("\n=== PART A: TRUE-RACK OBSERVER LADDER (5-FOLD GAME-GROUPED CV ACTION NLL) ===", flush=True)
     for pop in ("bestbot_infer", "zb_search", "human_dev"):
         ladder_summary[pop] = {}
         print(f"\n--- Population: {pop} ({len(pop_games[pop])} games) ---", flush=True)
-        for bname, bfn in buckets:
-            st = _cv_observer_bucket(pop_games[pop], bfn)
+        for bname, bfn, top_q in buckets:
+            st = _cv_observer_bucket(pop_games[pop], bfn, restrict_top_q=top_q)
             ladder_summary[pop][bname] = st
             if "q" in st:
                 a10 = st["as10"]

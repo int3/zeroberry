@@ -116,6 +116,7 @@ class SearchConfig:
     bag12_minimax_select: bool = False  # if True (with bag12_interval_bnb), select unresolved moves by minimax worst-case regret R_m (else est)
     bag12_escalate_budget: int = 0  # if >0 (with bag12_interval_bnb & base_budget>0), Phase-3 targeted EG escalation budget on overlapping unproven worlds
     bag12_cand0_first: bool = False  # if True, evaluate candidate 0 alone first when c_wp[0] >= decided_wp_thresh (fast 1.000 certification)
+    bag12_no_decided_skip: bool = False  # if True, never skip bag 1-2 exact solver on >=0.99 or <=0.01 (uses cand0_first proof-only exit on >=0.99)
     use_exact_bag1: bool = False  # exact pure-rules hypergeometric enumeration over all <=8 bag tiles when bag==1!
     bag1_m: int = 10
     bag1_eg_soft_sec: float = 0.030
@@ -1596,6 +1597,8 @@ class OnlineASSearchPolicy:
                 used += nw
                 if cand0_first:
                     break
+                if cand0_first:
+                    break
             if bm_list:
                 bm = np.concatenate(bm_list)
                 bw = np.concatenate(bw_list)
@@ -1986,6 +1989,8 @@ class OnlineASSearchPolicy:
                 bu_list.append(np.arange(U, dtype=np.int32))
                 cursor[mi] = U
                 used += U
+                if cand0_first:
+                    break
             if bm_list:
                 bm = np.concatenate(bm_list)
                 bu = np.concatenate(bu_list)
@@ -2362,6 +2367,8 @@ class OnlineASSearchPolicy:
                     bw_list.append(ord_p_arr)
                 cursor[mi] = nw
                 used += nw
+                if cand0_first:
+                    break
             if bm_list:
                 bm = np.concatenate(bm_list)
                 bt0 = np.concatenate(bt0_list)
@@ -2896,8 +2903,13 @@ class OnlineASSearchPolicy:
         if (
             self.cfg.use_exact_bag1
             and bag_sz == 1
-            and (float(c_wp[0]) < self.cfg.decided_wp_thresh or self.cfg.bag12_cand0_first)
-            and float(c_wp[0]) > (1.0 - self.cfg.decided_wp_thresh)
+            and (
+                self.cfg.bag12_no_decided_skip
+                or (
+                    (float(c_wp[0]) < self.cfg.decided_wp_thresh or self.cfg.bag12_cand0_first)
+                    and float(c_wp[0]) > (1.0 - self.cfg.decided_wp_thresh)
+                )
+            )
             and (self.cfg.eg_margin <= 0 or abs(lead_now) <= self.cfg.eg_margin)
         ):
             m_b1 = min(int(self.cfg.bag1_m), nc)
@@ -2919,7 +2931,10 @@ class OnlineASSearchPolicy:
                 progress_cb=progress_cb,
                 out_exact_wp=b1_out if out_details is not None else None,
                 all_legal=(all_legal_peg and int(keep_b1.size) >= n_moves),
-                cand0_first=(self.cfg.bag12_cand0_first and float(c_wp[0]) >= self.cfg.decided_wp_thresh),
+                cand0_first=(
+                    (self.cfg.bag12_cand0_first or self.cfg.bag12_no_decided_skip)
+                    and float(c_wp[0]) >= self.cfg.decided_wp_thresh
+                ),
             )
             stage_timings_ms["exact_bag1"] = (time.perf_counter() - t_b1) * 1000.0
             if out_details is not None:
@@ -2934,8 +2949,13 @@ class OnlineASSearchPolicy:
         if (
             self.cfg.use_exact_bag2
             and bag_sz == 2
-            and (float(c_wp[0]) < self.cfg.decided_wp_thresh or self.cfg.bag12_cand0_first)
-            and float(c_wp[0]) > (1.0 - self.cfg.decided_wp_thresh)
+            and (
+                self.cfg.bag12_no_decided_skip
+                or (
+                    (float(c_wp[0]) < self.cfg.decided_wp_thresh or self.cfg.bag12_cand0_first)
+                    and float(c_wp[0]) > (1.0 - self.cfg.decided_wp_thresh)
+                )
+            )
             and (self.cfg.eg_margin <= 0 or abs(lead_now) <= self.cfg.eg_margin)
         ):
             m_b2 = min(int(self.cfg.bag2_m), nc)
@@ -2957,7 +2977,10 @@ class OnlineASSearchPolicy:
                 progress_cb=progress_cb,
                 out_exact_wp=b2_out if out_details is not None else None,
                 all_legal=(all_legal_peg and int(keep_b2.size) >= n_moves),
-                cand0_first=(self.cfg.bag12_cand0_first and float(c_wp[0]) >= self.cfg.decided_wp_thresh),
+                cand0_first=(
+                    (self.cfg.bag12_cand0_first or self.cfg.bag12_no_decided_skip)
+                    and float(c_wp[0]) >= self.cfg.decided_wp_thresh
+                ),
             )
             stage_timings_ms["exact_bag2"] = (time.perf_counter() - t_b2) * 1000.0
             if out_details is not None:

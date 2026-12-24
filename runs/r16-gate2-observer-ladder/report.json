@@ -1,0 +1,1066 @@
+{
+  "elapsed_sec": 454.4,
+  "ladder_summary": {
+    "bestbot_infer": {
+      "ALL": {
+        "n_games": 128,
+        "n_turns_total": 1390,
+        "n_turns_eval": 1384,
+        "top48_recall_pct": 99.57,
+        "top1_pct": {
+          "q": 58.38,
+          "as4": 60.48,
+          "as10": 62.79
+        },
+        "q": {
+          "nll_bits": 3.2046
+        },
+        "as4": {
+          "nll_bits": 3.4798,
+          "gain_vs_q_bits": -0.2752,
+          "ci95_lo": -0.4193,
+          "ci95_hi": -0.1453
+        },
+        "as10": {
+          "nll_bits": 3.3821,
+          "gain_vs_q_bits": -0.1775,
+          "ci95_lo": -0.3229,
+          "ci95_hi": -0.0454
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.1317,
+          "gain_vs_q_bits": 0.0728,
+          "ci95_lo": 0.0264,
+          "ci95_hi": 0.1146
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.0906,
+          "gain_vs_q_bits": 0.114,
+          "ci95_lo": 0.0547,
+          "ci95_hi": 0.1702
+        }
+      },
+      "bag_ge15": {
+        "n_games": 128,
+        "n_turns_total": 1128,
+        "n_turns_eval": 1122,
+        "top48_recall_pct": 99.47,
+        "top1_pct": {
+          "q": 64.35,
+          "as4": 68.18,
+          "as10": 70.59
+        },
+        "q": {
+          "nll_bits": 1.9568
+        },
+        "as4": {
+          "nll_bits": 1.9715,
+          "gain_vs_q_bits": -0.0148,
+          "ci95_lo": -0.1471,
+          "ci95_hi": 0.1107
+        },
+        "as10": {
+          "nll_bits": 1.8127,
+          "gain_vs_q_bits": 0.1441,
+          "ci95_lo": 0.0009,
+          "ci95_hi": 0.2765
+        },
+        "q_plus_as4": {
+          "nll_bits": 1.8283,
+          "gain_vs_q_bits": 0.1284,
+          "ci95_lo": 0.0671,
+          "ci95_hi": 0.1884
+        },
+        "q_plus_as10": {
+          "nll_bits": 1.7243,
+          "gain_vs_q_bits": 0.2325,
+          "ci95_lo": 0.1437,
+          "ci95_hi": 0.3236
+        }
+      },
+      "bag_le14": {
+        "n_games": 128,
+        "n_turns_total": 262,
+        "n_turns_eval": 262,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 32.82,
+          "as4": 27.48,
+          "as10": 29.39
+        },
+        "q": {
+          "nll_bits": 5.241
+        },
+        "as4": {
+          "nll_bits": 5.7144,
+          "gain_vs_q_bits": -0.4735,
+          "ci95_lo": -0.7912,
+          "ci95_hi": -0.194
+        },
+        "as10": {
+          "nll_bits": 5.5747,
+          "gain_vs_q_bits": -0.3338,
+          "ci95_lo": -0.6472,
+          "ci95_hi": -0.0375
+        },
+        "q_plus_as4": {
+          "nll_bits": 5.1801,
+          "gain_vs_q_bits": 0.0609,
+          "ci95_lo": -0.0246,
+          "ci95_hi": 0.1345
+        },
+        "q_plus_as10": {
+          "nll_bits": 5.1326,
+          "gain_vs_q_bits": 0.1084,
+          "ci95_lo": -0.007,
+          "ci95_hi": 0.2156
+        }
+      },
+      "le14_q48": {
+        "n_games": 116,
+        "n_turns_total": 262,
+        "n_turns_eval": 217,
+        "top48_recall_pct": 82.82,
+        "top1_pct": {
+          "q": 39.63,
+          "as4": 35.48,
+          "as10": 36.87
+        },
+        "q": {
+          "nll_bits": 3.7437
+        },
+        "as4": {
+          "nll_bits": 4.1112,
+          "gain_vs_q_bits": -0.3675,
+          "ci95_lo": -0.6485,
+          "ci95_hi": -0.1007
+        },
+        "as10": {
+          "nll_bits": 4.0007,
+          "gain_vs_q_bits": -0.257,
+          "ci95_lo": -0.5306,
+          "ci95_hi": 0.0043
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.7053,
+          "gain_vs_q_bits": 0.0384,
+          "ci95_lo": -0.0373,
+          "ci95_hi": 0.1032
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.6819,
+          "gain_vs_q_bits": 0.0617,
+          "ci95_lo": -0.0302,
+          "ci95_hi": 0.1438
+        }
+      },
+      "bag_8_14": {
+        "n_games": 111,
+        "n_turns_total": 128,
+        "n_turns_eval": 128,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 39.84,
+          "as4": 35.16,
+          "as10": 41.41
+        },
+        "q": {
+          "nll_bits": 4.0635
+        },
+        "as4": {
+          "nll_bits": 4.185,
+          "gain_vs_q_bits": -0.1214,
+          "ci95_lo": -0.4188,
+          "ci95_hi": 0.1758
+        },
+        "as10": {
+          "nll_bits": 4.019,
+          "gain_vs_q_bits": 0.0445,
+          "ci95_lo": -0.3667,
+          "ci95_hi": 0.4381
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.8675,
+          "gain_vs_q_bits": 0.196,
+          "ci95_lo": 0.0478,
+          "ci95_hi": 0.3476
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.7638,
+          "gain_vs_q_bits": 0.2997,
+          "ci95_lo": 0.0655,
+          "ci95_hi": 0.5321
+        }
+      },
+      "bag_3_7": {
+        "n_games": 87,
+        "n_turns_total": 92,
+        "n_turns_eval": 92,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 30.43,
+          "as4": 23.91,
+          "as10": 21.74
+        },
+        "q": {
+          "nll_bits": 4.889
+        },
+        "as4": {
+          "nll_bits": 5.3977,
+          "gain_vs_q_bits": -0.5087,
+          "ci95_lo": -0.9466,
+          "ci95_hi": -0.0283
+        },
+        "as10": {
+          "nll_bits": 5.2059,
+          "gain_vs_q_bits": -0.3169,
+          "ci95_lo": -0.7774,
+          "ci95_hi": 0.1829
+        },
+        "q_plus_as4": {
+          "nll_bits": 4.8166,
+          "gain_vs_q_bits": 0.0725,
+          "ci95_lo": -0.0318,
+          "ci95_hi": 0.1873
+        },
+        "q_plus_as10": {
+          "nll_bits": 4.7771,
+          "gain_vs_q_bits": 0.1119,
+          "ci95_lo": -0.0496,
+          "ci95_hi": 0.2949
+        }
+      },
+      "b3_7_q48": {
+        "n_games": 74,
+        "n_turns_total": 92,
+        "n_turns_eval": 77,
+        "top48_recall_pct": 83.7,
+        "top1_pct": {
+          "q": 35.06,
+          "as4": 31.17,
+          "as10": 27.27
+        },
+        "q": {
+          "nll_bits": 3.6257
+        },
+        "as4": {
+          "nll_bits": 4.0766,
+          "gain_vs_q_bits": -0.4509,
+          "ci95_lo": -0.8714,
+          "ci95_hi": -0.0575
+        },
+        "as10": {
+          "nll_bits": 3.897,
+          "gain_vs_q_bits": -0.2713,
+          "ci95_lo": -0.7148,
+          "ci95_hi": 0.1483
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.604,
+          "gain_vs_q_bits": 0.0217,
+          "ci95_lo": -0.0394,
+          "ci95_hi": 0.0855
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.5627,
+          "gain_vs_q_bits": 0.063,
+          "ci95_lo": -0.0528,
+          "ci95_hi": 0.1868
+        }
+      },
+      "bag_1_2": {
+        "n_games": 42,
+        "n_turns_total": 42,
+        "n_turns_eval": 42,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 16.67,
+          "as4": 11.9,
+          "as10": 9.52
+        },
+        "q": {
+          "nll_bits": 7.6243
+        },
+        "as4": {
+          "nll_bits": 7.9306,
+          "gain_vs_q_bits": -0.3063,
+          "ci95_lo": -0.8386,
+          "ci95_hi": 0.2369
+        },
+        "as10": {
+          "nll_bits": 7.7792,
+          "gain_vs_q_bits": -0.1548,
+          "ci95_lo": -0.6721,
+          "ci95_hi": 0.3496
+        },
+        "q_plus_as4": {
+          "nll_bits": 7.6486,
+          "gain_vs_q_bits": -0.0242,
+          "ci95_lo": -0.1246,
+          "ci95_hi": 0.0589
+        },
+        "q_plus_as10": {
+          "nll_bits": 7.592,
+          "gain_vs_q_bits": 0.0323,
+          "ci95_lo": -0.128,
+          "ci95_hi": 0.1699
+        }
+      },
+      "b1_2_q48": {
+        "n_games": 24,
+        "n_turns_total": 42,
+        "n_turns_eval": 24,
+        "top48_recall_pct": 57.14,
+        "top1_pct": {
+          "q": 33.33,
+          "as4": 25.0,
+          "as10": 29.17
+        },
+        "q": {
+          "nll_bits": 5.6454
+        },
+        "as4": {
+          "nll_bits": 5.5527,
+          "gain_vs_q_bits": 0.0927,
+          "ci95_lo": -0.6675,
+          "ci95_hi": 1.0644
+        },
+        "as10": {
+          "nll_bits": 5.3533,
+          "gain_vs_q_bits": 0.2921,
+          "ci95_lo": -0.4127,
+          "ci95_hi": 1.3211
+        },
+        "q_plus_as4": {
+          "nll_bits": 5.8802,
+          "gain_vs_q_bits": -0.2348,
+          "ci95_lo": -0.648,
+          "ci95_hi": 0.0149
+        },
+        "q_plus_as10": {
+          "nll_bits": 5.8036,
+          "gain_vs_q_bits": -0.1582,
+          "ci95_lo": -0.4033,
+          "ci95_hi": 0.0127
+        }
+      }
+    },
+    "zb_search": {
+      "ALL": {
+        "n_games": 128,
+        "n_turns_total": 1409,
+        "n_turns_eval": 1406,
+        "top48_recall_pct": 99.79,
+        "top1_pct": {
+          "q": 64.79,
+          "as4": 67.07,
+          "as10": 70.41
+        },
+        "q": {
+          "nll_bits": 2.6541
+        },
+        "as4": {
+          "nll_bits": 3.095,
+          "gain_vs_q_bits": -0.4409,
+          "ci95_lo": -0.6812,
+          "ci95_hi": -0.2319
+        },
+        "as10": {
+          "nll_bits": 2.8638,
+          "gain_vs_q_bits": -0.2097,
+          "ci95_lo": -0.4161,
+          "ci95_hi": -0.0204
+        },
+        "q_plus_as4": {
+          "nll_bits": 2.5429,
+          "gain_vs_q_bits": 0.1112,
+          "ci95_lo": 0.0328,
+          "ci95_hi": 0.1821
+        },
+        "q_plus_as10": {
+          "nll_bits": 2.4493,
+          "gain_vs_q_bits": 0.2047,
+          "ci95_lo": 0.1038,
+          "ci95_hi": 0.2979
+        }
+      },
+      "bag_ge15": {
+        "n_games": 128,
+        "n_turns_total": 1135,
+        "n_turns_eval": 1132,
+        "top48_recall_pct": 99.74,
+        "top1_pct": {
+          "q": 70.94,
+          "as4": 74.12,
+          "as10": 77.3
+        },
+        "q": {
+          "nll_bits": 1.5801
+        },
+        "as4": {
+          "nll_bits": 1.6426,
+          "gain_vs_q_bits": -0.0625,
+          "ci95_lo": -0.2659,
+          "ci95_hi": 0.115
+        },
+        "as10": {
+          "nll_bits": 1.315,
+          "gain_vs_q_bits": 0.2651,
+          "ci95_lo": 0.0725,
+          "ci95_hi": 0.4385
+        },
+        "q_plus_as4": {
+          "nll_bits": 1.4274,
+          "gain_vs_q_bits": 0.1527,
+          "ci95_lo": 0.0438,
+          "ci95_hi": 0.2468
+        },
+        "q_plus_as10": {
+          "nll_bits": 1.1972,
+          "gain_vs_q_bits": 0.3829,
+          "ci95_lo": 0.2521,
+          "ci95_hi": 0.5014
+        }
+      },
+      "bag_le14": {
+        "n_games": 128,
+        "n_turns_total": 274,
+        "n_turns_eval": 274,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 39.42,
+          "as4": 37.96,
+          "as10": 41.97
+        },
+        "q": {
+          "nll_bits": 4.228
+        },
+        "as4": {
+          "nll_bits": 4.948,
+          "gain_vs_q_bits": -0.72,
+          "ci95_lo": -1.173,
+          "ci95_hi": -0.2978
+        },
+        "as10": {
+          "nll_bits": 4.7023,
+          "gain_vs_q_bits": -0.4742,
+          "ci95_lo": -0.8468,
+          "ci95_hi": -0.1232
+        },
+        "q_plus_as4": {
+          "nll_bits": 4.137,
+          "gain_vs_q_bits": 0.091,
+          "ci95_lo": -0.0501,
+          "ci95_hi": 0.2184
+        },
+        "q_plus_as10": {
+          "nll_bits": 4.0392,
+          "gain_vs_q_bits": 0.1888,
+          "ci95_lo": 0.0165,
+          "ci95_hi": 0.3479
+        }
+      },
+      "le14_q48": {
+        "n_games": 121,
+        "n_turns_total": 274,
+        "n_turns_eval": 245,
+        "top48_recall_pct": 89.42,
+        "top1_pct": {
+          "q": 44.08,
+          "as4": 44.9,
+          "as10": 50.2
+        },
+        "q": {
+          "nll_bits": 3.0319
+        },
+        "as4": {
+          "nll_bits": 3.6825,
+          "gain_vs_q_bits": -0.6507,
+          "ci95_lo": -1.0637,
+          "ci95_hi": -0.2695
+        },
+        "as10": {
+          "nll_bits": 3.3531,
+          "gain_vs_q_bits": -0.3212,
+          "ci95_lo": -0.6693,
+          "ci95_hi": 0.0106
+        },
+        "q_plus_as4": {
+          "nll_bits": 2.9343,
+          "gain_vs_q_bits": 0.0976,
+          "ci95_lo": -0.0752,
+          "ci95_hi": 0.2579
+        },
+        "q_plus_as10": {
+          "nll_bits": 2.7895,
+          "gain_vs_q_bits": 0.2424,
+          "ci95_lo": 0.0507,
+          "ci95_hi": 0.4206
+        }
+      },
+      "bag_8_14": {
+        "n_games": 100,
+        "n_turns_total": 118,
+        "n_turns_eval": 118,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 44.92,
+          "as4": 44.07,
+          "as10": 52.54
+        },
+        "q": {
+          "nll_bits": 3.1002
+        },
+        "as4": {
+          "nll_bits": 3.6888,
+          "gain_vs_q_bits": -0.5886,
+          "ci95_lo": -1.2697,
+          "ci95_hi": 0.0039
+        },
+        "as10": {
+          "nll_bits": 3.3009,
+          "gain_vs_q_bits": -0.2007,
+          "ci95_lo": -0.9168,
+          "ci95_hi": 0.3749
+        },
+        "q_plus_as4": {
+          "nll_bits": 2.9438,
+          "gain_vs_q_bits": 0.1563,
+          "ci95_lo": -0.107,
+          "ci95_hi": 0.3657
+        },
+        "q_plus_as10": {
+          "nll_bits": 2.7079,
+          "gain_vs_q_bits": 0.3923,
+          "ci95_lo": 0.0835,
+          "ci95_hi": 0.6764
+        }
+      },
+      "bag_3_7": {
+        "n_games": 85,
+        "n_turns_total": 90,
+        "n_turns_eval": 90,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 41.11,
+          "as4": 37.78,
+          "as10": 40.0
+        },
+        "q": {
+          "nll_bits": 3.7251
+        },
+        "as4": {
+          "nll_bits": 4.6735,
+          "gain_vs_q_bits": -0.9484,
+          "ci95_lo": -1.7622,
+          "ci95_hi": -0.2724
+        },
+        "as10": {
+          "nll_bits": 4.1892,
+          "gain_vs_q_bits": -0.4641,
+          "ci95_lo": -0.9435,
+          "ci95_hi": -0.0234
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.9056,
+          "gain_vs_q_bits": -0.1805,
+          "ci95_lo": -0.5637,
+          "ci95_hi": 0.1249
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.5491,
+          "gain_vs_q_bits": 0.176,
+          "ci95_lo": -0.091,
+          "ci95_hi": 0.444
+        }
+      },
+      "b3_7_q48": {
+        "n_games": 78,
+        "n_turns_total": 90,
+        "n_turns_eval": 83,
+        "top48_recall_pct": 92.22,
+        "top1_pct": {
+          "q": 44.58,
+          "as4": 45.78,
+          "as10": 46.99
+        },
+        "q": {
+          "nll_bits": 2.9059
+        },
+        "as4": {
+          "nll_bits": 3.3878,
+          "gain_vs_q_bits": -0.4819,
+          "ci95_lo": -1.1175,
+          "ci95_hi": 0.1151
+        },
+        "as10": {
+          "nll_bits": 3.0312,
+          "gain_vs_q_bits": -0.1253,
+          "ci95_lo": -0.5369,
+          "ci95_hi": 0.291
+        },
+        "q_plus_as4": {
+          "nll_bits": 2.7326,
+          "gain_vs_q_bits": 0.1733,
+          "ci95_lo": -0.0819,
+          "ci95_hi": 0.4541
+        },
+        "q_plus_as10": {
+          "nll_bits": 2.5952,
+          "gain_vs_q_bits": 0.3107,
+          "ci95_lo": 0.0694,
+          "ci95_hi": 0.6005
+        }
+      },
+      "bag_1_2": {
+        "n_games": 66,
+        "n_turns_total": 66,
+        "n_turns_eval": 66,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 27.27,
+          "as4": 27.27,
+          "as10": 25.76
+        },
+        "q": {
+          "nll_bits": 5.7852
+        },
+        "as4": {
+          "nll_bits": 6.2222,
+          "gain_vs_q_bits": -0.4371,
+          "ci95_lo": -1.2937,
+          "ci95_hi": 0.4119
+        },
+        "as10": {
+          "nll_bits": 6.0933,
+          "gain_vs_q_bits": -0.3082,
+          "ci95_lo": -0.9201,
+          "ci95_hi": 0.3319
+        },
+        "q_plus_as4": {
+          "nll_bits": 5.8492,
+          "gain_vs_q_bits": -0.0641,
+          "ci95_lo": -0.3608,
+          "ci95_hi": 0.1784
+        },
+        "q_plus_as10": {
+          "nll_bits": 5.7036,
+          "gain_vs_q_bits": 0.0816,
+          "ci95_lo": -0.1229,
+          "ci95_hi": 0.2773
+        }
+      },
+      "b1_2_q48": {
+        "n_games": 49,
+        "n_turns_total": 66,
+        "n_turns_eval": 49,
+        "top48_recall_pct": 74.24,
+        "top1_pct": {
+          "q": 36.73,
+          "as4": 38.78,
+          "as10": 40.82
+        },
+        "q": {
+          "nll_bits": 3.5346
+        },
+        "as4": {
+          "nll_bits": 4.2464,
+          "gain_vs_q_bits": -0.7119,
+          "ci95_lo": -1.5576,
+          "ci95_hi": -0.0145
+        },
+        "as10": {
+          "nll_bits": 4.0457,
+          "gain_vs_q_bits": -0.5111,
+          "ci95_lo": -1.2399,
+          "ci95_hi": 0.1834
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.5635,
+          "gain_vs_q_bits": -0.0289,
+          "ci95_lo": -0.3413,
+          "ci95_hi": 0.1968
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.4996,
+          "gain_vs_q_bits": 0.0349,
+          "ci95_lo": -0.3475,
+          "ci95_hi": 0.3548
+        }
+      }
+    },
+    "human_dev": {
+      "ALL": {
+        "n_games": 59,
+        "n_turns_total": 826,
+        "n_turns_eval": 720,
+        "top48_recall_pct": 87.17,
+        "top1_pct": {
+          "q": 49.58,
+          "as4": 48.61,
+          "as10": 49.58
+        },
+        "q": {
+          "nll_bits": 3.7907
+        },
+        "as4": {
+          "nll_bits": 3.9441,
+          "gain_vs_q_bits": -0.1535,
+          "ci95_lo": -0.3024,
+          "ci95_hi": -0.0036
+        },
+        "as10": {
+          "nll_bits": 3.9768,
+          "gain_vs_q_bits": -0.1861,
+          "ci95_lo": -0.355,
+          "ci95_hi": -0.0294
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.7431,
+          "gain_vs_q_bits": 0.0475,
+          "ci95_lo": 0.0039,
+          "ci95_hi": 0.0928
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.7527,
+          "gain_vs_q_bits": 0.038,
+          "ci95_lo": -0.0094,
+          "ci95_hi": 0.0854
+        }
+      },
+      "bag_ge15": {
+        "n_games": 59,
+        "n_turns_total": 732,
+        "n_turns_eval": 626,
+        "top48_recall_pct": 85.52,
+        "top1_pct": {
+          "q": 51.92,
+          "as4": 52.56,
+          "as10": 52.88
+        },
+        "q": {
+          "nll_bits": 3.3218
+        },
+        "as4": {
+          "nll_bits": 3.3266,
+          "gain_vs_q_bits": -0.0048,
+          "ci95_lo": -0.076,
+          "ci95_hi": 0.0699
+        },
+        "as10": {
+          "nll_bits": 3.342,
+          "gain_vs_q_bits": -0.0202,
+          "ci95_lo": -0.1139,
+          "ci95_hi": 0.0688
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.275,
+          "gain_vs_q_bits": 0.0468,
+          "ci95_lo": 0.0124,
+          "ci95_hi": 0.0843
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.2974,
+          "gain_vs_q_bits": 0.0245,
+          "ci95_lo": -0.0176,
+          "ci95_hi": 0.0633
+        }
+      },
+      "bag_le14": {
+        "n_games": 25,
+        "n_turns_total": 94,
+        "n_turns_eval": 94,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 34.04,
+          "as4": 22.34,
+          "as10": 27.66
+        },
+        "q": {
+          "nll_bits": 5.26
+        },
+        "as4": {
+          "nll_bits": 5.827,
+          "gain_vs_q_bits": -0.567,
+          "ci95_lo": -1.0771,
+          "ci95_hi": -0.0857
+        },
+        "as10": {
+          "nll_bits": 5.7816,
+          "gain_vs_q_bits": -0.5216,
+          "ci95_lo": -1.0701,
+          "ci95_hi": -0.0108
+        },
+        "q_plus_as4": {
+          "nll_bits": 5.1961,
+          "gain_vs_q_bits": 0.0639,
+          "ci95_lo": -0.0455,
+          "ci95_hi": 0.1774
+        },
+        "q_plus_as10": {
+          "nll_bits": 5.2166,
+          "gain_vs_q_bits": 0.0434,
+          "ci95_lo": -0.0982,
+          "ci95_hi": 0.1675
+        }
+      },
+      "le14_q48": {
+        "n_games": 23,
+        "n_turns_total": 94,
+        "n_turns_eval": 77,
+        "top48_recall_pct": 81.91,
+        "top1_pct": {
+          "q": 41.56,
+          "as4": 29.87,
+          "as10": 33.77
+        },
+        "q": {
+          "nll_bits": 3.6865
+        },
+        "as4": {
+          "nll_bits": 4.1705,
+          "gain_vs_q_bits": -0.484,
+          "ci95_lo": -1.032,
+          "ci95_hi": -0.0134
+        },
+        "as10": {
+          "nll_bits": 3.9773,
+          "gain_vs_q_bits": -0.2908,
+          "ci95_lo": -0.7609,
+          "ci95_hi": 0.1318
+        },
+        "q_plus_as4": {
+          "nll_bits": 3.6811,
+          "gain_vs_q_bits": 0.0054,
+          "ci95_lo": -0.086,
+          "ci95_hi": 0.0873
+        },
+        "q_plus_as10": {
+          "nll_bits": 3.6256,
+          "gain_vs_q_bits": 0.0609,
+          "ci95_lo": -0.0692,
+          "ci95_hi": 0.1953
+        }
+      },
+      "bag_8_14": {
+        "n_games": 25,
+        "n_turns_total": 44,
+        "n_turns_eval": 44,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 45.45,
+          "as4": 29.55,
+          "as10": 38.64
+        },
+        "q": {
+          "nll_bits": 4.5748
+        },
+        "as4": {
+          "nll_bits": 5.4519,
+          "gain_vs_q_bits": -0.8771,
+          "ci95_lo": -1.7482,
+          "ci95_hi": -0.1048
+        },
+        "as10": {
+          "nll_bits": 4.976,
+          "gain_vs_q_bits": -0.4012,
+          "ci95_lo": -0.9819,
+          "ci95_hi": 0.1079
+        },
+        "q_plus_as4": {
+          "nll_bits": 4.6006,
+          "gain_vs_q_bits": -0.0258,
+          "ci95_lo": -0.076,
+          "ci95_hi": 0.0132
+        },
+        "q_plus_as10": {
+          "nll_bits": 4.5731,
+          "gain_vs_q_bits": 0.0017,
+          "ci95_lo": -0.0998,
+          "ci95_hi": 0.1036
+        }
+      },
+      "bag_3_7": {
+        "n_games": 20,
+        "n_turns_total": 29,
+        "n_turns_eval": 29,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 17.24,
+          "as4": 13.79,
+          "as10": 13.79
+        },
+        "q": {
+          "nll_bits": 6.0128
+        },
+        "as4": {
+          "nll_bits": 6.4451,
+          "gain_vs_q_bits": -0.4323,
+          "ci95_lo": -1.1342,
+          "ci95_hi": 0.2803
+        },
+        "as10": {
+          "nll_bits": 6.3977,
+          "gain_vs_q_bits": -0.3849,
+          "ci95_lo": -1.1972,
+          "ci95_hi": 0.3832
+        },
+        "q_plus_as4": {
+          "nll_bits": 5.8654,
+          "gain_vs_q_bits": 0.1473,
+          "ci95_lo": -0.1427,
+          "ci95_hi": 0.4872
+        },
+        "q_plus_as10": {
+          "nll_bits": 5.9015,
+          "gain_vs_q_bits": 0.1113,
+          "ci95_lo": -0.2704,
+          "ci95_hi": 0.4957
+        }
+      },
+      "b3_7_q48": {
+        "n_games": 17,
+        "n_turns_total": 29,
+        "n_turns_eval": 23,
+        "top48_recall_pct": 79.31,
+        "top1_pct": {
+          "q": 21.74,
+          "as4": 21.74,
+          "as10": 17.39
+        },
+        "q": {
+          "nll_bits": 4.5729
+        },
+        "as4": {
+          "nll_bits": 4.689,
+          "gain_vs_q_bits": -0.1161,
+          "ci95_lo": -0.8528,
+          "ci95_hi": 0.561
+        },
+        "as10": {
+          "nll_bits": 4.5835,
+          "gain_vs_q_bits": -0.0107,
+          "ci95_lo": -0.8267,
+          "ci95_hi": 0.7363
+        },
+        "q_plus_as4": {
+          "nll_bits": 4.5342,
+          "gain_vs_q_bits": 0.0386,
+          "ci95_lo": -0.2694,
+          "ci95_hi": 0.3462
+        },
+        "q_plus_as10": {
+          "nll_bits": 4.5131,
+          "gain_vs_q_bits": 0.0598,
+          "ci95_lo": -0.4025,
+          "ci95_hi": 0.4838
+        }
+      },
+      "bag_1_2": {
+        "n_games": 19,
+        "n_turns_total": 21,
+        "n_turns_eval": 21,
+        "top48_recall_pct": 100.0,
+        "top1_pct": {
+          "q": 33.33,
+          "as4": 19.05,
+          "as10": 23.81
+        },
+        "q": {
+          "nll_bits": 6.0729
+        },
+        "as4": {
+          "nll_bits": 5.6865,
+          "gain_vs_q_bits": 0.3864,
+          "ci95_lo": -0.8683,
+          "ci95_hi": 2.112
+        },
+        "as10": {
+          "nll_bits": 6.1906,
+          "gain_vs_q_bits": -0.1177,
+          "ci95_lo": -1.3552,
+          "ci95_hi": 1.4621
+        },
+        "q_plus_as4": {
+          "nll_bits": 6.1787,
+          "gain_vs_q_bits": -0.1058,
+          "ci95_lo": -0.5407,
+          "ci95_hi": 0.2491
+        },
+        "q_plus_as10": {
+          "nll_bits": 6.239,
+          "gain_vs_q_bits": -0.1661,
+          "ci95_lo": -0.3911,
+          "ci95_hi": -0.0018
+        }
+      },
+      "b1_2_q48": {
+        "n_games": 14,
+        "n_turns_total": 21,
+        "n_turns_eval": 15,
+        "top48_recall_pct": 71.43,
+        "top1_pct": {
+          "q": 46.67,
+          "as4": 26.67,
+          "as10": 33.33
+        },
+        "q": {
+          "nll_bits": 2.8941
+        },
+        "as4": {
+          "nll_bits": 3.3891,
+          "gain_vs_q_bits": -0.495,
+          "ci95_lo": -1.6983,
+          "ci95_hi": 0.7934
+        },
+        "as10": {
+          "nll_bits": 3.5455,
+          "gain_vs_q_bits": -0.6514,
+          "ci95_lo": -1.8333,
+          "ci95_hi": 0.5158
+        },
+        "q_plus_as4": {
+          "nll_bits": 2.9301,
+          "gain_vs_q_bits": -0.036,
+          "ci95_lo": -0.1719,
+          "ci95_hi": 0.0756
+        },
+        "q_plus_as10": {
+          "nll_bits": 2.917,
+          "gain_vs_q_bits": -0.0229,
+          "ci95_lo": -0.087,
+          "ci95_hi": 0.0401
+        }
+      }
+    }
+  },
+  "part_b_v5_vs_qfull_indist": {
+    "ALL": {
+      "n_turns": 531,
+      "v5_bits": 0.953,
+      "mean_neg_lp0_bits": 9.751,
+      "v5_frac_info": 0.0977,
+      "n_matched_q": 216,
+      "v5_bits_on_matched": 0.7427,
+      "qfull_bits_on_matched": 1.401
+    },
+    "bag_le14": {
+      "n_turns": 117,
+      "v5_bits": 0.9468,
+      "mean_neg_lp0_bits": 7.541,
+      "v5_frac_info": 0.1255,
+      "n_matched_q": 80,
+      "v5_bits_on_matched": 0.8129,
+      "qfull_bits_on_matched": 0.9122
+    },
+    "bag_ge15": {
+      "n_turns": 414,
+      "v5_bits": 0.9548,
+      "mean_neg_lp0_bits": 10.375,
+      "v5_frac_info": 0.092,
+      "n_matched_q": 136,
+      "v5_bits_on_matched": 0.7014,
+      "qfull_bits_on_matched": 1.6885
+    }
+  }
+}
