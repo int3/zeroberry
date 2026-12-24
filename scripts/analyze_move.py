@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--move", default=None, help="Case-insensitive substring matching playedMoveStr (e.g. 'EELLT', 'TRIGO').")
     p.add_argument("--tier", choices=("instant", "fast", "full"), default="full", help="Evaluation tier (default: full).")
     p.add_argument("--top", type=int, default=8, help="Max candidate moves to print (default: 8).")
-    p.add_argument("--weights-dir", default=str(ROOT_DIR / "artifacts" / "weights" / "v1.2" / "nwl23"))
+    p.add_argument("--weights-dir", default=str(ROOT_DIR / "artifacts" / "weights" / "v1.4" / "nwl23"))
     p.add_argument("--device", default="auto")
     p.add_argument("--threads", type=int, default=0)
     p.add_argument("--copy", action="store_true", help="Copy output to clipboard (pbcopy on macOS).")
