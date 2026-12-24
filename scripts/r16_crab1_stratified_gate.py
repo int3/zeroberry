@@ -83,6 +83,7 @@ def _build_v13_search_cfg(rel: dict[str, Any], stratified: bool) -> SearchConfig
         use_exact_bag2=bool(rel.get("search_exact_bag2", True)),
         bag2_m=int(rel.get("search_bag2_m", 28)),
         bag2_eg_movegen_budget=int(rel.get("search_bag2_eg_movegen_budget", 32000)),
+        eg_margin=int(rel.get("eg_margin", 0)),
         bag12_branch_and_bound=bool(rel.get("search_bag12_bnb", True)),
         early_exit_wp_gap=float(rel.get("search_early_gap", 0.08)),
         prune_wp_gap=float(rel.get("search_prune_gap", 0.07)),

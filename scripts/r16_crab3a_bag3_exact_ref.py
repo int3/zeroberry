@@ -278,6 +278,7 @@ def _worker(cfg: dict[str, Any]) -> list[dict[str, Any]]:
 
                                         for ci_c, c_loc in enumerate(eval_cands):
                                             step_vec.copy_slot_from(vec, 0, 0)
+                                            step_vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
                                             lv_c = csr.leave_counts[lo + c_loc].copy()
                                             sc_c = int(csr.score[lo + c_loc])
                                             obs_c, _ = step_vec.step_obs_gen_csr(
@@ -307,6 +308,7 @@ def _worker(cfg: dict[str, Any]) -> list[dict[str, Any]]:
                                                     )
                                                     eg_vec.load_cgp(cgp_d, slot=k_i, turn_number=ply + 1)
                                                     mask[k_i] = True
+                                                eg_vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
                                                 _, sp_delta, _, st_eg = eg_vec.solve_endgame(
                                                     mask, plies=15, first_win=True,
                                                     movegen_budget=eg_budget, return_stats=True,
