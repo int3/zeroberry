@@ -625,10 +625,12 @@ def main() -> int:
     # Strictly preserve R14's exact sealed split (ZERO touching of 69 human_sealed_test files!)
     g2b_rep = json.loads(Path("runs/r14-belief-gate2b/report.json").read_text())
     hum_sealed = set(g2b_rep["human_sealed_test_files"])
-    hum_dev_paths = sorted(
-        str(p) for p in Path("artifacts/tmp/elbbarcs/NWL23").glob("*.gcg")
-        if p.name not in hum_sealed
-    )
+    hum_dev_paths = [
+        str(p) for p in sorted(Path("artifacts/tmp/elbbarcs/rawdata/gcg").glob("*.gcg"))
+        if (p.name.startswith("TWL") or p.name.startswith("OTCWL") or p.name.startswith("NWL"))
+        and p.name not in hum_sealed
+    ]
+    assert len(hum_dev_paths) > 0, "human_dev glob returned 0 files!"
     print(f"[R16 Gate 1] human_dev={len(hum_dev_paths)} (SEALED human_test={len(hum_sealed)} untouched)", flush=True)
 
     mac_games = []
