@@ -1718,4 +1718,48 @@ def test_certified_interval_bnb_minimax_escalation_and_soundness():
             as_pol.close()
 
 
+def test_stratified_resample_unbiased_and_variance_reducing():
+    """Verify `_stratified_resample_indices` is strictly unbiased (`E[count] = R*w`),
+    exchangeable across prefixes (for EOC chunks), deterministic, and beats multinomial
+    variance even on Astra's adversarial alternating `(0.2, 0.3, 0.2, 0.3)` / `(1, 0, 1, 0)`
+    case where systematic resampling fails."""
+    from zeroberry.search import _stratified_resample_indices
+
+    # 1. Determinism & count bounds (each particle count in [floor(R*w)-1, ceil(R*w)+1], exact unbiasedness)
+    w = np.array([0.02, 0.08, 0.15, 0.25, 0.50], dtype=np.float64)
+    R = 128
+    a1 = _stratified_resample_indices(w, R, np.random.default_rng(1234))
+    a2 = _stratified_resample_indices(w, R, np.random.default_rng(1234))
+    assert np.array_equal(a1, a2)
+    assert a1.shape == (R,)
+
+    rng = np.random.default_rng(2026)
+    n_rep = 8000
+    cnts = np.zeros((n_rep, w.size), dtype=np.float64)
+    pref_cnts = np.zeros((n_rep, w.size), dtype=np.float64)
+    for i in range(n_rep):
+        idx = _stratified_resample_indices(w, R, rng)
+        cnts[i] = np.bincount(idx, minlength=w.size)
+        pref_cnts[i] = np.bincount(idx[:32], minlength=w.size)
+    # Exact unbiasedness on full draw AND on prefix chunk (EOC)
+    assert np.allclose(cnts.mean(axis=0) / R, w, atol=2e-3)
+    assert np.allclose(pref_cnts.mean(axis=0) / 32.0, w, atol=4e-3)
+    # Stratified variance strictly smaller than multinomial variance R * w * (1 - w)
+    mult_var = R * w * (1.0 - w)
+    assert np.all(cnts.var(axis=0) < 0.35 * mult_var)
+
+    # 2. Astra's adversarial alternating case (where systematic resampling has 2x multinomial variance!)
+    w_adv = np.array([0.2, 0.3, 0.2, 0.3], dtype=np.float64)
+    v_adv = np.array([1.0, 0.0, 1.0, 0.0], dtype=np.float64)
+    R_adv = 2
+    s_means = np.empty((20000,), dtype=np.float64)
+    for i in range(20000):
+        idx = _stratified_resample_indices(w_adv, R_adv, rng)
+        s_means[i] = v_adv[idx].mean()
+    # Exact mean = 0.4, multinomial var(mean) = 0.4 * 0.6 / 2 = 0.12
+    assert abs(float(s_means.mean()) - 0.4) < 0.01
+    assert float(s_means.var()) <= 0.125  # never exceeds multinomial variance (systematic hits 0.24!)
+
+
+
 

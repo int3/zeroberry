@@ -128,10 +128,39 @@ class SearchConfig:
     bag2_eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget for bag==2 exact solves
     bag12_branch_and_bound: bool = True  # exact candidate-level B&B pruning in bag==1/2 (zero heuristics)
     infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
+    stratified_belief_resample: bool = False  # unbiased stratified resampling (with shuffle) for unequal belief weights
     infer_max_bag: int = 86  # only apply rack inference when 1 <= bag <= infer_max_bag
     use_draw_cv: bool = False  # exact zero-mean 2-fold cross-fitted ply-0 draw-luck control variate (bag>14, uniform worlds)
     num_threads: int = 4
     seed: int = 20261212
+
+
+def _stratified_resample_indices(
+    w: np.ndarray,
+    n_w: int,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Unbiased stratified resampling (independent `U(r/R, (r+1)/R)` jitter per stratum)
+    with randomized particle order and output shuffle so EOC prefix chunks remain exchangeable.
+    Provably no higher variance than multinomial resampling for any linear estimator."""
+    n_p = int(w.size)
+    if n_w <= 0 or n_p <= 0:
+        return np.zeros((0,), dtype=np.int64)
+    if n_p == 1:
+        return np.zeros((n_w,), dtype=np.int64)
+    perm_p = rng.permutation(n_p)
+    w_ord = np.asarray(w[perm_p], dtype=np.float64)
+    w_sum = float(w_ord.sum())
+    if w_sum > 0.0:
+        w_ord = w_ord / w_sum
+    cdf = np.cumsum(w_ord)
+    cdf[-1] = 1.0
+    u = (np.arange(n_w, dtype=np.float64) + rng.random(n_w)) / float(n_w)
+    idx_ord = np.searchsorted(cdf, u, side="right")
+    np.clip(idx_ord, 0, n_p - 1, out=idx_ord)
+    p_idx = perm_p[idx_ord]
+    rng.shuffle(p_idx)
+    return p_idx
 
 
 def _compute_bag1_probs(
@@ -3091,7 +3120,10 @@ class OnlineASSearchPolicy:
                     else None
                 )
                 return lv_w, ex_w, (w[p_idx].copy() if perm_return_weights else None)
-            p_idx = opp_rng.choice(w.size, size=n_w, replace=True, p=w)
+            if self.cfg.stratified_belief_resample:
+                p_idx = _stratified_resample_indices(w, n_w, opp_rng)
+            else:
+                p_idx = opp_rng.choice(w.size, size=n_w, replace=True, p=w)
             lv_w = eff_opp_post.opp_leaves[p_idx]
             ex_w = (
                 eff_opp_post.opp_exchanged[p_idx]

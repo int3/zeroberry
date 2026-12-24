@@ -29,7 +29,9 @@ from typing import Any
 import numpy as np
 import torch
 
-from scripts.r14_verify_iconic_nigel_qfull import _worker
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from r14_verify_iconic_nigel_qfull import _worker
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.gcg_redactor import rack_str_to_counts, reconstruct_public_state, redact_gcg_to_public_payload
 from zeroberry.macondo_bridge import csr_move_to_siu
