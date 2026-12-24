@@ -1,0 +1,90 @@
+{
+  "elapsed_sec": 10465.0,
+  "summary": {
+    "ALL": {
+      "n_roots": 87,
+      "mean_ess_post": 42.77,
+      "var_ratio_strat_over_mult": 0.9023,
+      "var_ratio_ci95": [
+        0.7879,
+        1.0264
+      ],
+      "iid_se2_over_true_var_mult": 0.9897,
+      "iid_se2_over_true_var_strat": 1.1007,
+      "e2e_disagree_mult_pct": 31.32,
+      "e2e_disagree_strat_pct": 31.94,
+      "e2e_disagree_delta_pct": 0.62,
+      "e2e_disagree_delta_ci95_pct": [
+        -3.74,
+        4.84
+      ],
+      "mean_ms_mult": 18037.5,
+      "mean_ms_strat": 18113.6,
+      "latency_ratio": 1.0042
+    },
+    "bag_3_7": {
+      "n_roots": 24,
+      "mean_ess_post": 36.51,
+      "var_ratio_strat_over_mult": 0.8904,
+      "var_ratio_ci95": [
+        0.6738,
+        1.1475
+      ],
+      "iid_se2_over_true_var_mult": 0.9752,
+      "iid_se2_over_true_var_strat": 1.0955,
+      "e2e_disagree_mult_pct": 42.26,
+      "e2e_disagree_strat_pct": 44.64,
+      "e2e_disagree_delta_pct": 2.38,
+      "e2e_disagree_delta_ci95_pct": [
+        -7.89,
+        11.76
+      ],
+      "mean_ms_mult": 34340.4,
+      "mean_ms_strat": 34538.6,
+      "latency_ratio": 1.0058
+    },
+    "bag_8_14": {
+      "n_roots": 34,
+      "mean_ess_post": 48.64,
+      "var_ratio_strat_over_mult": 0.9197,
+      "var_ratio_ci95": [
+        0.7295,
+        1.1034
+      ],
+      "iid_se2_over_true_var_mult": 0.9477,
+      "iid_se2_over_true_var_strat": 1.042,
+      "e2e_disagree_mult_pct": 38.45,
+      "e2e_disagree_strat_pct": 41.28,
+      "e2e_disagree_delta_pct": 2.84,
+      "e2e_disagree_delta_ci95_pct": [
+        -4.1,
+        9.98
+      ],
+      "mean_ms_mult": 21234.5,
+      "mean_ms_strat": 21262.3,
+      "latency_ratio": 1.0013
+    },
+    "bag_15_21": {
+      "n_roots": 29,
+      "mean_ess_post": 41.06,
+      "var_ratio_strat_over_mult": 0.8929,
+      "var_ratio_ci95": [
+        0.7689,
+        0.9858
+      ],
+      "iid_se2_over_true_var_mult": 1.0728,
+      "iid_se2_over_true_var_strat": 1.1984,
+      "e2e_disagree_mult_pct": 13.92,
+      "e2e_disagree_strat_pct": 10.47,
+      "e2e_disagree_delta_pct": -3.45,
+      "e2e_disagree_delta_ci95_pct": [
+        -7.64,
+        0.0
+      ],
+      "mean_ms_mult": 797.4,
+      "mean_ms_strat": 829.0,
+      "latency_ratio": 1.0396
+    }
+  },
+  "n_roots": 87
+}
