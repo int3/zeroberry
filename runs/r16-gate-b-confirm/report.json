@@ -1,0 +1,398 @@
+{
+  "locked_models": {
+    "B1_linear_sp": [
+      "sp",
+      {
+        "mode": "linear",
+        "w0": [
+          0.2933,
+          0.0,
+          0.0,
+          0.0,
+          0.0337,
+          0.0543,
+          0.0674,
+          0.1612,
+          0.3901
+        ],
+        "w1": [
+          0.3539,
+          0.0,
+          0.0,
+          0.0,
+          0.0077,
+          0.0,
+          0.0,
+          0.0,
+          0.6384
+        ]
+      }
+    ],
+    "B0_static_sp": [
+      "sp",
+      {
+        "mode": "static",
+        "w": [
+          0.31,
+          0.0,
+          0.0,
+          0.0,
+          0.0308,
+          0.0234,
+          0.097,
+          0.0188,
+          0.5201
+        ]
+      }
+    ],
+    "B3_linear_sp_lv": [
+      "sp_lv",
+      {
+        "mode": "linear",
+        "w0": [
+          0.2674,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0025,
+          0.0784,
+          0.0936,
+          0.3961,
+          0.162
+        ],
+        "w1": [
+          0.3543,
+          0.0,
+          0.0,
+          0.0,
+          0.0038,
+          0.0,
+          0.0,
+          0.0,
+          0.6419,
+          0.0
+        ]
+      }
+    ]
+  },
+  "eval": {
+    "macondo_brandnew_256g": {
+      "all": {
+        "B1_linear_sp": {
+          "n_games": 256,
+          "n_turns": 2103,
+          "mean": 1.444,
+          "base_mean": 1.2362,
+          "delta": 0.2078,
+          "se": 0.0286,
+          "ci95": [
+            0.1538,
+            0.2638
+          ],
+          "cvar5": -1.2815,
+          "cvar5_base": -1.1799,
+          "min_bits": -1.613
+        },
+        "B0_static_sp": {
+          "n_games": 256,
+          "n_turns": 2103,
+          "mean": 1.4222,
+          "base_mean": 1.2362,
+          "delta": 0.186,
+          "se": 0.0285,
+          "ci95": [
+            0.1321,
+            0.2418
+          ],
+          "cvar5": -1.2694,
+          "cvar5_base": -1.1799,
+          "min_bits": -1.611
+        },
+        "B3_linear_sp_lv": {
+          "n_games": 256,
+          "n_turns": 2103,
+          "mean": 1.4439,
+          "base_mean": 1.2362,
+          "delta": 0.2077,
+          "se": 0.029,
+          "ci95": [
+            0.1531,
+            0.2641
+          ],
+          "cvar5": -1.2937,
+          "cvar5_base": -1.1799,
+          "min_bits": -1.6521
+        }
+      },
+      "le14": {
+        "B1_linear_sp": {
+          "n_games": 233,
+          "n_turns": 367,
+          "mean": 0.5827,
+          "base_mean": 0.5967,
+          "delta": -0.0139,
+          "se": 0.0704,
+          "ci95": [
+            -0.1426,
+            0.1344
+          ],
+          "cvar5": -1.446,
+          "cvar5_base": -1.5586,
+          "min_bits": -1.613
+        },
+        "B0_static_sp": {
+          "n_games": 233,
+          "n_turns": 367,
+          "mean": 0.5465,
+          "base_mean": 0.5967,
+          "delta": -0.0502,
+          "se": 0.0737,
+          "ci95": [
+            -0.1876,
+            0.1024
+          ],
+          "cvar5": -1.4457,
+          "cvar5_base": -1.5586,
+          "min_bits": -1.5828
+        },
+        "B3_linear_sp_lv": {
+          "n_games": 233,
+          "n_turns": 367,
+          "mean": 0.575,
+          "base_mean": 0.5967,
+          "delta": -0.0217,
+          "se": 0.071,
+          "ci95": [
+            -0.1516,
+            0.1266
+          ],
+          "cvar5": -1.4926,
+          "cvar5_base": -1.5586,
+          "min_bits": -1.6521
+        }
+      },
+      "ge15": {
+        "B1_linear_sp": {
+          "n_games": 256,
+          "n_turns": 1736,
+          "mean": 1.6261,
+          "base_mean": 1.3714,
+          "delta": 0.2547,
+          "se": 0.0329,
+          "ci95": [
+            0.1893,
+            0.3164
+          ],
+          "cvar5": -1.0943,
+          "cvar5_base": -1.0084,
+          "min_bits": -1.6012
+        },
+        "B0_static_sp": {
+          "n_games": 256,
+          "n_turns": 1736,
+          "mean": 1.6073,
+          "base_mean": 1.3714,
+          "delta": 0.2359,
+          "se": 0.0325,
+          "ci95": [
+            0.1706,
+            0.2975
+          ],
+          "cvar5": -1.033,
+          "cvar5_base": -1.0084,
+          "min_bits": -1.611
+        },
+        "B3_linear_sp_lv": {
+          "n_games": 256,
+          "n_turns": 1736,
+          "mean": 1.6276,
+          "base_mean": 1.3714,
+          "delta": 0.2562,
+          "se": 0.0334,
+          "ci95": [
+            0.1903,
+            0.3187
+          ],
+          "cvar5": -1.1017,
+          "cvar5_base": -1.0084,
+          "min_bits": -1.6432
+        }
+      }
+    },
+    "human_dev_repaired": {
+      "all": {
+        "B1_linear_sp": {
+          "n_games": 58,
+          "n_turns": 531,
+          "mean": 0.648,
+          "base_mean": 0.7453,
+          "delta": -0.0973,
+          "se": 0.0643,
+          "ci95": [
+            -0.2246,
+            0.0231
+          ],
+          "cvar5": -1.5135,
+          "cvar5_base": -1.675,
+          "min_bits": -1.596
+        },
+        "B0_static_sp": {
+          "n_games": 58,
+          "n_turns": 531,
+          "mean": 0.6722,
+          "base_mean": 0.7453,
+          "delta": -0.0731,
+          "se": 0.0613,
+          "ci95": [
+            -0.1954,
+            0.0422
+          ],
+          "cvar5": -1.5602,
+          "cvar5_base": -1.675,
+          "min_bits": -1.6373
+        },
+        "B3_linear_sp_lv": {
+          "n_games": 58,
+          "n_turns": 531,
+          "mean": 0.6465,
+          "base_mean": 0.7453,
+          "delta": -0.0988,
+          "se": 0.065,
+          "ci95": [
+            -0.2278,
+            0.0237
+          ],
+          "cvar5": -1.5154,
+          "cvar5_base": -1.675,
+          "min_bits": -1.6525
+        }
+      },
+      "le14": {
+        "B1_linear_sp": {
+          "n_games": 24,
+          "n_turns": 56,
+          "mean": 0.2566,
+          "base_mean": 0.4539,
+          "delta": -0.1973,
+          "se": 0.2088,
+          "ci95": [
+            -0.5794,
+            0.2133
+          ],
+          "cvar5": -1.556,
+          "cvar5_base": -1.7753,
+          "min_bits": -1.596
+        },
+        "B0_static_sp": {
+          "n_games": 24,
+          "n_turns": 56,
+          "mean": 0.2186,
+          "base_mean": 0.4539,
+          "delta": -0.2352,
+          "se": 0.2262,
+          "ci95": [
+            -0.6547,
+            0.2093
+          ],
+          "cvar5": -1.5369,
+          "cvar5_base": -1.7753,
+          "min_bits": -1.5714
+        },
+        "B3_linear_sp_lv": {
+          "n_games": 24,
+          "n_turns": 56,
+          "mean": 0.2608,
+          "base_mean": 0.4539,
+          "delta": -0.1931,
+          "se": 0.2121,
+          "ci95": [
+            -0.5839,
+            0.222
+          ],
+          "cvar5": -1.598,
+          "cvar5_base": -1.7753,
+          "min_bits": -1.6525
+        }
+      },
+      "ge15": {
+        "B1_linear_sp": {
+          "n_games": 58,
+          "n_turns": 475,
+          "mean": 0.6941,
+          "base_mean": 0.7797,
+          "delta": -0.0855,
+          "se": 0.0671,
+          "ci95": [
+            -0.2164,
+            0.0432
+          ],
+          "cvar5": -1.5063,
+          "cvar5_base": -1.6425,
+          "min_bits": -1.5674
+        },
+        "B0_static_sp": {
+          "n_games": 58,
+          "n_turns": 475,
+          "mean": 0.7257,
+          "base_mean": 0.7797,
+          "delta": -0.054,
+          "se": 0.0616,
+          "ci95": [
+            -0.1773,
+            0.0628
+          ],
+          "cvar5": -1.563,
+          "cvar5_base": -1.6425,
+          "min_bits": -1.6373
+        },
+        "B3_linear_sp_lv": {
+          "n_games": 58,
+          "n_turns": 475,
+          "mean": 0.692,
+          "base_mean": 0.7797,
+          "delta": -0.0877,
+          "se": 0.0675,
+          "ci95": [
+            -0.2205,
+            0.0419
+          ],
+          "cvar5": -1.5047,
+          "cvar5_base": -1.6425,
+          "min_bits": -1.5968
+        }
+      }
+    }
+  },
+  "alleten_marginals": {
+    "v13_ctrl": {
+      "P_S": 71.9,
+      "P_E": 76.7,
+      "P_ERS": 24.6,
+      "EIRSTU_pct": 0.95,
+      "EIRSTU_bits": 1.838
+    },
+    "B1_linear_sp": {
+      "P_S": 78.7,
+      "P_E": 88.9,
+      "P_ERS": 52.0,
+      "EIRSTU_pct": 1.63,
+      "EIRSTU_bits": 2.617
+    },
+    "B0_static_sp": {
+      "P_S": 78.3,
+      "P_E": 88.9,
+      "P_ERS": 52.7,
+      "EIRSTU_pct": 1.31,
+      "EIRSTU_bits": 2.295
+    },
+    "B3_linear_sp_lv": {
+      "P_S": 79.0,
+      "P_E": 88.4,
+      "P_ERS": 51.9,
+      "EIRSTU_pct": 1.48,
+      "EIRSTU_bits": 2.477
+    }
+  },
+  "elapsed_sec": 45.6
+}

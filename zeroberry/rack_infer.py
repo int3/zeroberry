@@ -580,6 +580,33 @@ DEFAULT_LOGIT_Q_BETA_GRID: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 3
 # via continuous 1D minimax optimization (`runs/r14-qfull-bma-ablations/report.json`).
 DEFAULT_LOGIT_Q_DEFENSIVE_EPS: float = 0.2585
 
+# Rung 16 Gate C (`C1_proper`): strictly zero-prior conditional predictive stacking on
+# `ZeroBerry-Q`'s own spread head (`q_sp`, points), fit via Fable's strictly proper
+# `(N+1)`-way likelihood ratio (`r_proper = (N+1)*r / (N + r)`, eliminating MC denominator
+# Jensen bias) + Rockafellar-Uryasev convex CVaR5-safe minimax regret across 8
+# valuation-diverse zero-prior families (768 games, seed>=8.5M/9.0M; ZERO human, Macondo,
+# or KLV2 data). Source: `runs/r16-gate-c-valuation-diversity/report.json` cache refit
+# verified at `N=2048` + split-half jackknife in `runs/r16-spread-bma-n2048/report.json`:
+#   w(b) = (1 - x) * w0 + x * w1,  x = clip(bag_before / 86.0, 0.0, 1.0)
+#   components = [w_unif, beta_sp = 1/128, 1/64, 1/32, 1/16, 1/8, 1/4, 1/2, 1.0] (/ pt).
+DEFAULT_SPREAD_Q_BETA_GRID: tuple[float, ...] = (
+    1.0 / 128.0,
+    1.0 / 64.0,
+    1.0 / 32.0,
+    1.0 / 16.0,
+    1.0 / 8.0,
+    0.25,
+    0.5,
+    1.0,
+)
+DEFAULT_STACK_SPREAD_W0: tuple[float, ...] = (
+    0.174766, 0.164274, 0.0, 0.0, 0.073588, 0.042977, 0.014017, 0.443084, 0.087293
+)
+DEFAULT_STACK_SPREAD_W1: tuple[float, ...] = (
+    0.252258, 0.040678, 0.0, 0.0, 0.108435, 0.0, 0.098882, 0.228049, 0.271699
+)
+_STACK_BAG_SCALE: float = 86.0
+
 
 def count_distinct_multiset_leaves(unseen: np.ndarray, k: int, cap: int = 1024) -> int:
     """Count distinct multisets of size `k` drawable from `unseen[27]` (capped at `cap + 1`)."""
@@ -681,8 +708,12 @@ class ZeroPriorLogitBMAInferrer:
         *,
         num_particles: int = 256,
         exact_enum_max: int | None = None,
-        beta_grid: tuple[float, ...] = DEFAULT_LOGIT_Q_BETA_GRID,
+        beta_grid: tuple[float, ...] | None = None,
         defensive_eps: float = DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+        utility_mode: str = "logit_wp",
+        use_stack: bool | None = None,
+        stack_w0: tuple[float, ...] | None = None,
+        stack_w1: tuple[float, ...] | None = None,
         max_bag: int = 86,
         min_bag: int = 1,
         num_threads: int = 2,
@@ -691,10 +722,58 @@ class ZeroPriorLogitBMAInferrer:
         self.q_policy = q_policy
         self.num_particles = int(num_particles)
         self.exact_enum_max = int(self.num_particles if exact_enum_max is None else exact_enum_max)
+        self.utility_mode = str(utility_mode).lower()
+        if self.utility_mode not in ("logit_wp", "spread"):
+            raise ValueError(f"utility_mode must be 'logit_wp' or 'spread', got {utility_mode!r}")
+        if beta_grid is None:
+            beta_grid = (
+                DEFAULT_SPREAD_Q_BETA_GRID
+                if self.utility_mode == "spread"
+                else DEFAULT_LOGIT_Q_BETA_GRID
+            )
         self.beta_grid = np.asarray(beta_grid, dtype=np.float64)
         if self.beta_grid.ndim != 1 or self.beta_grid.size == 0 or np.any(self.beta_grid <= 0.0):
             raise ValueError(f"beta_grid must be non-empty positive 1D floats, got {beta_grid}")
         self.defensive_eps = float(np.clip(defensive_eps, 0.0, 1.0))
+
+        do_stack = (
+            (stack_w0 is not None or self.utility_mode == "spread")
+            if use_stack is None
+            else bool(use_stack)
+        )
+        if do_stack:
+            if stack_w0 is None:
+                if stack_w1 is not None:
+                    raise ValueError("stack_w1 cannot be set without stack_w0")
+                if (
+                    self.utility_mode == "spread"
+                    and self.beta_grid.shape == (len(DEFAULT_SPREAD_Q_BETA_GRID),)
+                    and np.allclose(self.beta_grid, DEFAULT_SPREAD_Q_BETA_GRID, rtol=1e-9, atol=1e-12)
+                ):
+                    stack_w0 = DEFAULT_STACK_SPREAD_W0
+                    stack_w1 = DEFAULT_STACK_SPREAD_W1
+                else:
+                    raise ValueError(
+                        "use_stack=True requires explicit stack_w0 (and optional stack_w1) "
+                        "unless utility_mode='spread' with exact DEFAULT_SPREAD_Q_BETA_GRID"
+                    )
+            w0 = np.asarray(stack_w0, dtype=np.float64)
+            w1 = w0.copy() if stack_w1 is None else np.asarray(stack_w1, dtype=np.float64)
+            exp_len = int(self.beta_grid.size) + 1
+            if w0.shape != (exp_len,) or w1.shape != (exp_len,):
+                raise ValueError(
+                    f"stack_w0/stack_w1 must have length len(beta_grid)+1={exp_len}, "
+                    f"got {w0.shape} and {w1.shape}"
+                )
+            if np.any(w0 < 0.0) or np.any(w1 < 0.0) or w0.sum() <= 0.0 or w1.sum() <= 0.0:
+                raise ValueError("stack_w0/stack_w1 must be non-negative with positive sum")
+            self.stack_w0: np.ndarray | None = w0 / float(w0.sum())
+            self.stack_w1: np.ndarray | None = w1 / float(w1.sum())
+        else:
+            if stack_w0 is not None or stack_w1 is not None:
+                raise ValueError("stack_w0/stack_w1 cannot be set when use_stack=False")
+            self.stack_w0 = None
+            self.stack_w1 = None
         self.max_bag = int(max_bag)
         self.min_bag = int(min_bag)
         self._batch_cap = max(self.num_particles, self.exact_enum_max)
@@ -704,6 +783,14 @@ class ZeroPriorLogitBMAInferrer:
             num_threads=max(1, int(num_threads)),
             include_diagnostics=False,
         )
+
+    def _stack_weights_for_bag(self, bag_before: int) -> np.ndarray:
+        """Return normalized `(1 + K_b,)` conditional stacking weights at `bag_before`."""
+        assert self.stack_w0 is not None and self.stack_w1 is not None
+        x_bag = float(np.clip(float(bag_before) / _STACK_BAG_SCALE, 0.0, 1.0))
+        w_bag = (1.0 - x_bag) * self.stack_w0 + x_bag * self.stack_w1
+        w_bag = np.maximum(0.0, w_bag)
+        return w_bag / float(w_bag.sum())
 
     def close(self) -> None:
         if getattr(self, "_infer_vec", None) is not None:
@@ -823,12 +910,17 @@ class ZeroPriorLogitBMAInferrer:
         )
         # Score fixed full batch `_batch_cap` (`all_live=True`) so unused slots (0 CSR moves)
         # avoid per-U cuDNN/Inductor shape recompilation (~380ms/turn!) with 0.000 math change.
+        # Keep `use_coarse_filter=False` explicitly so pruned moves are NEVER masked to -1e9 in spread mode.
         live_envs = np.arange(self._batch_cap, dtype=np.int32)
         with torch.inference_mode():
-            _, q_wp_t, _, _, _, _ = self.q_policy._score_csr_tensors_with_probs(
-                obs_inf, csr_inf, live_envs
+            _, q_wp_t, q_sp_t, _, _, _ = self.q_policy._score_csr_tensors_with_probs(
+                obs_inf, csr_inf, live_envs, use_coarse_filter=False
             )
-        q_wp = q_wp_t.cpu().numpy().astype(np.float64)
+        if self.utility_mode == "spread":
+            q_util = q_sp_t.cpu().numpy().astype(np.float64)
+        else:
+            q_wp = np.clip(q_wp_t.cpu().numpy().astype(np.float64), 1e-4, 1.0 - 1e-4)
+            q_util = np.log(q_wp / (1.0 - q_wp))
 
         offsets = csr_inf.move_offsets
         mtypes_csr = csr_inf.move_type
@@ -881,16 +973,15 @@ class ZeroPriorLogitBMAInferrer:
                 unmatched_count += 1
                 continue
 
-            seg_wp = np.clip(q_wp[lo:hi], 1e-4, 1.0 - 1e-4)
-            lgt = np.log(seg_wp / (1.0 - seg_wp))
-            best_l = float(np.max(lgt))
-            act_l = float(lgt[matched])
-            regrets[i] = min(0.0, act_l - best_l)
-            diff_l = lgt - best_l
-            act_dl = act_l - best_l
-            scaled = np.clip(self.beta_grid[:, None] * diff_l[None, :], -700.0, 0.0)
+            seg_u = q_util[lo:hi]
+            best_u = float(np.max(seg_u))
+            act_u = float(seg_u[matched])
+            regrets[i] = min(0.0, act_u - best_u)
+            diff_u = seg_u - best_u
+            act_du = act_u - best_u
+            scaled = np.clip(self.beta_grid[:, None] * diff_u[None, :], -700.0, 0.0)
             lse_b = np.log(np.sum(np.exp(scaled), axis=1))
-            lp[:, i] = self.beta_grid * act_dl - lse_b
+            lp[:, i] = self.beta_grid * act_du - lse_b
 
         if unmatched_count >= U:
             return None
@@ -915,7 +1006,8 @@ class ZeroPriorLogitBMAInferrer:
         w_prior = np.exp(np.clip(log_prior_u - log_z_prior, -700.0, 0.0))
         w_prior /= float(w_prior.sum())
 
-        # Exact stateless BMA over the dyadic logit(Q) rationality ladder
+        # Posterior aggregation: either Conditional Predictive Stacking (Rung 16 Gate C)
+        # or legacy single-turn action-evidence BMA + static defensive_eps (Rung 14/15).
         log_ev = np.empty((K_b,), dtype=np.float64)
         w_tiers = np.empty((K_b, U), dtype=np.float64)
         for bi in range(K_b):
@@ -926,17 +1018,29 @@ class ZeroPriorLogitBMAInferrer:
             ws = float(wt.sum())
             w_tiers[bi] = (wt / ws) if (ws > 0.0 and np.isfinite(ws)) else w_prior
 
-        log_w_m = log_ev - _lse_1d(log_ev)
-        w_m = np.exp(np.clip(log_w_m, -700.0, 0.0))
-        w_m /= float(w_m.sum())
-        w_bma = (w_m[:, None] * w_tiers).sum(axis=0)
-        wb_sum = float(w_bma.sum())
-        w_bma = (w_bma / wb_sum) if (wb_sum > 0.0 and np.isfinite(wb_sum)) else w_prior
+        if self.stack_w0 is not None and self.stack_w1 is not None:
+            w_bag = self._stack_weights_for_bag(int(public_move.bag_before))
+            eps = float(w_bag[0])
+            w_m = w_bag[1:]
+            weights = eps * w_unif_l + (w_m[:, None] * w_tiers).sum(axis=0)
+            w_tot = float(weights.sum())
+            weights = (weights / w_tot) if (w_tot > 0.0 and np.isfinite(w_tot)) else w_unif_l
+            tier_sum = float(w_m.sum())
+            eff_beta = float(np.dot(w_m, self.beta_grid) / tier_sum) if tier_sum > 1e-12 else 0.0
+            agg_mode = "conditional_stack"
+        else:
+            log_w_m = log_ev - _lse_1d(log_ev)
+            w_m = np.exp(np.clip(log_w_m, -700.0, 0.0))
+            w_m /= float(w_m.sum())
+            w_bma = (w_m[:, None] * w_tiers).sum(axis=0)
+            wb_sum = float(w_bma.sum())
+            w_bma = (w_bma / wb_sum) if (wb_sum > 0.0 and np.isfinite(wb_sum)) else w_prior
+            eps = self.defensive_eps
+            weights = (1.0 - eps) * w_bma + eps * w_unif_l
+            weights /= float(weights.sum())
+            eff_beta = float(np.dot(w_m, self.beta_grid))
+            agg_mode = "bma"
 
-        # Separate defensive posterior mixture (pointwise floor `log2(defensive_eps)` bits vs P_0)
-        eps = self.defensive_eps
-        weights = (1.0 - eps) * w_bma + eps * w_unif_l
-        weights /= float(weights.sum())
         ess = float(1.0 / np.sum(weights * weights))
 
         if out_diagnostics is not None:
@@ -947,10 +1051,13 @@ class ZeroPriorLogitBMAInferrer:
                     "n_unique_leaves": U,
                     "unmatched_count": unmatched_count,
                     "ess": ess,
+                    "utility_mode": self.utility_mode,
+                    "utility_unit": "spread_pts" if self.utility_mode == "spread" else "logit_wp",
+                    "aggregation_mode": agg_mode,
                     "defensive_eps": eps,
                     "beta_grid": self.beta_grid.tolist(),
                     "tier_weights": w_m.tolist(),
-                    "effective_beta": float(np.dot(w_m, self.beta_grid)),
+                    "effective_beta": eff_beta,
                 }
             )
 
@@ -963,6 +1070,60 @@ class ZeroPriorLogitBMAInferrer:
             ess=ess,
             unmatched_count=unmatched_count,
         )
+
+
+def _parse_optional_bool(val: Any, name: str) -> bool | None:
+    if val is None or isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("true", "1", "yes"):
+            return True
+        if s in ("false", "0", "no"):
+            return False
+    raise ValueError(f"{name} must be a bool or 'true'/'false', got {val!r}")
+
+
+def build_bma_inferrer_from_cfg(
+    ctx: GameContext,
+    q_policy: NeuralQPolicy,
+    cfg: dict[str, Any],
+    *,
+    default_particles: int = 128,
+    num_threads: int = 2,
+) -> ZeroPriorLogitBMAInferrer:
+    """Construct `ZeroPriorLogitBMAInferrer` from a manifest/spec/CLI config dict.
+
+    Backward-compatible with v1.3 configs (defaulting to `utility_mode='logit_wp'` +
+    static `defensive_eps`), and supports Gate C spread conditional stacking via
+    `belief_bma_utility='spread'` (plus optional `belief_stack_w0`, `belief_stack_w1`,
+    `belief_bma_beta_grid`).
+    """
+    bma_max_bag = cfg.get("belief_bma_max_bag")
+    if bma_max_bag is None:
+        bma_max_bag = cfg.get("belief_max_bag", 86)
+    utility_mode = str(cfg.get("belief_bma_utility", "logit_wp")).lower()
+    raw_betas = cfg.get("belief_bma_beta_grid")
+    beta_grid = tuple(float(x) for x in raw_betas) if raw_betas is not None else None
+    raw_w0 = cfg.get("belief_stack_w0")
+    raw_w1 = cfg.get("belief_stack_w1")
+    stack_w0 = tuple(float(x) for x in raw_w0) if raw_w0 is not None else None
+    stack_w1 = tuple(float(x) for x in raw_w1) if raw_w1 is not None else None
+    use_stack = _parse_optional_bool(cfg.get("belief_bma_use_stack"), "belief_bma_use_stack")
+    return ZeroPriorLogitBMAInferrer(
+        ctx=ctx,
+        q_policy=q_policy,
+        num_particles=int(cfg.get("belief_bma_particles", default_particles)),
+        beta_grid=beta_grid,
+        defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+        utility_mode=utility_mode,
+        use_stack=use_stack,
+        stack_w0=stack_w0,
+        stack_w1=stack_w1,
+        max_bag=int(bma_max_bag),
+        min_bag=int(cfg.get("belief_min_bag", 1)),
+        num_threads=int(num_threads),
+    )
 
 
 def compute_lagged_neural_log_prior_ratios(

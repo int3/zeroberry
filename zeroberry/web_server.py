@@ -614,13 +614,13 @@ class LocalZeroberryEngine:
         if self.belief_mode == "lagged_bma" and not self.spec.get("belief_checkpoint"):
             raise ValueError("belief_mode='lagged_bma' requires 'belief_checkpoint'")
         if self.belief_mode == "logit_bma":
-            self.logit_bma_inferrer = ZeroPriorLogitBMAInferrer(
-                ctx=self.ctx,
-                q_policy=self.as_ens3.proposal_policy,
-                num_particles=int(self.spec.get("belief_bma_particles", 256)),
-                defensive_eps=float(self.spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                max_bag=int(bma_max_bag_val),
-                min_bag=int(self.spec.get("belief_min_bag", 1)),
+            from zeroberry.rack_infer import build_bma_inferrer_from_cfg
+
+            self.logit_bma_inferrer = build_bma_inferrer_from_cfg(
+                self.ctx,
+                self.as_ens3.proposal_policy,
+                self.spec,
+                default_particles=256,
                 num_threads=pool_threads,
             )
         elif self.spec.get("belief_checkpoint"):
@@ -641,15 +641,13 @@ class LocalZeroberryEngine:
                 q_policy=self.as_ens3.proposal_policy,
             )
             if self.belief_mode == "lagged_bma":
-                from zeroberry.rack_infer import ZeroPriorLaggedBMAPolicy
+                from zeroberry.rack_infer import ZeroPriorLaggedBMAPolicy, build_bma_inferrer_from_cfg
 
-                bma_inf = ZeroPriorLogitBMAInferrer(
-                    ctx=self.ctx,
-                    q_policy=self.as_ens3.proposal_policy,
-                    num_particles=int(self.spec.get("belief_bma_particles", 128)),
-                    defensive_eps=float(self.spec.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                    max_bag=int(bma_max_bag_val),
-                    min_bag=int(self.spec.get("belief_min_bag", 1)),
+                bma_inf = build_bma_inferrer_from_cfg(
+                    self.ctx,
+                    self.as_ens3.proposal_policy,
+                    self.spec,
+                    default_particles=128,
                     num_threads=pool_threads,
                 )
                 self.belief_pol = ZeroPriorLaggedBMAPolicy(neural_b, bma_inf)

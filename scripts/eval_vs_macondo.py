@@ -424,21 +424,13 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
             if b_mode == "lagged_bma" and not b_ckpt:
                 raise ValueError("belief_mode='lagged_bma' requires --belief-checkpoint")
             if b_mode == "logit_bma":
-                from zeroberry.rack_infer import (
-                    DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
-                    ZeroPriorLogitBMAInferrer,
-                )
+                from zeroberry.rack_infer import build_bma_inferrer_from_cfg
 
-                bma_max_bag = cfg.get("belief_bma_max_bag")
-                if bma_max_bag is None:
-                    bma_max_bag = cfg.get("belief_max_bag", 86)
-                inferrer_ctx = ZeroPriorLogitBMAInferrer(
-                    ctx=ctx,
-                    q_policy=as_pol_ctx.proposal_policy,
-                    num_particles=int(cfg.get("belief_bma_particles", 128)),
-                    defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                    max_bag=int(bma_max_bag),
-                    min_bag=int(cfg.get("belief_min_bag", 1)),
+                inferrer_ctx = build_bma_inferrer_from_cfg(
+                    ctx,
+                    as_pol_ctx.proposal_policy,
+                    cfg,
+                    default_particles=128,
                     num_threads=int(cfg["search_threads"]),
                 )
                 prev_opp_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
@@ -465,22 +457,13 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                     q_policy=as_pol_ctx.proposal_policy,
                 )
                 if b_mode == "lagged_bma":
-                    from zeroberry.rack_infer import (
-                        DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
-                        ZeroPriorLaggedBMAPolicy,
-                        ZeroPriorLogitBMAInferrer,
-                    )
+                    from zeroberry.rack_infer import ZeroPriorLaggedBMAPolicy, build_bma_inferrer_from_cfg
 
-                    bma_max_bag = cfg.get("belief_bma_max_bag")
-                    if bma_max_bag is None:
-                        bma_max_bag = cfg.get("belief_max_bag", 86)
-                    bma_inf = ZeroPriorLogitBMAInferrer(
-                        ctx=ctx,
-                        q_policy=as_pol_ctx.proposal_policy,
-                        num_particles=int(cfg.get("belief_bma_particles", 128)),
-                        defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                        max_bag=int(bma_max_bag),
-                        min_bag=int(cfg.get("belief_min_bag", 1)),
+                    bma_inf = build_bma_inferrer_from_cfg(
+                        ctx,
+                        as_pol_ctx.proposal_policy,
+                        cfg,
+                        default_particles=128,
                         num_threads=int(cfg["search_threads"]),
                     )
                     belief_ctx = ZeroPriorLaggedBMAPolicy(neural_b, bma_inf)
@@ -1235,6 +1218,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--belief-bma-particles", type=int, default=128, help="Monte Carlo leave particles (and exact enum cap) for lagged_bma / logit_bma.")
     p.add_argument("--belief-bma-eps", type=float, default=DEFAULT_LOGIT_Q_DEFENSIVE_EPS, help="Defensive uniform mixture epsilon for lagged_bma / logit_bma.")
     p.add_argument("--belief-bma-max-bag", type=int, default=None, help="Optional max bag for BMA pass in lagged_bma/logit_bma (defaults to --belief-max-bag; above this, lagged_bma falls back to amortized Belief v5).")
+    p.add_argument("--belief-bma-utility", choices=["logit_wp", "spread"], default="logit_wp", help="Action utility head for lagged_bma/logit_bma ('logit_wp' = v1.3 BMA, 'spread' = R16 Gate C conditional spread stacking).")
+    p.add_argument("--belief-bma-use-stack", action=argparse.BooleanOptionalAction, default=None, help="Explicitly enable/disable conditional stacking in lagged_bma/logit_bma (default: auto from utility).")
+    p.add_argument("--belief-bma-beta-grid", nargs="+", type=float, default=None, help="Optional custom beta grid for lagged_bma/logit_bma.")
+    p.add_argument("--belief-stack-w0", nargs="+", type=float, default=None, help="Optional bag=0 stacking weights [w_unif, w_1, ..., w_K].")
+    p.add_argument("--belief-stack-w1", nargs="+", type=float, default=None, help="Optional bag=86 stacking weights [w_unif, w_1, ..., w_K].")
     p.add_argument("--leaf-as-checkpoint", default=None, help="Optional opponent-rack-aware V_leaf(s', my_rack, opp_rack) or fast student AS checkpoint used at simulated search leaves.")
     p.add_argument("--leaf-q-checkpoint", default=None, help="Optional fast Q checkpoint used as proposal/rollout policy inside leaf_as_policy.")
     p.add_argument("--leaf-as-extra-checkpoints", nargs="*", default=None, help="Optional extra V_leaf checkpoints for leaf ensembling.")
@@ -1302,6 +1290,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("--preset requires --weights-dir")
     if args.preset == "single-pass" and args.search:
         p.error("--preset single-pass cannot be combined with --search; use --preset search instead")
+    if args.no_belief or not args.search:
+        args.belief_checkpoint = None
+        args.belief_observer_q = None
+        args.belief_mode = "neural"
     if args.belief_mode == "lagged_bma" and not args.belief_checkpoint:
         p.error("--belief-mode lagged_bma requires --belief-checkpoint")
     if (
@@ -1314,9 +1306,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         )
     ):
         args.cached_vleaf_base_as_checkpoint = None
-    if args.no_belief or not args.search:
-        args.belief_checkpoint = None
-        args.belief_observer_q = None
     if not args.search:
         args.cached_vleaf_checkpoint = None
         args.cached_vleaf_base_as_checkpoint = None
@@ -1482,6 +1471,11 @@ def main(argv: list[str] | None = None) -> int:
                 "belief_bma_particles": int(args.belief_bma_particles),
                 "belief_bma_eps": float(args.belief_bma_eps),
                 "belief_bma_max_bag": int(args.belief_bma_max_bag if args.belief_bma_max_bag is not None else args.belief_max_bag),
+                "belief_bma_utility": str(args.belief_bma_utility),
+                "belief_bma_use_stack": getattr(args, "belief_bma_use_stack", None),
+                "belief_bma_beta_grid": getattr(args, "belief_bma_beta_grid", None),
+                "belief_stack_w0": getattr(args, "belief_stack_w0", None),
+                "belief_stack_w1": getattr(args, "belief_stack_w1", None),
                 "leaf_as_checkpoint": args.leaf_as_checkpoint,
                 "leaf_q_checkpoint": args.leaf_q_checkpoint,
                 "leaf_as_extra_checkpoints": list(args.leaf_as_extra_checkpoints or []),

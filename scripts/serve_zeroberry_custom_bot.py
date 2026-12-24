@@ -223,15 +223,13 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
             if b_mode == "lagged_bma" and not cfg.get("belief_checkpoint"):
                 raise ValueError("belief_mode='lagged_bma' requires 'belief_checkpoint'")
             if b_mode == "logit_bma":
-                from zeroberry.rack_infer import DEFAULT_LOGIT_Q_DEFENSIVE_EPS, ZeroPriorLogitBMAInferrer
+                from zeroberry.rack_infer import build_bma_inferrer_from_cfg
 
-                inferrer_pol = ZeroPriorLogitBMAInferrer(
-                    ctx=ctx,
-                    q_policy=as_pol.proposal_policy,
-                    num_particles=int(cfg.get("belief_bma_particles", 128)),
-                    defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                    max_bag=int(bma_max_bag_val),
-                    min_bag=int(cfg["belief_min_bag"]),
+                inferrer_pol = build_bma_inferrer_from_cfg(
+                    ctx,
+                    as_pol.proposal_policy,
+                    cfg,
+                    default_particles=128,
                     num_threads=int(cfg["search_threads"]),
                 )
                 prev_vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
@@ -258,19 +256,13 @@ def _gpu_worker(cfg: dict[str, Any], req_q: mp.Queue, resp_q: mp.Queue) -> None:
                     q_policy=as_pol.proposal_policy,
                 )
                 if b_mode == "lagged_bma":
-                    from zeroberry.rack_infer import (
-                        DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
-                        ZeroPriorLaggedBMAPolicy,
-                        ZeroPriorLogitBMAInferrer,
-                    )
+                    from zeroberry.rack_infer import ZeroPriorLaggedBMAPolicy, build_bma_inferrer_from_cfg
 
-                    bma_inf = ZeroPriorLogitBMAInferrer(
-                        ctx=ctx,
-                        q_policy=as_pol.proposal_policy,
-                        num_particles=int(cfg.get("belief_bma_particles", 128)),
-                        defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
-                        max_bag=int(bma_max_bag_val),
-                        min_bag=int(cfg["belief_min_bag"]),
+                    bma_inf = build_bma_inferrer_from_cfg(
+                        ctx,
+                        as_pol.proposal_policy,
+                        cfg,
+                        default_particles=128,
                         num_threads=int(cfg["search_threads"]),
                     )
                     belief_pol = ZeroPriorLaggedBMAPolicy(neural_b, bma_inf)

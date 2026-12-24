@@ -1,0 +1,6995 @@
+{
+  "elapsed_sec": 858.3,
+  "gate0": {
+    "max_ex_err": 9.972425440984978e-09,
+    "max_norm_err": 1.239166436128869e-08,
+    "max_perm_err": 1.7763568394002505e-15,
+    "max_p0_err": 3.4554409333864555e-10,
+    "gl16_vs_gl32_bits": 1.281370601525967e-15,
+    "analytic_pl_r2_err": 9.643695841887734e-10
+  },
+  "eval_vs_A": {
+    "sp_partial_dict": {
+      "A_v13": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.5864,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.6059,
+        "cvar5_ref": -1.6059,
+        "miss_n": 6,
+        "miss_ref_n": 6,
+        "miss_pct": 1.14,
+        "miss_ref_pct": 1.14
+      },
+      "B_q_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6255,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0391,
+        "delta_ci95": [
+          0.0173,
+          0.0631
+        ],
+        "cvar5": -1.6101,
+        "cvar5_ref": -1.6059,
+        "miss_n": 8,
+        "miss_ref_n": 6,
+        "miss_pct": 1.52,
+        "miss_ref_pct": 1.14
+      },
+      "C_lv_S_only": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6345,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0481,
+        "delta_ci95": [
+          0.0078,
+          0.0926
+        ],
+        "cvar5": -1.4352,
+        "cvar5_ref": -1.6059,
+        "miss_n": 2,
+        "miss_ref_n": 6,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.14
+      },
+      "D_move_opt": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6977,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.1113,
+        "delta_ci95": [
+          0.0479,
+          0.1769
+        ],
+        "cvar5": -1.328,
+        "cvar5_ref": -1.6059,
+        "miss_n": 1,
+        "miss_ref_n": 6,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.14
+      },
+      "E_move_mand": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.654,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0677,
+        "delta_ci95": [
+          0.0078,
+          0.1282
+        ],
+        "cvar5": -1.3495,
+        "cvar5_ref": -1.6059,
+        "miss_n": 2,
+        "miss_ref_n": 6,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.14
+      },
+      "F_word_mand": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6568,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0704,
+        "delta_ci95": [
+          0.0074,
+          0.1328
+        ],
+        "cvar5": -1.3286,
+        "cvar5_ref": -1.6059,
+        "miss_n": 2,
+        "miss_ref_n": 6,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.14
+      },
+      "F_word_b13": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6285,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0422,
+        "delta_ci95": [
+          0.0057,
+          0.0775
+        ],
+        "cvar5": -1.4389,
+        "cvar5_ref": -1.6059,
+        "miss_n": 4,
+        "miss_ref_n": 6,
+        "miss_pct": 0.76,
+        "miss_ref_pct": 1.14
+      },
+      "F_word_b17": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.5911,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0047,
+        "delta_ci95": [
+          -0.0179,
+          0.0281
+        ],
+        "cvar5": -1.4926,
+        "cvar5_ref": -1.6059,
+        "miss_n": 4,
+        "miss_ref_n": 6,
+        "miss_pct": 0.76,
+        "miss_ref_pct": 1.14
+      },
+      "F_word_opt": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7009,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.1145,
+        "delta_ci95": [
+          0.0464,
+          0.1818
+        ],
+        "cvar5": -1.3082,
+        "cvar5_ref": -1.6059,
+        "miss_n": 1,
+        "miss_ref_n": 6,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.14
+      },
+      "F_word_jeff": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6526,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0662,
+        "delta_ci95": [
+          0.0094,
+          0.1244
+        ],
+        "cvar5": -1.314,
+        "cvar5_ref": -1.6059,
+        "miss_n": 2,
+        "miss_ref_n": 6,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.14
+      },
+      "F_word_spike": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6576,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0712,
+        "delta_ci95": [
+          0.0351,
+          0.1082
+        ],
+        "cvar5": -1.3937,
+        "cvar5_ref": -1.6059,
+        "miss_n": 3,
+        "miss_ref_n": 6,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.14
+      },
+      "G_leave_mand": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6283,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0419,
+        "delta_ci95": [
+          -0.0217,
+          0.1058
+        ],
+        "cvar5": -1.2814,
+        "cvar5_ref": -1.6059,
+        "miss_n": 1,
+        "miss_ref_n": 6,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.14
+      },
+      "H_rank_hard": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.8988,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.3124,
+        "delta_ci95": [
+          0.2159,
+          0.4222
+        ],
+        "cvar5": -1.6631,
+        "cvar5_ref": -1.6059,
+        "miss_n": 8,
+        "miss_ref_n": 6,
+        "miss_pct": 1.52,
+        "miss_ref_pct": 1.14
+      },
+      "H_q_plus_rank": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7632,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.1768,
+        "delta_ci95": [
+          0.1238,
+          0.2377
+        ],
+        "cvar5": -1.5113,
+        "cvar5_ref": -1.6059,
+        "miss_n": 5,
+        "miss_ref_n": 6,
+        "miss_pct": 0.95,
+        "miss_ref_pct": 1.14
+      },
+      "I_word_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7027,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.1163,
+        "delta_ci95": [
+          0.0738,
+          0.1623
+        ],
+        "cvar5": -1.3567,
+        "cvar5_ref": -1.6059,
+        "miss_n": 2,
+        "miss_ref_n": 6,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.14
+      },
+      "I_b13_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6629,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0765,
+        "delta_ci95": [
+          0.0467,
+          0.1085
+        ],
+        "cvar5": -1.4518,
+        "cvar5_ref": -1.6059,
+        "miss_n": 3,
+        "miss_ref_n": 6,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.14
+      },
+      "I_b17_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6309,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.0445,
+        "delta_ci95": [
+          0.0215,
+          0.07
+        ],
+        "cvar5": -1.5167,
+        "cvar5_ref": -1.6059,
+        "miss_n": 4,
+        "miss_ref_n": 6,
+        "miss_pct": 0.76,
+        "miss_ref_pct": 1.14
+      },
+      "I_spike_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6814,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.095,
+        "delta_ci95": [
+          0.0644,
+          0.1285
+        ],
+        "cvar5": -1.4329,
+        "cvar5_ref": -1.6059,
+        "miss_n": 3,
+        "miss_ref_n": 6,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.14
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7312,
+        "ref_bits": 0.5864,
+        "delta_bits": 0.1448,
+        "delta_ci95": [
+          0.1002,
+          0.1956
+        ],
+        "cvar5": -1.3513,
+        "cvar5_ref": -1.6059,
+        "miss_n": 2,
+        "miss_ref_n": 6,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.14
+      }
+    },
+    "human_dev_repaired": {
+      "A_v13": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7563,
+        "ref_bits": 0.7563,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.6729,
+        "cvar5_ref": -1.6729,
+        "miss_n": 9,
+        "miss_ref_n": 9,
+        "miss_pct": 1.69,
+        "miss_ref_pct": 1.69
+      },
+      "B_q_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7721,
+        "ref_bits": 0.7563,
+        "delta_bits": 0.0158,
+        "delta_ci95": [
+          0.0019,
+          0.029
+        ],
+        "cvar5": -1.6953,
+        "cvar5_ref": -1.6729,
+        "miss_n": 12,
+        "miss_ref_n": 9,
+        "miss_pct": 2.26,
+        "miss_ref_pct": 1.69
+      },
+      "C_lv_S_only": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7286,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0277,
+        "delta_ci95": [
+          -0.0592,
+          0.0048
+        ],
+        "cvar5": -1.4937,
+        "cvar5_ref": -1.6729,
+        "miss_n": 4,
+        "miss_ref_n": 9,
+        "miss_pct": 0.75,
+        "miss_ref_pct": 1.69
+      },
+      "D_move_opt": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7031,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0531,
+        "delta_ci95": [
+          -0.1033,
+          -0.006
+        ],
+        "cvar5": -1.2817,
+        "cvar5_ref": -1.6729,
+        "miss_n": 1,
+        "miss_ref_n": 9,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.69
+      },
+      "E_move_mand": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.6904,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0659,
+        "delta_ci95": [
+          -0.1198,
+          -0.0166
+        ],
+        "cvar5": -1.2676,
+        "cvar5_ref": -1.6729,
+        "miss_n": 1,
+        "miss_ref_n": 9,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.69
+      },
+      "F_word_mand": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.6704,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0859,
+        "delta_ci95": [
+          -0.1414,
+          -0.034
+        ],
+        "cvar5": -1.2078,
+        "cvar5_ref": -1.6729,
+        "miss_n": 1,
+        "miss_ref_n": 9,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.69
+      },
+      "F_word_b13": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7346,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0217,
+        "delta_ci95": [
+          -0.0545,
+          0.0109
+        ],
+        "cvar5": -1.3881,
+        "cvar5_ref": -1.6729,
+        "miss_n": 2,
+        "miss_ref_n": 9,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.69
+      },
+      "F_word_b17": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7491,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0071,
+        "delta_ci95": [
+          -0.0298,
+          0.0151
+        ],
+        "cvar5": -1.4748,
+        "cvar5_ref": -1.6729,
+        "miss_n": 2,
+        "miss_ref_n": 9,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.69
+      },
+      "F_word_opt": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.6803,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.076,
+        "delta_ci95": [
+          -0.1278,
+          -0.0264
+        ],
+        "cvar5": -1.2277,
+        "cvar5_ref": -1.6729,
+        "miss_n": 1,
+        "miss_ref_n": 9,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.69
+      },
+      "F_word_jeff": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.6772,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.079,
+        "delta_ci95": [
+          -0.1307,
+          -0.0301
+        ],
+        "cvar5": -1.212,
+        "cvar5_ref": -1.6729,
+        "miss_n": 1,
+        "miss_ref_n": 9,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.69
+      },
+      "F_word_spike": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7342,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.022,
+        "delta_ci95": [
+          -0.0512,
+          0.0067
+        ],
+        "cvar5": -1.3754,
+        "cvar5_ref": -1.6729,
+        "miss_n": 1,
+        "miss_ref_n": 9,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.69
+      },
+      "G_leave_mand": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.638,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.1183,
+        "delta_ci95": [
+          -0.1764,
+          -0.0621
+        ],
+        "cvar5": -1.1917,
+        "cvar5_ref": -1.6729,
+        "miss_n": 1,
+        "miss_ref_n": 9,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.69
+      },
+      "H_rank_hard": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7284,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0279,
+        "delta_ci95": [
+          -0.0988,
+          0.0356
+        ],
+        "cvar5": -1.8046,
+        "cvar5_ref": -1.6729,
+        "miss_n": 18,
+        "miss_ref_n": 9,
+        "miss_pct": 3.39,
+        "miss_ref_pct": 1.69
+      },
+      "H_q_plus_rank": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.8017,
+        "ref_bits": 0.7563,
+        "delta_bits": 0.0455,
+        "delta_ci95": [
+          0.0104,
+          0.0791
+        ],
+        "cvar5": -1.599,
+        "cvar5_ref": -1.6729,
+        "miss_n": 7,
+        "miss_ref_n": 9,
+        "miss_pct": 1.32,
+        "miss_ref_pct": 1.69
+      },
+      "I_word_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7495,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0067,
+        "delta_ci95": [
+          -0.0365,
+          0.0233
+        ],
+        "cvar5": -1.3872,
+        "cvar5_ref": -1.6729,
+        "miss_n": 1,
+        "miss_ref_n": 9,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.69
+      },
+      "I_b13_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7722,
+        "ref_bits": 0.7563,
+        "delta_bits": 0.0159,
+        "delta_ci95": [
+          -0.0036,
+          0.0356
+        ],
+        "cvar5": -1.4918,
+        "cvar5_ref": -1.6729,
+        "miss_n": 2,
+        "miss_ref_n": 9,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.69
+      },
+      "I_b17_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7745,
+        "ref_bits": 0.7563,
+        "delta_bits": 0.0182,
+        "delta_ci95": [
+          0.0028,
+          0.0335
+        ],
+        "cvar5": -1.5605,
+        "cvar5_ref": -1.6729,
+        "miss_n": 5,
+        "miss_ref_n": 9,
+        "miss_pct": 0.94,
+        "miss_ref_pct": 1.69
+      },
+      "I_spike_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7687,
+        "ref_bits": 0.7563,
+        "delta_bits": 0.0125,
+        "delta_ci95": [
+          -0.0062,
+          0.0305
+        ],
+        "cvar5": -1.5091,
+        "cvar5_ref": -1.6729,
+        "miss_n": 3,
+        "miss_ref_n": 9,
+        "miss_pct": 0.56,
+        "miss_ref_pct": 1.69
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7555,
+        "ref_bits": 0.7563,
+        "delta_bits": -0.0008,
+        "delta_ci95": [
+          -0.0297,
+          0.0288
+        ],
+        "cvar5": -1.398,
+        "cvar5_ref": -1.6729,
+        "miss_n": 2,
+        "miss_ref_n": 9,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.69
+      }
+    },
+    "macondo_fresh_dev": {
+      "A_v13": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2277,
+        "ref_bits": 1.2277,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.3307,
+        "cvar5_ref": -1.3307,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "B_q_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2588,
+        "ref_bits": 1.2277,
+        "delta_bits": 0.031,
+        "delta_ci95": [
+          0.022,
+          0.0415
+        ],
+        "cvar5": -1.3773,
+        "cvar5_ref": -1.3307,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "C_lv_S_only": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1731,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.0546,
+        "delta_ci95": [
+          -0.0731,
+          -0.0354
+        ],
+        "cvar5": -1.2092,
+        "cvar5_ref": -1.3307,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "D_move_opt": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.0631,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.1647,
+        "delta_ci95": [
+          -0.1899,
+          -0.1383
+        ],
+        "cvar5": -1.0089,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "E_move_mand": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.0298,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.198,
+        "delta_ci95": [
+          -0.2236,
+          -0.1713
+        ],
+        "cvar5": -1.0066,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_mand": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.0101,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.2177,
+        "delta_ci95": [
+          -0.2438,
+          -0.1904
+        ],
+        "cvar5": -1.0048,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_b13": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1195,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.1082,
+        "delta_ci95": [
+          -0.1243,
+          -0.0907
+        ],
+        "cvar5": -1.1298,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_b17": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1604,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.0673,
+        "delta_ci95": [
+          -0.0791,
+          -0.0546
+        ],
+        "cvar5": -1.1988,
+        "cvar5_ref": -1.3307,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_opt": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.0416,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.1861,
+        "delta_ci95": [
+          -0.2123,
+          -0.159
+        ],
+        "cvar5": -1.0083,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_jeff": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.0288,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.199,
+        "delta_ci95": [
+          -0.2227,
+          -0.1745
+        ],
+        "cvar5": -1.0034,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_spike": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1359,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.0918,
+        "delta_ci95": [
+          -0.1051,
+          -0.0778
+        ],
+        "cvar5": -1.1098,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "G_leave_mand": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 0.9717,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.256,
+        "delta_ci95": [
+          -0.2842,
+          -0.227
+        ],
+        "cvar5": -0.9921,
+        "cvar5_ref": -1.3307,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "H_rank_hard": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.246,
+        "ref_bits": 1.2277,
+        "delta_bits": 0.0182,
+        "delta_ci95": [
+          -0.0256,
+          0.0629
+        ],
+        "cvar5": -1.4098,
+        "cvar5_ref": -1.3307,
+        "miss_n": 6,
+        "miss_ref_n": 1,
+        "miss_pct": 0.56,
+        "miss_ref_pct": 0.09
+      },
+      "H_q_plus_rank": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2383,
+        "ref_bits": 1.2277,
+        "delta_bits": 0.0106,
+        "delta_ci95": [
+          -0.0137,
+          0.0349
+        ],
+        "cvar5": -1.2964,
+        "cvar5_ref": -1.3307,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "I_word_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1594,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.0684,
+        "delta_ci95": [
+          -0.0844,
+          -0.0515
+        ],
+        "cvar5": -1.1393,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "I_b13_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2031,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.0247,
+        "delta_ci95": [
+          -0.0357,
+          -0.0128
+        ],
+        "cvar5": -1.221,
+        "cvar5_ref": -1.3307,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "I_b17_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2212,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.0066,
+        "delta_ci95": [
+          -0.0153,
+          0.0033
+        ],
+        "cvar5": -1.2779,
+        "cvar5_ref": -1.3307,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "I_spike_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2128,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.0149,
+        "delta_ci95": [
+          -0.0257,
+          -0.0031
+        ],
+        "cvar5": -1.235,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.181,
+        "ref_bits": 1.2277,
+        "delta_bits": -0.0467,
+        "delta_ci95": [
+          -0.0635,
+          -0.0291
+        ],
+        "cvar5": -1.1477,
+        "cvar5_ref": -1.3307,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      }
+    },
+    "sp_vocab": {
+      "A_v13": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1456,
+        "ref_bits": 1.1456,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.4016,
+        "cvar5_ref": -1.4016,
+        "miss_n": 3,
+        "miss_ref_n": 3,
+        "miss_pct": 0.52,
+        "miss_ref_pct": 0.52
+      },
+      "B_q_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1772,
+        "ref_bits": 1.1456,
+        "delta_bits": 0.0316,
+        "delta_ci95": [
+          0.0163,
+          0.0476
+        ],
+        "cvar5": -1.431,
+        "cvar5_ref": -1.4016,
+        "miss_n": 3,
+        "miss_ref_n": 3,
+        "miss_pct": 0.52,
+        "miss_ref_pct": 0.52
+      },
+      "C_lv_S_only": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1161,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.0295,
+        "delta_ci95": [
+          -0.0541,
+          -0.0045
+        ],
+        "cvar5": -1.2479,
+        "cvar5_ref": -1.4016,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "D_move_opt": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0406,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.105,
+        "delta_ci95": [
+          -0.1403,
+          -0.0694
+        ],
+        "cvar5": -0.9936,
+        "cvar5_ref": -1.4016,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "E_move_mand": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.006,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.1396,
+        "delta_ci95": [
+          -0.1725,
+          -0.1058
+        ],
+        "cvar5": -0.9978,
+        "cvar5_ref": -1.4016,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 0.9857,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.1598,
+        "delta_ci95": [
+          -0.1954,
+          -0.1223
+        ],
+        "cvar5": -0.9777,
+        "cvar5_ref": -1.4016,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0613,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.0843,
+        "delta_ci95": [
+          -0.1052,
+          -0.0622
+        ],
+        "cvar5": -1.1812,
+        "cvar5_ref": -1.4016,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0875,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.0581,
+        "delta_ci95": [
+          -0.0722,
+          -0.043
+        ],
+        "cvar5": -1.2836,
+        "cvar5_ref": -1.4016,
+        "miss_n": 2,
+        "miss_ref_n": 3,
+        "miss_pct": 0.35,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0198,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.1258,
+        "delta_ci95": [
+          -0.1646,
+          -0.0852
+        ],
+        "cvar5": -0.9761,
+        "cvar5_ref": -1.4016,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_jeff": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0019,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.1436,
+        "delta_ci95": [
+          -0.1759,
+          -0.1074
+        ],
+        "cvar5": -0.9738,
+        "cvar5_ref": -1.4016,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0908,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.0548,
+        "delta_ci95": [
+          -0.0754,
+          -0.0329
+        ],
+        "cvar5": -1.1148,
+        "cvar5_ref": -1.4016,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "G_leave_mand": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 0.9516,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.194,
+        "delta_ci95": [
+          -0.2362,
+          -0.1494
+        ],
+        "cvar5": -0.9352,
+        "cvar5_ref": -1.4016,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "H_rank_hard": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2534,
+        "ref_bits": 1.1456,
+        "delta_bits": 0.1078,
+        "delta_ci95": [
+          0.0447,
+          0.1716
+        ],
+        "cvar5": -1.3595,
+        "cvar5_ref": -1.4016,
+        "miss_n": 2,
+        "miss_ref_n": 3,
+        "miss_pct": 0.35,
+        "miss_ref_pct": 0.52
+      },
+      "H_q_plus_rank": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2055,
+        "ref_bits": 1.1456,
+        "delta_bits": 0.0599,
+        "delta_ci95": [
+          0.0233,
+          0.0976
+        ],
+        "cvar5": -1.2965,
+        "cvar5_ref": -1.4016,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.12,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.0256,
+        "delta_ci95": [
+          -0.0493,
+          -0.0014
+        ],
+        "cvar5": -1.138,
+        "cvar5_ref": -1.4016,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1404,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.0052,
+        "delta_ci95": [
+          -0.0238,
+          0.014
+        ],
+        "cvar5": -1.268,
+        "cvar5_ref": -1.4016,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1481,
+        "ref_bits": 1.1456,
+        "delta_bits": 0.0025,
+        "delta_ci95": [
+          -0.0136,
+          0.0195
+        ],
+        "cvar5": -1.3397,
+        "cvar5_ref": -1.4016,
+        "miss_n": 3,
+        "miss_ref_n": 3,
+        "miss_pct": 0.52,
+        "miss_ref_pct": 0.52
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1584,
+        "ref_bits": 1.1456,
+        "delta_bits": 0.0128,
+        "delta_ci95": [
+          -0.006,
+          0.0315
+        ],
+        "cvar5": -1.2366,
+        "cvar5_ref": -1.4016,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1422,
+        "ref_bits": 1.1456,
+        "delta_bits": -0.0034,
+        "delta_ci95": [
+          -0.0297,
+          0.0224
+        ],
+        "cvar5": -1.1409,
+        "cvar5_ref": -1.4016,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      }
+    },
+    "sp_as10": {
+      "A_v13": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.4281,
+        "ref_bits": 1.4281,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.0037,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "B_q_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.4536,
+        "ref_bits": 1.4281,
+        "delta_bits": 0.0255,
+        "delta_ci95": [
+          0.0133,
+          0.038
+        ],
+        "cvar5": -1.0512,
+        "cvar5_ref": -1.0037,
+        "miss_n": 1,
+        "miss_ref_n": 0,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 0.0
+      },
+      "C_lv_S_only": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3459,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.0822,
+        "delta_ci95": [
+          -0.1064,
+          -0.0559
+        ],
+        "cvar5": -0.9127,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "D_move_opt": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.1816,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.2464,
+        "delta_ci95": [
+          -0.2857,
+          -0.2045
+        ],
+        "cvar5": -0.7724,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "E_move_mand": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.1496,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.2785,
+        "delta_ci95": [
+          -0.319,
+          -0.234
+        ],
+        "cvar5": -0.7719,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.1291,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.299,
+        "delta_ci95": [
+          -0.342,
+          -0.2537
+        ],
+        "cvar5": -0.7789,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.281,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.1471,
+        "delta_ci95": [
+          -0.1736,
+          -0.1182
+        ],
+        "cvar5": -0.8312,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3402,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.0879,
+        "delta_ci95": [
+          -0.106,
+          -0.0688
+        ],
+        "cvar5": -0.8939,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.1605,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.2676,
+        "delta_ci95": [
+          -0.3082,
+          -0.2242
+        ],
+        "cvar5": -0.7821,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_jeff": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.1543,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.2738,
+        "delta_ci95": [
+          -0.3119,
+          -0.2338
+        ],
+        "cvar5": -0.7834,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.2978,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.1303,
+        "delta_ci95": [
+          -0.1513,
+          -0.1089
+        ],
+        "cvar5": -0.8461,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "G_leave_mand": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.0874,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.3407,
+        "delta_ci95": [
+          -0.3872,
+          -0.2891
+        ],
+        "cvar5": -0.7405,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "H_rank_hard": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3945,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.0336,
+        "delta_ci95": [
+          -0.08,
+          0.012
+        ],
+        "cvar5": -1.2073,
+        "cvar5_ref": -1.0037,
+        "miss_n": 2,
+        "miss_ref_n": 0,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 0.0
+      },
+      "H_q_plus_rank": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.4108,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.0173,
+        "delta_ci95": [
+          -0.0454,
+          0.011
+        ],
+        "cvar5": -1.0618,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3146,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.1135,
+        "delta_ci95": [
+          -0.1372,
+          -0.0883
+        ],
+        "cvar5": -0.8847,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3779,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.0501,
+        "delta_ci95": [
+          -0.0676,
+          -0.0318
+        ],
+        "cvar5": -0.9306,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.4057,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.0223,
+        "delta_ci95": [
+          -0.0356,
+          -0.0084
+        ],
+        "cvar5": -0.9784,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3877,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.0404,
+        "delta_ci95": [
+          -0.0564,
+          -0.0247
+        ],
+        "cvar5": -0.9576,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.334,
+        "ref_bits": 1.4281,
+        "delta_bits": -0.0941,
+        "delta_ci95": [
+          -0.1189,
+          -0.0692
+        ],
+        "cvar5": -0.894,
+        "cvar5_ref": -1.0037,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      }
+    },
+    "sp_as4": {
+      "A_v13": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3369,
+        "ref_bits": 1.3369,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.096,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "B_q_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3696,
+        "ref_bits": 1.3369,
+        "delta_bits": 0.0328,
+        "delta_ci95": [
+          0.021,
+          0.0461
+        ],
+        "cvar5": -1.0808,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "C_lv_S_only": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2637,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.0732,
+        "delta_ci95": [
+          -0.0984,
+          -0.0496
+        ],
+        "cvar5": -0.984,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "D_move_opt": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.0872,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.2497,
+        "delta_ci95": [
+          -0.287,
+          -0.2157
+        ],
+        "cvar5": -0.8581,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "E_move_mand": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.0671,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.2698,
+        "delta_ci95": [
+          -0.3079,
+          -0.2348
+        ],
+        "cvar5": -0.8588,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_mand": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.0439,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.2929,
+        "delta_ci95": [
+          -0.3339,
+          -0.2562
+        ],
+        "cvar5": -0.842,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_b13": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.1974,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.1395,
+        "delta_ci95": [
+          -0.1631,
+          -0.118
+        ],
+        "cvar5": -0.919,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_b17": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2608,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.076,
+        "delta_ci95": [
+          -0.0912,
+          -0.0604
+        ],
+        "cvar5": -0.983,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_opt": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.0622,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.2746,
+        "delta_ci95": [
+          -0.3151,
+          -0.2388
+        ],
+        "cvar5": -0.8415,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_jeff": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.071,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.2658,
+        "delta_ci95": [
+          -0.3035,
+          -0.2324
+        ],
+        "cvar5": -0.8565,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_spike": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2079,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.129,
+        "delta_ci95": [
+          -0.1489,
+          -0.1111
+        ],
+        "cvar5": -0.9433,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "G_leave_mand": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.005,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.3319,
+        "delta_ci95": [
+          -0.3766,
+          -0.2911
+        ],
+        "cvar5": -0.8418,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "H_rank_hard": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3199,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.0169,
+        "delta_ci95": [
+          -0.084,
+          0.06
+        ],
+        "cvar5": -1.1739,
+        "cvar5_ref": -1.096,
+        "miss_n": 1,
+        "miss_ref_n": 0,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 0.0
+      },
+      "H_q_plus_rank": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3311,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.0058,
+        "delta_ci95": [
+          -0.0469,
+          0.0411
+        ],
+        "cvar5": -1.1003,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_word_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2349,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.102,
+        "delta_ci95": [
+          -0.1216,
+          -0.0835
+        ],
+        "cvar5": -0.9251,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_b13_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2994,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.0374,
+        "delta_ci95": [
+          -0.0508,
+          -0.0249
+        ],
+        "cvar5": -0.972,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_b17_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3292,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.0076,
+        "delta_ci95": [
+          -0.0176,
+          0.0038
+        ],
+        "cvar5": -1.007,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_spike_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3053,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.0315,
+        "delta_ci95": [
+          -0.0436,
+          -0.0196
+        ],
+        "cvar5": -0.9904,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2479,
+        "ref_bits": 1.3369,
+        "delta_bits": -0.0889,
+        "delta_ci95": [
+          -0.1088,
+          -0.0708
+        ],
+        "cvar5": -0.9267,
+        "cvar5_ref": -1.096,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      }
+    },
+    "sp_late_search": {
+      "A_v13": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.4348,
+        "ref_bits": 1.4348,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.1768,
+        "cvar5_ref": -1.1768,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 0.19
+      },
+      "B_q_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.4634,
+        "ref_bits": 1.4348,
+        "delta_bits": 0.0287,
+        "delta_ci95": [
+          0.0201,
+          0.0379
+        ],
+        "cvar5": -1.2116,
+        "cvar5_ref": -1.1768,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 0.19
+      },
+      "C_lv_S_only": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3573,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.0775,
+        "delta_ci95": [
+          -0.1042,
+          -0.0513
+        ],
+        "cvar5": -1.0446,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "D_move_opt": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.1742,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.2606,
+        "delta_ci95": [
+          -0.3023,
+          -0.2193
+        ],
+        "cvar5": -0.7878,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "E_move_mand": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.1546,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.2802,
+        "delta_ci95": [
+          -0.3234,
+          -0.2378
+        ],
+        "cvar5": -0.7939,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.1351,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.2996,
+        "delta_ci95": [
+          -0.3451,
+          -0.2534
+        ],
+        "cvar5": -0.7656,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.2921,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.1427,
+        "delta_ci95": [
+          -0.1715,
+          -0.1142
+        ],
+        "cvar5": -0.9259,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3577,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.077,
+        "delta_ci95": [
+          -0.0957,
+          -0.0592
+        ],
+        "cvar5": -1.0344,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.1535,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.2813,
+        "delta_ci95": [
+          -0.3256,
+          -0.2355
+        ],
+        "cvar5": -0.7571,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_jeff": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.1634,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.2714,
+        "delta_ci95": [
+          -0.3124,
+          -0.2313
+        ],
+        "cvar5": -0.7885,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3038,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.1309,
+        "delta_ci95": [
+          -0.1531,
+          -0.1089
+        ],
+        "cvar5": -0.9398,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "G_leave_mand": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.0938,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.341,
+        "delta_ci95": [
+          -0.3869,
+          -0.2953
+        ],
+        "cvar5": -0.7669,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "H_rank_hard": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3409,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.0939,
+        "delta_ci95": [
+          -0.1478,
+          -0.0387
+        ],
+        "cvar5": -1.2154,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "H_q_plus_rank": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3864,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.0484,
+        "delta_ci95": [
+          -0.083,
+          -0.0118
+        ],
+        "cvar5": -1.155,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3233,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.1115,
+        "delta_ci95": [
+          -0.1347,
+          -0.0882
+        ],
+        "cvar5": -0.9714,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3904,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.0444,
+        "delta_ci95": [
+          -0.0597,
+          -0.0288
+        ],
+        "cvar5": -1.0645,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.4225,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.0123,
+        "delta_ci95": [
+          -0.0238,
+          0.0004
+        ],
+        "cvar5": -1.1276,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3965,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.0383,
+        "delta_ci95": [
+          -0.0512,
+          -0.0252
+        ],
+        "cvar5": -1.0847,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3347,
+        "ref_bits": 1.4348,
+        "delta_bits": -0.1001,
+        "delta_ci95": [
+          -0.123,
+          -0.0772
+        ],
+        "cvar5": -0.9632,
+        "cvar5_ref": -1.1768,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      }
+    },
+    "sp_greedy": {
+      "A_v13": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2514,
+        "ref_bits": 0.2514,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.6937,
+        "cvar5_ref": -1.6937,
+        "miss_n": 10,
+        "miss_ref_n": 10,
+        "miss_pct": 1.8,
+        "miss_ref_pct": 1.8
+      },
+      "B_q_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2348,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0166,
+        "delta_ci95": [
+          -0.0269,
+          -0.0063
+        ],
+        "cvar5": -1.7283,
+        "cvar5_ref": -1.6937,
+        "miss_n": 12,
+        "miss_ref_n": 10,
+        "miss_pct": 2.15,
+        "miss_ref_pct": 1.8
+      },
+      "C_lv_S_only": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2189,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0325,
+        "delta_ci95": [
+          -0.0564,
+          -0.0088
+        ],
+        "cvar5": -1.6356,
+        "cvar5_ref": -1.6937,
+        "miss_n": 7,
+        "miss_ref_n": 10,
+        "miss_pct": 1.26,
+        "miss_ref_pct": 1.8
+      },
+      "D_move_opt": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.219,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0323,
+        "delta_ci95": [
+          -0.0724,
+          0.0076
+        ],
+        "cvar5": -1.5605,
+        "cvar5_ref": -1.6937,
+        "miss_n": 6,
+        "miss_ref_n": 10,
+        "miss_pct": 1.08,
+        "miss_ref_pct": 1.8
+      },
+      "E_move_mand": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2614,
+        "ref_bits": 0.2514,
+        "delta_bits": 0.01,
+        "delta_ci95": [
+          -0.0332,
+          0.0504
+        ],
+        "cvar5": -1.4954,
+        "cvar5_ref": -1.6937,
+        "miss_n": 3,
+        "miss_ref_n": 10,
+        "miss_pct": 0.54,
+        "miss_ref_pct": 1.8
+      },
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2469,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0045,
+        "delta_ci95": [
+          -0.0475,
+          0.0352
+        ],
+        "cvar5": -1.4927,
+        "cvar5_ref": -1.6937,
+        "miss_n": 3,
+        "miss_ref_n": 10,
+        "miss_pct": 0.54,
+        "miss_ref_pct": 1.8
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.3019,
+        "ref_bits": 0.2514,
+        "delta_bits": 0.0505,
+        "delta_ci95": [
+          0.0213,
+          0.0783
+        ],
+        "cvar5": -1.5462,
+        "cvar5_ref": -1.6937,
+        "miss_n": 4,
+        "miss_ref_n": 10,
+        "miss_pct": 0.72,
+        "miss_ref_pct": 1.8
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.318,
+        "ref_bits": 0.2514,
+        "delta_bits": 0.0666,
+        "delta_ci95": [
+          0.0433,
+          0.0897
+        ],
+        "cvar5": -1.5767,
+        "cvar5_ref": -1.6937,
+        "miss_n": 6,
+        "miss_ref_n": 10,
+        "miss_pct": 1.08,
+        "miss_ref_pct": 1.8
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2052,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0462,
+        "delta_ci95": [
+          -0.0879,
+          -0.0056
+        ],
+        "cvar5": -1.5627,
+        "cvar5_ref": -1.6937,
+        "miss_n": 6,
+        "miss_ref_n": 10,
+        "miss_pct": 1.08,
+        "miss_ref_pct": 1.8
+      },
+      "F_word_jeff": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2497,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0017,
+        "delta_ci95": [
+          -0.0408,
+          0.0332
+        ],
+        "cvar5": -1.4934,
+        "cvar5_ref": -1.6937,
+        "miss_n": 3,
+        "miss_ref_n": 10,
+        "miss_pct": 0.54,
+        "miss_ref_pct": 1.8
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.262,
+        "ref_bits": 0.2514,
+        "delta_bits": 0.0106,
+        "delta_ci95": [
+          -0.0117,
+          0.0315
+        ],
+        "cvar5": -1.5712,
+        "cvar5_ref": -1.6937,
+        "miss_n": 4,
+        "miss_ref_n": 10,
+        "miss_pct": 0.72,
+        "miss_ref_pct": 1.8
+      },
+      "G_leave_mand": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.199,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0524,
+        "delta_ci95": [
+          -0.0964,
+          -0.0112
+        ],
+        "cvar5": -1.4966,
+        "cvar5_ref": -1.6937,
+        "miss_n": 2,
+        "miss_ref_n": 10,
+        "miss_pct": 0.36,
+        "miss_ref_pct": 1.8
+      },
+      "H_rank_hard": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.0691,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.1823,
+        "delta_ci95": [
+          -0.238,
+          -0.1225
+        ],
+        "cvar5": -1.8938,
+        "cvar5_ref": -1.6937,
+        "miss_n": 34,
+        "miss_ref_n": 10,
+        "miss_pct": 6.1,
+        "miss_ref_pct": 1.8
+      },
+      "H_q_plus_rank": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.171,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0804,
+        "delta_ci95": [
+          -0.1129,
+          -0.0457
+        ],
+        "cvar5": -1.7678,
+        "cvar5_ref": -1.6937,
+        "miss_n": 13,
+        "miss_ref_n": 10,
+        "miss_pct": 2.33,
+        "miss_ref_pct": 1.8
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2511,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0003,
+        "delta_ci95": [
+          -0.023,
+          0.0204
+        ],
+        "cvar5": -1.6058,
+        "cvar5_ref": -1.6937,
+        "miss_n": 5,
+        "miss_ref_n": 10,
+        "miss_pct": 0.9,
+        "miss_ref_pct": 1.8
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2806,
+        "ref_bits": 0.2514,
+        "delta_bits": 0.0292,
+        "delta_ci95": [
+          0.0109,
+          0.0479
+        ],
+        "cvar5": -1.6365,
+        "cvar5_ref": -1.6937,
+        "miss_n": 5,
+        "miss_ref_n": 10,
+        "miss_pct": 0.9,
+        "miss_ref_pct": 1.8
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2874,
+        "ref_bits": 0.2514,
+        "delta_bits": 0.036,
+        "delta_ci95": [
+          0.0199,
+          0.0542
+        ],
+        "cvar5": -1.6555,
+        "cvar5_ref": -1.6937,
+        "miss_n": 8,
+        "miss_ref_n": 10,
+        "miss_pct": 1.44,
+        "miss_ref_pct": 1.8
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2476,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0038,
+        "delta_ci95": [
+          -0.0171,
+          0.0099
+        ],
+        "cvar5": -1.6574,
+        "cvar5_ref": -1.6937,
+        "miss_n": 8,
+        "miss_ref_n": 10,
+        "miss_pct": 1.44,
+        "miss_ref_pct": 1.8
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2215,
+        "ref_bits": 0.2514,
+        "delta_bits": -0.0299,
+        "delta_ci95": [
+          -0.0518,
+          -0.0089
+        ],
+        "cvar5": -1.6513,
+        "cvar5_ref": -1.6937,
+        "miss_n": 8,
+        "miss_ref_n": 10,
+        "miss_pct": 1.44,
+        "miss_ref_pct": 1.8
+      }
+    }
+  },
+  "eval_vs_B": {
+    "sp_partial_dict": {
+      "F_word_mand": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6568,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.0313,
+        "delta_ci95": [
+          -0.0365,
+          0.1005
+        ],
+        "cvar5": -1.3286,
+        "cvar5_ref": -1.6101,
+        "miss_n": 2,
+        "miss_ref_n": 8,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.52
+      },
+      "F_word_b13": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6285,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.003,
+        "delta_ci95": [
+          -0.0411,
+          0.0482
+        ],
+        "cvar5": -1.4389,
+        "cvar5_ref": -1.6101,
+        "miss_n": 4,
+        "miss_ref_n": 8,
+        "miss_pct": 0.76,
+        "miss_ref_pct": 1.52
+      },
+      "F_word_b17": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.5911,
+        "ref_bits": 0.6255,
+        "delta_bits": -0.0344,
+        "delta_ci95": [
+          -0.0702,
+          0.0008
+        ],
+        "cvar5": -1.4926,
+        "cvar5_ref": -1.6101,
+        "miss_n": 4,
+        "miss_ref_n": 8,
+        "miss_pct": 0.76,
+        "miss_ref_pct": 1.52
+      },
+      "F_word_opt": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7009,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.0754,
+        "delta_ci95": [
+          0.0054,
+          0.1466
+        ],
+        "cvar5": -1.3082,
+        "cvar5_ref": -1.6101,
+        "miss_n": 1,
+        "miss_ref_n": 8,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 1.52
+      },
+      "F_word_spike": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6576,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.0321,
+        "delta_ci95": [
+          -0.0108,
+          0.0771
+        ],
+        "cvar5": -1.3937,
+        "cvar5_ref": -1.6101,
+        "miss_n": 3,
+        "miss_ref_n": 8,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.52
+      },
+      "I_word_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7027,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.0772,
+        "delta_ci95": [
+          0.0384,
+          0.1193
+        ],
+        "cvar5": -1.3567,
+        "cvar5_ref": -1.6101,
+        "miss_n": 2,
+        "miss_ref_n": 8,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.52
+      },
+      "I_b13_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6629,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.0374,
+        "delta_ci95": [
+          0.0135,
+          0.0618
+        ],
+        "cvar5": -1.4518,
+        "cvar5_ref": -1.6101,
+        "miss_n": 3,
+        "miss_ref_n": 8,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.52
+      },
+      "I_b17_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6309,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.0054,
+        "delta_ci95": [
+          -0.0095,
+          0.0209
+        ],
+        "cvar5": -1.5167,
+        "cvar5_ref": -1.6101,
+        "miss_n": 4,
+        "miss_ref_n": 8,
+        "miss_pct": 0.76,
+        "miss_ref_pct": 1.52
+      },
+      "I_spike_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6814,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.0559,
+        "delta_ci95": [
+          0.0325,
+          0.0811
+        ],
+        "cvar5": -1.4329,
+        "cvar5_ref": -1.6101,
+        "miss_n": 3,
+        "miss_ref_n": 8,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.52
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7312,
+        "ref_bits": 0.6255,
+        "delta_bits": 0.1057,
+        "delta_ci95": [
+          0.0645,
+          0.15
+        ],
+        "cvar5": -1.3513,
+        "cvar5_ref": -1.6101,
+        "miss_n": 2,
+        "miss_ref_n": 8,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 1.52
+      }
+    },
+    "human_dev_repaired": {
+      "F_word_mand": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.6704,
+        "ref_bits": 0.7721,
+        "delta_bits": -0.1017,
+        "delta_ci95": [
+          -0.1655,
+          -0.0428
+        ],
+        "cvar5": -1.2078,
+        "cvar5_ref": -1.6953,
+        "miss_n": 1,
+        "miss_ref_n": 12,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 2.26
+      },
+      "F_word_b13": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7346,
+        "ref_bits": 0.7721,
+        "delta_bits": -0.0375,
+        "delta_ci95": [
+          -0.0788,
+          0.0026
+        ],
+        "cvar5": -1.3881,
+        "cvar5_ref": -1.6953,
+        "miss_n": 2,
+        "miss_ref_n": 12,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 2.26
+      },
+      "F_word_b17": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7491,
+        "ref_bits": 0.7721,
+        "delta_bits": -0.0229,
+        "delta_ci95": [
+          -0.0548,
+          0.0074
+        ],
+        "cvar5": -1.4748,
+        "cvar5_ref": -1.6953,
+        "miss_n": 2,
+        "miss_ref_n": 12,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 2.26
+      },
+      "F_word_opt": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.6803,
+        "ref_bits": 0.7721,
+        "delta_bits": -0.0918,
+        "delta_ci95": [
+          -0.151,
+          -0.0359
+        ],
+        "cvar5": -1.2277,
+        "cvar5_ref": -1.6953,
+        "miss_n": 1,
+        "miss_ref_n": 12,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 2.26
+      },
+      "F_word_spike": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7342,
+        "ref_bits": 0.7721,
+        "delta_bits": -0.0379,
+        "delta_ci95": [
+          -0.0752,
+          -0.0008
+        ],
+        "cvar5": -1.3754,
+        "cvar5_ref": -1.6953,
+        "miss_n": 1,
+        "miss_ref_n": 12,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 2.26
+      },
+      "I_word_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7495,
+        "ref_bits": 0.7721,
+        "delta_bits": -0.0225,
+        "delta_ci95": [
+          -0.0566,
+          0.0089
+        ],
+        "cvar5": -1.3872,
+        "cvar5_ref": -1.6953,
+        "miss_n": 1,
+        "miss_ref_n": 12,
+        "miss_pct": 0.19,
+        "miss_ref_pct": 2.26
+      },
+      "I_b13_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7722,
+        "ref_bits": 0.7721,
+        "delta_bits": 0.0001,
+        "delta_ci95": [
+          -0.0213,
+          0.0209
+        ],
+        "cvar5": -1.4918,
+        "cvar5_ref": -1.6953,
+        "miss_n": 2,
+        "miss_ref_n": 12,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 2.26
+      },
+      "I_b17_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7745,
+        "ref_bits": 0.7721,
+        "delta_bits": 0.0024,
+        "delta_ci95": [
+          -0.0127,
+          0.0168
+        ],
+        "cvar5": -1.5605,
+        "cvar5_ref": -1.6953,
+        "miss_n": 5,
+        "miss_ref_n": 12,
+        "miss_pct": 0.94,
+        "miss_ref_pct": 2.26
+      },
+      "I_spike_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7687,
+        "ref_bits": 0.7721,
+        "delta_bits": -0.0034,
+        "delta_ci95": [
+          -0.0219,
+          0.0144
+        ],
+        "cvar5": -1.5091,
+        "cvar5_ref": -1.6953,
+        "miss_n": 3,
+        "miss_ref_n": 12,
+        "miss_pct": 0.56,
+        "miss_ref_pct": 2.26
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7555,
+        "ref_bits": 0.7721,
+        "delta_bits": -0.0166,
+        "delta_ci95": [
+          -0.0479,
+          0.0141
+        ],
+        "cvar5": -1.398,
+        "cvar5_ref": -1.6953,
+        "miss_n": 2,
+        "miss_ref_n": 12,
+        "miss_pct": 0.38,
+        "miss_ref_pct": 2.26
+      }
+    },
+    "macondo_fresh_dev": {
+      "F_word_mand": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.0101,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.2487,
+        "delta_ci95": [
+          -0.2776,
+          -0.2186
+        ],
+        "cvar5": -1.0048,
+        "cvar5_ref": -1.3773,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_b13": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1195,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.1392,
+        "delta_ci95": [
+          -0.1598,
+          -0.1173
+        ],
+        "cvar5": -1.1298,
+        "cvar5_ref": -1.3773,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_b17": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1604,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.0983,
+        "delta_ci95": [
+          -0.1165,
+          -0.0804
+        ],
+        "cvar5": -1.1988,
+        "cvar5_ref": -1.3773,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_opt": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.0416,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.2172,
+        "delta_ci95": [
+          -0.2452,
+          -0.1891
+        ],
+        "cvar5": -1.0083,
+        "cvar5_ref": -1.3773,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "F_word_spike": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1359,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.1228,
+        "delta_ci95": [
+          -0.1397,
+          -0.1052
+        ],
+        "cvar5": -1.1098,
+        "cvar5_ref": -1.3773,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "I_word_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1594,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.0994,
+        "delta_ci95": [
+          -0.1141,
+          -0.084
+        ],
+        "cvar5": -1.1393,
+        "cvar5_ref": -1.3773,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "I_b13_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2031,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.0557,
+        "delta_ci95": [
+          -0.0659,
+          -0.0448
+        ],
+        "cvar5": -1.221,
+        "cvar5_ref": -1.3773,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "I_b17_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2212,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.0376,
+        "delta_ci95": [
+          -0.0456,
+          -0.0295
+        ],
+        "cvar5": -1.2779,
+        "cvar5_ref": -1.3773,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.09,
+        "miss_ref_pct": 0.09
+      },
+      "I_spike_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2128,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.046,
+        "delta_ci95": [
+          -0.0537,
+          -0.038
+        ],
+        "cvar5": -1.235,
+        "cvar5_ref": -1.3773,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.181,
+        "ref_bits": 1.2588,
+        "delta_bits": -0.0778,
+        "delta_ci95": [
+          -0.0925,
+          -0.0628
+        ],
+        "cvar5": -1.1477,
+        "cvar5_ref": -1.3773,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.09
+      }
+    },
+    "sp_vocab": {
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 0.9857,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.1915,
+        "delta_ci95": [
+          -0.233,
+          -0.1472
+        ],
+        "cvar5": -0.9777,
+        "cvar5_ref": -1.431,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0613,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.1159,
+        "delta_ci95": [
+          -0.1446,
+          -0.0863
+        ],
+        "cvar5": -1.1812,
+        "cvar5_ref": -1.431,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0875,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.0897,
+        "delta_ci95": [
+          -0.1135,
+          -0.0651
+        ],
+        "cvar5": -1.2836,
+        "cvar5_ref": -1.431,
+        "miss_n": 2,
+        "miss_ref_n": 3,
+        "miss_pct": 0.35,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0198,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.1574,
+        "delta_ci95": [
+          -0.2019,
+          -0.1124
+        ],
+        "cvar5": -0.9761,
+        "cvar5_ref": -1.431,
+        "miss_n": 0,
+        "miss_ref_n": 3,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.52
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0908,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.0864,
+        "delta_ci95": [
+          -0.1146,
+          -0.0578
+        ],
+        "cvar5": -1.1148,
+        "cvar5_ref": -1.431,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.12,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.0572,
+        "delta_ci95": [
+          -0.0808,
+          -0.0327
+        ],
+        "cvar5": -1.138,
+        "cvar5_ref": -1.431,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1404,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.0368,
+        "delta_ci95": [
+          -0.0509,
+          -0.022
+        ],
+        "cvar5": -1.268,
+        "cvar5_ref": -1.431,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1481,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.0291,
+        "delta_ci95": [
+          -0.0387,
+          -0.019
+        ],
+        "cvar5": -1.3397,
+        "cvar5_ref": -1.431,
+        "miss_n": 3,
+        "miss_ref_n": 3,
+        "miss_pct": 0.52,
+        "miss_ref_pct": 0.52
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1584,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.0188,
+        "delta_ci95": [
+          -0.0331,
+          -0.0038
+        ],
+        "cvar5": -1.2366,
+        "cvar5_ref": -1.431,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1422,
+        "ref_bits": 1.1772,
+        "delta_bits": -0.035,
+        "delta_ci95": [
+          -0.0602,
+          -0.0094
+        ],
+        "cvar5": -1.1409,
+        "cvar5_ref": -1.431,
+        "miss_n": 1,
+        "miss_ref_n": 3,
+        "miss_pct": 0.17,
+        "miss_ref_pct": 0.52
+      }
+    },
+    "sp_as10": {
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.1291,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.3245,
+        "delta_ci95": [
+          -0.3711,
+          -0.2772
+        ],
+        "cvar5": -0.7789,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.281,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.1726,
+        "delta_ci95": [
+          -0.2041,
+          -0.1415
+        ],
+        "cvar5": -0.8312,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3402,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.1134,
+        "delta_ci95": [
+          -0.1384,
+          -0.0895
+        ],
+        "cvar5": -0.8939,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.1605,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.2931,
+        "delta_ci95": [
+          -0.3367,
+          -0.2495
+        ],
+        "cvar5": -0.7821,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.2978,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.1558,
+        "delta_ci95": [
+          -0.1822,
+          -0.13
+        ],
+        "cvar5": -0.8461,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3146,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.139,
+        "delta_ci95": [
+          -0.161,
+          -0.1157
+        ],
+        "cvar5": -0.8847,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3779,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.0756,
+        "delta_ci95": [
+          -0.0906,
+          -0.0594
+        ],
+        "cvar5": -0.9306,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.4057,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.0478,
+        "delta_ci95": [
+          -0.0583,
+          -0.0365
+        ],
+        "cvar5": -0.9784,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3877,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.0659,
+        "delta_ci95": [
+          -0.0776,
+          -0.0537
+        ],
+        "cvar5": -0.9576,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.334,
+        "ref_bits": 1.4536,
+        "delta_bits": -0.1196,
+        "delta_ci95": [
+          -0.141,
+          -0.0978
+        ],
+        "cvar5": -0.894,
+        "cvar5_ref": -1.0512,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      }
+    },
+    "sp_as4": {
+      "F_word_mand": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.0439,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.3257,
+        "delta_ci95": [
+          -0.3745,
+          -0.2834
+        ],
+        "cvar5": -0.842,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_b13": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.1974,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.1723,
+        "delta_ci95": [
+          -0.2045,
+          -0.143
+        ],
+        "cvar5": -0.919,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_b17": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2608,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.1088,
+        "delta_ci95": [
+          -0.134,
+          -0.0852
+        ],
+        "cvar5": -0.983,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_opt": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.0622,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.3074,
+        "delta_ci95": [
+          -0.3541,
+          -0.266
+        ],
+        "cvar5": -0.8415,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "F_word_spike": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2079,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.1618,
+        "delta_ci95": [
+          -0.1901,
+          -0.136
+        ],
+        "cvar5": -0.9433,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_word_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2349,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.1348,
+        "delta_ci95": [
+          -0.1577,
+          -0.1149
+        ],
+        "cvar5": -0.9251,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_b13_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2994,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.0702,
+        "delta_ci95": [
+          -0.0846,
+          -0.0568
+        ],
+        "cvar5": -0.972,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_b17_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3292,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.0404,
+        "delta_ci95": [
+          -0.0502,
+          -0.0307
+        ],
+        "cvar5": -1.007,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_spike_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3053,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.0643,
+        "delta_ci95": [
+          -0.0759,
+          -0.0541
+        ],
+        "cvar5": -0.9904,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2479,
+        "ref_bits": 1.3696,
+        "delta_bits": -0.1217,
+        "delta_ci95": [
+          -0.1432,
+          -0.1031
+        ],
+        "cvar5": -0.9267,
+        "cvar5_ref": -1.0808,
+        "miss_n": 0,
+        "miss_ref_n": 0,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.0
+      }
+    },
+    "sp_late_search": {
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.1351,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.3283,
+        "delta_ci95": [
+          -0.3765,
+          -0.2799
+        ],
+        "cvar5": -0.7656,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.2921,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.1713,
+        "delta_ci95": [
+          -0.2037,
+          -0.1405
+        ],
+        "cvar5": -0.9259,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3577,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.1057,
+        "delta_ci95": [
+          -0.1279,
+          -0.0852
+        ],
+        "cvar5": -1.0344,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.1535,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.3099,
+        "delta_ci95": [
+          -0.3564,
+          -0.2619
+        ],
+        "cvar5": -0.7571,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3038,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.1596,
+        "delta_ci95": [
+          -0.1853,
+          -0.1347
+        ],
+        "cvar5": -0.9398,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3233,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.1402,
+        "delta_ci95": [
+          -0.1648,
+          -0.1163
+        ],
+        "cvar5": -0.9714,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3904,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.073,
+        "delta_ci95": [
+          -0.0889,
+          -0.0573
+        ],
+        "cvar5": -1.0645,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.4225,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.0409,
+        "delta_ci95": [
+          -0.0514,
+          -0.0306
+        ],
+        "cvar5": -1.1276,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3965,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.0669,
+        "delta_ci95": [
+          -0.0796,
+          -0.0547
+        ],
+        "cvar5": -1.0847,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3347,
+        "ref_bits": 1.4634,
+        "delta_bits": -0.1287,
+        "delta_ci95": [
+          -0.152,
+          -0.105
+        ],
+        "cvar5": -0.9632,
+        "cvar5_ref": -1.2116,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.19
+      }
+    },
+    "sp_greedy": {
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2469,
+        "ref_bits": 0.2348,
+        "delta_bits": 0.0121,
+        "delta_ci95": [
+          -0.0367,
+          0.057
+        ],
+        "cvar5": -1.4927,
+        "cvar5_ref": -1.7283,
+        "miss_n": 3,
+        "miss_ref_n": 12,
+        "miss_pct": 0.54,
+        "miss_ref_pct": 2.15
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.3019,
+        "ref_bits": 0.2348,
+        "delta_bits": 0.0671,
+        "delta_ci95": [
+          0.0323,
+          0.0992
+        ],
+        "cvar5": -1.5462,
+        "cvar5_ref": -1.7283,
+        "miss_n": 4,
+        "miss_ref_n": 12,
+        "miss_pct": 0.72,
+        "miss_ref_pct": 2.15
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.318,
+        "ref_bits": 0.2348,
+        "delta_bits": 0.0832,
+        "delta_ci95": [
+          0.0551,
+          0.1105
+        ],
+        "cvar5": -1.5767,
+        "cvar5_ref": -1.7283,
+        "miss_n": 6,
+        "miss_ref_n": 12,
+        "miss_pct": 1.08,
+        "miss_ref_pct": 2.15
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2052,
+        "ref_bits": 0.2348,
+        "delta_bits": -0.0296,
+        "delta_ci95": [
+          -0.0767,
+          0.0156
+        ],
+        "cvar5": -1.5627,
+        "cvar5_ref": -1.7283,
+        "miss_n": 6,
+        "miss_ref_n": 12,
+        "miss_pct": 1.08,
+        "miss_ref_pct": 2.15
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.262,
+        "ref_bits": 0.2348,
+        "delta_bits": 0.0273,
+        "delta_ci95": [
+          -0.0007,
+          0.0534
+        ],
+        "cvar5": -1.5712,
+        "cvar5_ref": -1.7283,
+        "miss_n": 4,
+        "miss_ref_n": 12,
+        "miss_pct": 0.72,
+        "miss_ref_pct": 2.15
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2511,
+        "ref_bits": 0.2348,
+        "delta_bits": 0.0163,
+        "delta_ci95": [
+          -0.0088,
+          0.0391
+        ],
+        "cvar5": -1.6058,
+        "cvar5_ref": -1.7283,
+        "miss_n": 5,
+        "miss_ref_n": 12,
+        "miss_pct": 0.9,
+        "miss_ref_pct": 2.15
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2806,
+        "ref_bits": 0.2348,
+        "delta_bits": 0.0458,
+        "delta_ci95": [
+          0.0266,
+          0.064
+        ],
+        "cvar5": -1.6365,
+        "cvar5_ref": -1.7283,
+        "miss_n": 5,
+        "miss_ref_n": 12,
+        "miss_pct": 0.9,
+        "miss_ref_pct": 2.15
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2874,
+        "ref_bits": 0.2348,
+        "delta_bits": 0.0526,
+        "delta_ci95": [
+          0.0361,
+          0.07
+        ],
+        "cvar5": -1.6555,
+        "cvar5_ref": -1.7283,
+        "miss_n": 8,
+        "miss_ref_n": 12,
+        "miss_pct": 1.44,
+        "miss_ref_pct": 2.15
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2476,
+        "ref_bits": 0.2348,
+        "delta_bits": 0.0128,
+        "delta_ci95": [
+          -0.0006,
+          0.0246
+        ],
+        "cvar5": -1.6574,
+        "cvar5_ref": -1.7283,
+        "miss_n": 8,
+        "miss_ref_n": 12,
+        "miss_pct": 1.44,
+        "miss_ref_pct": 2.15
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2215,
+        "ref_bits": 0.2348,
+        "delta_bits": -0.0133,
+        "delta_ci95": [
+          -0.0372,
+          0.0097
+        ],
+        "cvar5": -1.6513,
+        "cvar5_ref": -1.7283,
+        "miss_n": 8,
+        "miss_ref_n": 12,
+        "miss_pct": 1.44,
+        "miss_ref_pct": 2.15
+      }
+    }
+  },
+  "eval_raw_vs_A": {
+    "sp_partial_dict": {
+      "A_v13": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.4993,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -3.6205,
+        "cvar5_ref": -3.6205,
+        "miss_n": 62,
+        "miss_ref_n": 62,
+        "miss_pct": 11.76,
+        "miss_ref_pct": 11.76
+      },
+      "B_q_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.5387,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.0394,
+        "delta_ci95": [
+          0.0102,
+          0.0705
+        ],
+        "cvar5": -3.6567,
+        "cvar5_ref": -3.6205,
+        "miss_n": 58,
+        "miss_ref_n": 62,
+        "miss_pct": 11.01,
+        "miss_ref_pct": 11.76
+      },
+      "C_lv_S_only": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6188,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1195,
+        "delta_ci95": [
+          0.0683,
+          0.1758
+        ],
+        "cvar5": -2.8444,
+        "cvar5_ref": -3.6205,
+        "miss_n": 39,
+        "miss_ref_n": 62,
+        "miss_pct": 7.4,
+        "miss_ref_pct": 11.76
+      },
+      "D_move_opt": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7336,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.2343,
+        "delta_ci95": [
+          0.1607,
+          0.3118
+        ],
+        "cvar5": -2.5222,
+        "cvar5_ref": -3.6205,
+        "miss_n": 26,
+        "miss_ref_n": 62,
+        "miss_pct": 4.93,
+        "miss_ref_pct": 11.76
+      },
+      "E_move_mand": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.676,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1767,
+        "delta_ci95": [
+          0.1065,
+          0.2496
+        ],
+        "cvar5": -2.6016,
+        "cvar5_ref": -3.6205,
+        "miss_n": 29,
+        "miss_ref_n": 62,
+        "miss_pct": 5.5,
+        "miss_ref_pct": 11.76
+      },
+      "F_word_mand": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6847,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1854,
+        "delta_ci95": [
+          0.1111,
+          0.2594
+        ],
+        "cvar5": -2.5513,
+        "cvar5_ref": -3.6205,
+        "miss_n": 26,
+        "miss_ref_n": 62,
+        "miss_pct": 4.93,
+        "miss_ref_pct": 11.76
+      },
+      "F_word_b13": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6139,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1146,
+        "delta_ci95": [
+          0.0666,
+          0.1627
+        ],
+        "cvar5": -2.9178,
+        "cvar5_ref": -3.6205,
+        "miss_n": 36,
+        "miss_ref_n": 62,
+        "miss_pct": 6.83,
+        "miss_ref_pct": 11.76
+      },
+      "F_word_b17": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.5453,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.046,
+        "delta_ci95": [
+          0.013,
+          0.0814
+        ],
+        "cvar5": -3.1197,
+        "cvar5_ref": -3.6205,
+        "miss_n": 47,
+        "miss_ref_n": 62,
+        "miss_pct": 8.92,
+        "miss_ref_pct": 11.76
+      },
+      "F_word_opt": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7434,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.2441,
+        "delta_ci95": [
+          0.1654,
+          0.3254
+        ],
+        "cvar5": -2.4735,
+        "cvar5_ref": -3.6205,
+        "miss_n": 25,
+        "miss_ref_n": 62,
+        "miss_pct": 4.74,
+        "miss_ref_pct": 11.76
+      },
+      "F_word_jeff": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6808,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1815,
+        "delta_ci95": [
+          0.1118,
+          0.2509
+        ],
+        "cvar5": -2.5116,
+        "cvar5_ref": -3.6205,
+        "miss_n": 26,
+        "miss_ref_n": 62,
+        "miss_pct": 4.93,
+        "miss_ref_pct": 11.76
+      },
+      "F_word_spike": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6597,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1603,
+        "delta_ci95": [
+          0.1139,
+          0.2066
+        ],
+        "cvar5": -2.753,
+        "cvar5_ref": -3.6205,
+        "miss_n": 32,
+        "miss_ref_n": 62,
+        "miss_pct": 6.07,
+        "miss_ref_pct": 11.76
+      },
+      "G_leave_mand": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6617,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1624,
+        "delta_ci95": [
+          0.085,
+          0.2381
+        ],
+        "cvar5": -2.4008,
+        "cvar5_ref": -3.6205,
+        "miss_n": 27,
+        "miss_ref_n": 62,
+        "miss_pct": 5.12,
+        "miss_ref_pct": 11.76
+      },
+      "H_rank_hard": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.8443,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.345,
+        "delta_ci95": [
+          0.2159,
+          0.4826
+        ],
+        "cvar5": -3.898,
+        "cvar5_ref": -3.6205,
+        "miss_n": 57,
+        "miss_ref_n": 62,
+        "miss_pct": 10.82,
+        "miss_ref_pct": 11.76
+      },
+      "H_q_plus_rank": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7354,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.2361,
+        "delta_ci95": [
+          0.1626,
+          0.3142
+        ],
+        "cvar5": -3.209,
+        "cvar5_ref": -3.6205,
+        "miss_n": 47,
+        "miss_ref_n": 62,
+        "miss_pct": 8.92,
+        "miss_ref_pct": 11.76
+      },
+      "I_word_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7164,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.217,
+        "delta_ci95": [
+          0.162,
+          0.2769
+        ],
+        "cvar5": -2.6421,
+        "cvar5_ref": -3.6205,
+        "miss_n": 29,
+        "miss_ref_n": 62,
+        "miss_pct": 5.5,
+        "miss_ref_pct": 11.76
+      },
+      "I_b13_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6394,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1401,
+        "delta_ci95": [
+          0.0976,
+          0.1862
+        ],
+        "cvar5": -2.9678,
+        "cvar5_ref": -3.6205,
+        "miss_n": 40,
+        "miss_ref_n": 62,
+        "miss_pct": 7.59,
+        "miss_ref_pct": 11.76
+      },
+      "I_b17_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.5802,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.0809,
+        "delta_ci95": [
+          0.0476,
+          0.1184
+        ],
+        "cvar5": -3.1965,
+        "cvar5_ref": -3.6205,
+        "miss_n": 50,
+        "miss_ref_n": 62,
+        "miss_pct": 9.49,
+        "miss_ref_pct": 11.76
+      },
+      "I_spike_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.6664,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.1671,
+        "delta_ci95": [
+          0.1244,
+          0.213
+        ],
+        "cvar5": -2.891,
+        "cvar5_ref": -3.6205,
+        "miss_n": 40,
+        "miss_ref_n": 62,
+        "miss_pct": 7.59,
+        "miss_ref_pct": 11.76
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 64,
+        "n_turns": 527,
+        "mean_bits": 0.7534,
+        "ref_bits": 0.4993,
+        "delta_bits": 0.2541,
+        "delta_ci95": [
+          0.1943,
+          0.3184
+        ],
+        "cvar5": -2.6183,
+        "cvar5_ref": -3.6205,
+        "miss_n": 27,
+        "miss_ref_n": 62,
+        "miss_pct": 5.12,
+        "miss_ref_pct": 11.76
+      }
+    },
+    "human_dev_repaired": {
+      "A_v13": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7183,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -3.9681,
+        "cvar5_ref": -3.9681,
+        "miss_n": 41,
+        "miss_ref_n": 41,
+        "miss_pct": 7.72,
+        "miss_ref_pct": 7.72
+      },
+      "B_q_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7219,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0037,
+        "delta_ci95": [
+          -0.0149,
+          0.0201
+        ],
+        "cvar5": -4.1116,
+        "cvar5_ref": -3.9681,
+        "miss_n": 45,
+        "miss_ref_n": 41,
+        "miss_pct": 8.47,
+        "miss_ref_pct": 7.72
+      },
+      "C_lv_S_only": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7325,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0142,
+        "delta_ci95": [
+          -0.0332,
+          0.0636
+        ],
+        "cvar5": -3.1168,
+        "cvar5_ref": -3.9681,
+        "miss_n": 34,
+        "miss_ref_n": 41,
+        "miss_pct": 6.4,
+        "miss_ref_pct": 7.72
+      },
+      "D_move_opt": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7524,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0341,
+        "delta_ci95": [
+          -0.0323,
+          0.103
+        ],
+        "cvar5": -2.4796,
+        "cvar5_ref": -3.9681,
+        "miss_n": 18,
+        "miss_ref_n": 41,
+        "miss_pct": 3.39,
+        "miss_ref_pct": 7.72
+      },
+      "E_move_mand": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7411,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0228,
+        "delta_ci95": [
+          -0.0483,
+          0.0944
+        ],
+        "cvar5": -2.4186,
+        "cvar5_ref": -3.9681,
+        "miss_n": 18,
+        "miss_ref_n": 41,
+        "miss_pct": 3.39,
+        "miss_ref_pct": 7.72
+      },
+      "F_word_mand": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7244,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0061,
+        "delta_ci95": [
+          -0.0685,
+          0.0827
+        ],
+        "cvar5": -2.2537,
+        "cvar5_ref": -3.9681,
+        "miss_n": 16,
+        "miss_ref_n": 41,
+        "miss_pct": 3.01,
+        "miss_ref_pct": 7.72
+      },
+      "F_word_b13": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7665,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0482,
+        "delta_ci95": [
+          -0.0015,
+          0.0991
+        ],
+        "cvar5": -2.8065,
+        "cvar5_ref": -3.9681,
+        "miss_n": 24,
+        "miss_ref_n": 41,
+        "miss_pct": 4.52,
+        "miss_ref_pct": 7.72
+      },
+      "F_word_b17": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7629,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0446,
+        "delta_ci95": [
+          0.0089,
+          0.0828
+        ],
+        "cvar5": -3.1173,
+        "cvar5_ref": -3.9681,
+        "miss_n": 26,
+        "miss_ref_n": 41,
+        "miss_pct": 4.9,
+        "miss_ref_pct": 7.72
+      },
+      "F_word_opt": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7323,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.014,
+        "delta_ci95": [
+          -0.0582,
+          0.0877
+        ],
+        "cvar5": -2.3206,
+        "cvar5_ref": -3.9681,
+        "miss_n": 17,
+        "miss_ref_n": 41,
+        "miss_pct": 3.2,
+        "miss_ref_pct": 7.72
+      },
+      "F_word_jeff": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7313,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0131,
+        "delta_ci95": [
+          -0.0585,
+          0.0851
+        ],
+        "cvar5": -2.2583,
+        "cvar5_ref": -3.9681,
+        "miss_n": 17,
+        "miss_ref_n": 41,
+        "miss_pct": 3.2,
+        "miss_ref_pct": 7.72
+      },
+      "F_word_spike": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7679,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0497,
+        "delta_ci95": [
+          0.0044,
+          0.0975
+        ],
+        "cvar5": -2.743,
+        "cvar5_ref": -3.9681,
+        "miss_n": 24,
+        "miss_ref_n": 41,
+        "miss_pct": 4.52,
+        "miss_ref_pct": 7.72
+      },
+      "G_leave_mand": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.6912,
+        "ref_bits": 0.7183,
+        "delta_bits": -0.0271,
+        "delta_ci95": [
+          -0.1059,
+          0.053
+        ],
+        "cvar5": -2.2024,
+        "cvar5_ref": -3.9681,
+        "miss_n": 17,
+        "miss_ref_n": 41,
+        "miss_pct": 3.2,
+        "miss_ref_pct": 7.72
+      },
+      "H_rank_hard": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.5493,
+        "ref_bits": 0.7183,
+        "delta_bits": -0.169,
+        "delta_ci95": [
+          -0.3137,
+          -0.0508
+        ],
+        "cvar5": -5.3337,
+        "cvar5_ref": -3.9681,
+        "miss_n": 79,
+        "miss_ref_n": 41,
+        "miss_pct": 14.88,
+        "miss_ref_pct": 7.72
+      },
+      "H_q_plus_rank": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7789,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0607,
+        "delta_ci95": [
+          0.0075,
+          0.1132
+        ],
+        "cvar5": -3.701,
+        "cvar5_ref": -3.9681,
+        "miss_n": 38,
+        "miss_ref_n": 41,
+        "miss_pct": 7.16,
+        "miss_ref_pct": 7.72
+      },
+      "I_word_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7821,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0638,
+        "delta_ci95": [
+          0.014,
+          0.1144
+        ],
+        "cvar5": -2.7606,
+        "cvar5_ref": -3.9681,
+        "miss_n": 26,
+        "miss_ref_n": 41,
+        "miss_pct": 4.9,
+        "miss_ref_pct": 7.72
+      },
+      "I_b13_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7835,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0652,
+        "delta_ci95": [
+          0.0281,
+          0.1044
+        ],
+        "cvar5": -3.1532,
+        "cvar5_ref": -3.9681,
+        "miss_n": 30,
+        "miss_ref_n": 41,
+        "miss_pct": 5.65,
+        "miss_ref_pct": 7.72
+      },
+      "I_b17_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7687,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0504,
+        "delta_ci95": [
+          0.0208,
+          0.0814
+        ],
+        "cvar5": -3.4235,
+        "cvar5_ref": -3.9681,
+        "miss_n": 38,
+        "miss_ref_n": 41,
+        "miss_pct": 7.16,
+        "miss_ref_pct": 7.72
+      },
+      "I_spike_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.7771,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0588,
+        "delta_ci95": [
+          0.0237,
+          0.0933
+        ],
+        "cvar5": -3.1823,
+        "cvar5_ref": -3.9681,
+        "miss_n": 34,
+        "miss_ref_n": 41,
+        "miss_pct": 6.4,
+        "miss_ref_pct": 7.72
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 58,
+        "n_turns": 531,
+        "mean_bits": 0.785,
+        "ref_bits": 0.7183,
+        "delta_bits": 0.0667,
+        "delta_ci95": [
+          0.0168,
+          0.1164
+        ],
+        "cvar5": -2.8099,
+        "cvar5_ref": -3.9681,
+        "miss_n": 26,
+        "miss_ref_n": 41,
+        "miss_pct": 4.9,
+        "miss_ref_pct": 7.72
+      }
+    },
+    "macondo_fresh_dev": {
+      "A_v13": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.3497,
+        "ref_bits": 1.3497,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -2.505,
+        "cvar5_ref": -2.505,
+        "miss_n": 49,
+        "miss_ref_n": 49,
+        "miss_pct": 4.54,
+        "miss_ref_pct": 4.54
+      },
+      "B_q_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.3751,
+        "ref_bits": 1.3497,
+        "delta_bits": 0.0253,
+        "delta_ci95": [
+          0.0143,
+          0.038
+        ],
+        "cvar5": -2.6733,
+        "cvar5_ref": -2.505,
+        "miss_n": 49,
+        "miss_ref_n": 49,
+        "miss_pct": 4.54,
+        "miss_ref_pct": 4.54
+      },
+      "C_lv_S_only": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.3061,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.0437,
+        "delta_ci95": [
+          -0.0665,
+          -0.0196
+        ],
+        "cvar5": -2.181,
+        "cvar5_ref": -2.505,
+        "miss_n": 38,
+        "miss_ref_n": 49,
+        "miss_pct": 3.52,
+        "miss_ref_pct": 4.54
+      },
+      "D_move_opt": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2066,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.1431,
+        "delta_ci95": [
+          -0.1745,
+          -0.1102
+        ],
+        "cvar5": -1.6915,
+        "cvar5_ref": -2.505,
+        "miss_n": 23,
+        "miss_ref_n": 49,
+        "miss_pct": 2.13,
+        "miss_ref_pct": 4.54
+      },
+      "E_move_mand": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1701,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.1796,
+        "delta_ci95": [
+          -0.2117,
+          -0.1463
+        ],
+        "cvar5": -1.6913,
+        "cvar5_ref": -2.505,
+        "miss_n": 24,
+        "miss_ref_n": 49,
+        "miss_pct": 2.22,
+        "miss_ref_pct": 4.54
+      },
+      "F_word_mand": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1483,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.2014,
+        "delta_ci95": [
+          -0.2341,
+          -0.1673
+        ],
+        "cvar5": -1.6878,
+        "cvar5_ref": -2.505,
+        "miss_n": 24,
+        "miss_ref_n": 49,
+        "miss_pct": 2.22,
+        "miss_ref_pct": 4.54
+      },
+      "F_word_b13": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2571,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.0926,
+        "delta_ci95": [
+          -0.114,
+          -0.069
+        ],
+        "cvar5": -1.9783,
+        "cvar5_ref": -2.505,
+        "miss_n": 30,
+        "miss_ref_n": 49,
+        "miss_pct": 2.78,
+        "miss_ref_pct": 4.54
+      },
+      "F_word_b17": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2935,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.0562,
+        "delta_ci95": [
+          -0.0723,
+          -0.0389
+        ],
+        "cvar5": -2.1525,
+        "cvar5_ref": -2.505,
+        "miss_n": 39,
+        "miss_ref_n": 49,
+        "miss_pct": 3.61,
+        "miss_ref_pct": 4.54
+      },
+      "F_word_opt": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1829,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.1668,
+        "delta_ci95": [
+          -0.1989,
+          -0.1329
+        ],
+        "cvar5": -1.6919,
+        "cvar5_ref": -2.505,
+        "miss_n": 22,
+        "miss_ref_n": 49,
+        "miss_pct": 2.04,
+        "miss_ref_pct": 4.54
+      },
+      "F_word_jeff": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1691,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.1806,
+        "delta_ci95": [
+          -0.2113,
+          -0.1491
+        ],
+        "cvar5": -1.6844,
+        "cvar5_ref": -2.505,
+        "miss_n": 21,
+        "miss_ref_n": 49,
+        "miss_pct": 1.95,
+        "miss_ref_pct": 4.54
+      },
+      "F_word_spike": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.2757,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.074,
+        "delta_ci95": [
+          -0.0919,
+          -0.0558
+        ],
+        "cvar5": -1.925,
+        "cvar5_ref": -2.505,
+        "miss_n": 29,
+        "miss_ref_n": 49,
+        "miss_pct": 2.69,
+        "miss_ref_pct": 4.54
+      },
+      "G_leave_mand": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.1064,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.2433,
+        "delta_ci95": [
+          -0.2783,
+          -0.2081
+        ],
+        "cvar5": -1.6687,
+        "cvar5_ref": -2.505,
+        "miss_n": 19,
+        "miss_ref_n": 49,
+        "miss_pct": 1.76,
+        "miss_ref_pct": 4.54
+      },
+      "H_rank_hard": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.3389,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.0109,
+        "delta_ci95": [
+          -0.0641,
+          0.0413
+        ],
+        "cvar5": -2.9619,
+        "cvar5_ref": -2.505,
+        "miss_n": 51,
+        "miss_ref_n": 49,
+        "miss_pct": 4.73,
+        "miss_ref_pct": 4.54
+      },
+      "H_q_plus_rank": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.3599,
+        "ref_bits": 1.3497,
+        "delta_bits": 0.0101,
+        "delta_ci95": [
+          -0.0204,
+          0.0389
+        ],
+        "cvar5": -2.4409,
+        "cvar5_ref": -2.505,
+        "miss_n": 47,
+        "miss_ref_n": 49,
+        "miss_pct": 4.36,
+        "miss_ref_pct": 4.54
+      },
+      "I_word_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.298,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.0517,
+        "delta_ci95": [
+          -0.072,
+          -0.0308
+        ],
+        "cvar5": -2.0022,
+        "cvar5_ref": -2.505,
+        "miss_n": 30,
+        "miss_ref_n": 49,
+        "miss_pct": 2.78,
+        "miss_ref_pct": 4.54
+      },
+      "I_b13_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.3355,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.0143,
+        "delta_ci95": [
+          -0.0289,
+          0.0016
+        ],
+        "cvar5": -2.2244,
+        "cvar5_ref": -2.505,
+        "miss_n": 36,
+        "miss_ref_n": 49,
+        "miss_pct": 3.34,
+        "miss_ref_pct": 4.54
+      },
+      "I_b17_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.348,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.0018,
+        "delta_ci95": [
+          -0.0133,
+          0.0106
+        ],
+        "cvar5": -2.3808,
+        "cvar5_ref": -2.505,
+        "miss_n": 45,
+        "miss_ref_n": 49,
+        "miss_pct": 4.17,
+        "miss_ref_pct": 4.54
+      },
+      "I_spike_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.3447,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.0051,
+        "delta_ci95": [
+          -0.0185,
+          0.0096
+        ],
+        "cvar5": -2.2462,
+        "cvar5_ref": -2.505,
+        "miss_n": 41,
+        "miss_ref_n": 49,
+        "miss_pct": 3.8,
+        "miss_ref_pct": 4.54
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 128,
+        "n_turns": 1079,
+        "mean_bits": 1.3207,
+        "ref_bits": 1.3497,
+        "delta_bits": -0.029,
+        "delta_ci95": [
+          -0.0497,
+          -0.007
+        ],
+        "cvar5": -2.0234,
+        "cvar5_ref": -2.505,
+        "miss_n": 30,
+        "miss_ref_n": 49,
+        "miss_pct": 2.78,
+        "miss_ref_pct": 4.54
+      }
+    },
+    "sp_vocab": {
+      "A_v13": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2383,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -2.7921,
+        "cvar5_ref": -2.7921,
+        "miss_n": 27,
+        "miss_ref_n": 27,
+        "miss_pct": 4.7,
+        "miss_ref_pct": 4.7
+      },
+      "B_q_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2627,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.0243,
+        "delta_ci95": [
+          0.0047,
+          0.0445
+        ],
+        "cvar5": -2.8847,
+        "cvar5_ref": -2.7921,
+        "miss_n": 32,
+        "miss_ref_n": 27,
+        "miss_pct": 5.57,
+        "miss_ref_pct": 4.7
+      },
+      "C_lv_S_only": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.228,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.0104,
+        "delta_ci95": [
+          -0.0466,
+          0.0284
+        ],
+        "cvar5": -2.3148,
+        "cvar5_ref": -2.7921,
+        "miss_n": 18,
+        "miss_ref_n": 27,
+        "miss_pct": 3.13,
+        "miss_ref_pct": 4.7
+      },
+      "D_move_opt": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1797,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.0587,
+        "delta_ci95": [
+          -0.1073,
+          -0.0072
+        ],
+        "cvar5": -1.6865,
+        "cvar5_ref": -2.7921,
+        "miss_n": 10,
+        "miss_ref_n": 27,
+        "miss_pct": 1.74,
+        "miss_ref_pct": 4.7
+      },
+      "E_move_mand": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1419,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.0965,
+        "delta_ci95": [
+          -0.1417,
+          -0.0494
+        ],
+        "cvar5": -1.6833,
+        "cvar5_ref": -2.7921,
+        "miss_n": 11,
+        "miss_ref_n": 27,
+        "miss_pct": 1.91,
+        "miss_ref_pct": 4.7
+      },
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1205,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.1178,
+        "delta_ci95": [
+          -0.1666,
+          -0.065
+        ],
+        "cvar5": -1.6466,
+        "cvar5_ref": -2.7921,
+        "miss_n": 10,
+        "miss_ref_n": 27,
+        "miss_pct": 1.74,
+        "miss_ref_pct": 4.7
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1806,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.0577,
+        "delta_ci95": [
+          -0.0855,
+          -0.0275
+        ],
+        "cvar5": -2.1298,
+        "cvar5_ref": -2.7921,
+        "miss_n": 16,
+        "miss_ref_n": 27,
+        "miss_pct": 2.78,
+        "miss_ref_pct": 4.7
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1944,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.0439,
+        "delta_ci95": [
+          -0.0631,
+          -0.0229
+        ],
+        "cvar5": -2.4227,
+        "cvar5_ref": -2.7921,
+        "miss_n": 22,
+        "miss_ref_n": 27,
+        "miss_pct": 3.83,
+        "miss_ref_pct": 4.7
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1577,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.0806,
+        "delta_ci95": [
+          -0.1335,
+          -0.0236
+        ],
+        "cvar5": -1.6551,
+        "cvar5_ref": -2.7921,
+        "miss_n": 10,
+        "miss_ref_n": 27,
+        "miss_pct": 1.74,
+        "miss_ref_pct": 4.7
+      },
+      "F_word_jeff": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.1384,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.1,
+        "delta_ci95": [
+          -0.1445,
+          -0.0495
+        ],
+        "cvar5": -1.644,
+        "cvar5_ref": -2.7921,
+        "miss_n": 10,
+        "miss_ref_n": 27,
+        "miss_pct": 1.74,
+        "miss_ref_pct": 4.7
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2203,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.018,
+        "delta_ci95": [
+          -0.0476,
+          0.0144
+        ],
+        "cvar5": -1.9722,
+        "cvar5_ref": -2.7921,
+        "miss_n": 13,
+        "miss_ref_n": 27,
+        "miss_pct": 2.26,
+        "miss_ref_pct": 4.7
+      },
+      "G_leave_mand": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.0846,
+        "ref_bits": 1.2383,
+        "delta_bits": -0.1537,
+        "delta_ci95": [
+          -0.2099,
+          -0.0911
+        ],
+        "cvar5": -1.5595,
+        "cvar5_ref": -2.7921,
+        "miss_n": 9,
+        "miss_ref_n": 27,
+        "miss_pct": 1.57,
+        "miss_ref_pct": 4.7
+      },
+      "H_rank_hard": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.3453,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.1069,
+        "delta_ci95": [
+          0.0255,
+          0.1875
+        ],
+        "cvar5": -2.7458,
+        "cvar5_ref": -2.7921,
+        "miss_n": 27,
+        "miss_ref_n": 27,
+        "miss_pct": 4.7,
+        "miss_ref_pct": 4.7
+      },
+      "H_q_plus_rank": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.3152,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.0768,
+        "delta_ci95": [
+          0.0285,
+          0.1266
+        ],
+        "cvar5": -2.4781,
+        "cvar5_ref": -2.7921,
+        "miss_n": 24,
+        "miss_ref_n": 27,
+        "miss_pct": 4.17,
+        "miss_ref_pct": 4.7
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2476,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.0093,
+        "delta_ci95": [
+          -0.0243,
+          0.0458
+        ],
+        "cvar5": -2.0296,
+        "cvar5_ref": -2.7921,
+        "miss_n": 12,
+        "miss_ref_n": 27,
+        "miss_pct": 2.09,
+        "miss_ref_pct": 4.7
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2501,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.0118,
+        "delta_ci95": [
+          -0.014,
+          0.0382
+        ],
+        "cvar5": -2.3796,
+        "cvar5_ref": -2.7921,
+        "miss_n": 24,
+        "miss_ref_n": 27,
+        "miss_pct": 4.17,
+        "miss_ref_pct": 4.7
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2469,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.0086,
+        "delta_ci95": [
+          -0.0135,
+          0.0315
+        ],
+        "cvar5": -2.5916,
+        "cvar5_ref": -2.7921,
+        "miss_n": 27,
+        "miss_ref_n": 27,
+        "miss_pct": 4.7,
+        "miss_ref_pct": 4.7
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2739,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.0355,
+        "delta_ci95": [
+          0.0088,
+          0.0634
+        ],
+        "cvar5": -2.2964,
+        "cvar5_ref": -2.7921,
+        "miss_n": 20,
+        "miss_ref_n": 27,
+        "miss_pct": 3.48,
+        "miss_ref_pct": 4.7
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 575,
+        "mean_bits": 1.2711,
+        "ref_bits": 1.2383,
+        "delta_bits": 0.0328,
+        "delta_ci95": [
+          -0.0041,
+          0.0724
+        ],
+        "cvar5": -2.0445,
+        "cvar5_ref": -2.7921,
+        "miss_n": 13,
+        "miss_ref_n": 27,
+        "miss_pct": 2.26,
+        "miss_ref_pct": 4.7
+      }
+    },
+    "sp_as10": {
+      "A_v13": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.6102,
+        "ref_bits": 1.6102,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.7251,
+        "cvar5_ref": -1.7251,
+        "miss_n": 10,
+        "miss_ref_n": 10,
+        "miss_pct": 1.89,
+        "miss_ref_pct": 1.89
+      },
+      "B_q_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.6323,
+        "ref_bits": 1.6102,
+        "delta_bits": 0.022,
+        "delta_ci95": [
+          0.0045,
+          0.0371
+        ],
+        "cvar5": -1.8354,
+        "cvar5_ref": -1.7251,
+        "miss_n": 10,
+        "miss_ref_n": 10,
+        "miss_pct": 1.89,
+        "miss_ref_pct": 1.89
+      },
+      "C_lv_S_only": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.5288,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.0814,
+        "delta_ci95": [
+          -0.1139,
+          -0.0445
+        ],
+        "cvar5": -1.5358,
+        "cvar5_ref": -1.7251,
+        "miss_n": 5,
+        "miss_ref_n": 10,
+        "miss_pct": 0.95,
+        "miss_ref_pct": 1.89
+      },
+      "D_move_opt": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.362,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.2482,
+        "delta_ci95": [
+          -0.2961,
+          -0.1947
+        ],
+        "cvar5": -1.228,
+        "cvar5_ref": -1.7251,
+        "miss_n": 4,
+        "miss_ref_n": 10,
+        "miss_pct": 0.76,
+        "miss_ref_pct": 1.89
+      },
+      "E_move_mand": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3269,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.2833,
+        "delta_ci95": [
+          -0.3324,
+          -0.2282
+        ],
+        "cvar5": -1.2295,
+        "cvar5_ref": -1.7251,
+        "miss_n": 3,
+        "miss_ref_n": 10,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.89
+      },
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3035,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.3068,
+        "delta_ci95": [
+          -0.3577,
+          -0.2508
+        ],
+        "cvar5": -1.2417,
+        "cvar5_ref": -1.7251,
+        "miss_n": 3,
+        "miss_ref_n": 10,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.89
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.4664,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.1438,
+        "delta_ci95": [
+          -0.1766,
+          -0.108
+        ],
+        "cvar5": -1.3367,
+        "cvar5_ref": -1.7251,
+        "miss_n": 4,
+        "miss_ref_n": 10,
+        "miss_pct": 0.76,
+        "miss_ref_pct": 1.89
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.5264,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.0839,
+        "delta_ci95": [
+          -0.1066,
+          -0.0584
+        ],
+        "cvar5": -1.4588,
+        "cvar5_ref": -1.7251,
+        "miss_n": 6,
+        "miss_ref_n": 10,
+        "miss_pct": 1.14,
+        "miss_ref_pct": 1.89
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3381,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.2721,
+        "delta_ci95": [
+          -0.3223,
+          -0.2173
+        ],
+        "cvar5": -1.2439,
+        "cvar5_ref": -1.7251,
+        "miss_n": 3,
+        "miss_ref_n": 10,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.89
+      },
+      "F_word_jeff": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.3316,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.2786,
+        "delta_ci95": [
+          -0.3234,
+          -0.229
+        ],
+        "cvar5": -1.2435,
+        "cvar5_ref": -1.7251,
+        "miss_n": 3,
+        "miss_ref_n": 10,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.89
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.4834,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.1268,
+        "delta_ci95": [
+          -0.152,
+          -0.0993
+        ],
+        "cvar5": -1.363,
+        "cvar5_ref": -1.7251,
+        "miss_n": 6,
+        "miss_ref_n": 10,
+        "miss_pct": 1.14,
+        "miss_ref_pct": 1.89
+      },
+      "G_leave_mand": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.26,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.3502,
+        "delta_ci95": [
+          -0.4054,
+          -0.2864
+        ],
+        "cvar5": -1.1628,
+        "cvar5_ref": -1.7251,
+        "miss_n": 3,
+        "miss_ref_n": 10,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 1.89
+      },
+      "H_rank_hard": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.5425,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.0677,
+        "delta_ci95": [
+          -0.121,
+          -0.0161
+        ],
+        "cvar5": -2.3511,
+        "cvar5_ref": -1.7251,
+        "miss_n": 15,
+        "miss_ref_n": 10,
+        "miss_pct": 2.84,
+        "miss_ref_pct": 1.89
+      },
+      "H_q_plus_rank": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.5851,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.0251,
+        "delta_ci95": [
+          -0.0569,
+          0.0062
+        ],
+        "cvar5": -1.8373,
+        "cvar5_ref": -1.7251,
+        "miss_n": 12,
+        "miss_ref_n": 10,
+        "miss_pct": 2.27,
+        "miss_ref_pct": 1.89
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.4984,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.1118,
+        "delta_ci95": [
+          -0.1435,
+          -0.0774
+        ],
+        "cvar5": -1.4416,
+        "cvar5_ref": -1.7251,
+        "miss_n": 7,
+        "miss_ref_n": 10,
+        "miss_pct": 1.33,
+        "miss_ref_pct": 1.89
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.5633,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.0469,
+        "delta_ci95": [
+          -0.0721,
+          -0.0202
+        ],
+        "cvar5": -1.5363,
+        "cvar5_ref": -1.7251,
+        "miss_n": 6,
+        "miss_ref_n": 10,
+        "miss_pct": 1.14,
+        "miss_ref_pct": 1.89
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.5892,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.021,
+        "delta_ci95": [
+          -0.0414,
+          0.0007
+        ],
+        "cvar5": -1.6424,
+        "cvar5_ref": -1.7251,
+        "miss_n": 7,
+        "miss_ref_n": 10,
+        "miss_pct": 1.33,
+        "miss_ref_pct": 1.89
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.5715,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.0387,
+        "delta_ci95": [
+          -0.0619,
+          -0.0161
+        ],
+        "cvar5": -1.5973,
+        "cvar5_ref": -1.7251,
+        "miss_n": 6,
+        "miss_ref_n": 10,
+        "miss_pct": 1.14,
+        "miss_ref_pct": 1.89
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 528,
+        "mean_bits": 1.519,
+        "ref_bits": 1.6102,
+        "delta_bits": -0.0912,
+        "delta_ci95": [
+          -0.1239,
+          -0.0569
+        ],
+        "cvar5": -1.4592,
+        "cvar5_ref": -1.7251,
+        "miss_n": 7,
+        "miss_ref_n": 10,
+        "miss_pct": 1.33,
+        "miss_ref_pct": 1.89
+      }
+    },
+    "sp_as4": {
+      "A_v13": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.5045,
+        "ref_bits": 1.5045,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -1.9101,
+        "cvar5_ref": -1.9101,
+        "miss_n": 14,
+        "miss_ref_n": 14,
+        "miss_pct": 2.71,
+        "miss_ref_pct": 2.71
+      },
+      "B_q_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.5395,
+        "ref_bits": 1.5045,
+        "delta_bits": 0.035,
+        "delta_ci95": [
+          0.0189,
+          0.0541
+        ],
+        "cvar5": -1.8669,
+        "cvar5_ref": -1.9101,
+        "miss_n": 14,
+        "miss_ref_n": 14,
+        "miss_pct": 2.71,
+        "miss_ref_pct": 2.71
+      },
+      "C_lv_S_only": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.4361,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0684,
+        "delta_ci95": [
+          -0.0986,
+          -0.0387
+        ],
+        "cvar5": -1.6303,
+        "cvar5_ref": -1.9101,
+        "miss_n": 8,
+        "miss_ref_n": 14,
+        "miss_pct": 1.55,
+        "miss_ref_pct": 2.71
+      },
+      "D_move_opt": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2505,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.254,
+        "delta_ci95": [
+          -0.2983,
+          -0.2129
+        ],
+        "cvar5": -1.3953,
+        "cvar5_ref": -1.9101,
+        "miss_n": 6,
+        "miss_ref_n": 14,
+        "miss_pct": 1.16,
+        "miss_ref_pct": 2.71
+      },
+      "E_move_mand": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2285,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.276,
+        "delta_ci95": [
+          -0.3221,
+          -0.2331
+        ],
+        "cvar5": -1.405,
+        "cvar5_ref": -1.9101,
+        "miss_n": 6,
+        "miss_ref_n": 14,
+        "miss_pct": 1.16,
+        "miss_ref_pct": 2.71
+      },
+      "F_word_mand": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2037,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.3008,
+        "delta_ci95": [
+          -0.3496,
+          -0.2536
+        ],
+        "cvar5": -1.3712,
+        "cvar5_ref": -1.9101,
+        "miss_n": 5,
+        "miss_ref_n": 14,
+        "miss_pct": 0.97,
+        "miss_ref_pct": 2.71
+      },
+      "F_word_b13": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.3677,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.1368,
+        "delta_ci95": [
+          -0.1663,
+          -0.1085
+        ],
+        "cvar5": -1.5192,
+        "cvar5_ref": -1.9101,
+        "miss_n": 9,
+        "miss_ref_n": 14,
+        "miss_pct": 1.74,
+        "miss_ref_pct": 2.71
+      },
+      "F_word_b17": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.4323,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0722,
+        "delta_ci95": [
+          -0.0914,
+          -0.0528
+        ],
+        "cvar5": -1.6609,
+        "cvar5_ref": -1.9101,
+        "miss_n": 11,
+        "miss_ref_n": 14,
+        "miss_pct": 2.13,
+        "miss_ref_pct": 2.71
+      },
+      "F_word_opt": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2236,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.2808,
+        "delta_ci95": [
+          -0.3294,
+          -0.2369
+        ],
+        "cvar5": -1.3611,
+        "cvar5_ref": -1.9101,
+        "miss_n": 5,
+        "miss_ref_n": 14,
+        "miss_pct": 0.97,
+        "miss_ref_pct": 2.71
+      },
+      "F_word_jeff": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.2336,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.2709,
+        "delta_ci95": [
+          -0.3159,
+          -0.2274
+        ],
+        "cvar5": -1.3998,
+        "cvar5_ref": -1.9101,
+        "miss_n": 7,
+        "miss_ref_n": 14,
+        "miss_pct": 1.36,
+        "miss_ref_pct": 2.71
+      },
+      "F_word_spike": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.378,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.1264,
+        "delta_ci95": [
+          -0.1516,
+          -0.1025
+        ],
+        "cvar5": -1.5655,
+        "cvar5_ref": -1.9101,
+        "miss_n": 10,
+        "miss_ref_n": 14,
+        "miss_pct": 1.94,
+        "miss_ref_pct": 2.71
+      },
+      "G_leave_mand": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.1616,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.3429,
+        "delta_ci95": [
+          -0.396,
+          -0.2927
+        ],
+        "cvar5": -1.3601,
+        "cvar5_ref": -1.9101,
+        "miss_n": 5,
+        "miss_ref_n": 14,
+        "miss_pct": 0.97,
+        "miss_ref_pct": 2.71
+      },
+      "H_rank_hard": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.463,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0414,
+        "delta_ci95": [
+          -0.1145,
+          0.0421
+        ],
+        "cvar5": -2.1318,
+        "cvar5_ref": -1.9101,
+        "miss_n": 16,
+        "miss_ref_n": 14,
+        "miss_pct": 3.1,
+        "miss_ref_pct": 2.71
+      },
+      "H_q_plus_rank": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.4913,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0131,
+        "delta_ci95": [
+          -0.0562,
+          0.0367
+        ],
+        "cvar5": -1.9014,
+        "cvar5_ref": -1.9101,
+        "miss_n": 13,
+        "miss_ref_n": 14,
+        "miss_pct": 2.52,
+        "miss_ref_pct": 2.71
+      },
+      "I_word_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.409,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0955,
+        "delta_ci95": [
+          -0.1204,
+          -0.07
+        ],
+        "cvar5": -1.5034,
+        "cvar5_ref": -1.9101,
+        "miss_n": 8,
+        "miss_ref_n": 14,
+        "miss_pct": 1.55,
+        "miss_ref_pct": 2.71
+      },
+      "I_b13_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.4748,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0297,
+        "delta_ci95": [
+          -0.0472,
+          -0.0108
+        ],
+        "cvar5": -1.6075,
+        "cvar5_ref": -1.9101,
+        "miss_n": 9,
+        "miss_ref_n": 14,
+        "miss_pct": 1.74,
+        "miss_ref_pct": 2.71
+      },
+      "I_b17_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.5033,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0012,
+        "delta_ci95": [
+          -0.0155,
+          0.0166
+        ],
+        "cvar5": -1.696,
+        "cvar5_ref": -1.9101,
+        "miss_n": 11,
+        "miss_ref_n": 14,
+        "miss_pct": 2.13,
+        "miss_ref_pct": 2.71
+      },
+      "I_spike_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.4793,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0252,
+        "delta_ci95": [
+          -0.0414,
+          -0.0067
+        ],
+        "cvar5": -1.6474,
+        "cvar5_ref": -1.9101,
+        "miss_n": 9,
+        "miss_ref_n": 14,
+        "miss_pct": 1.74,
+        "miss_ref_pct": 2.71
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 31,
+        "n_turns": 516,
+        "mean_bits": 1.4223,
+        "ref_bits": 1.5045,
+        "delta_bits": -0.0822,
+        "delta_ci95": [
+          -0.1072,
+          -0.0573
+        ],
+        "cvar5": -1.5073,
+        "cvar5_ref": -1.9101,
+        "miss_n": 8,
+        "miss_ref_n": 14,
+        "miss_pct": 1.55,
+        "miss_ref_pct": 2.71
+      }
+    },
+    "sp_late_search": {
+      "A_v13": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.598,
+        "ref_bits": 1.598,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -2.1043,
+        "cvar5_ref": -2.1043,
+        "miss_n": 16,
+        "miss_ref_n": 16,
+        "miss_pct": 3.09,
+        "miss_ref_pct": 3.09
+      },
+      "B_q_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.6258,
+        "ref_bits": 1.598,
+        "delta_bits": 0.0278,
+        "delta_ci95": [
+          0.017,
+          0.0394
+        ],
+        "cvar5": -2.1948,
+        "cvar5_ref": -2.1043,
+        "miss_n": 18,
+        "miss_ref_n": 16,
+        "miss_pct": 3.48,
+        "miss_ref_pct": 3.09
+      },
+      "C_lv_S_only": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.533,
+        "ref_bits": 1.598,
+        "delta_bits": -0.065,
+        "delta_ci95": [
+          -0.0969,
+          -0.0335
+        ],
+        "cvar5": -1.7759,
+        "cvar5_ref": -2.1043,
+        "miss_n": 10,
+        "miss_ref_n": 16,
+        "miss_pct": 1.93,
+        "miss_ref_pct": 3.09
+      },
+      "D_move_opt": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3494,
+        "ref_bits": 1.598,
+        "delta_bits": -0.2486,
+        "delta_ci95": [
+          -0.3043,
+          -0.1913
+        ],
+        "cvar5": -1.2331,
+        "cvar5_ref": -2.1043,
+        "miss_n": 4,
+        "miss_ref_n": 16,
+        "miss_pct": 0.77,
+        "miss_ref_pct": 3.09
+      },
+      "E_move_mand": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.328,
+        "ref_bits": 1.598,
+        "delta_bits": -0.27,
+        "delta_ci95": [
+          -0.3263,
+          -0.2122
+        ],
+        "cvar5": -1.2429,
+        "cvar5_ref": -2.1043,
+        "miss_n": 2,
+        "miss_ref_n": 16,
+        "miss_pct": 0.39,
+        "miss_ref_pct": 3.09
+      },
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3071,
+        "ref_bits": 1.598,
+        "delta_bits": -0.2909,
+        "delta_ci95": [
+          -0.3502,
+          -0.2317
+        ],
+        "cvar5": -1.1928,
+        "cvar5_ref": -2.1043,
+        "miss_n": 2,
+        "miss_ref_n": 16,
+        "miss_pct": 0.39,
+        "miss_ref_pct": 3.09
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.4672,
+        "ref_bits": 1.598,
+        "delta_bits": -0.1308,
+        "delta_ci95": [
+          -0.17,
+          -0.0907
+        ],
+        "cvar5": -1.5069,
+        "cvar5_ref": -2.1043,
+        "miss_n": 7,
+        "miss_ref_n": 16,
+        "miss_pct": 1.35,
+        "miss_ref_pct": 3.09
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.5299,
+        "ref_bits": 1.598,
+        "delta_bits": -0.0681,
+        "delta_ci95": [
+          -0.0941,
+          -0.0419
+        ],
+        "cvar5": -1.7419,
+        "cvar5_ref": -2.1043,
+        "miss_n": 10,
+        "miss_ref_n": 16,
+        "miss_pct": 1.93,
+        "miss_ref_pct": 3.09
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3273,
+        "ref_bits": 1.598,
+        "delta_bits": -0.2707,
+        "delta_ci95": [
+          -0.3292,
+          -0.2109
+        ],
+        "cvar5": -1.1782,
+        "cvar5_ref": -2.1043,
+        "miss_n": 3,
+        "miss_ref_n": 16,
+        "miss_pct": 0.58,
+        "miss_ref_pct": 3.09
+      },
+      "F_word_jeff": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.3374,
+        "ref_bits": 1.598,
+        "delta_bits": -0.2607,
+        "delta_ci95": [
+          -0.3144,
+          -0.2077
+        ],
+        "cvar5": -1.2376,
+        "cvar5_ref": -2.1043,
+        "miss_n": 4,
+        "miss_ref_n": 16,
+        "miss_pct": 0.77,
+        "miss_ref_pct": 3.09
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.4798,
+        "ref_bits": 1.598,
+        "delta_bits": -0.1182,
+        "delta_ci95": [
+          -0.1486,
+          -0.0871
+        ],
+        "cvar5": -1.5366,
+        "cvar5_ref": -2.1043,
+        "miss_n": 6,
+        "miss_ref_n": 16,
+        "miss_pct": 1.16,
+        "miss_ref_pct": 3.09
+      },
+      "G_leave_mand": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.2622,
+        "ref_bits": 1.598,
+        "delta_bits": -0.3358,
+        "delta_ci95": [
+          -0.3961,
+          -0.2748
+        ],
+        "cvar5": -1.1951,
+        "cvar5_ref": -2.1043,
+        "miss_n": 3,
+        "miss_ref_n": 16,
+        "miss_pct": 0.58,
+        "miss_ref_pct": 3.09
+      },
+      "H_rank_hard": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.4821,
+        "ref_bits": 1.598,
+        "delta_bits": -0.1159,
+        "delta_ci95": [
+          -0.1807,
+          -0.0472
+        ],
+        "cvar5": -2.1653,
+        "cvar5_ref": -2.1043,
+        "miss_n": 18,
+        "miss_ref_n": 16,
+        "miss_pct": 3.48,
+        "miss_ref_pct": 3.09
+      },
+      "H_q_plus_rank": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.5446,
+        "ref_bits": 1.598,
+        "delta_bits": -0.0535,
+        "delta_ci95": [
+          -0.0962,
+          -0.008
+        ],
+        "cvar5": -1.9977,
+        "cvar5_ref": -2.1043,
+        "miss_n": 17,
+        "miss_ref_n": 16,
+        "miss_pct": 3.29,
+        "miss_ref_pct": 3.09
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.4996,
+        "ref_bits": 1.598,
+        "delta_bits": -0.0985,
+        "delta_ci95": [
+          -0.1293,
+          -0.0668
+        ],
+        "cvar5": -1.6055,
+        "cvar5_ref": -2.1043,
+        "miss_n": 10,
+        "miss_ref_n": 16,
+        "miss_pct": 1.93,
+        "miss_ref_pct": 3.09
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.5634,
+        "ref_bits": 1.598,
+        "delta_bits": -0.0346,
+        "delta_ci95": [
+          -0.0557,
+          -0.0119
+        ],
+        "cvar5": -1.8094,
+        "cvar5_ref": -2.1043,
+        "miss_n": 12,
+        "miss_ref_n": 16,
+        "miss_pct": 2.32,
+        "miss_ref_pct": 3.09
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.5919,
+        "ref_bits": 1.598,
+        "delta_bits": -0.0061,
+        "delta_ci95": [
+          -0.0217,
+          0.0112
+        ],
+        "cvar5": -1.9619,
+        "cvar5_ref": -2.1043,
+        "miss_n": 13,
+        "miss_ref_n": 16,
+        "miss_pct": 2.51,
+        "miss_ref_pct": 3.09
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.5686,
+        "ref_bits": 1.598,
+        "delta_bits": -0.0294,
+        "delta_ci95": [
+          -0.0468,
+          -0.012
+        ],
+        "cvar5": -1.8618,
+        "cvar5_ref": -2.1043,
+        "miss_n": 12,
+        "miss_ref_n": 16,
+        "miss_pct": 2.32,
+        "miss_ref_pct": 3.09
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 517,
+        "mean_bits": 1.5118,
+        "ref_bits": 1.598,
+        "delta_bits": -0.0862,
+        "delta_ci95": [
+          -0.1164,
+          -0.0548
+        ],
+        "cvar5": -1.591,
+        "cvar5_ref": -2.1043,
+        "miss_n": 10,
+        "miss_ref_n": 16,
+        "miss_pct": 1.93,
+        "miss_ref_pct": 3.09
+      }
+    },
+    "sp_greedy": {
+      "A_v13": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.0714,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "cvar5": -4.1389,
+        "cvar5_ref": -4.1389,
+        "miss_n": 81,
+        "miss_ref_n": 81,
+        "miss_pct": 14.54,
+        "miss_ref_pct": 14.54
+      },
+      "B_q_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.0223,
+        "ref_bits": 0.0714,
+        "delta_bits": -0.0491,
+        "delta_ci95": [
+          -0.0681,
+          -0.0304
+        ],
+        "cvar5": -4.3804,
+        "cvar5_ref": -4.1389,
+        "miss_n": 91,
+        "miss_ref_n": 81,
+        "miss_pct": 16.34,
+        "miss_ref_pct": 14.54
+      },
+      "C_lv_S_only": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.0688,
+        "ref_bits": 0.0714,
+        "delta_bits": -0.0026,
+        "delta_ci95": [
+          -0.0396,
+          0.0318
+        ],
+        "cvar5": -3.7763,
+        "cvar5_ref": -4.1389,
+        "miss_n": 73,
+        "miss_ref_n": 81,
+        "miss_pct": 13.11,
+        "miss_ref_pct": 14.54
+      },
+      "D_move_opt": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.118,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0466,
+        "delta_ci95": [
+          -0.0147,
+          0.1089
+        ],
+        "cvar5": -3.4152,
+        "cvar5_ref": -4.1389,
+        "miss_n": 51,
+        "miss_ref_n": 81,
+        "miss_pct": 9.16,
+        "miss_ref_pct": 14.54
+      },
+      "E_move_mand": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.1911,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.1197,
+        "delta_ci95": [
+          0.0552,
+          0.182
+        ],
+        "cvar5": -3.1068,
+        "cvar5_ref": -4.1389,
+        "miss_n": 41,
+        "miss_ref_n": 81,
+        "miss_pct": 7.36,
+        "miss_ref_pct": 14.54
+      },
+      "F_word_mand": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.174,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.1027,
+        "delta_ci95": [
+          0.0368,
+          0.1647
+        ],
+        "cvar5": -3.0951,
+        "cvar5_ref": -4.1389,
+        "miss_n": 40,
+        "miss_ref_n": 81,
+        "miss_pct": 7.18,
+        "miss_ref_pct": 14.54
+      },
+      "F_word_b13": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2135,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.1421,
+        "delta_ci95": [
+          0.0949,
+          0.1895
+        ],
+        "cvar5": -3.3375,
+        "cvar5_ref": -4.1389,
+        "miss_n": 53,
+        "miss_ref_n": 81,
+        "miss_pct": 9.52,
+        "miss_ref_pct": 14.54
+      },
+      "F_word_b17": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.2154,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.144,
+        "delta_ci95": [
+          0.1044,
+          0.1854
+        ],
+        "cvar5": -3.4901,
+        "cvar5_ref": -4.1389,
+        "miss_n": 59,
+        "miss_ref_n": 81,
+        "miss_pct": 10.59,
+        "miss_ref_pct": 14.54
+      },
+      "F_word_opt": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.1017,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0303,
+        "delta_ci95": [
+          -0.0322,
+          0.0938
+        ],
+        "cvar5": -3.4215,
+        "cvar5_ref": -4.1389,
+        "miss_n": 50,
+        "miss_ref_n": 81,
+        "miss_pct": 8.98,
+        "miss_ref_pct": 14.54
+      },
+      "F_word_jeff": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.1755,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.1042,
+        "delta_ci95": [
+          0.0442,
+          0.1609
+        ],
+        "cvar5": -3.0978,
+        "cvar5_ref": -4.1389,
+        "miss_n": 41,
+        "miss_ref_n": 81,
+        "miss_pct": 7.36,
+        "miss_ref_pct": 14.54
+      },
+      "F_word_spike": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.1538,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0824,
+        "delta_ci95": [
+          0.0471,
+          0.116
+        ],
+        "cvar5": -3.4672,
+        "cvar5_ref": -4.1389,
+        "miss_n": 56,
+        "miss_ref_n": 81,
+        "miss_pct": 10.05,
+        "miss_ref_pct": 14.54
+      },
+      "G_leave_mand": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.113,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0416,
+        "delta_ci95": [
+          -0.0245,
+          0.1093
+        ],
+        "cvar5": -3.0924,
+        "cvar5_ref": -4.1389,
+        "miss_n": 43,
+        "miss_ref_n": 81,
+        "miss_pct": 7.72,
+        "miss_ref_pct": 14.54
+      },
+      "H_rank_hard": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": -0.4064,
+        "ref_bits": 0.0714,
+        "delta_bits": -0.4778,
+        "delta_ci95": [
+          -0.6041,
+          -0.3475
+        ],
+        "cvar5": -6.5625,
+        "cvar5_ref": -4.1389,
+        "miss_n": 126,
+        "miss_ref_n": 81,
+        "miss_pct": 22.62,
+        "miss_ref_pct": 14.54
+      },
+      "H_q_plus_rank": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": -0.0857,
+        "ref_bits": 0.0714,
+        "delta_bits": -0.1571,
+        "delta_ci95": [
+          -0.216,
+          -0.0935
+        ],
+        "cvar5": -4.7016,
+        "cvar5_ref": -4.1389,
+        "miss_n": 99,
+        "miss_ref_n": 81,
+        "miss_pct": 17.77,
+        "miss_ref_pct": 14.54
+      },
+      "I_word_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.1258,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0545,
+        "delta_ci95": [
+          0.0194,
+          0.0889
+        ],
+        "cvar5": -3.6265,
+        "cvar5_ref": -4.1389,
+        "miss_n": 62,
+        "miss_ref_n": 81,
+        "miss_pct": 11.13,
+        "miss_ref_pct": 14.54
+      },
+      "I_b13_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.1436,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0722,
+        "delta_ci95": [
+          0.0435,
+          0.1017
+        ],
+        "cvar5": -3.7809,
+        "cvar5_ref": -4.1389,
+        "miss_n": 72,
+        "miss_ref_n": 81,
+        "miss_pct": 12.93,
+        "miss_ref_pct": 14.54
+      },
+      "I_b17_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.1386,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0672,
+        "delta_ci95": [
+          0.0416,
+          0.0958
+        ],
+        "cvar5": -3.8857,
+        "cvar5_ref": -4.1389,
+        "miss_n": 77,
+        "miss_ref_n": 81,
+        "miss_pct": 13.82,
+        "miss_ref_pct": 14.54
+      },
+      "I_spike_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.089,
+        "ref_bits": 0.0714,
+        "delta_bits": 0.0176,
+        "delta_ci95": [
+          -0.0045,
+          0.0407
+        ],
+        "cvar5": -3.9218,
+        "cvar5_ref": -4.1389,
+        "miss_n": 76,
+        "miss_ref_n": 81,
+        "miss_pct": 13.64,
+        "miss_ref_pct": 14.54
+      },
+      "I_wopt_plus_lv": {
+        "n_games": 32,
+        "n_turns": 557,
+        "mean_bits": 0.069,
+        "ref_bits": 0.0714,
+        "delta_bits": -0.0023,
+        "delta_ci95": [
+          -0.041,
+          0.0375
+        ],
+        "cvar5": -3.8875,
+        "cvar5_ref": -4.1389,
+        "miss_n": 69,
+        "miss_ref_n": 81,
+        "miss_pct": 12.39,
+        "miss_ref_pct": 14.54
+      }
+    }
+  },
+  "fable_neg_ctrl": {
+    "sp_as10": {
+      "p_mle_pop": 0.0053,
+      "ev_gain_over_p0_per_turn": 0.0623,
+      "mean_p_hat_turn": 0.4387,
+      "high_surprise_corr_dFA_logG": 0.1017
+    },
+    "sp_as4": {
+      "p_mle_pop": 0.0053,
+      "ev_gain_over_p0_per_turn": 0.0617,
+      "mean_p_hat_turn": 0.4384,
+      "high_surprise_corr_dFA_logG": 0.1203
+    },
+    "macondo_fresh_dev": {
+      "p_mle_pop": 0.0053,
+      "ev_gain_over_p0_per_turn": 0.0792,
+      "mean_p_hat_turn": 0.4447,
+      "high_surprise_corr_dFA_logG": 0.0628
+    },
+    "sp_vocab": {
+      "p_mle_pop": 0.1911,
+      "ev_gain_over_p0_per_turn": 0.0903,
+      "mean_p_hat_turn": 0.4593,
+      "high_surprise_corr_dFA_logG": 0.196
+    },
+    "sp_partial_dict": {
+      "p_mle_pop": 0.4525,
+      "ev_gain_over_p0_per_turn": 0.1564,
+      "mean_p_hat_turn": 0.4798,
+      "high_surprise_corr_dFA_logG": 0.0911
+    },
+    "human_dev_repaired": {
+      "p_mle_pop": 0.3592,
+      "ev_gain_over_p0_per_turn": 0.1003,
+      "mean_p_hat_turn": 0.4706,
+      "high_surprise_corr_dFA_logG": -0.0031
+    },
+    "sp_greedy": {
+      "p_mle_pop": 0.1911,
+      "ev_gain_over_p0_per_turn": 0.0628,
+      "mean_p_hat_turn": 0.4584,
+      "high_surprise_corr_dFA_logG": -0.3549
+    }
+  },
+  "human_decomp": {
+    "matched": {
+      "n": 207,
+      "A_v13": 1.5853,
+      "B_q_plus_lv": 1.6058,
+      "C_lv_S_only": 1.453,
+      "E_move_mand": 1.1795,
+      "F_word_mand": 1.142,
+      "F_word_opt": 1.1579,
+      "F_word_spike": 1.3883,
+      "H_rank_hard": 1.5697,
+      "I_word_plus_lv": 1.3977,
+      "I_spike_plus_lv": 1.5058
+    },
+    "same_leave_diff_place": {
+      "n": 20,
+      "A_v13": 1.2887,
+      "B_q_plus_lv": 1.6435,
+      "C_lv_S_only": 1.7664,
+      "E_move_mand": 1.117,
+      "F_word_mand": 0.9506,
+      "F_word_opt": 0.9866,
+      "F_word_spike": 1.1221,
+      "H_rank_hard": 1.4181,
+      "I_word_plus_lv": 1.4584,
+      "I_spike_plus_lv": 1.5478
+    },
+    "diff_word_same_tp": {
+      "n": 74,
+      "A_v13": 0.2813,
+      "B_q_plus_lv": 0.2428,
+      "C_lv_S_only": 0.2332,
+      "E_move_mand": 0.4053,
+      "F_word_mand": 0.4029,
+      "F_word_opt": 0.4069,
+      "F_word_spike": 0.3473,
+      "H_rank_hard": 0.1647,
+      "I_word_plus_lv": 0.3203,
+      "I_spike_plus_lv": 0.2855
+    },
+    "diff_word_diff_tp": {
+      "n": 224,
+      "A_v13": 0.1301,
+      "B_q_plus_lv": 0.1314,
+      "C_lv_S_only": 0.1612,
+      "E_move_mand": 0.316,
+      "F_word_mand": 0.3187,
+      "F_word_opt": 0.3305,
+      "F_word_spike": 0.2486,
+      "H_rank_hard": 0.1187,
+      "I_word_plus_lv": 0.2565,
+      "I_spike_plus_lv": 0.2076
+    },
+    "q_wanted_exchange": {
+      "n": 6,
+      "A_v13": -0.389,
+      "B_q_plus_lv": -0.4503,
+      "C_lv_S_only": -0.4331,
+      "E_move_mand": -0.1144,
+      "F_word_mand": -0.1101,
+      "F_word_opt": -0.3879,
+      "F_word_spike": -0.2221,
+      "H_rank_hard": -0.8834,
+      "I_word_plus_lv": -0.2733,
+      "I_spike_plus_lv": -0.3505
+    }
+  },
+  "human_miss_transitions": [
+    {
+      "gid": "TWL06_atticO11.gcg",
+      "ply": 2,
+      "bag": 74,
+      "cat": "diff_word_diff_tp",
+      "regWP": 0.0968,
+      "rank": 2,
+      "neff16": 1.7,
+      "bA": -1.811,
+      "bB": -1.833,
+      "bF": -0.385,
+      "bI": -0.961,
+      "bIss": -1.38
+    },
+    {
+      "gid": "TWL06_dozeB11.gcg",
+      "ply": 8,
+      "bag": 48,
+      "cat": "diff_word_diff_tp",
+      "regWP": 0.1108,
+      "rank": 1,
+      "neff16": 1.0,
+      "bA": -1.789,
+      "bB": -1.805,
+      "bF": -0.225,
+      "bI": -0.852,
+      "bIss": -1.288
+    },
+    {
+      "gid": "TWL06_emeticC10.gcg",
+      "ply": 14,
+      "bag": 12,
+      "cat": "matched",
+      "regWP": 0.0,
+      "rank": 0,
+      "neff16": 478.0,
+      "bA": -1.913,
+      "bB": -1.891,
+      "bF": -1.864,
+      "bI": -1.875,
+      "bIss": -1.884
+    },
+    {
+      "gid": "TWL06_fubC13.gcg",
+      "ply": 0,
+      "bag": 81,
+      "cat": "diff_word_diff_tp",
+      "regWP": 0.2199,
+      "rank": 8,
+      "neff16": 1.14,
+      "bA": -1.891,
+      "bB": -1.907,
+      "bF": -0.954,
+      "bI": -1.356,
+      "bIss": -1.639
+    },
+    {
+      "gid": "TWL06_gruntC11.gcg",
+      "ply": 2,
+      "bag": 75,
+      "cat": "diff_word_diff_tp",
+      "regWP": 0.1487,
+      "rank": 1,
+      "neff16": 1.0,
+      "bA": -1.77,
+      "bB": -1.807,
+      "bF": -0.544,
+      "bI": -1.041,
+      "bIss": -1.375
+    },
+    {
+      "gid": "TWL06_jibbA1.gcg",
+      "ply": 18,
+      "bag": 6,
+      "cat": "q_wanted_exchange",
+      "regWP": 0.1431,
+      "rank": 39,
+      "neff16": 2.51,
+      "bA": -1.802,
+      "bB": -1.845,
+      "bF": -1.598,
+      "bI": -1.748,
+      "bIss": -1.797
+    },
+    {
+      "gid": "TWL06_oneO4.gcg",
+      "ply": 16,
+      "bag": 11,
+      "cat": "diff_word_diff_tp",
+      "regWP": 0.0376,
+      "rank": 9,
+      "neff16": 1.9,
+      "bA": -1.839,
+      "bB": -1.859,
+      "bF": -1.475,
+      "bI": -1.709,
+      "bIss": -1.79
+    },
+    {
+      "gid": "TWL06_quaD1.gcg",
+      "ply": 7,
+      "bag": 61,
+      "cat": "diff_word_diff_tp",
+      "regWP": 0.1751,
+      "rank": 16,
+      "neff16": 1.0,
+      "bA": -1.759,
+      "bB": -1.788,
+      "bF": -1.36,
+      "bI": -1.57,
+      "bIss": -1.677
+    },
+    {
+      "gid": "TWL98_iodineL10.gcg",
+      "ply": 12,
+      "bag": 34,
+      "cat": "diff_word_diff_tp",
+      "regWP": 0.1491,
+      "rank": 10,
+      "neff16": 1.0,
+      "bA": -1.766,
+      "bB": -1.784,
+      "bF": -1.46,
+      "bI": -1.602,
+      "bIss": -1.678
+    }
+  ],
+  "neff_diag": {
+    "low_neff": {
+      "n": 177,
+      "dF_vs_A": 0.1171,
+      "dI_vs_B": 0.1195,
+      "mean_P_mand_word": 0.0302
+    },
+    "mid_neff": {
+      "n": 177,
+      "dF_vs_A": -0.1336,
+      "dI_vs_B": -0.0559,
+      "mean_P_mand_word": 0.044
+    },
+    "high_neff": {
+      "n": 177,
+      "dF_vs_A": -0.2411,
+      "dI_vs_B": -0.1312,
+      "mean_P_mand_word": 0.0504
+    }
+  },
+  "pdict_by_range": {
+    "p<0.33": {
+      "F_vs_A": {
+        "n_games": 21,
+        "n_turns": 168,
+        "mean_bits": 0.998,
+        "ref_bits": 1.1592,
+        "delta_bits": -0.1613,
+        "delta_ci95": [
+          -0.2339,
+          -0.096
+        ],
+        "cvar5": -1.1582,
+        "cvar5_ref": -1.5964,
+        "miss_n": 1,
+        "miss_ref_n": 4,
+        "miss_pct": 0.6,
+        "miss_ref_pct": 2.38
+      },
+      "I_vs_B": {
+        "n_games": 21,
+        "n_turns": 168,
+        "mean_bits": 1.1362,
+        "ref_bits": 1.1876,
+        "delta_bits": -0.0514,
+        "delta_ci95": [
+          -0.0948,
+          -0.0096
+        ],
+        "cvar5": -1.3397,
+        "cvar5_ref": -1.6288,
+        "miss_n": 2,
+        "miss_ref_n": 4,
+        "miss_pct": 1.19,
+        "miss_ref_pct": 2.38
+      }
+    },
+    "0.33..0.67": {
+      "F_vs_A": {
+        "n_games": 22,
+        "n_turns": 183,
+        "mean_bits": 0.7163,
+        "ref_bits": 0.5506,
+        "delta_bits": 0.1657,
+        "delta_ci95": [
+          0.0893,
+          0.2453
+        ],
+        "cvar5": -1.0295,
+        "cvar5_ref": -1.5536,
+        "miss_n": 0,
+        "miss_ref_n": 1,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 0.55
+      },
+      "I_vs_B": {
+        "n_games": 22,
+        "n_turns": 183,
+        "mean_bits": 0.6965,
+        "ref_bits": 0.5706,
+        "delta_bits": 0.1258,
+        "delta_ci95": [
+          0.0709,
+          0.1793
+        ],
+        "cvar5": -1.2291,
+        "cvar5_ref": -1.583,
+        "miss_n": 0,
+        "miss_ref_n": 2,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 1.09
+      }
+    },
+    "p>0.67": {
+      "F_vs_A": {
+        "n_games": 21,
+        "n_turns": 176,
+        "mean_bits": 0.2691,
+        "ref_bits": 0.0767,
+        "delta_bits": 0.1923,
+        "delta_ci95": [
+          0.1105,
+          0.2864
+        ],
+        "cvar5": -1.4852,
+        "cvar5_ref": -1.6052,
+        "miss_n": 1,
+        "miss_ref_n": 1,
+        "miss_pct": 0.57,
+        "miss_ref_pct": 0.57
+      },
+      "I_vs_B": {
+        "n_games": 21,
+        "n_turns": 176,
+        "mean_bits": 0.2954,
+        "ref_bits": 0.1461,
+        "delta_bits": 0.1493,
+        "delta_ci95": [
+          0.0869,
+          0.2251
+        ],
+        "cvar5": -1.4547,
+        "cvar5_ref": -1.5879,
+        "miss_n": 0,
+        "miss_ref_n": 2,
+        "miss_pct": 0.0,
+        "miss_ref_pct": 1.14
+      }
+    }
+  },
+  "alleten_fixture": {
+    "true_leave": "EIRSTU",
+    "bag": 7,
+    "diag": {
+      "cat": "diff_word_diff_tp",
+      "true_rank": 17,
+      "regret_wp": 0.0471,
+      "n_legal_true": 414,
+      "n_words_true": 236,
+      "n_eff_16": 5.75
+    },
+    "bits": {
+      "A_v13": 1.838,
+      "B_q_plus_lv": 1.8576,
+      "C_lv_S_only": 1.4764,
+      "D_move_opt": 1.733,
+      "E_move_mand": 1.7205,
+      "F_word_mand": 1.7326,
+      "F_word_b13": 1.7303,
+      "F_word_b17": 1.7602,
+      "F_word_opt": 1.7409,
+      "F_word_jeff": 1.7501,
+      "F_word_spike": 1.7764,
+      "G_leave_mand": 1.7814,
+      "H_rank_hard": 1.7201,
+      "H_q_plus_rank": 1.7964,
+      "I_word_plus_lv": 1.7604,
+      "I_b13_plus_lv": 1.7629,
+      "I_b17_plus_lv": 1.7894,
+      "I_spike_plus_lv": 1.802,
+      "I_wopt_plus_lv": 1.7692
+    }
+  }
+}

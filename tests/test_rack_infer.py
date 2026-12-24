@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import numpy as np
 import torch
 
@@ -10,9 +11,15 @@ from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateMode
 from zeroberry.models.policy import NeuralQPolicy
 from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
 from zeroberry.rack_infer import (
+    DEFAULT_LOGIT_Q_BETA_GRID,
+    DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+    DEFAULT_SPREAD_Q_BETA_GRID,
+    DEFAULT_STACK_SPREAD_W0,
+    DEFAULT_STACK_SPREAD_W1,
     ZeroPriorLaggedBMAPolicy,
     ZeroPriorLogitBMAInferrer,
     ZeroPriorRackInferrer,
+    build_bma_inferrer_from_cfg,
     compute_lagged_neural_log_prior_ratios,
     count_distinct_multiset_leaves,
     enumerate_multiset_leaves,
@@ -394,3 +401,251 @@ def test_lagged_dp_prior_identity_and_policy_invariance():
         finally:
             pol.close()
             as_pol.close()
+
+
+def test_conditional_stack_spread_floor_and_interpolation():
+    """Verify Gate C bag-linear conditional stacking over Q spread head:
+    - exact pointwise w_unif(b) * P_0 floor,
+    - exact linear bag interpolation at b=0 (w0), b=43 (0.5*w0+0.5*w1), b=86 (w1),
+    - exact finite normalized posteriors on both placement and exchange turns,
+    - exact shift-invariance when a constant is added to spread logits.
+    """
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec, VecGameEnv(ctx, batch_size=1, num_threads=1) as prev_vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        # 1. Exact bag-linear weight interpolation checks
+        with ZeroPriorLogitBMAInferrer(
+            ctx, as_pol.proposal_policy, num_particles=16, utility_mode="spread", num_threads=1
+        ) as inf_sp:
+            assert np.allclose(inf_sp.beta_grid, DEFAULT_SPREAD_Q_BETA_GRID, atol=1e-12)
+            assert np.allclose(inf_sp._stack_weights_for_bag(0), DEFAULT_STACK_SPREAD_W0, atol=1e-12)
+            assert np.allclose(inf_sp._stack_weights_for_bag(86), DEFAULT_STACK_SPREAD_W1, atol=1e-12)
+            mid_expected = 0.5 * np.asarray(DEFAULT_STACK_SPREAD_W0) + 0.5 * np.asarray(DEFAULT_STACK_SPREAD_W1)
+            assert np.allclose(inf_sp._stack_weights_for_bag(43), mid_expected, atol=1e-12)
+            assert np.allclose(inf_sp._stack_weights_for_bag(100), DEFAULT_STACK_SPREAD_W1, atol=1e-12)
+
+            # 2. Placement turn: exact floor w >= w_u(b) * P_0(L) and finite normalized posterior
+            vec.reset_paired(np.array([100_041], dtype=np.uint64), np.array([1], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+            cands = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 2) & (csr.tiles_played[lo:hi] <= 5))
+            assert cands.size > 0
+            mv_loc = int(cands[0])
+            prev_vec.copy_slot_from(vec, 0, 0)
+            bag_before = int(obs.bag_size[0])
+            pub_mv = extract_public_opp_move(obs.board_tiles[0].copy(), bag_before, csr, lo + mv_loc)
+            obs_after, _ = vec.step_obs_gen_csr(
+                np.array([mv_loc], dtype=np.int32), sort_moves=False, sort_by_equity=False
+            )
+            diag: dict = {}
+            post = inf_sp.infer(
+                prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]),
+                np.random.default_rng(77), out_diagnostics=diag,
+            )
+            assert post is not None
+            assert post.unmatched_count == 0
+            assert np.isfinite(post.weights).all()
+            assert np.isclose(post.weights.sum(), 1.0, atol=1e-12)
+            assert diag.get("utility_mode") == "spread"
+            assert diag.get("aggregation_mode") == "conditional_stack"
+            w_u_expected = float(inf_sp._stack_weights_for_bag(bag_before)[0])
+            assert np.isclose(diag["defensive_eps"], w_u_expected, atol=1e-12)
+
+            # 3. Pure-uniform stacking edge case: w0 = w1 = (1, 0, ..., 0) gives exact leave-space P_0(L),
+            #    and every stacked posterior obeys exact pointwise floor w_i >= w_u(b) * P_0(L_i).
+            w_pure_unif = (1.0,) + (0.0,) * len(DEFAULT_SPREAD_Q_BETA_GRID)
+            with ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=16, utility_mode="spread",
+                stack_w0=w_pure_unif, stack_w1=w_pure_unif, num_threads=1,
+            ) as inf_unif:
+                post_u = inf_unif.infer(
+                    prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]),
+                    np.random.default_rng(77),
+                )
+                assert post_u is not None
+                assert np.isclose(post_u.weights.sum(), 1.0, atol=1e-12)
+                assert np.all(post.weights >= w_u_expected * post_u.weights - 1e-12)
+
+            # 3b. Exact shift invariance: adding a constant to q_sp leaves spread posteriors bit-identical
+            orig_fn = as_pol.proposal_policy._score_csr_tensors_with_probs
+
+            def _shifted_score(obs_i, csr_i, live_i, **kw):
+                a, wp_t, sp_t, d, e, f = orig_fn(obs_i, csr_i, live_i, **kw)
+                return a, wp_t, sp_t + 17.5, d, e, f
+
+            as_pol.proposal_policy._score_csr_tensors_with_probs = _shifted_score  # type: ignore[method-assign]
+            try:
+                post_shifted = inf_sp.infer(
+                    prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]),
+                    np.random.default_rng(77),
+                )
+            finally:
+                as_pol.proposal_policy._score_csr_tensors_with_probs = orig_fn  # type: ignore[method-assign]
+            assert post_shifted is not None
+            assert np.allclose(post.weights, post_shifted.weights, atol=1e-11)
+
+            # 3c. Hand-computed 2-tier conditional stacking verification:
+            #     w_bag = (0.3, 0.2, 0.5) => weights == 0.3*P_0 + 0.2*P(beta1) + 0.5*P(beta2)
+            b1, b2 = 0.25, 1.0
+            with (
+                ZeroPriorLogitBMAInferrer(
+                    ctx, as_pol.proposal_policy, num_particles=16, utility_mode="spread",
+                    beta_grid=(b1, b2), stack_w0=(1.0, 0.0, 0.0), stack_w1=(1.0, 0.0, 0.0), num_threads=1,
+                ) as i_u,
+                ZeroPriorLogitBMAInferrer(
+                    ctx, as_pol.proposal_policy, num_particles=16, utility_mode="spread",
+                    beta_grid=(b1, b2), stack_w0=(0.0, 1.0, 0.0), stack_w1=(0.0, 1.0, 0.0), num_threads=1,
+                ) as i_b1,
+                ZeroPriorLogitBMAInferrer(
+                    ctx, as_pol.proposal_policy, num_particles=16, utility_mode="spread",
+                    beta_grid=(b1, b2), stack_w0=(0.0, 0.0, 1.0), stack_w1=(0.0, 0.0, 1.0), num_threads=1,
+                ) as i_b2,
+                ZeroPriorLogitBMAInferrer(
+                    ctx, as_pol.proposal_policy, num_particles=16, utility_mode="spread",
+                    beta_grid=(b1, b2), stack_w0=(0.3, 0.2, 0.5), stack_w1=(0.3, 0.2, 0.5), num_threads=1,
+                ) as i_mix,
+            ):
+                pu = i_u.infer(prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]), np.random.default_rng(77))
+                p1 = i_b1.infer(prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]), np.random.default_rng(77))
+                p2 = i_b2.infer(prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]), np.random.default_rng(77))
+                pmix = i_mix.infer(prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]), np.random.default_rng(77))
+                assert pu is not None and p1 is not None and p2 is not None and pmix is not None
+                expected_mix = 0.3 * pu.weights + 0.2 * p1.weights + 0.5 * p2.weights
+                assert np.allclose(pmix.weights, expected_mix, atol=1e-12)
+
+            # 4. Exchange turn must also produce valid normalized posterior with floor
+            vec.reset_paired(np.array([100_041], dtype=np.uint64), np.array([1], dtype=np.int32))
+            obs_e, csr_e = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            lo_e, hi_e = int(csr_e.move_offsets[0]), int(csr_e.move_offsets[1])
+            ex_cands = np.flatnonzero((csr_e.move_type[lo_e:hi_e] == 1) & (csr_e.tiles_played[lo_e:hi_e] == 2))
+            assert ex_cands.size > 0
+            ex_loc = int(ex_cands[0])
+            prev_vec.copy_slot_from(vec, 0, 0)
+            bag_e = int(obs_e.bag_size[0])
+            pub_ex = extract_public_opp_move(obs_e.board_tiles[0].copy(), bag_e, csr_e, lo_e + ex_loc)
+            obs_ex_after, _ = vec.step_obs_gen_csr(
+                np.array([ex_loc], dtype=np.int32), sort_moves=False, sort_by_equity=False
+            )
+            post_ex = inf_sp.infer(
+                prev_vec, pub_ex, obs_ex_after.unseen_counts[0], int(obs_ex_after.bag_size[0]),
+                np.random.default_rng(88),
+            )
+            assert post_ex is not None
+            assert np.isfinite(post_ex.weights).all()
+            assert np.isclose(post_ex.weights.sum(), 1.0, atol=1e-12)
+            with ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=16, utility_mode="spread",
+                stack_w0=w_pure_unif, stack_w1=w_pure_unif, num_threads=1,
+            ) as inf_unif_ex:
+                post_ex_u = inf_unif_ex.infer(
+                    prev_vec, pub_ex, obs_ex_after.unseen_counts[0], int(obs_ex_after.bag_size[0]),
+                    np.random.default_rng(88),
+                )
+                assert post_ex_u is not None
+                w_u_ex = float(inf_sp._stack_weights_for_bag(bag_e)[0])
+                assert np.all(post_ex.weights >= w_u_ex * post_ex_u.weights - 1e-12)
+        as_pol.close()
+
+
+def test_v13_backward_compat_and_config_validation():
+    """Verify v1.3 manifest configs remain 100% bit-identical and invalid stack configs raise cleanly."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec, VecGameEnv(ctx, batch_size=1, num_threads=1) as prev_vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        # 1. v1.3 manifest search_config (omits belief_bma_utility and stack keys)
+        v13_cfg = {
+            "belief_mode": "lagged_bma",
+            "belief_bma_particles": 16,
+            "belief_bma_eps": DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+            "belief_min_bag": 1,
+            "belief_max_bag": 86,
+        }
+        with (
+            build_bma_inferrer_from_cfg(ctx, as_pol.proposal_policy, v13_cfg, num_threads=1) as inf_cfg,
+            ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=16,
+                beta_grid=DEFAULT_LOGIT_Q_BETA_GRID,
+                defensive_eps=DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+                utility_mode="logit_wp", use_stack=False, num_threads=1,
+            ) as inf_legacy,
+        ):
+            assert inf_cfg.utility_mode == "logit_wp"
+            assert inf_cfg.stack_w0 is None and inf_cfg.stack_w1 is None
+            assert np.isclose(inf_cfg.defensive_eps, DEFAULT_LOGIT_Q_DEFENSIVE_EPS)
+            assert np.allclose(inf_cfg.beta_grid, DEFAULT_LOGIT_Q_BETA_GRID)
+
+            vec.reset_paired(np.array([100_041], dtype=np.uint64), np.array([1], dtype=np.int32))
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+            mv_loc = int(np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 2))[0])
+            prev_vec.copy_slot_from(vec, 0, 0)
+            pub_mv = extract_public_opp_move(obs.board_tiles[0].copy(), int(obs.bag_size[0]), csr, lo + mv_loc)
+            obs_after, _ = vec.step_obs_gen_csr(np.array([mv_loc], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+            p_cfg = inf_cfg.infer(prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]), np.random.default_rng(55))
+            p_leg = inf_legacy.infer(prev_vec, pub_mv, obs_after.unseen_counts[0], int(obs_after.bag_size[0]), np.random.default_rng(55))
+            assert p_cfg is not None and p_leg is not None
+            assert np.allclose(p_cfg.weights, p_leg.weights, atol=1e-12)
+
+        # 2. Negative validation tests
+        # Different 8-value spread grid without explicit stack weights must fail (never silently attach C1 weights)
+        with pytest.raises(ValueError, match="DEFAULT_SPREAD_Q_BETA_GRID"):
+            ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=8, utility_mode="spread",
+                beta_grid=(1/64, 1/32, 1/16, 1/8, 0.25, 0.5, 1.0, 2.0), num_threads=1,
+            )
+        # Mismatched w0/w1 lengths
+        with pytest.raises(ValueError, match="length"):
+            ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=8, utility_mode="spread",
+                stack_w0=(0.5, 0.5), stack_w1=(0.5, 0.5), num_threads=1,
+            )
+        # stack_w1 without stack_w0
+        with pytest.raises(ValueError, match="stack_w1"):
+            ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=8, utility_mode="logit_wp",
+                use_stack=True, stack_w1=(0.2,) + (0.1,) * 8, num_threads=1,
+            )
+        # use_stack=False combined with stack weights
+        with pytest.raises(ValueError, match="use_stack=False"):
+            ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=8, utility_mode="spread",
+                use_stack=False, stack_w0=DEFAULT_STACK_SPREAD_W0, num_threads=1,
+            )
+        # String "false" for belief_bma_use_stack must parse as False (never truthy bool("false"))
+        with build_bma_inferrer_from_cfg(
+            ctx, as_pol.proposal_policy,
+            {"belief_bma_utility": "spread", "belief_bma_use_stack": "false", "belief_bma_particles": 8},
+            num_threads=1,
+        ) as inf_f:
+            assert inf_f.stack_w0 is None and inf_f.stack_w1 is None
+        with pytest.raises(ValueError, match="belief_bma_use_stack"):
+            build_bma_inferrer_from_cfg(
+                ctx, as_pol.proposal_policy,
+                {"belief_bma_use_stack": "maybe", "belief_bma_particles": 8},
+                num_threads=1,
+            )
+        as_pol.close()
+
+
+def test_eval_vs_macondo_parse_args_belief_and_no_belief():
+    """Verify eval_vs_macondo.parse_args passes belief_bma_utility/stack flags and --no-belief works on v1.3."""
+    import importlib.util
+    from pathlib import Path
+
+    ev_path = Path(__file__).resolve().parent.parent / "scripts" / "eval_vs_macondo.py"
+    spec = importlib.util.spec_from_file_location("_eval_vs_macondo_test", ev_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    v13_dir = Path(__file__).resolve().parent.parent / "artifacts" / "weights" / "v1.3" / "nwl23"
+    if v13_dir.is_dir():
+        args_nb = mod.parse_args(["--weights-dir", str(v13_dir), "--macondo-bot", "bestbot-infer", "--no-belief"])
+        assert args_nb.belief_checkpoint is None
+        assert args_nb.belief_mode == "neural"
+
+        args_sp = mod.parse_args([
+            "--weights-dir", str(v13_dir), "--macondo-bot", "bestbot-infer",
+            "--belief-bma-utility", "spread",
+            "--belief-stack-w0", "0.2", "0.0", "0.0", "0.0", "0.2", "0.1", "0.1", "0.1", "0.3",
+        ])
+        assert args_sp.belief_bma_utility == "spread"
+        assert len(args_sp.belief_stack_w0) == 9
