@@ -73,3 +73,10 @@ Both iconic Nigel Richards pre-endgame positions flip from **wrong in `v1.3`** t
 2. **`TRIGO` Ply 22 (`bag = 6`, trailing 311–367, `?EGIORT`, `R = 4,096` exact `bag == 0` `128k` budget):**
    - `v1.3` picked `#1 D4.GROT (38.85%)` over `#2 15B.TRIGO (37.26%, -1.60%, z = -1.86)`.
    - **`v1.4` flips back to `#1 15B.TRIGO (40.93% ± 1.50%)`** ahead of `#2 D4.GROT (40.58% ± 1.50%)` and `#3 C1.I(N)GOT (37.84%, -3.09%, z = -3.64)`.
+
+### 3.6 Pre-Registered Untouched `4,096`-Pair (`8,192`-Game) `TEST_SEED = 42` Match (`r16-test-v14-vs-bestbot-infer-75k`)
+- **Zeroberry `v1.4` vs. uncapped `MacondoZig v1.0.2 bestbot-infer` (`inferbudget = 200`, `movetime = 0`, `infertime = 0`, `trunc = 0 / 68,450`, `pair_offset = 75000..79095`, zero peeking):**
+  - **Win Rate:** **`51.39% ± 0.82%`** (`z = +3.33σ`, two-sided `p = 0.00088`, **`+9.6` Elo**; `637` 2–0 vs `520` 0–2, `655` won vs `545` lost pairs, `2,896` splits).
+  - **Spread:** **`+1.48 ± 1.41` pts** (`z = +2.05σ`, `419.95` vs `418.47`); **close (`<= 10` pts): `52.8%`** (`802` games); **`bag 0` lead: `+2.55` pts**.
+  - **Latency (64 concurrent workers):** `p50 = 1.97s` vs `13.24s` (`6.7×` faster median), `mean = 9.31s` vs `14.12s` (`1.52×` faster mean).
+  - Improves cleanly on `v1.3`'s `2,048p` `TEST` (`51.01% ± 1.17%`, Spread `+0.20` → `+0.38%` WR / `+1.28` pts spread), matching the `+0.2%–0.5%` WR lift forecast by the 240-game Paired Decision Bank.

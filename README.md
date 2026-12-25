@@ -7,7 +7,7 @@
 
 Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, and zero hand-crafted strategy features.
 
-On strictly held-out paired games, **Zeroberry `v1.1`** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural) and uncapped **`bestbot-infer`** (at both `infer=200` and `infer=1000`), while running full search at **`5.7 s` median / `7.7 s` mean** per move on a base Apple M4 Mac Mini.
+On strictly held-out paired games, **Zeroberry** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural) and uncapped **`bestbot-infer`** (at both `infer=200` and `infer=1000`), while running full search at **`5.7 s` median / `7.7 s` mean** per move on a base Apple M4 Mac Mini.
 
 - **Web Demo & Game Analyzer:** [zeroberry.jezng.com](https://zeroberry.jezng.com/)
 - **Technical Report:** [zeroberry.jezng.com/reports/](https://zeroberry.jezng.com/reports/)
@@ -33,8 +33,9 @@ On strictly held-out paired games, **Zeroberry `v1.1`** beats **`Macondo v1.0.2`
 
 All matches use paired seeds (identical tile order, swapped seats) on strictly held-out test games (`TEST_SEED = 42`).
 
-| Zeroberry `v1.1` Mode | Opponent | Pairs (Games) | Win Rate | Spread |
+| Zeroberry Mode | Opponent | Pairs (Games) | Win Rate | Spread |
 |---|---|---:|---:|---:|
+| **Full Search + Belief (`v1.4`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, uncapped) | `4,096` (`8,192`) | **`51.39% ± 0.82%`** (`+3.33σ`) | **`+1.48 ± 1.41`** (`+2.05σ`) |
 | **Full Search + Belief (`v1.1`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=1000`, uncapped) | `4,096` (`8,192`) | **`51.32% ± 0.83%`** (`+3.11σ`) | **`+1.59 ± 1.39`** (`+2.24σ`) |
 | **Full Search + Belief (`v1.1`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, uncapped) | `4,096` (`8,192`) | **`51.57% ± 0.81%`** (`+3.78σ`) | **`+1.66 ± 1.42`** (`+2.30σ`) |
 | **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`Macondo v1.0.2` `macondo-tf`** (`9.6M`, zero EG) | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) |
