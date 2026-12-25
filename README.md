@@ -11,7 +11,7 @@ On strictly held-out paired games, **Zeroberry** beats **`Macondo v1.0.2`**'s **
 
 - **Web Demo & Game Analyzer:** [zeroberry.jezng.com](https://zeroberry.jezng.com/)
 - **Technical Report:** [zeroberry.jezng.com/reports/](https://zeroberry.jezng.com/reports/)
-- **Pre-Trained Weights (`v1.4` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
+- **Pre-Trained Weights (`v1.5` / `NWL23`, MIT):** [huggingface.co/int3/zeroberry](https://huggingface.co/int3/zeroberry)
 
 **Why "Zeroberry"?** It's a homage to the bots on [isc.ro](https://isc.ro/) — several of them are named after berries (Waxberry, Inkberry, Dogberry, etc.).
 
@@ -35,14 +35,14 @@ All matches use paired seeds (identical tile order, swapped seats) on strictly h
 
 | Zeroberry Mode | Opponent | Pairs (Games) | Win Rate | Spread |
 |---|---|---:|---:|---:|
-| **Full Search + Belief (`v1.4`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, uncapped) | `4,096` (`8,192`) | **`51.39% ± 0.82%`** (`+3.33σ`) | **`+1.48 ± 1.41`** (`+2.05σ`) |
+| **Full Search + Belief (`v1.5`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, uncapped) | `4,096` (`8,192`) | **`51.62% ± 0.84%`** (`+3.78σ`) | **`+1.49 ± 1.47`** (`+1.99σ`) |
 | **Full Search + Belief (`v1.1`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=1000`, uncapped) | `4,096` (`8,192`) | **`51.32% ± 0.83%`** (`+3.11σ`) | **`+1.59 ± 1.39`** (`+2.24σ`) |
 | **Full Search + Belief (`v1.1`)** | **`Macondo v1.0.2` `bestbot-infer`** (`infer=200`, uncapped) | `4,096` (`8,192`) | **`51.57% ± 0.81%`** (`+3.78σ`) | **`+1.66 ± 1.42`** (`+2.30σ`) |
 | **Single-Pass Neural (`Q + AS ens3 + TTA`, zero search)** | **`Macondo v1.0.2` `macondo-tf`** (`9.6M`, zero EG) | `4,000` (`8,000`) | **`51.69% ± 0.83%`** (`+3.98σ`) | **`+3.87 ± 1.46`** (`+5.19σ`) |
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **Classic `HastyBot`** (`KLV2`) | `10,000` (`20,000`) | **`58.27% ± 0.55%`** | **`+13.48 ± 0.96`** |
 | **Single-Pass Primary (`Q + AS-a + TTA`, zero search)** | **`Greedy`** (max immediate score) | `10,000` (`20,000`) | **`73.37% ± 0.54%`** | **`+52.72 ± 1.02`** |
 
-*(Single-pass weights are shared across `v1.0`–`v1.4`. `v1.2` added deterministic endgame `MovegenBudget`, adaptive `bag 1/2` branch-and-bound, `CoarseQHead`, and midgame EOC stopping; `v1.4` adds W1-exact endgame handling, `Belief v5` DP lagged priors, and zero-prior spread conditional stacking for significantly stronger opponent rack inference on both `bestbot-infer` and grandmaster human games — see [notes/README.md](notes/README.md) and [notes/rung16-report.md](notes/rung16-report.md).)*
+*(Single-pass weights are shared across `v1.0`–`v1.5`. `v1.5` combines deterministic endgame solving, `Belief v5` + zero-parameter Shtarkov `NML2` rack inference (guaranteed `-1.000` bit floor with zero tuned lapse parameters), and `~2×` faster full-game search — see [notes/README.md](notes/README.md) and [notes/rung18-report.md](notes/rung18-report.md).)*
 
 ---
 
@@ -93,7 +93,7 @@ Fast single-pass zero-search evaluation (`--screen` for 2,000 validation pairs, 
 
 ```bash
 .venv/bin/python scripts/eval_paired.py \
-  --weights-dir artifacts/weights/v1.4/nwl23 \
+  --weights-dir artifacts/weights/v1.5/nwl23 \
   --screen --opponents hasty greedy --device cuda:0   # or --device mps
 ```
 
@@ -104,13 +104,13 @@ Download [Macondo v1.0.2](https://github.com/domino14/macondo/releases/tag/v1.0.
 ```bash
 # Single-pass neural vs. macondo-tf (zero search, zero endgame solver)
 .venv/bin/python scripts/eval_vs_macondo.py \
-  --weights-dir artifacts/weights/v1.4/nwl23 --preset single-pass \
+  --weights-dir artifacts/weights/v1.5/nwl23 --preset single-pass \
   --split val --pairs 2000 --macondo-bot macondo-tf \
   --gpus 0 --workers 8
 
-# Full Zeroberry v1.4 search + belief vs. bestbot-infer
+# Full Zeroberry v1.5 search + belief vs. bestbot-infer
 .venv/bin/python scripts/eval_vs_macondo.py \
-  --weights-dir artifacts/weights/v1.4/nwl23 \
+  --weights-dir artifacts/weights/v1.5/nwl23 \
   --split val --pairs 128 --macondo-bot bestbot-infer \
   --gpus 0 --workers 4
 ```

@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     default_out = Path(__file__).resolve().parent.parent / "artifacts" / "weights"
     p = argparse.ArgumentParser(description="Download Zeroberry weights from Hugging Face.")
     p.add_argument("--repo-id", default="int3/zeroberry", help="Hugging Face repo ID.")
-    p.add_argument("--revision", default="v1.4", help="Git tag/branch revision (default: v1.4).")
+    p.add_argument("--revision", default="v1.5", help="Git tag/branch revision (default: v1.5).")
     p.add_argument(
         "--version",
         default=None,

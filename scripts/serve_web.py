@@ -26,8 +26,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument(
         "--weights-dir",
-        default=str(ROOT_DIR / "artifacts" / "weights" / "v1.4" / "nwl23"),
-        help="Path to downloaded Zeroberry release weights dir or manifest.json (default: v1.4).",
+        default=str(ROOT_DIR / "artifacts" / "weights" / "v1.5" / "nwl23"),
+        help="Path to downloaded Zeroberry release weights dir or manifest.json (default: v1.5).",
     )
     p.add_argument(
         "--device",

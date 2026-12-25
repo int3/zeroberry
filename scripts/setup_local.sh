@@ -9,7 +9,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
-WEIGHTS_REVISION="${WEIGHTS_REVISION:-v1.4}"
+WEIGHTS_REVISION="${WEIGHTS_REVISION:-v1.5}"
 WEIGHTS_DIR="${ROOT_DIR}/artifacts/weights/${WEIGHTS_REVISION}/nwl23"
 OS="$(uname -s)"
 

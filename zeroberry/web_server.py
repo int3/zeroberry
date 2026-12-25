@@ -500,11 +500,11 @@ class SessionState:
 
 
 class LocalZeroberryEngine:
-    """Holds loaded native `v1.4` PyTorch models + MAGPIE `GameContext`."""
+    """Holds loaded native `v1.5` PyTorch models + MAGPIE `GameContext`."""
 
     def __init__(
         self,
-        weights_dir: str | Path = "artifacts/weights/v1.4/nwl23",
+        weights_dir: str | Path = "artifacts/weights/v1.5/nwl23",
         *,
         device: str = "auto",
         lexicon: str = "NWL23",
@@ -514,7 +514,7 @@ class LocalZeroberryEngine:
         self.raw_manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         self.spec = load_release_defaults(self.manifest_path, preset="search")
         self.lexicon = str(self.raw_manifest.get("lexicon", lexicon))
-        self.version = str(self.raw_manifest.get("release", "v1.4"))
+        self.version = str(self.raw_manifest.get("release", "v1.5"))
         self.device = _detect_device(device)
         self.backend = _backend_tag(self.device)
         self.gpu_lock = threading.Lock()
