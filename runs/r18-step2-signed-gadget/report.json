@@ -1,0 +1,670 @@
+{
+  "elapsed_sec": 239.7,
+  "summary": {
+    "bag1": {
+      "n": 39,
+      "rat_mass_pct": 53.82,
+      "pos_margin_pct": 5.37,
+      "gift_pct": 5.37,
+      "cap_sp0_uncon_bps": 0.0,
+      "cap_sp0_sg_mix_bps": 0.0,
+      "cap_sp0_sg_pure_bps": 0.0,
+      "cap_v14_uncon_bps": 0.0,
+      "cap_v14_sg_mix_bps": 0.0,
+      "arms": {
+        "A_unif": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "B_v5_uncon": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "B_sp_bma_0param": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "B_v13_bma": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "I_v14_uncon": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_A_maximin_mix": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.31,
+          "debit_oos_bps": 0.31,
+          "changed_pct": 56.4,
+          "mixed_pct": 2.6
+        },
+        "SG_A_maximin_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v5_mix": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 53.8,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v5_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_B_spbma0_mix": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 53.8,
+          "mixed_pct": 0.0
+        },
+        "SG_B_spbma0_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v14_mix": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 53.8,
+          "mixed_pct": 0.0
+        }
+      }
+    },
+    "bag3_7": {
+      "n": 64,
+      "rat_mass_pct": 39.48,
+      "pos_margin_pct": 1.54,
+      "gift_pct": 4.49,
+      "cap_sp0_uncon_bps": 45.82,
+      "cap_sp0_sg_mix_bps": 2.41,
+      "cap_sp0_sg_pure_bps": 0.0,
+      "cap_v14_uncon_bps": 65.35,
+      "cap_v14_sg_mix_bps": 1.8,
+      "arms": {
+        "A_unif": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "B_v5_uncon": {
+          "dWP_true_bps": 38.45,
+          "ci95_bps": 35.99,
+          "S_in_bps": -49.41,
+          "S_oos_bps": -38.64,
+          "credit_oos_bps": 1.31,
+          "debit_oos_bps": 39.96,
+          "changed_pct": 20.3,
+          "mixed_pct": 0.0
+        },
+        "B_sp_bma_0param": {
+          "dWP_true_bps": -52.49,
+          "ci95_bps": 67.38,
+          "S_in_bps": -73.78,
+          "S_oos_bps": -82.29,
+          "credit_oos_bps": 3.93,
+          "debit_oos_bps": 86.23,
+          "changed_pct": 23.4,
+          "mixed_pct": 0.0
+        },
+        "B_v13_bma": {
+          "dWP_true_bps": -32.96,
+          "ci95_bps": 71.87,
+          "S_in_bps": -70.38,
+          "S_oos_bps": -75.57,
+          "credit_oos_bps": 3.99,
+          "debit_oos_bps": 79.55,
+          "changed_pct": 26.6,
+          "mixed_pct": 0.0
+        },
+        "I_v14_uncon": {
+          "dWP_true_bps": -40.89,
+          "ci95_bps": 63.88,
+          "S_in_bps": -59.54,
+          "S_oos_bps": -72.71,
+          "credit_oos_bps": 2.02,
+          "debit_oos_bps": 74.73,
+          "changed_pct": 21.9,
+          "mixed_pct": 0.0
+        },
+        "SG_A_maximin_mix": {
+          "dWP_true_bps": -6.63,
+          "ci95_bps": 9.06,
+          "S_in_bps": 0.56,
+          "S_oos_bps": -6.31,
+          "credit_oos_bps": 0.98,
+          "debit_oos_bps": 7.3,
+          "changed_pct": 46.9,
+          "mixed_pct": 34.4
+        },
+        "SG_A_maximin_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 3.41,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -2.84,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 2.84,
+          "changed_pct": 15.6,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v5_mix": {
+          "dWP_true_bps": -0.05,
+          "ci95_bps": 0.57,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -0.43,
+          "credit_oos_bps": 0.01,
+          "debit_oos_bps": 0.45,
+          "changed_pct": 14.1,
+          "mixed_pct": 7.8
+        },
+        "SG_B_v5_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -0.35,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.35,
+          "changed_pct": 6.2,
+          "mixed_pct": 0.0
+        },
+        "SG_B_spbma0_mix": {
+          "dWP_true_bps": -5.48,
+          "ci95_bps": 11.17,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -2.94,
+          "credit_oos_bps": 0.8,
+          "debit_oos_bps": 3.75,
+          "changed_pct": 20.3,
+          "mixed_pct": 12.5
+        },
+        "SG_B_spbma0_pure": {
+          "dWP_true_bps": 1.22,
+          "ci95_bps": 2.39,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -0.53,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.53,
+          "changed_pct": 7.8,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v14_mix": {
+          "dWP_true_bps": -5.96,
+          "ci95_bps": 10.16,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -3.33,
+          "credit_oos_bps": 0.32,
+          "debit_oos_bps": 3.65,
+          "changed_pct": 15.6,
+          "mixed_pct": 10.9
+        }
+      }
+    },
+    "bag8_14": {
+      "n": 64,
+      "rat_mass_pct": 45.39,
+      "pos_margin_pct": 2.72,
+      "gift_pct": 5.44,
+      "cap_sp0_uncon_bps": 37.58,
+      "cap_sp0_sg_mix_bps": 10.29,
+      "cap_sp0_sg_pure_bps": 0.0,
+      "cap_v14_uncon_bps": 16.88,
+      "cap_v14_sg_mix_bps": 5.16,
+      "arms": {
+        "A_unif": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "B_v5_uncon": {
+          "dWP_true_bps": -39.06,
+          "ci95_bps": 59.9,
+          "S_in_bps": -95.45,
+          "S_oos_bps": -83.5,
+          "credit_oos_bps": 15.27,
+          "debit_oos_bps": 98.78,
+          "changed_pct": 32.8,
+          "mixed_pct": 0.0
+        },
+        "B_sp_bma_0param": {
+          "dWP_true_bps": -47.61,
+          "ci95_bps": 62.92,
+          "S_in_bps": -70.49,
+          "S_oos_bps": -78.33,
+          "credit_oos_bps": 16.26,
+          "debit_oos_bps": 94.6,
+          "changed_pct": 29.7,
+          "mixed_pct": 0.0
+        },
+        "B_v13_bma": {
+          "dWP_true_bps": -32.35,
+          "ci95_bps": 58.71,
+          "S_in_bps": -40.51,
+          "S_oos_bps": -62.34,
+          "credit_oos_bps": 11.48,
+          "debit_oos_bps": 73.82,
+          "changed_pct": 25.0,
+          "mixed_pct": 0.0
+        },
+        "I_v14_uncon": {
+          "dWP_true_bps": -12.82,
+          "ci95_bps": 37.05,
+          "S_in_bps": -37.08,
+          "S_oos_bps": -32.69,
+          "credit_oos_bps": 12.23,
+          "debit_oos_bps": 44.91,
+          "changed_pct": 20.3,
+          "mixed_pct": 0.0
+        },
+        "SG_A_maximin_mix": {
+          "dWP_true_bps": -8.68,
+          "ci95_bps": 12.18,
+          "S_in_bps": 1.7,
+          "S_oos_bps": -2.87,
+          "credit_oos_bps": 4.88,
+          "debit_oos_bps": 7.75,
+          "changed_pct": 40.6,
+          "mixed_pct": 40.6
+        },
+        "SG_A_maximin_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v5_mix": {
+          "dWP_true_bps": -0.85,
+          "ci95_bps": 12.1,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -1.35,
+          "credit_oos_bps": 3.85,
+          "debit_oos_bps": 5.2,
+          "changed_pct": 25.0,
+          "mixed_pct": 23.4
+        },
+        "SG_B_v5_pure": {
+          "dWP_true_bps": -1.22,
+          "ci95_bps": 2.39,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 1.6,
+          "mixed_pct": 0.0
+        },
+        "SG_B_spbma0_mix": {
+          "dWP_true_bps": -11.13,
+          "ci95_bps": 18.25,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -3.54,
+          "credit_oos_bps": 7.81,
+          "debit_oos_bps": 11.35,
+          "changed_pct": 20.3,
+          "mixed_pct": 20.3
+        },
+        "SG_B_spbma0_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v14_mix": {
+          "dWP_true_bps": -7.39,
+          "ci95_bps": 19.18,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -2.74,
+          "credit_oos_bps": 7.19,
+          "debit_oos_bps": 9.92,
+          "changed_pct": 17.2,
+          "mixed_pct": 17.2
+        }
+      }
+    },
+    "bag15_45": {
+      "n": 64,
+      "rat_mass_pct": 39.62,
+      "pos_margin_pct": 2.07,
+      "gift_pct": 5.71,
+      "cap_sp0_uncon_bps": 25.81,
+      "cap_sp0_sg_mix_bps": 3.23,
+      "cap_sp0_sg_pure_bps": 0.0,
+      "cap_v14_uncon_bps": 19.02,
+      "cap_v14_sg_mix_bps": 3.24,
+      "arms": {
+        "A_unif": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "B_v5_uncon": {
+          "dWP_true_bps": -36.15,
+          "ci95_bps": 36.09,
+          "S_in_bps": -85.54,
+          "S_oos_bps": -88.17,
+          "credit_oos_bps": 9.91,
+          "debit_oos_bps": 98.08,
+          "changed_pct": 32.8,
+          "mixed_pct": 0.0
+        },
+        "B_sp_bma_0param": {
+          "dWP_true_bps": -6.16,
+          "ci95_bps": 28.5,
+          "S_in_bps": -64.92,
+          "S_oos_bps": -72.03,
+          "credit_oos_bps": 9.13,
+          "debit_oos_bps": 81.17,
+          "changed_pct": 26.6,
+          "mixed_pct": 0.0
+        },
+        "B_v13_bma": {
+          "dWP_true_bps": -0.72,
+          "ci95_bps": 20.74,
+          "S_in_bps": -47.16,
+          "S_oos_bps": -56.48,
+          "credit_oos_bps": 6.42,
+          "debit_oos_bps": 62.9,
+          "changed_pct": 20.3,
+          "mixed_pct": 0.0
+        },
+        "I_v14_uncon": {
+          "dWP_true_bps": -9.42,
+          "ci95_bps": 18.41,
+          "S_in_bps": -26.71,
+          "S_oos_bps": -32.6,
+          "credit_oos_bps": 3.24,
+          "debit_oos_bps": 35.84,
+          "changed_pct": 14.1,
+          "mixed_pct": 0.0
+        },
+        "SG_A_maximin_mix": {
+          "dWP_true_bps": -4.32,
+          "ci95_bps": 2.8,
+          "S_in_bps": 0.48,
+          "S_oos_bps": -0.58,
+          "credit_oos_bps": 1.56,
+          "debit_oos_bps": 2.14,
+          "changed_pct": 40.6,
+          "mixed_pct": 40.6
+        },
+        "SG_A_maximin_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v5_mix": {
+          "dWP_true_bps": -2.39,
+          "ci95_bps": 3.43,
+          "S_in_bps": -0.0,
+          "S_oos_bps": -0.99,
+          "credit_oos_bps": 1.45,
+          "debit_oos_bps": 2.44,
+          "changed_pct": 21.9,
+          "mixed_pct": 21.9
+        },
+        "SG_B_v5_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_B_spbma0_mix": {
+          "dWP_true_bps": -0.74,
+          "ci95_bps": 4.04,
+          "S_in_bps": -0.0,
+          "S_oos_bps": -0.89,
+          "credit_oos_bps": 1.9,
+          "debit_oos_bps": 2.79,
+          "changed_pct": 20.3,
+          "mixed_pct": 20.3
+        },
+        "SG_B_spbma0_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v14_mix": {
+          "dWP_true_bps": -2.14,
+          "ci95_bps": 3.63,
+          "S_in_bps": -0.0,
+          "S_oos_bps": -0.67,
+          "credit_oos_bps": 1.18,
+          "debit_oos_bps": 1.85,
+          "changed_pct": 14.1,
+          "mixed_pct": 14.1
+        }
+      }
+    },
+    "ALL": {
+      "n": 231,
+      "rat_mass_pct": 43.58,
+      "pos_margin_pct": 2.66,
+      "gift_pct": 5.24,
+      "cap_sp0_uncon_bps": 30.26,
+      "cap_sp0_sg_mix_bps": 4.41,
+      "cap_sp0_sg_pure_bps": 0.0,
+      "cap_v14_uncon_bps": 28.05,
+      "cap_v14_sg_mix_bps": 2.83,
+      "arms": {
+        "A_unif": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.0,
+          "S_in_bps": 0.0,
+          "S_oos_bps": 0.0,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.0,
+          "changed_pct": 0.0,
+          "mixed_pct": 0.0
+        },
+        "B_v5_uncon": {
+          "dWP_true_bps": -10.18,
+          "ci95_bps": 22.08,
+          "S_in_bps": -63.83,
+          "S_oos_bps": -58.27,
+          "credit_oos_bps": 7.34,
+          "debit_oos_bps": 65.61,
+          "changed_pct": 23.8,
+          "mixed_pct": 0.0
+        },
+        "B_sp_bma_0param": {
+          "dWP_true_bps": -29.44,
+          "ci95_bps": 26.75,
+          "S_in_bps": -57.96,
+          "S_oos_bps": -64.46,
+          "credit_oos_bps": 8.13,
+          "debit_oos_bps": 72.59,
+          "changed_pct": 22.1,
+          "mixed_pct": 0.0
+        },
+        "B_v13_bma": {
+          "dWP_true_bps": -18.29,
+          "ci95_bps": 26.28,
+          "S_in_bps": -43.79,
+          "S_oos_bps": -53.86,
+          "credit_oos_bps": 6.06,
+          "debit_oos_bps": 59.92,
+          "changed_pct": 19.9,
+          "mixed_pct": 0.0
+        },
+        "I_v14_uncon": {
+          "dWP_true_bps": -17.49,
+          "ci95_bps": 21.06,
+          "S_in_bps": -34.17,
+          "S_oos_bps": -38.23,
+          "credit_oos_bps": 4.85,
+          "debit_oos_bps": 43.08,
+          "changed_pct": 15.6,
+          "mixed_pct": 0.0
+        },
+        "SG_A_maximin_mix": {
+          "dWP_true_bps": -5.44,
+          "ci95_bps": 4.27,
+          "S_in_bps": 0.76,
+          "S_oos_bps": -2.71,
+          "credit_oos_bps": 2.11,
+          "debit_oos_bps": 4.82,
+          "changed_pct": 45.0,
+          "mixed_pct": 32.5
+        },
+        "SG_A_maximin_pure": {
+          "dWP_true_bps": 0.0,
+          "ci95_bps": 0.94,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -0.79,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.79,
+          "changed_pct": 4.3,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v5_mix": {
+          "dWP_true_bps": -0.91,
+          "ci95_bps": 3.47,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -0.77,
+          "credit_oos_bps": 1.48,
+          "debit_oos_bps": 2.24,
+          "changed_pct": 26.0,
+          "mixed_pct": 14.7
+        },
+        "SG_B_v5_pure": {
+          "dWP_true_bps": -0.34,
+          "ci95_bps": 0.66,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -0.1,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.1,
+          "changed_pct": 2.2,
+          "mixed_pct": 0.0
+        },
+        "SG_B_spbma0_mix": {
+          "dWP_true_bps": -4.81,
+          "ci95_bps": 6.03,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -2.04,
+          "credit_oos_bps": 2.91,
+          "debit_oos_bps": 4.95,
+          "changed_pct": 26.0,
+          "mixed_pct": 14.7
+        },
+        "SG_B_spbma0_pure": {
+          "dWP_true_bps": 0.34,
+          "ci95_bps": 0.66,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -0.15,
+          "credit_oos_bps": 0.0,
+          "debit_oos_bps": 0.15,
+          "changed_pct": 2.2,
+          "mixed_pct": 0.0
+        },
+        "SG_B_v14_mix": {
+          "dWP_true_bps": -4.29,
+          "ci95_bps": 6.07,
+          "S_in_bps": 0.0,
+          "S_oos_bps": -1.87,
+          "credit_oos_bps": 2.41,
+          "debit_oos_bps": 4.27,
+          "changed_pct": 22.1,
+          "mixed_pct": 11.7
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "elapsed_sec": 493.1,
+  "adversary": {
+    "A_unif": {
+      "delta_BR_bps": 0.0,
+      "D_max_bps": 0.0,
+      "n_exploited_gt1bp": 0,
+      "n_improved_lt_m1bp": 0
+    },
+    "B_v5_uncon": {
+      "delta_BR_bps": 0.0,
+      "D_max_bps": 0.0,
+      "n_exploited_gt1bp": 0,
+      "n_improved_lt_m1bp": 0
+    },
+    "B_sp_bma9": {
+      "delta_BR_bps": 17.36,
+      "D_max_bps": 416.67,
+      "n_exploited_gt1bp": 1,
+      "n_improved_lt_m1bp": 0
+    },
+    "B_th_bma": {
+      "delta_BR_bps": 17.36,
+      "D_max_bps": 416.67,
+      "n_exploited_gt1bp": 1,
+      "n_improved_lt_m1bp": 0
+    },
+    "I_v14_uncon": {
+      "delta_BR_bps": 17.36,
+      "D_max_bps": 416.67,
+      "n_exploited_gt1bp": 1,
+      "n_improved_lt_m1bp": 0
+    }
+  },
+  "joint_h": {
+    "n_contested_subgames": 25,
+    "uncon_gain_bps": 68.23,
+    "per_h_safe_gain_bps": 63.92,
+    "per_h_retained_pct": 93.7,
+    "joint_h_safe_gain_bps": 67.41,
+    "joint_h_retained_pct": 98.8,
+    "sp9_mean_H_avg_loss_bps": 30.56,
+    "sp9_max_H_avg_loss_bps": 833.33,
+    "sp9_mean_perH_max_loss_bps": 3000.0,
+    "v14_mean_H_avg_loss_bps": 113.89,
+    "v14_max_H_avg_loss_bps": 833.33,
+    "v14_mean_perH_max_loss_bps": 3500.0
+  }
+}

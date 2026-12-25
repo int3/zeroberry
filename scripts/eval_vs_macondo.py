@@ -1179,6 +1179,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-adaptive-halve-z", type=float, default=0.0, help="Skip Stage 2b when Stage 2a #1-#2 gap >= z * SE.")
     p.add_argument("--search-eoc-stop-eps", type=float, default=0.0, help="Midgame EB EOC whole-stage early-stopping threshold in WP units (e.g. 0.0002 = 2 bps; 0 = disabled).")
     p.add_argument("--search-eoc-chunk-worlds", type=int, default=96, help="Chunk size in worlds between midgame EOC stopping checks.")
+    p.add_argument("--search-eoc-prune-cands", action=argparse.BooleanOptionalAction, default=False, help="Drop dominated Stage-2 candidates inside EOC chunks (R17).")
+    p.add_argument("--search-late-eoc", action=argparse.BooleanOptionalAction, default=False, help="Enable EB EOC stopping in Late Stage-2 PEG search (R17).")
+    p.add_argument("--search-late-eoc-chunk-worlds", type=int, default=48, help="Chunk size in worlds for Late Stage-2 EOC checks (R17).")
+    p.add_argument("--search-late-s1-eg-movegen-budget", type=int, default=0, help="Override Stage-1 late EG movegen budget (0 = inherit --search-late-eg-movegen-budget; R17=2000).")
+    p.add_argument("--search-late-s1-eg-retry", action=argparse.BooleanOptionalAction, default=None, help="Override Stage-1 late EG retry (None = inherit; R17=False).")
     p.add_argument("--coarse-q-checkpoint", default=None, help="Optional frozen-trunk CoarseQHead checkpoint for inner rollout Q pre-filtering.")
     p.add_argument("--coarse-q-k", type=int, default=64, help="Top-K legal moves retained by CoarseQHead before fine Q scoring.")
     p.add_argument("--search-late-eg-solve", action="store_true", help="Solve bag==0 leaves inside late rollouts (1-shot PEG).")
@@ -1230,7 +1235,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--belief-bma-particles", type=int, default=128, help="Monte Carlo leave particles (and exact enum cap) for lagged_bma / logit_bma.")
     p.add_argument("--belief-bma-eps", type=float, default=DEFAULT_LOGIT_Q_DEFENSIVE_EPS, help="Defensive uniform mixture epsilon for lagged_bma / logit_bma.")
     p.add_argument("--belief-bma-max-bag", type=int, default=None, help="Optional max bag for BMA pass in lagged_bma/logit_bma (defaults to --belief-max-bag; above this, lagged_bma falls back to amortized Belief v5).")
-    p.add_argument("--belief-bma-utility", choices=["logit_wp", "spread"], default="logit_wp", help="Action utility head for lagged_bma/logit_bma ('logit_wp' = v1.3 BMA, 'spread' = R16 Gate C conditional spread stacking).")
+    p.add_argument("--belief-bma-utility", choices=["logit_wp", "spread"], default="logit_wp", help="Action utility head for lagged_bma/logit_bma ('logit_wp' = v1.3 BMA, 'spread' = R16/R18 spread utility).")
+    p.add_argument("--belief-bma-agg-mode", choices=["auto", "bma", "conditional_stack", "nml2", "nml3"], default="auto", help="Posterior aggregation mode for lagged_bma/logit_bma ('auto', 'bma', 'conditional_stack', or 0-param Shtarkov 'nml2'/'nml3').")
     p.add_argument("--belief-bma-use-stack", action=argparse.BooleanOptionalAction, default=None, help="Explicitly enable/disable conditional stacking in lagged_bma/logit_bma (default: auto from utility).")
     p.add_argument("--belief-bma-beta-grid", nargs="+", type=float, default=None, help="Optional custom beta grid for lagged_bma/logit_bma.")
     p.add_argument("--belief-stack-w0", nargs="+", type=float, default=None, help="Optional bag=0 stacking weights [w_unif, w_1, ..., w_K].")
@@ -1435,6 +1441,11 @@ def main(argv: list[str] | None = None) -> int:
                 "search_adaptive_halve_z": args.search_adaptive_halve_z,
                 "search_eoc_stop_eps": float(args.search_eoc_stop_eps),
                 "search_eoc_chunk_worlds": int(args.search_eoc_chunk_worlds),
+                "search_eoc_prune_cands": bool(args.search_eoc_prune_cands),
+                "search_late_eoc": bool(args.search_late_eoc),
+                "search_late_eoc_chunk_worlds": int(args.search_late_eoc_chunk_worlds),
+                "search_late_s1_eg_movegen_budget": int(args.search_late_s1_eg_movegen_budget),
+                "search_late_s1_eg_retry": args.search_late_s1_eg_retry,
                 "coarse_q_checkpoint": args.coarse_q_checkpoint,
                 "coarse_q_k": int(args.coarse_q_k),
                 "search_late_eg_solve": args.search_late_eg_solve,
@@ -1481,13 +1492,26 @@ def main(argv: list[str] | None = None) -> int:
                 "belief_max_bag": args.belief_max_bag,
                 "belief_mode": args.belief_mode,
                 "belief_bma_particles": int(args.belief_bma_particles),
-                "belief_bma_eps": float(args.belief_bma_eps),
+                "belief_bma_eps": (
+                    0.0
+                    if str(getattr(args, "belief_bma_agg_mode", "auto")).lower() in ("nml2", "nml3")
+                    else float(args.belief_bma_eps)
+                ),
                 "belief_bma_max_bag": int(args.belief_bma_max_bag if args.belief_bma_max_bag is not None else args.belief_max_bag),
                 "belief_bma_utility": str(args.belief_bma_utility),
+                "belief_bma_agg_mode": str(getattr(args, "belief_bma_agg_mode", "auto")),
                 "belief_bma_use_stack": getattr(args, "belief_bma_use_stack", None),
                 "belief_bma_beta_grid": getattr(args, "belief_bma_beta_grid", None),
-                "belief_stack_w0": getattr(args, "belief_stack_w0", None),
-                "belief_stack_w1": getattr(args, "belief_stack_w1", None),
+                "belief_stack_w0": (
+                    None
+                    if str(getattr(args, "belief_bma_agg_mode", "auto")).lower() in ("nml2", "nml3")
+                    else getattr(args, "belief_stack_w0", None)
+                ),
+                "belief_stack_w1": (
+                    None
+                    if str(getattr(args, "belief_bma_agg_mode", "auto")).lower() in ("nml2", "nml3")
+                    else getattr(args, "belief_stack_w1", None)
+                ),
                 "leaf_as_checkpoint": args.leaf_as_checkpoint,
                 "leaf_q_checkpoint": args.leaf_q_checkpoint,
                 "leaf_as_extra_checkpoints": list(args.leaf_as_extra_checkpoints or []),

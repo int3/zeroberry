@@ -1,0 +1,117 @@
+{
+  "elapsed_sec": 68.5,
+  "val_as10l": {
+    "th_bma_sp_hg": {
+      "jk_bits": 1.3962,
+      "cvar5": -0.953,
+      "min_bits": -2.981,
+      "miss_lt_m2_pct": 0.41
+    },
+    "th_bma_sp_lagv5": {
+      "jk_bits": 1.633,
+      "cvar5": -1.111,
+      "min_bits": -2.948,
+      "miss_lt_m2_pct": 0.41
+    },
+    "th_bma_sp_2prior": {
+      "jk_bits": 1.576,
+      "cvar5": -0.912,
+      "min_bits": -2.965,
+      "miss_lt_m2_pct": 0.41
+    },
+    "th_bma_sp_sc_2prior": {
+      "jk_bits": 1.3009,
+      "cvar5": -1.003,
+      "min_bits": -2.945,
+      "miss_lt_m2_pct": 0.21
+    },
+    "v1.3": {
+      "jk_bits": 1.4649,
+      "cvar5": -1.136,
+      "min_bits": -1.735,
+      "miss_lt_m2_pct": 0.0
+    },
+    "v1.4": {
+      "jk_bits": 1.5043,
+      "cvar5": -0.659,
+      "min_bits": -1.351,
+      "miss_lt_m2_pct": 0.0
+    }
+  },
+  "val_greedy": {
+    "th_bma_sp_hg": {
+      "jk_bits": 0.3317,
+      "cvar5": -2.169,
+      "min_bits": -3.536,
+      "miss_lt_m2_pct": 2.58
+    },
+    "th_bma_sp_lagv5": {
+      "jk_bits": 0.6478,
+      "cvar5": -2.18,
+      "min_bits": -3.624,
+      "miss_lt_m2_pct": 2.21
+    },
+    "th_bma_sp_2prior": {
+      "jk_bits": 0.5546,
+      "cvar5": -2.041,
+      "min_bits": -3.536,
+      "miss_lt_m2_pct": 1.84
+    },
+    "th_bma_sp_sc_2prior": {
+      "jk_bits": 1.4397,
+      "cvar5": -0.509,
+      "min_bits": -1.168,
+      "miss_lt_m2_pct": 0.0
+    },
+    "v1.3": {
+      "jk_bits": 0.4336,
+      "cvar5": -1.487,
+      "min_bits": -1.854,
+      "miss_lt_m2_pct": 0.0
+    },
+    "v1.4": {
+      "jk_bits": 0.5463,
+      "cvar5": -1.173,
+      "min_bits": -1.515,
+      "miss_lt_m2_pct": 0.0
+    }
+  },
+  "readonly_human": {
+    "th_bma_sp_hg": {
+      "jk_bits": 0.6765,
+      "cvar5": -3.119,
+      "min_bits": -5.851,
+      "miss_lt_m2_pct": 4.59
+    },
+    "th_bma_sp_lagv5": {
+      "jk_bits": 0.7826,
+      "cvar5": -3.152,
+      "min_bits": -5.961,
+      "miss_lt_m2_pct": 6.31
+    },
+    "th_bma_sp_2prior": {
+      "jk_bits": 0.7674,
+      "cvar5": -3.028,
+      "min_bits": -5.904,
+      "miss_lt_m2_pct": 4.94
+    },
+    "th_bma_sp_sc_2prior": {
+      "jk_bits": 0.5657,
+      "cvar5": -3.132,
+      "min_bits": -6.588,
+      "miss_lt_m2_pct": 4.71
+    },
+    "v1.3": {
+      "jk_bits": 0.8028,
+      "cvar5": -1.63,
+      "min_bits": -1.904,
+      "miss_lt_m2_pct": 0.0
+    },
+    "v1.4": {
+      "jk_bits": 0.9153,
+      "cvar5": -1.505,
+      "min_bits": -1.904,
+      "miss_lt_m2_pct": 0.0
+    }
+  }
+}

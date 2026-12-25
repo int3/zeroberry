@@ -649,3 +649,117 @@ def test_eval_vs_macondo_parse_args_belief_and_no_belief():
         ])
         assert args_sp.belief_bma_utility == "spread"
         assert len(args_sp.belief_stack_w0) == 9
+
+        args_nml = mod.parse_args([
+            "--weights-dir", str(v13_dir), "--macondo-bot", "bestbot-infer",
+            "--belief-bma-utility", "spread",
+            "--belief-bma-agg-mode", "nml3",
+            "--belief-eps", "0.0",
+        ])
+        assert args_nml.belief_bma_agg_mode == "nml3"
+        assert args_nml.belief_eps == 0.0
+
+
+def test_shtarkov_nml_invariants_and_cfg_modes():
+    """Verify exact 0-param Shtarkov NML2 (-1.000b) & NML3 (-1.585b) floors, collapse, and zero-prior invariance."""
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec, VecGameEnv(ctx, batch_size=1, num_threads=1) as prev_vec:
+        as_pol = _make_tiny_as_policy(ctx)
+        vec.reset_paired(np.array([100_077], dtype=np.uint64), np.array([1], dtype=np.int32))
+        obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+        cands = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 2) & (csr.tiles_played[lo:hi] <= 5))
+        assert cands.size > 0
+        mv_loc = int(cands[0])
+        prev_vec.copy_slot_from(vec, 0, 0)
+        pub_mv = extract_public_opp_move(obs.board_tiles[0].copy(), int(obs.bag_size[0]), csr, lo + mv_loc)
+        obs_after, _ = vec.step_obs_gen_csr(np.array([mv_loc], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+        unseen_after = obs_after.unseen_counts[0]
+        bag_after = int(obs_after.bag_size[0])
+
+        # Reference exact uniform leaf weights via same RNG seed (N=32)
+        with (
+            ZeroPriorLogitBMAInferrer(ctx, as_pol.proposal_policy, num_particles=32, utility_mode="spread", aggregation_mode="bma", defensive_eps=1.0, num_threads=1) as inf_unif,
+            ZeroPriorLogitBMAInferrer(ctx, as_pol.proposal_policy, num_particles=32, utility_mode="spread", aggregation_mode="nml2", num_threads=1) as inf_nml2,
+            ZeroPriorLogitBMAInferrer(ctx, as_pol.proposal_policy, num_particles=32, utility_mode="spread", aggregation_mode="nml3", num_threads=1) as inf_nml3,
+        ):
+            p_unif = inf_unif.infer(prev_vec, pub_mv, unseen_after, bag_after, np.random.default_rng(99))
+            d2: dict = {}
+            d3: dict = {}
+            p_nml2 = inf_nml2.infer(prev_vec, pub_mv, unseen_after, bag_after, np.random.default_rng(99), out_diagnostics=d2)
+            p_nml3 = inf_nml3.infer(prev_vec, pub_mv, unseen_after, bag_after, np.random.default_rng(99), out_diagnostics=d3)
+            assert p_unif is not None and p_nml2 is not None and p_nml3 is not None
+            assert np.array_equal(p_unif.opp_leaves, p_nml2.opp_leaves)
+            # Without lagged prior, nml3 must collapse bit-for-bit to nml2
+            assert np.allclose(p_nml2.weights, p_nml3.weights, atol=1e-12)
+            assert 1.0 - 1e-12 <= d2["nml_z"] <= 2.0 + 1e-12
+            # Exact pointwise floor: log2(w_nml2 / w_unif) >= -log2(Z) >= -1.000 bits on EVERY leaf
+            ratios2 = p_nml2.weights / p_unif.weights
+            assert np.all(np.log2(ratios2) >= -1.0 - 1e-9)
+            assert np.all(ratios2 >= (1.0 / d2["nml_z"]) - 1e-9)
+
+            # With an arbitrary synthetic zero-prior lagged log-ratio function, nml3 must respect -log2(3) = -1.585b floor
+            def fake_lag(racks: np.ndarray) -> np.ndarray:
+                # Strong non-trivial tilt based only on rack tile counts (zero-prior deterministic)
+                return (racks[:, 0].astype(np.float64) * 3.0) - (racks[:, 1].astype(np.float64) * 2.0)
+
+            d2_lag: dict = {}
+            d3_lag: dict = {}
+            p_nml2_lag = inf_nml2.infer(prev_vec, pub_mv, unseen_after, bag_after, np.random.default_rng(99), extra_log_prior_fn=fake_lag, out_diagnostics=d2_lag)
+            p_nml3_lag = inf_nml3.infer(prev_vec, pub_mv, unseen_after, bag_after, np.random.default_rng(99), extra_log_prior_fn=fake_lag, out_diagnostics=d3_lag)
+            assert p_nml2_lag is not None and p_nml3_lag is not None
+            assert 1.0 - 1e-12 <= d2_lag["nml_z"] <= 2.0 + 1e-12
+            assert 1.0 - 1e-12 <= d3_lag["nml_z"] <= 3.0 + 1e-12
+            assert np.all(np.log2(p_nml2_lag.weights / p_unif.weights) >= -1.0 - 1e-9)
+            assert np.all(np.log2(p_nml3_lag.weights / p_unif.weights) >= -np.log2(3.0) - 1e-9)
+            assert np.isclose(p_nml3_lag.weights.sum(), 1.0, atol=1e-12)
+            assert d3_lag["aggregation_mode"] == "nml3" and d3_lag["defensive_eps"] == 0.0
+            assert d3_lag["nml_k"] == 3 and d3_lag["has_lag"] is True
+            assert d2["nml_k"] == 2 and d3["nml_k"] == 2 and d3["has_lag"] is False
+
+            # Exercise pass AND exchange branches (and verify per-leave marginal floor on exchanges!)
+            vec.reset_paired(np.array([100_077], dtype=np.uint64), np.array([1], dtype=np.int32))
+            obs_e, csr_e = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            lo_e, hi_e = int(csr_e.move_offsets[0]), int(csr_e.move_offsets[1])
+            for mtype_req in (1, 2):
+                c_mt = np.flatnonzero(csr_e.move_type[lo_e:hi_e] == mtype_req)
+                if c_mt.size == 0:
+                    continue
+                vec.reset_paired(np.array([100_077], dtype=np.uint64), np.array([1], dtype=np.int32))
+                obs_m, csr_m = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                prev_vec.copy_slot_from(vec, 0, 0)
+                mv_m = int(c_mt[0])
+                pub_m = extract_public_opp_move(obs_m.board_tiles[0].copy(), int(obs_m.bag_size[0]), csr_m, int(csr_m.move_offsets[0]) + mv_m)
+                obs_ma, _ = vec.step_obs_gen_csr(np.array([mv_m], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+                pu_m = inf_unif.infer(prev_vec, pub_m, obs_ma.unseen_counts[0], int(obs_ma.bag_size[0]), np.random.default_rng(101))
+                pn_m = inf_nml3.infer(prev_vec, pub_m, obs_ma.unseen_counts[0], int(obs_ma.bag_size[0]), np.random.default_rng(101))
+                assert pu_m is not None and pn_m is not None
+                assert np.all(np.log2(pn_m.weights / pu_m.weights) >= -1.0 - 1e-9)
+
+        # Validation checks: conflicting eps/use_stack with nml3
+        with pytest.raises(ValueError, match="defensive_eps"):
+            ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=8, utility_mode="spread",
+                aggregation_mode="nml3", defensive_eps=0.1, num_threads=1,
+            )
+        with pytest.raises(ValueError, match="use_stack"):
+            ZeroPriorLogitBMAInferrer(
+                ctx, as_pol.proposal_policy, num_particles=8, utility_mode="spread",
+                aggregation_mode="nml3", use_stack=True, num_threads=1,
+            )
+        # build_bma_inferrer_from_cfg ignores inherited belief_bma_eps and stack weights (even when use_stack=False)
+        with build_bma_inferrer_from_cfg(
+            ctx, as_pol.proposal_policy,
+            {
+                "belief_bma_utility": "spread",
+                "belief_bma_agg_mode": "nml3",
+                "belief_bma_use_stack": False,
+                "belief_stack_w0": DEFAULT_STACK_SPREAD_W0,
+                "belief_bma_eps": 0.2585,
+                "belief_bma_particles": 16,
+            },
+            num_threads=1,
+        ) as inf_cfg_nml3:
+            assert inf_cfg_nml3.aggregation_mode == "nml3"
+            assert inf_cfg_nml3.defensive_eps == 0.0
+            assert inf_cfg_nml3.stack_w0 is None
+        as_pol.close()

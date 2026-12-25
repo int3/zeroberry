@@ -709,8 +709,9 @@ class ZeroPriorLogitBMAInferrer:
         num_particles: int = 256,
         exact_enum_max: int | None = None,
         beta_grid: tuple[float, ...] | None = None,
-        defensive_eps: float = DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
+        defensive_eps: float | None = None,
         utility_mode: str = "logit_wp",
+        aggregation_mode: str = "auto",
         use_stack: bool | None = None,
         stack_w0: tuple[float, ...] | None = None,
         stack_w1: tuple[float, ...] | None = None,
@@ -734,13 +735,42 @@ class ZeroPriorLogitBMAInferrer:
         self.beta_grid = np.asarray(beta_grid, dtype=np.float64)
         if self.beta_grid.ndim != 1 or self.beta_grid.size == 0 or np.any(self.beta_grid <= 0.0):
             raise ValueError(f"beta_grid must be non-empty positive 1D floats, got {beta_grid}")
-        self.defensive_eps = float(np.clip(defensive_eps, 0.0, 1.0))
 
-        do_stack = (
-            (stack_w0 is not None or self.utility_mode == "spread")
-            if use_stack is None
-            else bool(use_stack)
-        )
+        agg_req = str(aggregation_mode).lower()
+        if agg_req not in ("auto", "bma", "conditional_stack", "nml2", "nml3"):
+            raise ValueError(
+                f"aggregation_mode must be 'auto', 'bma', 'conditional_stack', 'nml2', or 'nml3', "
+                f"got {aggregation_mode!r}"
+            )
+        if agg_req == "auto":
+            do_stack = (
+                (stack_w0 is not None or self.utility_mode == "spread")
+                if use_stack is None
+                else bool(use_stack)
+            )
+            self.aggregation_mode = "conditional_stack" if do_stack else "bma"
+        elif agg_req == "conditional_stack":
+            if use_stack is False:
+                raise ValueError("aggregation_mode='conditional_stack' conflicts with use_stack=False")
+            do_stack = True
+            self.aggregation_mode = "conditional_stack"
+        else:
+            if use_stack is True:
+                raise ValueError(f"aggregation_mode={agg_req!r} conflicts with use_stack=True")
+            do_stack = False
+            self.aggregation_mode = agg_req
+
+        if self.aggregation_mode in ("nml2", "nml3"):
+            if defensive_eps is not None and float(defensive_eps) != 0.0:
+                raise ValueError(
+                    f"defensive_eps must be 0 or None when aggregation_mode={self.aggregation_mode!r}, "
+                    f"got {defensive_eps}"
+                )
+            self.defensive_eps = 0.0
+        else:
+            eps_val = DEFAULT_LOGIT_Q_DEFENSIVE_EPS if defensive_eps is None else float(defensive_eps)
+            self.defensive_eps = float(np.clip(eps_val, 0.0, 1.0))
+
         if do_stack:
             if stack_w0 is None:
                 if stack_w1 is not None:
@@ -771,7 +801,7 @@ class ZeroPriorLogitBMAInferrer:
             self.stack_w1: np.ndarray | None = w1 / float(w1.sum())
         else:
             if stack_w0 is not None or stack_w1 is not None:
-                raise ValueError("stack_w0/stack_w1 cannot be set when use_stack=False")
+                raise ValueError("stack_w0/stack_w1 cannot be set when use_stack=False or non-stack mode")
             self.stack_w0 = None
             self.stack_w1 = None
         self.max_bag = int(max_bag)
@@ -783,6 +813,35 @@ class ZeroPriorLogitBMAInferrer:
             num_threads=max(1, int(num_threads)),
             include_diagnostics=False,
         )
+
+    @staticmethod
+    def _compute_bma_posterior(
+        log_prior_u: np.ndarray,
+        lp: np.ndarray,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Compute `(w_bma, w_m, w_tiers, w_prior)` from unnormalized log-prior and tier log-likelihoods."""
+        K_b, U = lp.shape
+        log_z_prior = _lse_1d(log_prior_u)
+        w_prior = np.exp(np.clip(log_prior_u - log_z_prior, -700.0, 0.0))
+        w_prior /= float(w_prior.sum())
+
+        log_ev = np.empty((K_b,), dtype=np.float64)
+        w_tiers = np.empty((K_b, U), dtype=np.float64)
+        for bi in range(K_b):
+            lj = log_prior_u + lp[bi]
+            lz = _lse_1d(lj)
+            log_ev[bi] = lz - log_z_prior
+            wt = np.exp(np.clip(lj - lz, -700.0, 0.0))
+            ws = float(wt.sum())
+            w_tiers[bi] = (wt / ws) if (ws > 0.0 and np.isfinite(ws)) else w_prior
+
+        log_w_m = log_ev - _lse_1d(log_ev)
+        w_m = np.exp(np.clip(log_w_m, -700.0, 0.0))
+        w_m /= float(w_m.sum())
+        w_bma = (w_m[:, None] * w_tiers).sum(axis=0)
+        wb_sum = float(w_bma.sum())
+        w_bma = (w_bma / wb_sum) if (wb_sum > 0.0 and np.isfinite(wb_sum)) else w_prior
+        return w_bma, w_m, w_tiers, w_prior
 
     def _stack_weights_for_bag(self, bag_before: int) -> np.ndarray:
         """Return normalized `(1 + K_b,)` conditional stacking weights at `bag_before`."""
@@ -987,38 +1046,37 @@ class ZeroPriorLogitBMAInferrer:
             return None
 
         # Optional lagged neural prior log-ratios on candidate pre-move racks `target_racks`
+        has_lag = False
         if extra_log_prior_fn is not None:
             log_lag = np.asarray(extra_log_prior_fn(target_racks), dtype=np.float64).reshape(U)
             if not np.all(np.isfinite(log_lag)):
                 log_lag = np.zeros((U,), dtype=np.float64)
+            else:
+                has_lag = bool(np.any(log_lag != 0.0))
         else:
             log_lag = np.zeros((U,), dtype=np.float64)
 
         # Exact feasible-rack prior weights `P_unif(R = L + p | R >= p)` (optionally tilted by
         # lagged neural prior) for Bayes' rule, and exact leave-space uniform hypergeometric
-        # `P_0(L | unseen_after)` for defensive mixing (exact `log2(eps)` pointwise floor!).
+        # `P_0(L | unseen_after)` for defensive mixing / Shtarkov NML floor.
         log_z_unif = _lse_1d(log_q_w)
         w_unif_l = np.exp(np.clip(log_q_w - log_z_unif, -700.0, 0.0))
         w_unif_l /= float(w_unif_l.sum())
 
-        log_prior_u = log_q_w + log_jac + log_lag
-        log_z_prior = _lse_1d(log_prior_u)
-        w_prior = np.exp(np.clip(log_prior_u - log_z_prior, -700.0, 0.0))
-        w_prior /= float(w_prior.sum())
+        log_prior_hg = log_q_w + log_jac
+        log_prior_u = log_prior_hg + log_lag
+        w_bma, w_m, w_tiers, w_prior = self._compute_bma_posterior(log_prior_u, lp)
 
-        # Posterior aggregation: either Conditional Predictive Stacking (Rung 16 Gate C)
-        # or legacy single-turn action-evidence BMA + static defensive_eps (Rung 14/15).
-        log_ev = np.empty((K_b,), dtype=np.float64)
-        w_tiers = np.empty((K_b, U), dtype=np.float64)
-        for bi in range(K_b):
-            lj = log_prior_u + lp[bi]
-            lz = _lse_1d(lj)
-            log_ev[bi] = lz - log_z_prior
-            wt = np.exp(np.clip(lj - lz, -700.0, 0.0))
-            ws = float(wt.sum())
-            w_tiers[bi] = (wt / ws) if (ws > 0.0 and np.isfinite(ws)) else w_prior
-
-        if self.stack_w0 is not None and self.stack_w1 is not None:
+        # Posterior aggregation:
+        #   - `conditional_stack`: Conditional Predictive Stacking (Rung 16 Gate C)
+        #   - `bma`: Single-turn action-evidence BMA + optional static defensive_eps
+        #   - `nml2`: 0-new-param Shtarkov NML over {leave-space HG, BMA(prior_u)} (floor >= -1.000b)
+        #   - `nml3`: 0-new-param Shtarkov NML over {leave-space HG, BMA(rack-feasible HG), BMA(lag)}
+        #             (floor >= -1.585b; auto-collapses to `nml2` with nml_k=2 when no lagged prior is active)
+        nml_z: float | None = None
+        nml_k: int | None = None
+        agg_mode = self.aggregation_mode
+        if agg_mode == "conditional_stack":
             w_bag = self._stack_weights_for_bag(int(public_move.bag_before))
             eps = float(w_bag[0])
             w_m = w_bag[1:]
@@ -1027,19 +1085,30 @@ class ZeroPriorLogitBMAInferrer:
             weights = (weights / w_tot) if (w_tot > 0.0 and np.isfinite(w_tot)) else w_unif_l
             tier_sum = float(w_m.sum())
             eff_beta = float(np.dot(w_m, self.beta_grid) / tier_sum) if tier_sum > 1e-12 else 0.0
-            agg_mode = "conditional_stack"
+        elif agg_mode == "nml2":
+            w_raw = np.maximum(w_unif_l, w_bma)
+            nml_z = float(w_raw.sum())
+            nml_k = 2
+            weights = (w_raw / nml_z) if (nml_z > 0.0 and np.isfinite(nml_z)) else w_unif_l
+            eps = 0.0
+            eff_beta = float(np.dot(w_m, self.beta_grid))
+        elif agg_mode == "nml3":
+            if has_lag:
+                w_bma_hg, _, _, _ = self._compute_bma_posterior(log_prior_hg, lp)
+                w_raw = np.maximum(w_unif_l, np.maximum(w_bma_hg, w_bma))
+                nml_k = 3
+            else:
+                w_raw = np.maximum(w_unif_l, w_bma)
+                nml_k = 2
+            nml_z = float(w_raw.sum())
+            weights = (w_raw / nml_z) if (nml_z > 0.0 and np.isfinite(nml_z)) else w_unif_l
+            eps = 0.0
+            eff_beta = float(np.dot(w_m, self.beta_grid))
         else:
-            log_w_m = log_ev - _lse_1d(log_ev)
-            w_m = np.exp(np.clip(log_w_m, -700.0, 0.0))
-            w_m /= float(w_m.sum())
-            w_bma = (w_m[:, None] * w_tiers).sum(axis=0)
-            wb_sum = float(w_bma.sum())
-            w_bma = (w_bma / wb_sum) if (wb_sum > 0.0 and np.isfinite(wb_sum)) else w_prior
             eps = self.defensive_eps
             weights = (1.0 - eps) * w_bma + eps * w_unif_l
             weights /= float(weights.sum())
             eff_beta = float(np.dot(w_m, self.beta_grid))
-            agg_mode = "bma"
 
         ess = float(1.0 / np.sum(weights * weights))
 
@@ -1055,6 +1124,10 @@ class ZeroPriorLogitBMAInferrer:
                     "utility_unit": "spread_pts" if self.utility_mode == "spread" else "logit_wp",
                     "aggregation_mode": agg_mode,
                     "defensive_eps": eps,
+                    "has_lag": has_lag,
+                    "nml_k": nml_k,
+                    "nml_z": nml_z,
+                    "min_ratio_floor": (1.0 / nml_z) if (nml_z is not None and nml_z > 0.0) else eps,
                     "beta_grid": self.beta_grid.tolist(),
                     "tier_weights": w_m.tolist(),
                     "effective_beta": eff_beta,
@@ -1103,6 +1176,7 @@ def build_bma_inferrer_from_cfg(
     if bma_max_bag is None:
         bma_max_bag = cfg.get("belief_max_bag", 86)
     utility_mode = str(cfg.get("belief_bma_utility", "logit_wp")).lower()
+    agg_mode = str(cfg.get("belief_bma_agg_mode", "auto")).lower()
     raw_betas = cfg.get("belief_bma_beta_grid")
     beta_grid = tuple(float(x) for x in raw_betas) if raw_betas is not None else None
     raw_w0 = cfg.get("belief_stack_w0")
@@ -1110,13 +1184,24 @@ def build_bma_inferrer_from_cfg(
     stack_w0 = tuple(float(x) for x in raw_w0) if raw_w0 is not None else None
     stack_w1 = tuple(float(x) for x in raw_w1) if raw_w1 is not None else None
     use_stack = _parse_optional_bool(cfg.get("belief_bma_use_stack"), "belief_bma_use_stack")
+    raw_eps = cfg.get("belief_bma_eps")
+    if agg_mode in ("nml2", "nml3"):
+        # Shtarkov NML has zero defensive_eps parameter; ignore inherited manifest belief_bma_eps.
+        defensive_eps: float | None = 0.0
+        # Also ignore inherited stack weights unless explicitly requested via use_stack=True (which raises)
+        if use_stack is not True:
+            stack_w0 = None
+            stack_w1 = None
+    else:
+        defensive_eps = DEFAULT_LOGIT_Q_DEFENSIVE_EPS if raw_eps is None else float(raw_eps)
     return ZeroPriorLogitBMAInferrer(
         ctx=ctx,
         q_policy=q_policy,
         num_particles=int(cfg.get("belief_bma_particles", default_particles)),
         beta_grid=beta_grid,
-        defensive_eps=float(cfg.get("belief_bma_eps", DEFAULT_LOGIT_Q_DEFENSIVE_EPS)),
+        defensive_eps=defensive_eps,
         utility_mode=utility_mode,
+        aggregation_mode=agg_mode,
         use_stack=use_stack,
         stack_w0=stack_w0,
         stack_w1=stack_w1,
