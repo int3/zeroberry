@@ -1251,9 +1251,10 @@ class ZeroPriorLaggedBMAPolicy:
             self._prev_state = None
             return None
 
-        # 1. Run amortized Belief v5 (<2 ms) to compute turn-t DP parameters (for turn t+1 lag)
+        # 1. Run amortized Belief v5 (~3.5 ms) for turn-t DP parameters (for turn t+1 lag),
+        # skipping the expensive ~190 ms 1024-sample DP draw unless BMA falls back to None.
         v5_params: dict = {}
-        post_v5 = self.belief_pol.infer(
+        self.belief_pol.infer(
             obs_after,
             prev_vec,
             prev_board_tiles,
@@ -1262,6 +1263,7 @@ class ZeroPriorLaggedBMAPolicy:
             hist_array,
             rng,
             out_params=v5_params,
+            skip_sampling=True,
         )
         if out_params is not None:
             out_params.update(v5_params)
@@ -1307,7 +1309,20 @@ class ZeroPriorLaggedBMAPolicy:
         )
         if out_diagnostics is not None:
             out_diagnostics["used_lagged_prior"] = bool(extra_fn is not None)
-        return post_bma if post_bma is not None else post_v5
+        if post_bma is not None:
+            return post_bma
+        # Rare fallback: materialize v5 posterior only when BMA returns None
+        return self.belief_pol.infer(
+            obs_after,
+            prev_vec,
+            prev_board_tiles,
+            public_move,
+            last_opp_score,
+            hist_array,
+            rng,
+            out_params=None,
+            skip_sampling=False,
+        )
 
 
 def expected_opp_rack_delta(

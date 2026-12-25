@@ -356,6 +356,11 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 adaptive_halve_z=float(cfg["search_adaptive_halve_z"]),
                 eoc_stop_eps=float(cfg.get("search_eoc_stop_eps", 0.0)),
                 eoc_chunk_worlds=int(cfg.get("search_eoc_chunk_worlds", 96)),
+                eoc_prune_cands=bool(cfg.get("search_eoc_prune_cands", False)),
+                late_eoc=bool(cfg.get("search_late_eoc", False)),
+                late_eoc_chunk_worlds=int(cfg.get("search_late_eoc_chunk_worlds", 48)),
+                late_s1_eoc=bool(cfg.get("search_late_s1_eoc", False)),
+                late_s1_eoc_chunk_worlds=int(cfg.get("search_late_s1_eoc_chunk_worlds", 16)),
                 use_endgame_solver=bool(cfg["endgame_solver"]),
                 eg_plies=int(cfg["eg_plies"]),
                 eg_soft_sec=float(cfg["eg_soft_ms"]) / 1000.0,
@@ -370,7 +375,14 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 late_eg_soft_sec=float(cfg["search_late_eg_soft_ms"]) / 1000.0,
                 late_eg_hard_sec=float(cfg["search_late_eg_hard_ms"]) / 1000.0,
                 late_eg_movegen_budget=int(cfg.get("search_late_eg_movegen_budget", 0)),
+                late_s1_eg_movegen_budget=int(cfg.get("search_late_s1_eg_movegen_budget", 0)),
                 late_eg_retry=bool(cfg.get("search_late_eg_retry", False)),
+                late_s1_eg_retry=(
+                    None if cfg.get("search_late_s1_eg_retry") is None else bool(cfg.get("search_late_s1_eg_retry"))
+                ),
+                bag12_eg_retry=(
+                    None if cfg.get("search_bag12_eg_retry") is None else bool(cfg.get("search_bag12_eg_retry"))
+                ),
                 late_eg_no_trunc_fw=bool(cfg.get("search_late_eg_no_trunc_fw", False)),
                 bag12_eg_no_trunc_fw=(
                     None

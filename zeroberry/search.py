@@ -93,6 +93,11 @@ class SearchConfig:
     adaptive_halve_z: float = 0.0  # if >0, skip Stage 2b when Stage 2a #1-#2 gap >= z * paired SE
     eoc_stop_eps: float = 0.0  # if >0 (WP units, e.g. 1e-4 = 1 bps), midgame Stage 2/3 whole-stage EB EOC early exit
     eoc_chunk_worlds: int = 96  # worlds per look when eoc_stop_eps > 0 (e.g. 96 -> looks at [96, 192, 288, 384])
+    eoc_prune_cands: bool = False  # if True, budgeted per-candidate pruning inside _eval_worlds_with_eoc (sum EOC <= eps)
+    late_eoc: bool = False  # if True, extend EB EOC (+ optional pruning) to Late 3..14 Stage 2 & Stage 3
+    late_eoc_chunk_worlds: int = 48  # worlds per look for Late 3..14 Stage 2/3 EOC
+    late_s1_eoc: bool = False  # if True, top-M2 budgeted EOC racing in Late 3..14 Stage 1
+    late_s1_eoc_chunk_worlds: int = 16  # worlds per look for Late 3..14 Stage 1 racing
     use_endgame_solver: bool = True
     eg_plies: int = 0
     eg_soft_sec: float = 0.05
@@ -108,7 +113,10 @@ class SearchConfig:
     late_eg_soft_sec: float = 0.008
     late_eg_hard_sec: float = 0.025
     late_eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget for late_eg_solve
+    late_s1_eg_movegen_budget: int = 0  # if >0, Stage-1 specific MovegenBudget override (0 = inherit late_eg_movegen_budget)
     late_eg_retry: bool = False  # if True, retry solve_endgame on subsequent bag==0 plies after a budget cap
+    late_s1_eg_retry: bool | None = None  # optional Stage-1 override of late_eg_retry (None = inherit)
+    bag12_eg_retry: bool | None = None  # optional Bag 1-2 override of late_eg_retry (None = inherit)
     late_eg_no_trunc_fw: bool = False  # if True, never execute non-exact first_win moves (route directly to neural fallback)
     bag12_eg_no_trunc_fw: bool | None = None  # optional override of late_eg_no_trunc_fw specifically for bag 1-2 (None = inherit)
     late_eg_dual_fb: bool = False  # if True, intersect neural + truncated-EG fallback bounds on unproven bag 1-2 worlds
@@ -359,6 +367,10 @@ class OnlineASSearchPolicy:
         self.draw_cv_applied = 0
         self.eoc_early_exits = 0
         self.eoc_worlds_saved = 0
+        self._last_eoc_eval_worlds = 0
+        self.eg_cache_hits = 0
+        # Non-reentrant per-choose_move exact bag==0 cache (valid when movegen_budget > 0, no wall timers)
+        self._move_eg_cache: dict[tuple[bytes, bytes, bytes, bytes, int, int, int, int], tuple[bool, int, int]] | None = None
         self._tile_weights: np.ndarray | None = (
             self._extract_zero_prior_tile_weights() if cfg.use_draw_cv else None
         )
@@ -440,6 +452,8 @@ class OnlineASSearchPolicy:
         parent_obs: ObsView | None = None,
         parent_csr: CSRMovesView | None = None,
         allow_late_as: bool = True,
+        retry_eg_override: bool | None = None,
+        eg_budget_override: int | None = None,
         out_world_racks: dict[str, np.ndarray] | None = None,
         cancel_event: threading.Event | None = None,
         progress_cb: Callable[[str, str, int, int], None] | None = None,
@@ -651,10 +665,15 @@ class OnlineASSearchPolicy:
                         run_eg=run_eg_here,
                         eg_soft_sec=self.cfg.late_eg_soft_sec,
                         eg_hard_sec=self.cfg.late_eg_hard_sec,
-                        eg_movegen_budget=self.cfg.late_eg_movegen_budget,
+                        eg_movegen_budget=(
+                            int(eg_budget_override)
+                            if eg_budget_override is not None
+                            else self.cfg.late_eg_movegen_budget
+                        ),
                         allow_late_as=allow_late_as,
                         eff_leaf_mode=eff_leaf_mode,
                         term_wp_fn=_terminal_wp_for_mask,
+                        retry_eg_override=retry_eg_override,
                     )
                 elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
                     # Even-ply AS leaf:
@@ -1165,6 +1184,7 @@ class OnlineASSearchPolicy:
         term_wp_fn: Any,
         stats_bag: int = 0,
         no_trunc_fw_override: bool | None = None,
+        retry_eg_override: bool | None = None,
         lo_chunk: np.ndarray | None = None,
         hi_chunk: np.ndarray | None = None,
         eg_capped_chunk: np.ndarray | None = None,
@@ -1178,7 +1198,11 @@ class OnlineASSearchPolicy:
         tried_eg = np.zeros((S,), dtype=bool)
         root_moved_unproven = np.zeros((S,), dtype=bool)
         opp_moved_unproven = np.zeros((S,), dtype=bool)
-        retry_eg = bool(self.cfg.late_eg_retry)
+        retry_eg = (
+            bool(self.cfg.late_eg_retry)
+            if retry_eg_override is None
+            else bool(retry_eg_override)
+        )
         no_trunc_fw = (
             bool(self.cfg.late_eg_no_trunc_fw)
             if no_trunc_fw_override is None
@@ -1212,7 +1236,73 @@ class OnlineASSearchPolicy:
                 else None
             )
             has_eg = (eg_m is not None) and bool(np.any(eg_m))
-            gpu_m = (live_cur & (~pre_acted) & (~eg_m)) if has_eg else (live_cur & (~pre_acted))
+            eg_orig_m = eg_m.copy() if has_eg else None
+            cached_fb_m = np.zeros((S,), dtype=bool)
+            dup_m = np.zeros((S,), dtype=bool)
+            same_batch_dups: dict[int, int] = {}
+            eg_keys: dict[int, tuple[bytes, bytes, bytes, bytes, int, int, int, int]] = {}
+            if (
+                has_eg
+                and eg_m is not None
+                and self._move_eg_cache is not None
+                and no_trunc_fw
+                and eg_movegen_budget > 0
+                and stats_bag == 0
+                and any_trunc_chunk is None
+                and ply0_trunc_move_chunk is None
+            ):
+                cache = self._move_eg_cache
+                opp_racks_eg = self._sim_vec.get_opp_racks()
+                batch_first: dict[tuple[bytes, bytes, bytes, bytes, int, int, int, int], int] = {}
+                for b_i in np.flatnonzero(eg_m):
+                    bi = int(b_i)
+                    lead_m = int(obs_cur.my_score[bi]) - int(obs_cur.opp_score[bi])
+                    key = (
+                        obs_cur.board_tiles[bi].tobytes(),
+                        obs_cur.board_is_blank[bi].tobytes(),
+                        obs_cur.my_rack[bi].tobytes(),
+                        opp_racks_eg[bi].tobytes(),
+                        lead_m,
+                        int(obs_cur.player_on_turn[bi]),
+                        int(obs_cur.consecutive_scoreless[bi]),
+                        int(eg_movegen_budget),
+                    )
+                    hit = cache.get(key)
+                    if hit is not None:
+                        c_exact, c_sp, _c_dep = hit
+                        self.eg_cache_hits += 1
+                        eg_m[bi] = False
+                        tried_eg[bi] = True
+                        if c_exact:
+                            fin_mover_sp = lead_m + c_sp
+                            root_sp = (
+                                fin_mover_sp
+                                if int(obs_cur.player_on_turn[bi]) == root_mover
+                                else -fin_mover_sp
+                            )
+                            wp_i = 1.0 if root_sp > 0 else (0.5 if root_sp == 0 else 0.0)
+                            wp_chunk[bi] = wp_i
+                            if lo_chunk is not None and hi_chunk is not None:
+                                lo_chunk[bi] = 0.0 if opp_moved_unproven[bi] else wp_i
+                                hi_chunk[bi] = 1.0 if root_moved_unproven[bi] else wp_i
+                            live_cur[bi] = False
+                        else:
+                            if eg_capped_chunk is not None:
+                                eg_capped_chunk[bi] = True
+                            if _ply == 0 and ply0_trunc_move_chunk is not None:
+                                ply0_trunc_move_chunk[bi] = -2
+                            cached_fb_m[bi] = True
+                    elif key in batch_first:
+                        same_batch_dups[bi] = batch_first[key]
+                        dup_m[bi] = True
+                        self.eg_cache_hits += 1
+                        eg_m[bi] = False
+                        tried_eg[bi] = True
+                    else:
+                        batch_first[key] = bi
+                        eg_keys[bi] = key
+                has_eg = bool(np.any(eg_m))
+            gpu_m = (live_cur & (~pre_acted) & (~eg_orig_m)) if eg_orig_m is not None else (live_cur & (~pre_acted))
             has_gpu = bool(np.any(gpu_m))
 
             eb_res: tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]] | None = None
@@ -1271,10 +1361,22 @@ class OnlineASSearchPolicy:
                     first_win=True,
                 )
 
-            fb_m = np.zeros((S,), dtype=bool)
+            fb_m = cached_fb_m
             if eb_res is not None:
                 eb_i, eb_sp, eb_d, eb_st = eb_res
-                for b_i in np.flatnonzero(eg_m):
+                if self._move_eg_cache is not None and eg_keys:
+                    cache = self._move_eg_cache
+                    for bi_k, key in eg_keys.items():
+                        is_ex_k = (int(eb_i[bi_k]) >= 0) and bool(eb_st["is_exact"][bi_k])
+                        cache[key] = (is_ex_k, int(eb_sp[bi_k]) if is_ex_k else 0, int(eb_d[bi_k]))
+                if same_batch_dups:
+                    for bi_d, src_d in same_batch_dups.items():
+                        eb_i[bi_d] = eb_i[src_d]
+                        eb_sp[bi_d] = eb_sp[src_d]
+                        eb_d[bi_d] = eb_d[src_d]
+                        eb_st["is_exact"][bi_d] = eb_st["is_exact"][src_d]
+                eg_proc_m = (eg_m | dup_m) if same_batch_dups else eg_m
+                for b_i in np.flatnonzero(eg_proc_m):
                     bi = int(b_i)
                     is_first = bool(first_try_m[bi]) if first_try_m is not None else True
                     if int(eb_i[bi]) < 0:
@@ -1369,8 +1471,10 @@ class OnlineASSearchPolicy:
             is_root_turn = obs_cur.player_on_turn == root_mover
             root_moved_unproven |= unp_step & is_root_turn
             opp_moved_unproven |= unp_step & (~is_root_turn)
-            rem_pol = fb_m if (has_eg and has_gpu and self._overlap_eg_gpu) else (
-                (gpu_m | fb_m) if has_eg else gpu_m
+            rem_pol = (
+                (fb_m)
+                if (has_eg and has_gpu and self._overlap_eg_gpu)
+                else ((gpu_m | fb_m) if eg_orig_m is not None else gpu_m)
             )
             if np.any(rem_pol):
                 self._eval_late_policy_into(
@@ -1883,6 +1987,7 @@ class OnlineASSearchPolicy:
                     term_wp_fn=_term_wp,
                     stats_bag=1,
                     no_trunc_fw_override=self.cfg.bag12_eg_no_trunc_fw,
+                    retry_eg_override=self.cfg.bag12_eg_retry,
                 )
             return np.clip(wp_chunk, 0.0, 1.0)
 
@@ -1935,6 +2040,7 @@ class OnlineASSearchPolicy:
                         eg_movegen_budget=eg_bud, allow_late_as=True, eff_leaf_mode="",
                         term_wp_fn=_term_wp, stats_bag=(1 if count_stats else 0),
                         no_trunc_fw_override=(self.cfg.bag12_eg_no_trunc_fw if no_trunc_ov is None else no_trunc_ov),
+                        retry_eg_override=self.cfg.bag12_eg_retry,
                         lo_chunk=lo_c, hi_chunk=hi_c, eg_capped_chunk=eg_c, bag_unp_chunk=bag_c,
                         any_trunc_chunk=any_t_c, ply0_trunc_move_chunk=p0_t_c,
                         ply0_cached_trunc_moves=p0_cache,
@@ -2231,6 +2337,7 @@ class OnlineASSearchPolicy:
                     term_wp_fn=_term_wp,
                     stats_bag=2,
                     no_trunc_fw_override=self.cfg.bag12_eg_no_trunc_fw,
+                    retry_eg_override=self.cfg.bag12_eg_retry,
                 )
             return np.clip(wp_chunk, 0.0, 1.0)
 
@@ -2288,6 +2395,7 @@ class OnlineASSearchPolicy:
                         eg_movegen_budget=eg_bud, allow_late_as=True, eff_leaf_mode="",
                         term_wp_fn=_term_wp, stats_bag=(2 if count_stats else 0),
                         no_trunc_fw_override=(self.cfg.bag12_eg_no_trunc_fw if no_trunc_ov is None else no_trunc_ov),
+                        retry_eg_override=self.cfg.bag12_eg_retry,
                         lo_chunk=lo_c, hi_chunk=hi_c, eg_capped_chunk=eg_c, bag_unp_chunk=bag_c,
                         any_trunc_chunk=any_t_c, ply0_trunc_move_chunk=p0_t_c,
                         ply0_cached_trunc_moves=p0_cache,
@@ -2579,43 +2687,66 @@ class OnlineASSearchPolicy:
         tau_override: float | None = None,
         wp_prefix: np.ndarray | None = None,
         w_prefix: np.ndarray | None = None,
+        chunk_worlds_override: int | None = None,
+        ref_rank: int = 1,
+        prune_cands: bool = False,
+        stop_on_top1_only: bool = False,
+        keep_incumbent: bool = False,
+        allow_late_as: bool = True,
+        retry_eg_override: bool | None = None,
+        eg_budget_override: int | None = None,
+        return_active_idx: bool = False,
         cancel_event: Any | None = None,
         progress_cb: Any | None = None,
         progress_stage: str = "",
         progress_detail: str = "",
-    ) -> tuple[np.ndarray, np.ndarray | None]:
-        """Evaluate `R` shared worlds in chunks, stopping early when EB Expected Opportunity Cost <= eoc_stop_eps.
+    ) -> tuple[np.ndarray, np.ndarray | None] | tuple[np.ndarray, np.ndarray | None, np.ndarray]:
+        """Evaluate `R` shared worlds in chunks, stopping early (and optionally pruning dominated
+        candidates under a telescoping cumulative EOC budget <= eoc_stop_eps) when remaining
+        Expected Opportunity Cost <= eoc_stop_eps.
 
         Uses pre-sampled `(world_seeds, world_opp_leaves, ...)` so RNG streams remain identical to fixed-R.
-        Only active for WP-scale midgame stages (`not use_spread`, `eoc_stop_eps > 0`, `M >= 2`).
         """
         eps = float(self.cfg.eoc_stop_eps)
-        chunk_r = max(16, int(self.cfg.eoc_chunk_worlds))
+        chunk_r = max(16, int(self.cfg.eoc_chunk_worlds if chunk_worlds_override is None else chunk_worlds_override))
         R = int(world_seeds.size)
         M = int(cand_locals.size)
-        if eps <= 0.0 or use_spread or self.cfg.use_draw_cv or M < 2 or R <= chunk_r:
+        eff_rank = max(1, int(ref_rank))
+        all_idx = np.arange(M, dtype=np.int32)
+        if eps <= 0.0 or use_spread or self.cfg.use_draw_cv or M <= eff_rank or R <= chunk_r:
             wp_all = self._eval_worlds_for_cands(
                 parent_vec, root_mover, bag_sz, cand_locals, world_seeds,
                 leaf_mode_override=leaf_mode_override, use_spread=use_spread,
                 world_opp_leaves=world_opp_leaves, world_opp_exch=world_opp_exch,
                 parent_obs=parent_obs, parent_csr=parent_csr,
+                allow_late_as=allow_late_as,
+                retry_eg_override=retry_eg_override,
+                eg_budget_override=eg_budget_override,
                 cancel_event=cancel_event, progress_cb=progress_cb,
                 progress_stage=progress_stage, progress_detail=progress_detail,
             )
-            return wp_all, world_weights
+            self._last_eoc_eval_worlds = M * R
+            return (wp_all, world_weights, all_idx) if return_active_idx else (wp_all, world_weights)
 
         n_p = int(wp_prefix.shape[1]) if wp_prefix is not None else 0
         se_fl2 = float(self.cfg.se_floor_wp) ** 2
+        active = all_idx.copy()
+        spent_eoc = 0.0
+        eval_worlds_acc = 0
         wp_parts: list[np.ndarray] = []
         r_done = 0
         while r_done < R:
             r_end = min(r_done + chunk_r, R)
+            eval_worlds_acc += int(active.size) * (r_end - r_done)
             wp_c = self._eval_worlds_for_cands(
-                parent_vec, root_mover, bag_sz, cand_locals, world_seeds[r_done:r_end],
+                parent_vec, root_mover, bag_sz, cand_locals[active], world_seeds[r_done:r_end],
                 leaf_mode_override=leaf_mode_override, use_spread=False,
                 world_opp_leaves=(world_opp_leaves[r_done:r_end] if world_opp_leaves is not None else None),
                 world_opp_exch=(world_opp_exch[r_done:r_end] if world_opp_exch is not None else None),
                 parent_obs=parent_obs, parent_csr=parent_csr,
+                allow_late_as=allow_late_as,
+                retry_eg_override=retry_eg_override,
+                eg_budget_override=eg_budget_override,
                 cancel_event=cancel_event, progress_cb=progress_cb,
                 progress_stage=progress_stage, progress_detail=progress_detail,
             )
@@ -2627,7 +2758,7 @@ class OnlineASSearchPolicy:
             wp_cur = np.concatenate(wp_parts, axis=1) if len(wp_parts) > 1 else wp_parts[0]
             w_cur = world_weights[:r_done] if world_weights is not None else None
             if wp_prefix is not None:
-                wp_eval_now = np.concatenate([wp_prefix, wp_cur], axis=1)
+                wp_eval_now = np.concatenate([wp_prefix[active], wp_cur], axis=1)
                 w_eval_now = (
                     np.concatenate([w_prefix, w_cur])
                     if (w_prefix is not None and w_cur is not None)
@@ -2638,49 +2769,131 @@ class OnlineASSearchPolicy:
                 w_eval_now = w_cur
 
             p_cur = self._shrinkage_posterior_deltas(
-                cand_priors, wp_eval_now, tau_override=tau_override, world_weights=w_eval_now
+                cand_priors[active], wp_eval_now, tau_override=tau_override, world_weights=w_eval_now
             )
-            chosen = int(np.argmax(p_cur))
-            # Exact finite-population remaining-sample variance scale (also exact when pooled with `n_p` prefix worlds!)
+            ord_a = np.argsort(-p_cur)
+            k_idx = min(eff_rank - 1, int(ord_a.size) - 1)
+            ref_pos = int(ord_a[k_idx])
             n_now = float(n_p + r_done)
             n_tot = float(n_p + R)
-            rem_scale = float(R - r_done) / (n_now * n_tot)
-            diffs_vs_c = wp_eval_now - wp_eval_now[chosen : chosen + 1]
-            if w_eval_now is not None and float(w_eval_now.sum()) > 0.0:
-                wn = w_eval_now / float(w_eval_now.sum())
-                ess = float(1.0 / max(float(np.sum(wn * wn)), 1e-12))
-                if ess <= 1.05:
+            diffs_vs_c = wp_eval_now - wp_eval_now[ref_pos : ref_pos + 1]
+            if w_eval_now is not None and world_weights is not None and float(w_eval_now.sum()) > 0.0:
+                w_now_sum = float(w_eval_now.sum())
+                w_rem = world_weights[r_done:]
+                w_rem_sum = float(w_rem.sum())
+                w_tot_sum = w_now_sum + w_rem_sum
+                if w_rem_sum <= 0.0:
+                    # Remaining worlds carry zero weight -> stop cleanly without wasting solves
+                    self._last_eoc_eval_worlds = eval_worlds_acc
+                    self.eoc_early_exits += 1
+                    self.eoc_worlds_saved += int(active.size) * (R - r_done)
+                    return (wp_cur, w_cur, active) if return_active_idx else (wp_cur, w_cur)
+                if w_tot_sum <= 0.0:
                     continue
+                wn = w_eval_now / w_now_sum
+                ess_now = float(1.0 / max(float(np.sum(wn * wn)), 1e-12))
+                wr = w_rem / w_rem_sum
+                ess_rem = float(1.0 / max(float(np.sum(wr * wr)), 1e-12))
+                if ess_now <= 1.05:
+                    continue
+                rem_frac = w_rem_sum / w_tot_sum
+                # Weighted Kish-ESS predictive variance scale (reduces algebraically to (R-r)/(n_now*n_tot) when uniform)
+                rem_scale = (rem_frac * rem_frac) * (1.0 / ess_now + 1.0 / max(ess_rem, 1.0))
                 mu_d = np.sum(diffs_vs_c * wn[None, :], axis=1, keepdims=True)
                 var_d = np.sum(((diffs_vs_c - mu_d) ** 2) * wn[None, :], axis=1)
-                var_eff = np.maximum(var_d * (ess / max(ess - 1.0, 1.0)), 0.01)
-                se_vs_c = np.sqrt(np.maximum(var_eff * rem_scale, se_fl2 * float(R - r_done) / n_tot))
+                var_eff = np.maximum(var_d * (ess_now / max(ess_now - 1.0, 1.0)), 0.01)
+                se_vs_c = np.sqrt(np.maximum(var_eff * rem_scale, se_fl2 * rem_frac))
             else:
+                rem_scale = float(R - r_done) / (n_now * n_tot)
                 var_d = diffs_vs_c.var(axis=1, ddof=1)
                 var_eff = np.maximum(var_d, 0.01)
                 se_vs_c = np.sqrt(np.maximum(var_eff * rem_scale, se_fl2 * float(R - r_done) / n_tot))
-            se_vs_c[chosen] = 0.0
+            se_vs_c[ref_pos] = 0.0
 
-            eoc = 0.0
-            for k in range(M):
-                if k == chosen:
-                    continue
-                gap = float(p_cur[chosen] - p_cur[k])
+            below = [int(i) for i in ord_a[k_idx + 1 :]]
+            eoc_by_idx: dict[int, float] = {}
+            eoc_sum = 0.0
+            for k in below:
+                gap = float(p_cur[ref_pos] - p_cur[k])
                 sig = float(se_vs_c[k])
                 if sig <= 1e-12:
-                    eoc += max(0.0, -gap)
+                    ek = max(0.0, -gap)
                 else:
                     u = -gap / sig
                     phi = math.exp(-0.5 * u * u) / math.sqrt(2.0 * math.pi)
                     Phi = 0.5 * (1.0 + math.erf(u / math.sqrt(2.0)))
-                    eoc += sig * (phi + u * Phi)
-            if eoc <= eps:
-                self.eoc_early_exits += 1
-                self.eoc_worlds_saved += M * (R - r_done)
-                return wp_cur, w_cur
+                    ek = sig * (phi + u * Phi)
+                eoc_by_idx[k] = ek
+                eoc_sum += ek
 
+            can_stop_whole = False
+            if (not stop_on_top1_only) or (eff_rank == 1):
+                can_stop_whole = (spent_eoc + eoc_sum) <= eps
+            else:
+                # For multi-stage pipelines (e.g. Stage 2.2 feeding pooled worlds into Stage 2.3),
+                # never early-exit the whole stage merely because #3 beat #4 — only stop early
+                # if #1 ALREADY dominates ALL other active contenders with top-1 EOC <= eps!
+                lead_pos = int(ord_a[0])
+                diffs_l = wp_eval_now - wp_eval_now[lead_pos : lead_pos + 1]
+                if w_eval_now is not None and world_weights is not None and float(w_eval_now.sum()) > 0.0:
+                    mu_dl = np.sum(diffs_l * wn[None, :], axis=1, keepdims=True)
+                    var_dl = np.sum(((diffs_l - mu_dl) ** 2) * wn[None, :], axis=1)
+                    var_eff_l = np.maximum(var_dl * (ess_now / max(ess_now - 1.0, 1.0)), 0.01)
+                    se_vs_l = np.sqrt(np.maximum(var_eff_l * rem_scale, se_fl2 * rem_frac))
+                else:
+                    var_dl = diffs_l.var(axis=1, ddof=1)
+                    var_eff_l = np.maximum(var_dl, 0.01)
+                    se_vs_l = np.sqrt(np.maximum(var_eff_l * rem_scale, se_fl2 * float(R - r_done) / n_tot))
+                top1_eoc = 0.0
+                for k in range(int(active.size)):
+                    if k == lead_pos:
+                        continue
+                    gap_l = float(p_cur[lead_pos] - p_cur[k])
+                    sig_l = float(se_vs_l[k])
+                    if sig_l <= 1e-12:
+                        top1_eoc += max(0.0, -gap_l)
+                    else:
+                        u_l = -gap_l / sig_l
+                        phi_l = math.exp(-0.5 * u_l * u_l) / math.sqrt(2.0 * math.pi)
+                        Phi_l = 0.5 * (1.0 + math.erf(u_l / math.sqrt(2.0)))
+                        top1_eoc += sig_l * (phi_l + u_l * Phi_l)
+                can_stop_whole = (spent_eoc + top1_eoc) <= eps
+
+            if can_stop_whole:
+                self._last_eoc_eval_worlds = eval_worlds_acc
+                self.eoc_early_exits += 1
+                self.eoc_worlds_saved += int(active.size) * (R - r_done)
+                return (wp_cur, w_cur, active) if return_active_idx else (wp_cur, w_cur)
+
+            if prune_cands and below:
+                # Telescoping budgeted candidate pruning: drop largest trailing subset keeping spent_eoc <= eps
+                droppable = [
+                    k for k in below if not (keep_incumbent and int(active[k]) == 0)
+                ]
+                droppable.sort(key=lambda k: eoc_by_idx[k])
+                drop_pos: set[int] = set()
+                for k in droppable:
+                    ek = eoc_by_idx[k]
+                    if spent_eoc + ek <= eps:
+                        spent_eoc += ek
+                        drop_pos.add(k)
+                    else:
+                        break
+                if drop_pos:
+                    self.eoc_worlds_saved += len(drop_pos) * (R - r_done)
+                    keep_m = np.array([j not in drop_pos for j in range(active.size)], dtype=bool)
+                    active = active[keep_m]
+                    wp_parts = [p[keep_m] for p in wp_parts]
+                    if active.size <= eff_rank and ((not stop_on_top1_only) or (eff_rank == 1)):
+                        wp_fin = np.concatenate(wp_parts, axis=1) if len(wp_parts) > 1 else wp_parts[0]
+                        self._last_eoc_eval_worlds = eval_worlds_acc
+                        self.eoc_early_exits += 1
+                        self.eoc_worlds_saved += int(active.size) * (R - r_done)
+                        return (wp_fin, w_cur, active) if return_active_idx else (wp_fin, w_cur)
+
+        self._last_eoc_eval_worlds = eval_worlds_acc
         wp_all = np.concatenate(wp_parts, axis=1) if len(wp_parts) > 1 else wp_parts[0]
-        return wp_all, world_weights
+        return (wp_all, world_weights, active) if return_active_idx else (wp_all, world_weights)
 
     def choose_move(
         self,
@@ -2697,6 +2910,37 @@ class OnlineASSearchPolicy:
         out_details: dict[str, Any] | None = None,
     ) -> int:
         """Select a local move index for env 0 of `parent_vec` (batch_size must be 1)."""
+        self._move_eg_cache = {}
+        try:
+            return self._choose_move_inner(
+                parent_vec,
+                obs,
+                csr,
+                det_seed=det_seed,
+                opp_posterior=opp_posterior,
+                cancel_event=cancel_event,
+                progress_cb=progress_cb,
+                skip_early_gap_exit=skip_early_gap_exit,
+                force_include_move_idx=force_include_move_idx,
+                out_details=out_details,
+            )
+        finally:
+            self._move_eg_cache = None
+
+    def _choose_move_inner(
+        self,
+        parent_vec: VecGameEnv,
+        obs: ObsView,
+        csr: CSRMovesView,
+        *,
+        det_seed: int | None = None,
+        opp_posterior: RackPosterior | None = None,
+        cancel_event: threading.Event | None = None,
+        progress_cb: Callable[[str, str, int, int], None] | None = None,
+        skip_early_gap_exit: bool = False,
+        force_include_move_idx: int | None = None,
+        out_details: dict[str, Any] | None = None,
+    ) -> int:
         if parent_vec.batch_size != 1:
             raise ValueError(f"OnlineASSearchPolicy requires batch_size==1, got {parent_vec.batch_size}")
         if cancel_event is not None and cancel_event.is_set():
@@ -3169,31 +3413,86 @@ class OnlineASSearchPolicy:
         if progress_cb is not None:
             s21_label = "Stage 2.1: CachedVLeaf-10L" if used_cached_vleaf_now else ("Stage 2.1: Late PEG Screen" if is_late_root else "Stage 2.1: CRN Screen")
             progress_cb(s21_label, f"{M} candidates × {R1} worlds", 0, M * R1)
-        t_s21 = time.perf_counter()
-        wp_r1 = self._eval_worlds_for_cands(
-            parent_vec, root_mover, bag_sz, c_loc_m, seeds_r1,
-            leaf_mode_override=s1_mode, use_spread=use_spread,
-            world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
-            parent_obs=obs, parent_csr=csr,
-            allow_late_as=s1_allow_late_as,
-            cancel_event=cancel_event,
-            progress_cb=progress_cb,
-            progress_stage="Stage 2.1: Late PEG Screen" if is_late_root else "Stage 2.1: CRN Screen",
-            progress_detail=f"{M} candidates × {R1} worlds",
+        eff_halve_m2 = int(self.cfg.late_halve_m2) if use_peg_v2_late else int(self.cfg.halve_m2)
+        eff_worlds_r2 = int(self.cfg.late_worlds_r2) if use_peg_v2_late else int(self.cfg.worlds_r2)
+        s1_will_run_s2 = bag_sz > 0 and eff_halve_m2 >= 2 and eff_worlds_r2 > 0 and M >= 2
+        # Only apply cheaper Stage-1 EG screening overrides / Stage-1 EOC when Stage 2 WILL run AND Stage-1 worlds are DISCARDED!
+        s1_is_discarded_screen = is_late_root and s1_will_run_s2 and (use_peg_v2_late or (not s1_allow_late_as))
+        s1_retry_ov = self.cfg.late_s1_eg_retry if s1_is_discarded_screen else None
+        s1_bud_ov = (
+            int(self.cfg.late_s1_eg_movegen_budget)
+            if (s1_is_discarded_screen and int(self.cfg.late_s1_eg_movegen_budget) > 0)
+            else None
         )
+        t_s21 = time.perf_counter()
+        if (
+            s1_is_discarded_screen
+            and self.cfg.late_s1_eoc
+            and self.cfg.eoc_stop_eps > 0.0
+            and M > eff_halve_m2
+        ):
+            wp_r1, w_r1, s1_active = self._eval_worlds_with_eoc(
+                parent_vec, root_mover, bag_sz, c_loc_m, c_val_m, seeds_r1,
+                leaf_mode_override=s1_mode, use_spread=use_spread,
+                world_opp_leaves=lv_r1, world_opp_exch=ex_r1, world_weights=w_r1,
+                parent_obs=obs, parent_csr=csr, tau_override=eff_tau_s1,
+                chunk_worlds_override=int(self.cfg.late_s1_eoc_chunk_worlds),
+                ref_rank=eff_halve_m2,
+                prune_cands=True,
+                keep_incumbent=bool(use_peg_v2_late),
+                allow_late_as=s1_allow_late_as,
+                retry_eg_override=s1_retry_ov,
+                eg_budget_override=s1_bud_ov,
+                return_active_idx=True,
+                cancel_event=cancel_event,
+                progress_cb=progress_cb,
+                progress_stage="Stage 2.1: Late PEG Screen",
+                progress_detail=f"{M} candidates × {R1} worlds",
+            )
+            s1_eval_worlds = int(self._last_eoc_eval_worlds)
+        else:
+            s1_active = np.arange(M, dtype=np.int32)
+            wp_r1 = self._eval_worlds_for_cands(
+                parent_vec, root_mover, bag_sz, c_loc_m, seeds_r1,
+                leaf_mode_override=s1_mode, use_spread=use_spread,
+                world_opp_leaves=lv_r1, world_opp_exch=ex_r1,
+                parent_obs=obs, parent_csr=csr,
+                allow_late_as=s1_allow_late_as,
+                retry_eg_override=s1_retry_ov,
+                eg_budget_override=s1_bud_ov,
+                cancel_event=cancel_event,
+                progress_cb=progress_cb,
+                progress_stage="Stage 2.1: Late PEG Screen" if is_late_root else "Stage 2.1: CRN Screen",
+                progress_detail=f"{M} candidates × {R1} worlds",
+            )
+            s1_eval_worlds = M * int(wp_r1.shape[1])
         stage_timings_ms["stage2_1"] = (time.perf_counter() - t_s21) * 1000.0
         stats1: dict[str, np.ndarray] = {}
-        post1 = self._shrinkage_posterior_deltas(
-            c_val_m, wp_r1, deterministic_world=(bag_sz == 0),
+        post1_act = self._shrinkage_posterior_deltas(
+            c_val_m[s1_active], wp_r1, deterministic_world=(bag_sz == 0),
             tau_override=eff_tau_s1, world_weights=w_r1,
             out_stats=stats1 if out_details is not None else None,
         )
-        final_post_val = (stats1["raw_means"][0] + post1) if out_details is not None else None
-        final_se = stats1["paired_se"].copy() if out_details is not None else None
-        final_worlds = np.full((M,), R1, dtype=np.int32) if out_details is not None else None
-        cand_stage_tier = np.ones((M,), dtype=np.int32) if out_details is not None else None
-        actual_worlds = M * R1
-        finalist_worlds = R1
+        post1 = np.full((M,), -1e9, dtype=np.float64)
+        post1[s1_active] = post1_act
+        if out_details is not None:
+            final_post_val = np.full((M,), np.nan, dtype=np.float64)
+            final_se = np.full((M,), np.nan, dtype=np.float64)
+            final_worlds = np.zeros((M,), dtype=np.int32)
+            cand_stage_tier = np.zeros((M,), dtype=np.int32)
+            anchor1 = float(stats1["raw_means"][0])
+            for j_i, orig_i in enumerate(s1_active):
+                final_post_val[orig_i] = anchor1 + float(post1_act[j_i])
+                final_se[orig_i] = float(stats1["paired_se"][j_i])
+                final_worlds[orig_i] = int(wp_r1.shape[1])
+                cand_stage_tier[orig_i] = 1
+        else:
+            final_post_val = None
+            final_se = None
+            final_worlds = None
+            cand_stage_tier = None
+        actual_worlds = s1_eval_worlds
+        finalist_worlds = int(wp_r1.shape[1])
         stages_run = 1
         adaptive_halved = False
         did_use_rollout_as = bool(
@@ -3201,21 +3500,16 @@ class OnlineASSearchPolicy:
         )
 
         # Optional adaptive early stop before Stage 2b if Stage 2a leader is clearly separated
-        eff_halve_m2 = int(self.cfg.late_halve_m2) if use_peg_v2_late else int(self.cfg.halve_m2)
-        eff_worlds_r2 = int(self.cfg.late_worlds_r2) if use_peg_v2_late else int(self.cfg.worlds_r2)
-        run_stage2 = (
-            bag_sz > 0
-            and eff_halve_m2 >= 2
-            and eff_worlds_r2 > 0
-            and M >= 2
-        )
+        run_stage2 = s1_will_run_s2
+        n1_cur = int(wp_r1.shape[1])
         if (
             run_stage2
             and (not use_peg_v2_late)
+            and (s1_active.size == M)
             and ((not is_late_root) or s1_allow_late_as)
             and (s1_mode == self.cfg.leaf_mode)
             and self.cfg.adaptive_halve_z > 0.0
-            and R1 > 1
+            and n1_cur > 1
             and M >= 2
         ):
             ord1 = np.argsort(-post1)
@@ -3233,7 +3527,7 @@ class OnlineASSearchPolicy:
                     se01 = float(np.sqrt(max(var01 / max(ess1 - 1.0, 1.0), 0.01 / max(ess1, 1.0), se_fl2)))
             else:
                 m01 = float(d01.mean())
-                se01 = float(np.sqrt(max(float(d01.var(ddof=1)) / R1, 0.01 / R1, se_fl2)))
+                se01 = float(np.sqrt(max(float(d01.var(ddof=1)) / n1_cur, 0.01 / n1_cur, se_fl2)))
             thresh = float(self.cfg.adaptive_halve_z) * se01
             if m01 >= thresh and float(post1[b0] - post1[b1]) >= thresh:
                 run_stage2 = False
@@ -3256,22 +3550,43 @@ class OnlineASSearchPolicy:
             seeds_r2 = rng.integers(1, (1 << 63) - 1, size=R2, dtype=np.uint64)
             lv_r2, ex_r2, w_r2 = _sample_opp_for_worlds(R2)
             t_s22 = time.perf_counter()
-            pool_s1_into_s2 = (not use_peg_v2_late) and (
-                (not is_late_root and s1_mode == self.cfg.leaf_mode) or (is_late_root and s1_allow_late_as)
+            pool_s1_into_s2 = (
+                (not use_peg_v2_late)
+                and (s1_active.size == M)
+                and (
+                    (not is_late_root and s1_mode == self.cfg.leaf_mode)
+                    or (is_late_root and s1_allow_late_as)
+                )
             )
             s22_stage = "Stage 2.2: Late PEG Confirmation" if is_late_root else "Stage 2.2: CRN Halving"
             s22_detail = f"{M2} finalists × {R2} worlds"
-            if (not is_late_root) and self.cfg.eoc_stop_eps > 0.0:
-                wp_r2, w_r2 = self._eval_worlds_with_eoc(
+            use_eoc_s2 = ((not is_late_root) or self.cfg.late_eoc) and (self.cfg.eoc_stop_eps > 0.0)
+            s2_will_run_s3 = (
+                bag_sz > 0
+                and (not use_peg_v2_late)
+                and self.cfg.halve_m3 >= 2
+                and self.cfg.worlds_r3 > 0
+                and M2 > int(self.cfg.halve_m3)
+            )
+            s2_ref_rank = int(self.cfg.halve_m3) if (s2_will_run_s3 and (is_late_root or self.cfg.eoc_prune_cands)) else 1
+            if use_eoc_s2:
+                wp_r2, w_r2, s2_act = self._eval_worlds_with_eoc(
                     parent_vec, root_mover, bag_sz, c_loc_m[sub_idx], c_val_m[sub_idx], seeds_r2,
                     leaf_mode_override=self.cfg.leaf_mode, use_spread=use_spread,
                     world_opp_leaves=lv_r2, world_opp_exch=ex_r2, world_weights=w_r2,
                     parent_obs=obs, parent_csr=csr, tau_override=eff_tau_s2,
                     wp_prefix=(wp_r1[sub_idx] if pool_s1_into_s2 else None),
                     w_prefix=(w_r1 if pool_s1_into_s2 else None),
+                    chunk_worlds_override=(int(self.cfg.late_eoc_chunk_worlds) if is_late_root else None),
+                    ref_rank=s2_ref_rank,
+                    prune_cands=bool(self.cfg.eoc_prune_cands),
+                    stop_on_top1_only=bool(s2_will_run_s3),
+                    return_active_idx=True,
                     cancel_event=cancel_event, progress_cb=progress_cb,
                     progress_stage=s22_stage, progress_detail=s22_detail,
                 )
+                sub_idx = sub_idx[s2_act]
+                s2_eval_worlds = int(self._last_eoc_eval_worlds)
             else:
                 wp_r2 = self._eval_worlds_for_cands(
                     parent_vec, root_mover, bag_sz, c_loc_m[sub_idx], seeds_r2,
@@ -3281,8 +3596,9 @@ class OnlineASSearchPolicy:
                     cancel_event=cancel_event, progress_cb=progress_cb,
                     progress_stage=s22_stage, progress_detail=s22_detail,
                 )
+                s2_eval_worlds = M2 * int(wp_r2.shape[1])
             stage_timings_ms["stage2_2"] = (time.perf_counter() - t_s22) * 1000.0
-            actual_worlds += M2 * int(wp_r2.shape[1])
+            actual_worlds += s2_eval_worlds
             if is_late_root and self.rollout_as_policy is not None and bag_sz >= int(self.cfg.rollout_as_min_bag):
                 did_use_rollout_as = True
             # In late_peg_v2, decide SOLELY on fresh independent R2 worlds (zero Stage-1 selection bias!)
@@ -3356,17 +3672,25 @@ class OnlineASSearchPolicy:
                 t_s23 = time.perf_counter()
                 pool_s2_into_s3 = (s3_mode == self.cfg.leaf_mode) or is_late_root
                 s23_detail = f"{M3} finalists × {R3} worlds ({s3_mode})"
-                if (not is_late_root) and self.cfg.eoc_stop_eps > 0.0:
-                    wp_r3, w_r3 = self._eval_worlds_with_eoc(
+                use_eoc_s3 = ((not is_late_root) or self.cfg.late_eoc) and (self.cfg.eoc_stop_eps > 0.0)
+                if use_eoc_s3:
+                    wp_r3, w_r3, s3_act = self._eval_worlds_with_eoc(
                         parent_vec, root_mover, bag_sz, c_loc_m[final_idx], c_val_m[final_idx], seeds_r3,
                         leaf_mode_override=s3_mode, use_spread=use_spread,
                         world_opp_leaves=lv_r3, world_opp_exch=ex_r3, world_weights=w_r3,
                         parent_obs=obs, parent_csr=csr, tau_override=eff_tau_s2,
                         wp_prefix=(wp_eval[sub3] if pool_s2_into_s3 else None),
                         w_prefix=(w_eval if pool_s2_into_s3 else None),
+                        chunk_worlds_override=(int(self.cfg.late_eoc_chunk_worlds) if is_late_root else None),
+                        ref_rank=1,
+                        prune_cands=bool(self.cfg.eoc_prune_cands),
+                        return_active_idx=True,
                         cancel_event=cancel_event, progress_cb=progress_cb,
                         progress_stage="Stage 2.3: Final Shootout", progress_detail=s23_detail,
                     )
+                    sub3 = sub3[s3_act]
+                    final_idx = sub_idx[sub3]
+                    s3_eval_worlds = int(self._last_eoc_eval_worlds)
                 else:
                     wp_r3 = self._eval_worlds_for_cands(
                         parent_vec, root_mover, bag_sz, c_loc_m[final_idx], seeds_r3,
@@ -3376,8 +3700,9 @@ class OnlineASSearchPolicy:
                         cancel_event=cancel_event, progress_cb=progress_cb,
                         progress_stage="Stage 2.3: Final Shootout", progress_detail=s23_detail,
                     )
+                    s3_eval_worlds = M3 * int(wp_r3.shape[1])
                 stage_timings_ms["stage2_3"] = (time.perf_counter() - t_s23) * 1000.0
-                actual_worlds += M3 * int(wp_r3.shape[1])
+                actual_worlds += s3_eval_worlds
                 if self.rollout_as_policy is not None and bag_sz >= int(self.cfg.rollout_as_min_bag):
                     did_use_rollout_as = True
                 if pool_s2_into_s3:

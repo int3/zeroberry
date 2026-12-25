@@ -23,6 +23,49 @@ from zeroberry.models.qnet import (
 )
 
 
+_CUDA_BATCH_BUCKETS = (1, 8, 16, 32, 64, 128, 256, 512, 1024)
+
+
+def _wrap_cuda_batch_bucket(fn: Any) -> Any:
+    """Pad CUDA compiled forward calls to power-of-2 batch buckets so shrinking rollout
+    batches reuse a tiny fixed set of compiled kernels with bit-identical outputs."""
+    def _wrapped(*args: Any, **kwargs: Any) -> Any:
+        n = 0
+        if args and isinstance(args[0], torch.Tensor) and args[0].ndim >= 1:
+            n = int(args[0].shape[0])
+        elif "board_tiles" in kwargs and isinstance(kwargs["board_tiles"], torch.Tensor):
+            n = int(kwargs["board_tiles"].shape[0])
+        tgt = n
+        if 0 < n <= _CUDA_BATCH_BUCKETS[-1]:
+            for b in _CUDA_BATCH_BUCKETS:
+                if n <= b:
+                    tgt = b
+                    break
+        if tgt == n:
+            return fn(*args, **kwargs)
+        pad_n = tgt - n
+        pa = tuple(
+            (torch.cat([a, a[:1].expand((pad_n,) + a.shape[1:])], dim=0)
+             if isinstance(a, torch.Tensor) and a.ndim >= 1 and int(a.shape[0]) == n else a)
+            for a in args
+        )
+        pkw = {
+            k: (torch.cat([v, v[:1].expand((pad_n,) + v.shape[1:])], dim=0)
+                if isinstance(v, torch.Tensor) and v.ndim >= 1 and int(v.shape[0]) == n else v)
+            for k, v in kwargs.items()
+        }
+        res = fn(*pa, **pkw)
+        if isinstance(res, tuple):
+            return tuple(
+                (r[:n] if isinstance(r, torch.Tensor) and r.ndim >= 1 and int(r.shape[0]) == tgt else r)
+                for r in res
+            )
+        if isinstance(res, torch.Tensor) and res.ndim >= 1 and int(res.shape[0]) == tgt:
+            return res[:n]
+        return res
+    return _wrapped
+
+
 class NeuralQPolicy:
     """Batched CSR policy calling `ZeroBerryQNet` once per board and scoring all legal moves.
 
@@ -110,15 +153,19 @@ class NeuralQPolicy:
         self._torch_gen = torch.Generator(device=self.device)
         self._torch_gen.manual_seed(int(seed) + 12345)
 
-        if compile_model and self.device.type == "cuda":
+        if self.device.type == "cuda":
             torch.set_float32_matmul_precision("high")
+            # Avoid cuDNN 9.x per-batch-size FMHA JIT stalls (~350ms per unseen B on H100) while using faster FlashAttention2
+            if hasattr(torch.backends.cuda, "enable_cudnn_sdp"):
+                torch.backends.cuda.enable_cudnn_sdp(False)
+        if compile_model and self.device.type == "cuda":
             torch._dynamo.config.cache_size_limit = max(64, int(torch._dynamo.config.cache_size_limit))
             self._compiled_score = True
-            self._encode_fn = torch.compile(self.model.encode_board_with_perim, dynamic=True)
+            self._encode_fn = _wrap_cuda_batch_bucket(
+                torch.compile(self.model.encode_board_with_perim, dynamic=True)
+            )
             self._score_chunk_fn = torch.compile(self.model._score_moves_chunk, dynamic=True)
         else:
-            if self.device.type == "cuda":
-                torch.set_float32_matmul_precision("high")
             self._compiled_score = False
             self._encode_fn = self.model.encode_board_with_perim
             self._score_chunk_fn = self.model._score_moves_chunk

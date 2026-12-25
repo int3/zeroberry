@@ -2838,6 +2838,19 @@ typedef struct VecEndgameJob {
   uint64_t *out_nodes_searched;
 } VecEndgameJob;
 
+static inline void mrl_tt_reset_single_thread(TranspositionTable *tt) {
+  /* Single-threaded endgame slots run with threads=1 and max_workers=0, so
+   * MAGPIE's worker_has_company() is always false and ABDADA tt->nproc stays
+   * all-zero from creation; skip the 262,144 atomic_store loop while preserving
+   * bit-identical TT clearing. */
+  const uint64_t num_elems = (uint64_t)1 << tt->size_power_of_2;
+  memset(tt->table, 0, sizeof(uint64_t) * 2 * num_elems);
+  atomic_store_explicit(&tt->created, 0, memory_order_relaxed);
+  atomic_store_explicit(&tt->hits, 0, memory_order_relaxed);
+  atomic_store_explicit(&tt->lookups, 0, memory_order_relaxed);
+  atomic_store_explicit(&tt->t2_collisions, 0, memory_order_relaxed);
+}
+
 static void vec_solve_endgame_item(void *arg, int b) {
   VecEndgameJob *j = (VecEndgameJob *)arg;
   j->out_best_move_idx[b] = -1;
@@ -2885,7 +2898,7 @@ static void vec_solve_endgame_item(void *arg, int b) {
     }
   }
 
-  transposition_table_reset(slot->tt);
+  mrl_tt_reset_single_thread(slot->tt);
   endgame_results_reset(slot->res);
   thread_control_set_status(slot->tc, THREAD_CONTROL_STATUS_STARTED);
 

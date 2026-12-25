@@ -800,6 +800,7 @@ class NeuralRackBeliefPolicy:
         hist_array: np.ndarray,
         rng: np.random.Generator,
         out_params: dict[str, Any] | None = None,
+        skip_sampling: bool = False,
     ) -> RackPosterior | None:
         """Return exact sampled `RackPosterior` (or None if bag out of range / k_keep == 0)."""
         bag_sz = int(obs_after.bag_size[0])
@@ -880,6 +881,8 @@ class NeuralRackBeliefPolicy:
             out_params["k_exch"] = int(k_exch)
             out_params["eps"] = float(eps)
             out_params["eff_scale"] = float(eff_scale)
+        if skip_sampling:
+            return None
         n_unif = int(round(eps * N))
         ess_val = float(N)
 

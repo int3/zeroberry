@@ -690,6 +690,11 @@ class LocalZeroberryEngine:
             adaptive_halve_z=float(self.spec.get("search_adaptive_halve_z", 2.0)),
             eoc_stop_eps=float(self.spec.get("search_eoc_stop_eps", 0.0)),
             eoc_chunk_worlds=int(self.spec.get("search_eoc_chunk_worlds", 96)),
+            eoc_prune_cands=bool(self.spec.get("search_eoc_prune_cands", False)),
+            late_eoc=bool(self.spec.get("search_late_eoc", False)),
+            late_eoc_chunk_worlds=int(self.spec.get("search_late_eoc_chunk_worlds", 48)),
+            late_s1_eoc=bool(self.spec.get("search_late_s1_eoc", False)),
+            late_s1_eoc_chunk_worlds=int(self.spec.get("search_late_s1_eoc_chunk_worlds", 16)),
             use_endgame_solver=bool(self.spec.get("endgame_solver", True)),
             eg_plies=int(self.spec.get("eg_plies", 15)),
             eg_soft_sec=float(self.spec.get("eg_soft_ms", 1000.0)) / 1000.0,
@@ -703,7 +708,14 @@ class LocalZeroberryEngine:
             late_eg_soft_sec=float(self.spec.get("search_late_eg_soft_ms", 10.0)) / 1000.0,
             late_eg_hard_sec=float(self.spec.get("search_late_eg_hard_ms", 30.0)) / 1000.0,
             late_eg_movegen_budget=int(self.spec.get("search_late_eg_movegen_budget", 8_000)),
+            late_s1_eg_movegen_budget=int(self.spec.get("search_late_s1_eg_movegen_budget", 0)),
             late_eg_retry=bool(self.spec.get("search_late_eg_retry", False)),
+            late_s1_eg_retry=(
+                None if self.spec.get("search_late_s1_eg_retry") is None else bool(self.spec.get("search_late_s1_eg_retry"))
+            ),
+            bag12_eg_retry=(
+                None if self.spec.get("search_bag12_eg_retry") is None else bool(self.spec.get("search_bag12_eg_retry"))
+            ),
             late_eg_no_trunc_fw=bool(self.spec.get("search_late_eg_no_trunc_fw", False)),
             bag12_eg_no_trunc_fw=(
                 None
@@ -769,7 +781,14 @@ class LocalZeroberryEngine:
             late_eg_soft_sec=0.01,
             late_eg_hard_sec=0.03,
             late_eg_movegen_budget=int(self.spec.get("search_late_eg_movegen_budget", 8_000)),
+            late_s1_eg_movegen_budget=int(self.spec.get("search_late_s1_eg_movegen_budget", 0)),
             late_eg_retry=bool(self.spec.get("search_late_eg_retry", False)),
+            late_s1_eg_retry=(
+                None if self.spec.get("search_late_s1_eg_retry") is None else bool(self.spec.get("search_late_s1_eg_retry"))
+            ),
+            bag12_eg_retry=(
+                None if self.spec.get("search_bag12_eg_retry") is None else bool(self.spec.get("search_bag12_eg_retry"))
+            ),
             late_eg_no_trunc_fw=bool(self.spec.get("search_late_eg_no_trunc_fw", False)),
             bag12_eg_no_trunc_fw=(
                 None

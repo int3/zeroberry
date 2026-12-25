@@ -1,0 +1,116 @@
+{
+  "nt8": {
+    "Mid >=15": {
+      "n": 419,
+      "pct_total": 30.71,
+      "search_mean_ms": 505.9,
+      "search_p50_ms": 475.8,
+      "search_p95_ms": 1139.3,
+      "eg_first_ms": 0.0,
+      "eg_retry_ms": 0.0,
+      "late_gpu_ms": 0.0
+    },
+    "Late 8..14": {
+      "n": 52,
+      "pct_total": 40.98,
+      "search_mean_ms": 5639.3,
+      "search_p50_ms": 4093.9,
+      "search_p95_ms": 19638.0,
+      "eg_first_ms": 3046.5,
+      "eg_retry_ms": 1678.7,
+      "late_gpu_ms": 980.9
+    },
+    "Late 3..7": {
+      "n": 32,
+      "pct_total": 17.84,
+      "search_mean_ms": 3989.0,
+      "search_p50_ms": 2596.0,
+      "search_p95_ms": 9232.9,
+      "eg_first_ms": 2503.7,
+      "eg_retry_ms": 710.6,
+      "late_gpu_ms": 541.1
+    },
+    "Bag 1..2": {
+      "n": 17,
+      "pct_total": 8.13,
+      "search_mean_ms": 3421.8,
+      "search_p50_ms": 1012.7,
+      "search_p95_ms": 12416.8,
+      "eg_first_ms": 1959.6,
+      "eg_retry_ms": 1110.5,
+      "late_gpu_ms": 453.7
+    },
+    "Bag 0": {
+      "n": 88,
+      "pct_total": 2.34,
+      "search_mean_ms": 191.0,
+      "search_p50_ms": 6.6,
+      "search_p95_ms": 939.0,
+      "eg_first_ms": 190.8,
+      "eg_retry_ms": 0.0,
+      "late_gpu_ms": 0.0
+    }
+  },
+  "nt2": {
+    "Mid >=15": {
+      "n": 419,
+      "pct_total": 20.71,
+      "search_mean_ms": 944.6,
+      "search_p50_ms": 810.1,
+      "search_p95_ms": 2349.3,
+      "eg_first_ms": 0.0,
+      "eg_retry_ms": 0.0,
+      "late_gpu_ms": 0.0
+    },
+    "Late 8..14": {
+      "n": 52,
+      "pct_total": 46.94,
+      "search_mean_ms": 17727.9,
+      "search_p50_ms": 11794.1,
+      "search_p95_ms": 65361.1,
+      "eg_first_ms": 10947.9,
+      "eg_retry_ms": 5047.2,
+      "late_gpu_ms": 1047.7
+    },
+    "Late 3..7": {
+      "n": 32,
+      "pct_total": 21.13,
+      "search_mean_ms": 12970.4,
+      "search_p50_ms": 8993.7,
+      "search_p95_ms": 29708.8,
+      "eg_first_ms": 9488.3,
+      "eg_retry_ms": 2167.1,
+      "late_gpu_ms": 564.6
+    },
+    "Bag 1..2": {
+      "n": 17,
+      "pct_total": 10.36,
+      "search_mean_ms": 11972.8,
+      "search_p50_ms": 4387.2,
+      "search_p95_ms": 46862.9,
+      "eg_first_ms": 7942.0,
+      "eg_retry_ms": 3848.0,
+      "late_gpu_ms": 420.3
+    },
+    "Bag 0": {
+      "n": 88,
+      "pct_total": 0.85,
+      "search_mean_ms": 191.1,
+      "search_p50_ms": 6.3,
+      "search_p95_ms": 942.5,
+      "eg_first_ms": 191.0,
+      "eg_retry_ms": 0.0,
+      "late_gpu_ms": 0.0
+    }
+  },
+  "meta": {
+    "8": {
+      "eg_cache_hits": 17710,
+      "eoc_worlds_saved": 581792
+    },
+    "2": {
+      "eg_cache_hits": 17711,
+      "eoc_worlds_saved": 581792
+    }
+  }
+}

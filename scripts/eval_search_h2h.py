@@ -152,6 +152,11 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             adaptive_halve_z=float(spec.get("search_adaptive_halve_z", 2.5)),
             eoc_stop_eps=float(spec.get("search_eoc_stop_eps", 0.0)),
             eoc_chunk_worlds=int(spec.get("search_eoc_chunk_worlds", 96)),
+            eoc_prune_cands=bool(spec.get("search_eoc_prune_cands", False)),
+            late_eoc=bool(spec.get("search_late_eoc", False)),
+            late_eoc_chunk_worlds=int(spec.get("search_late_eoc_chunk_worlds", 48)),
+            late_s1_eoc=bool(spec.get("search_late_s1_eoc", False)),
+            late_s1_eoc_chunk_worlds=int(spec.get("search_late_s1_eoc_chunk_worlds", 16)),
             use_endgame_solver=bool(spec.get("endgame_solver", True)),
             eg_plies=int(spec.get("eg_plies", 0)),
             eg_soft_sec=float(spec.get("eg_soft_ms", 100.0)) / 1000.0,
@@ -166,7 +171,14 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             late_eg_soft_sec=float(spec.get("search_late_eg_soft_ms", 25.0)) / 1000.0,
             late_eg_hard_sec=float(spec.get("search_late_eg_hard_ms", 80.0)) / 1000.0,
             late_eg_movegen_budget=int(spec.get("search_late_eg_movegen_budget", 0)),
+            late_s1_eg_movegen_budget=int(spec.get("search_late_s1_eg_movegen_budget", 0)),
             late_eg_retry=bool(spec.get("search_late_eg_retry", False)),
+            late_s1_eg_retry=(
+                None if spec.get("search_late_s1_eg_retry") is None else bool(spec.get("search_late_s1_eg_retry"))
+            ),
+            bag12_eg_retry=(
+                None if spec.get("search_bag12_eg_retry") is None else bool(spec.get("search_bag12_eg_retry"))
+            ),
             late_eg_no_trunc_fw=bool(spec.get("search_late_eg_no_trunc_fw", False)),
             bag12_eg_no_trunc_fw=(
                 None if spec.get("search_bag12_eg_no_trunc_fw") is None else bool(spec.get("search_bag12_eg_no_trunc_fw"))

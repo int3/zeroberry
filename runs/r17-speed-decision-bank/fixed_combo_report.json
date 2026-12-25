@@ -1,0 +1,82 @@
+{
+  "n_games": 128,
+  "wall_sec": 1750.6,
+  "all_late_3_14": {
+    "n": 275,
+    "T1_exact_mean_s": 14.148,
+    "R17_4k_eoc64": {
+      "speedup": 1.359,
+      "mean_s": 10.411,
+      "p95_s": 19.703,
+      "flips": 23,
+      "wins": 13,
+      "losses": 9,
+      "delta_bps_per_turn": 4.9,
+      "ci95_bps": 10.76,
+      "worst_bps": -791.0
+    },
+    "R17_2k_eoc64": {
+      "speedup": 1.465,
+      "mean_s": 9.659,
+      "p95_s": 18.659,
+      "flips": 25,
+      "wins": 13,
+      "losses": 10,
+      "delta_bps_per_turn": 3.52,
+      "ci95_bps": 11.11,
+      "worst_bps": -791.0
+    }
+  },
+  "bag_3_7": {
+    "n": 107,
+    "T1_exact_mean_s": 15.738,
+    "R17_4k_eoc64": {
+      "speedup": 1.53,
+      "mean_s": 10.283,
+      "p95_s": 19.539,
+      "flips": 8,
+      "wins": 6,
+      "losses": 2,
+      "delta_bps_per_turn": -1.1,
+      "ci95_bps": 17.64,
+      "worst_bps": -791.0
+    },
+    "R17_2k_eoc64": {
+      "speedup": 1.703,
+      "mean_s": 9.241,
+      "p95_s": 17.508,
+      "flips": 9,
+      "wins": 6,
+      "losses": 3,
+      "delta_bps_per_turn": -4.65,
+      "ci95_bps": 18.96,
+      "worst_bps": -791.0
+    }
+  },
+  "bag_8_14": {
+    "n": 168,
+    "T1_exact_mean_s": 13.136,
+    "R17_4k_eoc64": {
+      "speedup": 1.252,
+      "mean_s": 10.493,
+      "p95_s": 19.439,
+      "flips": 15,
+      "wins": 7,
+      "losses": 7,
+      "delta_bps_per_turn": 8.72,
+      "ci95_bps": 13.58,
+      "worst_bps": -195.3
+    },
+    "R17_2k_eoc64": {
+      "speedup": 1.324,
+      "mean_s": 9.924,
+      "p95_s": 18.911,
+      "flips": 16,
+      "wins": 7,
+      "losses": 7,
+      "delta_bps_per_turn": 8.72,
+      "ci95_bps": 13.58,
+      "worst_bps": -195.3
+    }
+  }
+}

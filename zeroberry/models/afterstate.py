@@ -22,7 +22,7 @@ import torch.nn.functional as F
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES
 from zeroberry.env import AfterstatePool, CSRMovesView, GameContext, ObsView
-from zeroberry.models.policy import NeuralQPolicy
+from zeroberry.models.policy import NeuralQPolicy, _wrap_cuda_batch_bucket
 from zeroberry.models.qnet import (
     DEFAULT_TILE_COUNTS,
     DEFAULT_TILE_SCORES,
@@ -810,14 +810,18 @@ class AfterStateRerankerPolicy:
         self._rng = np.random.default_rng(seed)
         self._sq_perm = get_transpose_sq_perm(self.device)
         self._pool = AfterstatePool(ctx, num_threads=num_threads, initial_capacity=max(4096, top_k * 256))
-        if compile_as and self.device.type == "cuda":
+        if self.device.type == "cuda":
             torch.set_float32_matmul_precision("high")
+            # Avoid cuDNN 9.x per-batch-size FMHA JIT stalls (~350ms per unseen B on H100) while using faster FlashAttention2
+            if hasattr(torch.backends.cuda, "enable_cudnn_sdp"):
+                torch.backends.cuda.enable_cudnn_sdp(False)
+        if compile_as and self.device.type == "cuda":
             torch._dynamo.config.cache_size_limit = max(64, int(torch._dynamo.config.cache_size_limit))
-            self._as_forward = torch.compile(self.as_model, dynamic=True)
-            self._extra_as_forwards = [torch.compile(m, dynamic=True) for m in self.extra_as_models]
+            self._as_forward = _wrap_cuda_batch_bucket(torch.compile(self.as_model, dynamic=True))
+            self._extra_as_forwards = [
+                _wrap_cuda_batch_bucket(torch.compile(m, dynamic=True)) for m in self.extra_as_models
+            ]
         else:
-            if self.device.type == "cuda":
-                torch.set_float32_matmul_precision("high")
             self._as_forward = self.as_model
             self._extra_as_forwards = list(self.extra_as_models)
 

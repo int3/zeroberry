@@ -1,0 +1,115 @@
+{
+  "n_games": 128,
+  "wall_sec": 1908.7,
+  "all_late_3_14": {
+    "n": 233,
+    "T1_exact_mean_s": 13.736,
+    "C1_s1_4k_nr": {
+      "speedup": 1.283,
+      "mean_s": 10.703,
+      "p95_s": 20.078,
+      "flips": 9,
+      "wins": 3,
+      "losses": 6,
+      "delta_bps_per_turn": -2.98,
+      "ci95_bps": 7.28,
+      "worst_bps": -468.8
+    },
+    "C2_s1_4k_nr_eoc64": {
+      "speedup": 1.391,
+      "mean_s": 9.871,
+      "p95_s": 17.696,
+      "flips": 21,
+      "wins": 6,
+      "losses": 15,
+      "delta_bps_per_turn": -7.92,
+      "ci95_bps": 9.6,
+      "worst_bps": -566.4
+    },
+    "C3_s1_2k_nr_eoc64": {
+      "speedup": 1.509,
+      "mean_s": 9.104,
+      "p95_s": 16.548,
+      "flips": 20,
+      "wins": 7,
+      "losses": 13,
+      "delta_bps_per_turn": -2.47,
+      "ci95_bps": 8.25,
+      "worst_bps": -468.8
+    }
+  },
+  "bag_3_7": {
+    "n": 101,
+    "T1_exact_mean_s": 15.191,
+    "C1_s1_4k_nr": {
+      "speedup": 1.325,
+      "mean_s": 11.464,
+      "p95_s": 20.612,
+      "flips": 2,
+      "wins": 2,
+      "losses": 0,
+      "delta_bps_per_turn": 3.09,
+      "ci95_bps": 5.19,
+      "worst_bps": 0.0
+    },
+    "C2_s1_4k_nr_eoc64": {
+      "speedup": 1.553,
+      "mean_s": 9.783,
+      "p95_s": 17.105,
+      "flips": 5,
+      "wins": 3,
+      "losses": 2,
+      "delta_bps_per_turn": -0.97,
+      "ci95_bps": 8.4,
+      "worst_bps": -283.2
+    },
+    "C3_s1_2k_nr_eoc64": {
+      "speedup": 1.742,
+      "mean_s": 8.722,
+      "p95_s": 15.846,
+      "flips": 4,
+      "wins": 4,
+      "losses": 0,
+      "delta_bps_per_turn": 6.38,
+      "ci95_bps": 7.56,
+      "worst_bps": 0.0
+    }
+  },
+  "bag_8_14": {
+    "n": 132,
+    "T1_exact_mean_s": 12.622,
+    "C1_s1_4k_nr": {
+      "speedup": 1.247,
+      "mean_s": 10.12,
+      "p95_s": 17.799,
+      "flips": 7,
+      "wins": 1,
+      "losses": 6,
+      "delta_bps_per_turn": -7.62,
+      "ci95_bps": 12.18,
+      "worst_bps": -468.8
+    },
+    "C2_s1_4k_nr_eoc64": {
+      "speedup": 1.27,
+      "mean_s": 9.939,
+      "p95_s": 18.129,
+      "flips": 16,
+      "wins": 3,
+      "losses": 13,
+      "delta_bps_per_turn": -13.24,
+      "ci95_bps": 15.65,
+      "worst_bps": -566.4
+    },
+    "C3_s1_2k_nr_eoc64": {
+      "speedup": 1.343,
+      "mean_s": 9.397,
+      "p95_s": 17.311,
+      "flips": 16,
+      "wins": 3,
+      "losses": 13,
+      "delta_bps_per_turn": -9.25,
+      "ci95_bps": 13.29,
+      "worst_bps": -468.8
+    }
+  }
+}
