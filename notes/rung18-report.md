@@ -25,6 +25,7 @@ This introduces **0 new parameters** (eliminating all 18 stacking weights + `0.1
 | Benchmark (All Strictly Zero-Prior Selected; External Diagnostics Strictly One-Shot After Locking) | `A7_nml2_0p` (Locked R18, **0 new params**) | Frozen `v1.4` (`C1_proper`, **19 params**) | Delta / Verdict |
 |---|---:|---:|---|
 | **Full-Game Paired `VAL` H2H (`512p = 1,024g`, `offset 180k`, both R17 speed)** | **`51.51% ± 1.81%`** (`+2.47 ± 3.01` pts, `651/1558 ms`) | `48.49%` (`667/1539 ms`) | **`+1.51%` (`z = +1.64`)**, `bag0_lead = +2.56`, `0 ms` overhead |
+| **Pre-Registered Untouched `TEST` vs. `bestbot-infer` (`4,096p = 8,192g`, `offset 85k`, `trunc=0`)** | **`51.62% ± 0.84%`** (`+3.78σ`, `p=0.000157`, **`+11.2` Elo**, `+1.49 ± 1.47` pts, `1.63s/5.94s`) | `51.39% ± 0.82%` (`+3.33σ`, `+9.6` Elo, `+1.48`, `1.97s/9.31s`) | **Highest 8k `TEST` WR in project history**, `0` tainted params, `1.57×` faster mean (`8.3×` faster p50 than Macondo) |
 | **External `VAL` vs. `bestbot-infer` (`inferbudget=200`, `512p = 1,024g`, `offset 200k`, `trunc=0`)** | **`51.81% ± 2.25%`** (`+3.79 ± 4.12` pts, `1.12s` p50 / `4.26s` mean) | — | **`+1.58σ` WR / `+1.81σ` spread**, `close<=10` `53.1%`, **`23.7×` faster p50 / `6.3×` faster mean** than Macondo |
 | **Step 3d Production Search Bank (`240g / 2,165t`, `R_eval=256`, vs `unif`)** | `ALL: +25.4 ± 45.5` · **`bag≤14: +32.8`** · **`bag 3..7: +26.9`** | `ALL: +38.5` · `bag≤14: +25.6` · `bag 3..7: +0.5` | `#1` zero-prior arm overall; beats `v1.4` in `bag≤14` (`+7.2`) & `bag 3..7` (`+26.4`, all 3 pops!) |
 | **Step 3d `AS10L_miss_top1` (`64g / 578t`, single missed move, vs `unif`)** | **`+78.8 ± 120.2`** (`bag≤14: +102.5`, `cvar5: -522.0`) | `+69.6` (`bag≤14: +74.8`, `cvar5: -656.2`) | Beats `v1.4` on mean, `bag≤14`, and worst-5% game tail |
@@ -113,6 +114,14 @@ Evaluated all 7 arms inside real `OnlineASSearchPolicy` (with R17 speed profile,
 
 ---
 
-## 6. Next Steps (Awaiting Jez's Sign-Off)
+## 6. Pre-Registered Untouched 8,192-Game Held-Out `TEST` Confirmation (`offset = 85000`)
 
-- If Jez approves promoting `A7_nml2_0p + R17_2k_eoc64` as **`Zeroberry v1.5`** (clean, 100% zero-prior, `2×` faster, `+1.51%` VAL H2H over `v1.4`), run a single pre-registered untouched held-out `TEST_SEED = 42` confirmation vs. `bestbot-infer` and freeze/publish `v1.5`.
+Executed strictly after locking `A7_nml2_0p + R17_2k_eoc64` on `VAL` (`runs/r18-test-nml2-vs-bestbot-infer-85k/eval.json`, `4,096` pairs = `8,192` games, `TEST_SEED = 42`, `pair_offset = 85000..89095`, zero interim WR peeking, `64` workers, `--macondo-threads 3`, `9h 21m`):
+
+- **Win Rate:** **`51.62% ± 0.84%`** (**`+3.78σ`**, two-sided **`p = 0.000157`**, **`+11.2` Elo**) — `675` 2–0 vs `548` 0–2 (`701` won vs `563` lost, `2,832` splits; net **`+138` pairs**).
+- **Spread:** **`+1.49 ± 1.47` pts** (`+1.99σ`, `420.18` vs `418.69`, median `+3.0`).
+- **Close games (`<= 10` pts):** **`54.5%`** (`774` games); **Bag-0:** `+2.51` pts (`WR | lead = 90.7%`, `WR | trail = 12.4%`).
+- **Macondo verification:** `trunc = 0 / 68,209`, `mean_sims = 170.4`, `mean_bits = 1.282`.
+- **Latency (identical 64w cluster setup to `v1.4`):** ZeroBerry `p50 = 1.63s` / `mean = 5.94s` vs Macondo `13.48s` / `14.70s` (**`8.3×` faster median / `2.47×` faster mean** than Macondo; **`1.57×` faster mean** than `v1.4`'s `9.31s`).
+
+Ready to freeze & publish as **`Zeroberry v1.5`** on Jez's go-ahead!
