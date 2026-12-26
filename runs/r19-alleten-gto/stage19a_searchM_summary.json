@@ -1,0 +1,24 @@
+{
+  "elapsed_sec": 638.5,
+  "n_racks_7": 1346,
+  "n_leaves_6": 1201,
+  "R_per_rack": 32,
+  "eg_budget": 128000,
+  "exact_pct": 100.0,
+  "cand_sius": [
+    "B6.ALLEE",
+    "ex.EELLNT",
+    "ex.AEELLNT",
+    "ex.EELLT",
+    "ex.ELLT",
+    "8K.(YE)NTE"
+  ],
+  "uniform_wp_pct": {
+    "B6.ALLEE": 74.404,
+    "ex.EELLNT": 79.844,
+    "ex.AEELLNT": 77.924,
+    "ex.EELLT": 77.973,
+    "ex.ELLT": 76.165,
+    "8K.(YE)NTE": 65.534
+  }
+}

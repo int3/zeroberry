@@ -1,0 +1,29 @@
+{
+  "elapsed_sec": 963.8,
+  "n_racks_7": 1346,
+  "n_leaves_6": 1201,
+  "n_transitions": 8138,
+  "R_per_rack": 32,
+  "eg_budget": 128000,
+  "exact_pct": 100.0,
+  "cand_sius": [
+    "B6.ALLEE",
+    "ex.EELLNT",
+    "ex.AEELLNT",
+    "ex.EELLT",
+    "ex.ELLT",
+    "B6.ANELE",
+    "8K.(YE)NTE",
+    "D11.ALLEE"
+  ],
+  "uniform_wp_pct": {
+    "B6.ALLEE": 87.464,
+    "ex.EELLNT": 84.582,
+    "ex.AEELLNT": 83.804,
+    "ex.EELLT": 83.557,
+    "ex.ELLT": 82.243,
+    "B6.ANELE": 83.376,
+    "8K.(YE)NTE": 67.316,
+    "D11.ALLEE": 68.832
+  }
+}
