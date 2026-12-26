@@ -1,0 +1,82 @@
+{
+  "elapsed_sec": 2359.1,
+  "n_bag37": 96,
+  "n_bag814": 48,
+  "r1": 16,
+  "r2": 32,
+  "r_adj": 48,
+  "rates_per_player_game": {
+    "bag3_7": 0.419,
+    "bag8_14": 0.564
+  },
+  "arms": {
+    "all_legal_AS10": {
+      "bag3_7": {
+        "n_roots": 96,
+        "flip_rate_pct": 20.83,
+        "n_flips": 20,
+        "judge_E_bps_per_dec": -3.26,
+        "judge_E_ci95_dec": 73.1,
+        "judge_E_bps_per_pg": -1.36,
+        "judge_E_ci95_pg": 30.63,
+        "judge_P_bps_per_dec": -8.68,
+        "judge_P_ci95_dec": 48.29,
+        "judge_P_bps_per_pg": -3.64,
+        "judge_P_ci95_pg": 20.23
+      },
+      "bag8_14": {
+        "n_roots": 48,
+        "flip_rate_pct": 6.25,
+        "n_flips": 3,
+        "judge_E_bps_per_dec": 10.85,
+        "judge_E_ci95_dec": 17.54,
+        "judge_E_bps_per_pg": 6.12,
+        "judge_E_ci95_pg": 9.9,
+        "judge_P_bps_per_dec": 0.0,
+        "judge_P_ci95_dec": 0.0,
+        "judge_P_bps_per_pg": 0.0,
+        "judge_P_ci95_pg": 0.0
+      },
+      "combined_bag3_14_bps_per_pg": {
+        "judge_E": 4.76,
+        "judge_E_ci95": 32.19,
+        "judge_P": -3.64,
+        "judge_P_ci95": 20.23
+      }
+    },
+    "exact_inner": {
+      "bag3_7": {
+        "n_roots": 96,
+        "flip_rate_pct": 23.96,
+        "n_flips": 23,
+        "judge_E_bps_per_dec": 19.53,
+        "judge_E_ci95_dec": 80.21,
+        "judge_E_bps_per_pg": 8.18,
+        "judge_E_ci95_pg": 33.61,
+        "judge_P_bps_per_dec": -7.6,
+        "judge_P_ci95_dec": 49.67,
+        "judge_P_bps_per_pg": -3.18,
+        "judge_P_ci95_pg": 20.81
+      },
+      "bag8_14": {
+        "n_roots": 48,
+        "flip_rate_pct": 16.67,
+        "n_flips": 8,
+        "judge_E_bps_per_dec": 75.95,
+        "judge_E_ci95_dec": 108.2,
+        "judge_E_bps_per_pg": 42.84,
+        "judge_E_ci95_pg": 61.03,
+        "judge_P_bps_per_dec": 41.23,
+        "judge_P_ci95_dec": 64.69,
+        "judge_P_bps_per_pg": 23.26,
+        "judge_P_ci95_pg": 36.48
+      },
+      "combined_bag3_14_bps_per_pg": {
+        "judge_E": 51.02,
+        "judge_E_ci95": 69.67,
+        "judge_P": 20.08,
+        "judge_P_ci95": 42.0
+      }
+    }
+  }
+}

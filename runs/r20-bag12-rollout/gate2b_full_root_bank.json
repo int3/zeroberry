@@ -1,0 +1,154 @@
+{
+  "elapsed_sec": 4265.2,
+  "n_bag37": 322,
+  "n_bag814": 433,
+  "r1": 16,
+  "r2": 32,
+  "r_adj": 48,
+  "rates_per_player_game": {
+    "bag3_7": 0.419,
+    "bag8_14": 0.564
+  },
+  "mean_root_lat_ms": {
+    "prod": 2062.4,
+    "prod_reseed": 2004.0,
+    "exact_b1_K8": 41262.1,
+    "exact_b12_K8": 85361.5
+  },
+  "arms": {
+    "prod_reseed": {
+      "bag3_7": {
+        "n_roots": 322,
+        "flip_rate_pct": 44.1,
+        "n_flips": 142,
+        "judge_E_bps_per_dec": 14.88,
+        "judge_E_ci95_dec": 47.52,
+        "judge_E_bps_per_pg": 6.24,
+        "judge_E_ci95_pg": 19.91,
+        "judge_P_bps_per_dec": 24.91,
+        "judge_P_ci95_dec": 47.01,
+        "judge_P_bps_per_pg": 10.44,
+        "judge_P_ci95_pg": 19.7
+      },
+      "bag8_14": {
+        "n_roots": 433,
+        "flip_rate_pct": 29.56,
+        "n_flips": 128,
+        "judge_E_bps_per_dec": 12.51,
+        "judge_E_ci95_dec": 23.71,
+        "judge_E_bps_per_pg": 7.06,
+        "judge_E_ci95_pg": 13.37,
+        "judge_P_bps_per_dec": 13.95,
+        "judge_P_ci95_dec": 25.74,
+        "judge_P_bps_per_pg": 7.87,
+        "judge_P_ci95_pg": 14.52
+      },
+      "combined_bag3_14_bps_per_pg": {
+        "judge_E": 13.29,
+        "judge_E_ci95": 25.06,
+        "judge_P": 18.31,
+        "judge_P_ci95": 25.49
+      }
+    },
+    "exact_b1_K8": {
+      "bag3_7": {
+        "n_roots": 322,
+        "flip_rate_pct": 17.7,
+        "n_flips": 57,
+        "judge_E_bps_per_dec": 10.68,
+        "judge_E_ci95_dec": 28.26,
+        "judge_E_bps_per_pg": 4.47,
+        "judge_E_ci95_pg": 11.84,
+        "judge_P_bps_per_dec": 3.56,
+        "judge_P_ci95_dec": 27.79,
+        "judge_P_bps_per_pg": 1.49,
+        "judge_P_ci95_pg": 11.64
+      },
+      "bag8_14": {
+        "n_roots": 433,
+        "flip_rate_pct": 12.01,
+        "n_flips": 52,
+        "judge_E_bps_per_dec": 10.34,
+        "judge_E_ci95_dec": 17.1,
+        "judge_E_bps_per_pg": 5.83,
+        "judge_E_ci95_pg": 9.64,
+        "judge_P_bps_per_dec": 9.86,
+        "judge_P_ci95_dec": 18.13,
+        "judge_P_bps_per_pg": 5.56,
+        "judge_P_ci95_pg": 10.23
+      },
+      "combined_bag3_14_bps_per_pg": {
+        "judge_E": 10.31,
+        "judge_E_ci95": 15.47,
+        "judge_P": 7.05,
+        "judge_P_ci95": 16.35
+      }
+    },
+    "exact_b12_K8": {
+      "bag3_7": {
+        "n_roots": 322,
+        "flip_rate_pct": 24.53,
+        "n_flips": 79,
+        "judge_E_bps_per_dec": 54.99,
+        "judge_E_ci95_dec": 38.93,
+        "judge_E_bps_per_pg": 23.04,
+        "judge_E_ci95_pg": 16.31,
+        "judge_P_bps_per_dec": 20.7,
+        "judge_P_ci95_dec": 37.98,
+        "judge_P_bps_per_pg": 8.67,
+        "judge_P_ci95_pg": 15.91
+      },
+      "bag8_14": {
+        "n_roots": 433,
+        "flip_rate_pct": 17.32,
+        "n_flips": 75,
+        "judge_E_bps_per_dec": 27.67,
+        "judge_E_ci95_dec": 18.43,
+        "judge_E_bps_per_pg": 15.6,
+        "judge_E_ci95_pg": 10.39,
+        "judge_P_bps_per_dec": 30.31,
+        "judge_P_ci95_dec": 20.93,
+        "judge_P_bps_per_pg": 17.1,
+        "judge_P_ci95_pg": 11.8
+      },
+      "combined_bag3_14_bps_per_pg": {
+        "judge_E": 38.65,
+        "judge_E_ci95": 20.3,
+        "judge_P": 25.77,
+        "judge_P_ci95": 20.33
+      }
+    }
+  },
+  "control_variate": {
+    "exact_b1_K8": {
+      "n_roots": 128,
+      "mean_var_dE": 0.122,
+      "mean_var_D_diff": 0.0233,
+      "var_ratio_D_over_E": 0.191,
+      "corr_P_E": 0.904,
+      "prod_agree_exact_pct": 81.25,
+      "cv_agree_exact_by_m_pct": {
+        "2": 79.2,
+        "4": 78.61,
+        "8": 78.37,
+        "16": 83.94,
+        "32": 100.0
+      }
+    },
+    "exact_b12_K8": {
+      "n_roots": 128,
+      "mean_var_dE": 0.1228,
+      "mean_var_D_diff": 0.0439,
+      "var_ratio_D_over_E": 0.358,
+      "corr_P_E": 0.821,
+      "prod_agree_exact_pct": 70.31,
+      "cv_agree_exact_by_m_pct": {
+        "2": 68.95,
+        "4": 68.21,
+        "8": 69.19,
+        "16": 77.49,
+        "32": 100.0
+      }
+    }
+  }
+}

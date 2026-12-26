@@ -35,8 +35,9 @@ from typing import Any, Callable
 
 import numpy as np
 
-from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES, Policy
+from zeroberry._lib import ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES, Policy
 from zeroberry.env import CSRMovesView, GameContext, ObsView, VecGameEnv
+from zeroberry.gcg_redactor import _board_to_cgp_rows
 from zeroberry.models.afterstate import AfterStateRerankerPolicy
 from zeroberry.models.qnet import compute_rank_score_from_wp
 from zeroberry.rack_infer import RackPosterior
@@ -135,6 +136,13 @@ class SearchConfig:
     bag2_eg_soft_sec: float = 0.050
     bag2_eg_hard_sec: float = 0.150
     bag2_eg_movegen_budget: int = 0  # if >0, deterministic MAGPIE MovegenBudget for bag==2 exact solves
+    bag2_honest_1tile: bool = False  # if True, evaluate threatening non-emptying bag==2 candidates vs exact info-set opp (fixes sloppy neural 1-tile inflation!)
+    bag2_honest_opp_k: int = 8  # Q11 top-K shortlist for exact opponent bag==1 reply under bag2_honest_1tile
+    bag2_honest_opp_budget: int = 2000  # deterministic MovegenBudget for exact opponent bag==1 reply under bag2_honest_1tile
+    inner_exact_bag12: bool = False  # high-compute analysis mode: solve inner bag∈{1,2} rollout nodes from public info set (zero clairvoyance!)
+    inner_exact_bag12_k: int = 8  # shortlist size for inner_exact_bag12
+    inner_exact_bag12_eg_budget: int = 2000  # deterministic MovegenBudget for inner_exact_bag12
+    inner_exact_bag12_proposer: str = "q"  # "q" (fast Q11) or "as" (high-recall root AS-10L) for inner_exact_bag12
     bag12_branch_and_bound: bool = True  # exact candidate-level B&B pruning in bag==1/2 (zero heuristics)
     infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
     stratified_belief_resample: bool = False  # unbiased stratified resampling (with shuffle) for unequal belief weights
@@ -253,6 +261,69 @@ def _compute_bag2_ordered_probs(
     return u_letters, p_ord
 
 
+_CGP_ALPHA = "?ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def _obs_slot_to_public_cgp(obs: ObsView, slot: int) -> str:
+    """Serialize env `slot` strictly from the acting player's public information set (ZERO hidden-rack leak!).
+
+    Constructs a deterministic dummy opponent rack of exact size `opp_rack_size` drawn alphabetically from
+    public `unseen_counts` so MAGPIE reconstructs the exact `bag_size` and exact public `unseen_counts`
+    without exposing the true hidden opponent rack or bag tile order.
+    """
+    bt = obs.board_tiles[slot].reshape(BOARD_DIM, BOARD_DIM)
+    bb = obs.board_is_blank[slot].reshape(BOARD_DIM, BOARD_DIM)
+    rows = _board_to_cgp_rows(bt, bb)
+    rk = "".join(_CGP_ALPHA[t] * int(obs.my_rack[slot, t]) for t in range(ALPHABET_SIZE))
+    rem = int(obs.opp_rack_size[slot])
+    opp_chars: list[str] = []
+    unseen = obs.unseen_counts[slot]
+    for t in range(ALPHABET_SIZE):
+        if rem <= 0:
+            break
+        take = min(rem, int(unseen[t]))
+        if take > 0:
+            opp_chars.append(_CGP_ALPHA[t] * take)
+            rem -= take
+    assert rem == 0, f"Public unseen pool smaller than opp_rack_size={int(obs.opp_rack_size[slot])} (rem={rem})"
+    opp_rk = "".join(opp_chars)
+    return (
+        f"{rows} {rk}/{opp_rk} "
+        f"{int(obs.my_score[slot])}/{int(obs.opp_score[slot])} "
+        f"{int(obs.consecutive_scoreless[slot])}"
+    )
+
+
+def _move_sig_csr(csr: CSRMovesView, global_idx: int) -> tuple:
+    return (
+        int(csr.move_type[global_idx]),
+        int(csr.row[global_idx]),
+        int(csr.col[global_idx]),
+        int(csr.dir[global_idx]),
+        int(csr.tiles_length[global_idx]),
+        int(csr.score[global_idx]),
+        csr.tiles[global_idx].tobytes(),
+        csr.tile_is_blank[global_idx].tobytes(),
+    )
+
+
+def _match_move_sig_in_slot(
+    csr: CSRMovesView,
+    slot: int,
+    target_sig: tuple,
+    hint_local: int = -1,
+) -> int:
+    lo = int(csr.move_offsets[slot])
+    hi = int(csr.move_offsets[slot + 1])
+    n = hi - lo
+    if 0 <= hint_local < n and _move_sig_csr(csr, lo + hint_local) == target_sig:
+        return hint_local
+    for k in range(n):
+        if _move_sig_csr(csr, lo + k) == target_sig:
+            return k
+    raise RuntimeError(f"Failed to match move signature {target_sig} in slot {slot} (n_moves={n})")
+
+
 class OnlineASSearchPolicy:
     """Online single-game search driver over `AfterStateRerankerPolicy` + `VecGameEnv`."""
 
@@ -303,6 +374,12 @@ class OnlineASSearchPolicy:
             raise ValueError(f"calibrated_tau must have length 4, got {len(cfg.calibrated_tau)}")
         if cfg.tau_curve is not None and len(cfg.tau_curve) != 3:
             raise ValueError(f"tau_curve must have length 3 (c, b0, alpha), got {len(cfg.tau_curve)}")
+        if cfg.bag2_honest_1tile and (cfg.bag12_interval_bnb or cfg.late_eg_dual_fb):
+            raise ValueError("bag2_honest_1tile is not supported together with bag12_interval_bnb or late_eg_dual_fb")
+        if cfg.inner_exact_bag12_proposer not in ("q", "as"):
+            raise ValueError(
+                f"inner_exact_bag12_proposer must be 'q' or 'as', got {cfg.inner_exact_bag12_proposer!r}"
+            )
         self.ctx = ctx
         self.as_policy = as_policy
         self.leaf_as_policy = leaf_as_policy
@@ -356,6 +433,11 @@ class OnlineASSearchPolicy:
         self.bag2_retry_unproven_worlds = 0
         self.bag2_pruned_worlds = 0
         self.bag2_bnb_total_worlds = 0
+        self.bag2_honest_rechecks = 0
+        self.bag2_honest_flips = 0
+        self._inner_solver: OnlineASSearchPolicy | None = None
+        self._inner_root_vec: VecGameEnv | None = None
+        self._inner_b12_cache: dict[tuple[str, int], tuple] | None = None
         self.interval_contradictions = 0
         self._exact_bnb_pruning = bool(cfg.bag12_branch_and_bound)
         self._overlap_eg_gpu = self.as_policy.device.type in ("mps", "cuda")
@@ -424,9 +506,154 @@ class OnlineASSearchPolicy:
         return adj
 
     def close(self) -> None:
-        if getattr(self, "_sim_vec", None) is not None:
-            self._sim_vec.close()
-            self._sim_vec = None
+        try:
+            if getattr(self, "_inner_solver", None) is not None:
+                self._inner_solver.close()
+                self._inner_solver = None
+        finally:
+            try:
+                if getattr(self, "_inner_root_vec", None) is not None:
+                    self._inner_root_vec.close()
+                    self._inner_root_vec = None
+            finally:
+                if getattr(self, "_sim_vec", None) is not None:
+                    self._sim_vec.close()
+                    self._sim_vec = None
+
+    def _ensure_inner_b12_solver(self, eg_budget: int) -> tuple[OnlineASSearchPolicy, VecGameEnv]:
+        """Lazy-allocate non-recursive helper solver for public-info-set bag ∈ {1, 2} subproblems."""
+        if self._inner_solver is None or self._inner_root_vec is None:
+            b = max(1, int(eg_budget))
+            inner_cfg = SearchConfig(
+                prop_k=int(self.cfg.prop_k),
+                search_m=1,
+                worlds_r1=1,
+                late_max_plies=int(self.cfg.late_max_plies),
+                late_rollout_as_k=int(self.cfg.late_rollout_as_k),
+                rollout_as_min_bag=int(self.cfg.rollout_as_min_bag),
+                use_leaf_for_rollout_policy=bool(self.cfg.use_leaf_for_rollout_policy),
+                late_use_root_q=bool(self.cfg.late_use_root_q),
+                use_endgame_solver=True,
+                late_eg_solve=True,
+                late_eg_max_bag=int(self.cfg.late_eg_max_bag),
+                late_eg_movegen_budget=b,
+                late_eg_no_trunc_fw=True,
+                late_eg_retry=False,
+                use_exact_bag1=True,
+                bag1_m=max(1, int(self.cfg.bag2_honest_opp_k), int(self.cfg.inner_exact_bag12_k)),
+                bag1_eg_movegen_budget=b,
+                use_exact_bag2=True,
+                bag2_m=max(1, int(self.cfg.inner_exact_bag12_k)),
+                bag2_eg_movegen_budget=b,
+                bag12_eg_no_trunc_fw=False,
+                bag12_eg_retry=False,
+                bag12_branch_and_bound=True,
+                bag12_interval_bnb=False,
+                bag12_no_decided_skip=True,
+                bag2_honest_1tile=False,
+                inner_exact_bag12=False,
+                num_threads=max(1, int(self.cfg.num_threads)),
+                seed=int(self.cfg.seed),
+            )
+            self._inner_solver = OnlineASSearchPolicy(
+                ctx=self.ctx,
+                as_policy=self.as_policy,
+                cfg=inner_cfg,
+                leaf_as_policy=self.leaf_as_policy,
+                rollout_as_policy=self.rollout_as_policy,
+            )
+            self._inner_root_vec = VecGameEnv(
+                self.ctx, batch_size=1, num_threads=1, include_diagnostics=False
+            )
+        else:
+            b = max(1, int(eg_budget))
+            self._inner_solver.cfg.bag1_eg_movegen_budget = b
+            self._inner_solver.cfg.bag2_eg_movegen_budget = b
+            self._inner_solver.cfg.late_eg_movegen_budget = b
+        return self._inner_solver, self._inner_root_vec
+
+    def _solve_public_b12_move_sig(
+        self,
+        public_cgp: str,
+        *,
+        turn_number: int,
+        k_short: int,
+        eg_budget: int,
+        proposer: str = "q",
+        cache: dict[tuple[str, int], tuple] | None = None,
+    ) -> tuple:
+        """Solve a bag ∈ {1, 2} decision strictly from its public CGP and public turn_number (ZERO hidden-rack leak!)."""
+        ckey = (public_cgp, int(turn_number))
+        if cache is not None:
+            hit = cache.get(ckey)
+            if hit is not None:
+                return hit
+        inner_srch, inner_vec = self._ensure_inner_b12_solver(eg_budget)
+        inner_vec.load_cgp(public_cgp, slot=0, turn_number=int(turn_number))
+        obs_i, csr_i = inner_vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        lo_i = int(csr_i.move_offsets[0])
+        hi_i = int(csr_i.move_offsets[1])
+        n_leg = hi_i - lo_i
+        assert n_leg > 0, f"Zero legal moves generated for public CGP: {public_cgp}"
+        if n_leg == 1:
+            sig = _move_sig_csr(csr_i, lo_i)
+            if cache is not None:
+                cache[ckey] = sig
+            return sig
+        m_lim = min(max(1, int(k_short)), n_leg)
+        if proposer == "as":
+            _, cl_a, wp_a, sp_a, nc_a = self.as_policy.score_top_k(
+                obs_i,
+                csr_i,
+                np.array([True], dtype=np.bool_),
+                top_k=m_lim,
+                fast_single=True,
+                use_coarse_filter=False,
+            )
+            n_sc = min(m_lim, int(nc_a[0]))
+            c_loc = cl_a[0, :n_sc].astype(np.int32)
+            c_wp = wp_a[0, :n_sc].astype(np.float32)
+            c_sp = sp_a[0, :n_sc].astype(np.float32)
+        else:
+            q_pol = self.as_policy.proposal_policy
+            with torch.inference_mode():
+                _, wq, _, _, _, _ = q_pol._score_csr_tensors_with_probs(
+                    obs_i, csr_i, np.array([0], dtype=np.int32), use_coarse_filter=False
+                )
+            wq_np = wq[:n_leg].cpu().numpy()
+            c_loc = np.argsort(-wq_np, kind="stable")[:m_lim].astype(np.int32)
+            c_wp = wq_np[c_loc].astype(np.float32)
+            c_sp = np.zeros((m_lim,), dtype=np.float32)
+        bag_i = int(obs_i.bag_size[0])
+        if bag_i == 1:
+            best_ml = inner_srch._solve_bag1_exact(
+                inner_vec,
+                obs_i,
+                int(obs_i.player_on_turn[0]),
+                c_loc,
+                c_wp,
+                c_sp,
+                all_legal=(m_lim >= n_leg),
+                cand0_first=False,
+            )
+        elif bag_i == 2:
+            best_ml = inner_srch._solve_bag2_exact(
+                inner_vec,
+                obs_i,
+                csr_i,
+                int(obs_i.player_on_turn[0]),
+                c_loc,
+                c_wp,
+                c_sp,
+                all_legal=(m_lim >= n_leg),
+                cand0_first=False,
+            )
+        else:
+            best_ml = int(c_loc[0])
+        sig = _move_sig_csr(csr_i, lo_i + int(best_ml))
+        if cache is not None:
+            cache[ckey] = sig
+        return sig
 
     def __enter__(self) -> OnlineASSearchPolicy:
         return self
@@ -1090,6 +1317,27 @@ class OnlineASSearchPolicy:
     ) -> None:
         if not np.any(mask):
             return
+        if self.cfg.inner_exact_bag12 and bag_ref >= 3:
+            b12_m = mask & ((obs_cur.bag_size == 1) | (obs_cur.bag_size == 2))
+            if np.any(b12_m):
+                cache = self._inner_b12_cache
+                k_sh = max(1, int(self.cfg.inner_exact_bag12_k))
+                bud = max(1, int(self.cfg.inner_exact_bag12_eg_budget))
+                for ei_np in np.flatnonzero(b12_m):
+                    ei = int(ei_np)
+                    cgp_e = _obs_slot_to_public_cgp(obs_cur, ei)
+                    sig = self._solve_public_b12_move_sig(
+                        cgp_e,
+                        turn_number=int(obs_cur.turn_number[ei]),
+                        k_short=k_sh,
+                        eg_budget=bud,
+                        proposer=str(self.cfg.inner_exact_bag12_proposer),
+                        cache=cache,
+                    )
+                    acts_cur[ei] = _match_move_sig_in_slot(csr_cur, ei, sig)
+                mask = mask & (~b12_m)
+                if not np.any(mask):
+                    return
         use_leaf_here = (
             self.cfg.use_leaf_for_rollout_policy
             and self.leaf_as_policy is not None
@@ -2255,6 +2503,20 @@ class OnlineASSearchPolicy:
         unord_t1_arr = unord_t1_arr[uo]
         unord_p_arr = unord_p_arr[uo]
 
+        # Build ordered-pair probabilities for each unordered pair `{ta, tb}` (needed for exact
+        # Bayesian weighting under `bag2_honest_1tile` when `opp_posterior` is active).
+        unord_p_ab: list[float] = []
+        unord_p_ba: list[float] = []
+        for a in range(U):
+            for b in range(a, U):
+                pab = float(p_ord[a, b])
+                pba = 0.0 if a == b else float(p_ord[b, a])
+                if pab + pba > 0.0:
+                    unord_p_ab.append(pab)
+                    unord_p_ba.append(pba)
+        unord_p_ab_arr = np.asarray(unord_p_ab, dtype=np.float64)[uo]
+        unord_p_ba_arr = np.asarray(unord_p_ba, dtype=np.float64)[uo]
+
         ord_t0_arr = np.asarray(ord_t0, dtype=np.uint8)
         ord_t1_arr = np.asarray(ord_t1, dtype=np.uint8)
         ord_p_arr = np.asarray(ord_p, dtype=np.float64)
@@ -2501,22 +2763,41 @@ class OnlineASSearchPolicy:
                     rem_weight[mi] = 0.0
 
             # Phase 2: exact adaptive-k_min full-width batching (zero magic k_per constants)
+            honest_guard = bool(self.cfg.bag2_honest_1tile) and bool(np.any(is_empty_bag)) and bool(np.any(~is_empty_bag))
             while True:
                 inc_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(win_so_far, 12)))[0])
                 inc_lb = float(win_so_far[inc_m])
                 inc_perfect = inc_lb >= float(total_mass[inc_m]) - 1e-12
                 inc_key = (float(prior_wp[inc_m]), float(prior_sp[inc_m]))
+                if honest_guard:
+                    # Unverified non-emptying (1-tile / PASS) candidates may have inflated sloppy-opponent WP;
+                    # NEVER let an unverified non-emptying incumbent prune ANY candidate (emptying or non-emptying)!
+                    emp_ws = np.where(is_empty_bag, win_so_far, -1.0)
+                    inc_emp_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(emp_ws, 12)))[0])
+                    inc_emp_lb = float(win_so_far[inc_emp_m])
+                    inc_emp_perfect = inc_emp_lb >= float(total_mass[inc_emp_m]) - 1e-12
+                    inc_emp_key = (float(prior_wp[inc_emp_m]), float(prior_sp[inc_emp_m]))
 
                 active_ms: list[int] = []
                 for mi in range(M):
                     if done[mi] or pruned[mi]:
                         continue
                     ub = float(win_so_far[mi] + rem_weight[mi])
-                    if ub < inc_lb - prune_eps or (
-                        inc_perfect
-                        and mi != inc_m
-                        and ub <= inc_lb + 1e-13
-                        and inc_key > (float(prior_wp[mi]), float(prior_sp[mi]))
+                    if honest_guard:
+                        eff_lb = inc_emp_lb
+                        eff_perf = inc_emp_perfect
+                        eff_inc_m = inc_emp_m
+                        eff_key = inc_emp_key
+                    else:
+                        eff_lb = inc_lb
+                        eff_perf = inc_perfect
+                        eff_inc_m = inc_m
+                        eff_key = inc_key
+                    if ub < eff_lb - prune_eps or (
+                        eff_perf
+                        and mi != eff_inc_m
+                        and ub <= eff_lb + 1e-13
+                        and eff_key > (float(prior_wp[mi]), float(prior_sp[mi]))
                     ):
                         pruned[mi] = True
                         self.bag2_pruned_worlds += int(n_worlds[mi] - cursor[mi])
@@ -2526,7 +2807,7 @@ class OnlineASSearchPolicy:
                     break
                 active_ms.sort(
                     key=lambda mi: (
-                        0 if mi == inc_m else 1,
+                        0 if (mi == inc_emp_m if honest_guard else mi == inc_m) else 1,
                         -(win_so_far[mi] + rem_weight[mi]),
                         -float(prior_wp[mi]),
                         -float(prior_sp[mi]),
@@ -2542,11 +2823,12 @@ class OnlineASSearchPolicy:
                     c0 = int(cursor[mi])
                     rem_i = nw - c0
                     cum_a = unord_cum_p if is_empty_bag[mi] else ord_cum_p
-                    if mi == inc_m:
+                    eff_lb_k = inc_emp_lb if honest_guard else inc_lb
+                    if mi == (inc_emp_m if honest_guard else inc_m):
                         k_need = rem_i
                     else:
                         ub = float(win_so_far[mi] + rem_weight[mi])
-                        target = float(cum_a[c0]) + max(0.0, ub - inc_lb) + 2e-9
+                        target = float(cum_a[c0]) + max(0.0, ub - eff_lb_k) + 2e-9
                         end_j = min(nw, max(c0 + 1, int(np.searchsorted(cum_a, target, side="right"))))
                         k_need = end_j - c0
                     take = min(rem_i, k_need, S - used)
@@ -2584,10 +2866,167 @@ class OnlineASSearchPolicy:
 
             exact_wp = np.where(done, win_so_far, -1.0)
 
+        # Honest re-check of neural-opponent survivors (Rung 20 Gate 2A fix):
+        # Re-evaluates non-emptying candidates that survive against the best proven bag-emptying move
+        # under an information-set shortlist opponent (`Q11 K=bag2_honest_opp_k, bud=bag2_honest_opp_budget`)
+        # over the <=36 unordered opponent racks `R_opp = Unseen \ {ta, tb}` (invariant to swapping ta <-> tb!).
+        honest_verified = is_empty_bag.copy()
+        if self.cfg.bag2_honest_1tile and bool(np.any(~is_empty_bag)):
+            pre_best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
+            if bool(np.any(is_empty_bag)):
+                emp_only_wp = np.where(is_empty_bag, exact_wp, -2.0)
+                best_emp_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(emp_only_wp, 12)))[0])
+                best_emp_wp = float(exact_wp[best_emp_m])
+                best_emp_key = (float(prior_wp[best_emp_m]), float(prior_sp[best_emp_m]))
+            else:
+                best_emp_wp = -1.0
+                best_emp_key = (-1e9, -1e9)
+            # Skip rechecks when a bag-emptying move ALREADY proves a 100% forced win (exact_wp == 1.0)
+            # or when a non-emptying move wins 0% even against the sloppy neural opponent!
+            if best_emp_wp >= float(unord_total_w) - prune_eps:
+                threat_ne = []
+            else:
+                threat_ne = [
+                    mi
+                    for mi in range(M)
+                    if (not is_empty_bag[mi])
+                    and float(exact_wp[mi]) > prune_eps
+                    and (
+                        float(exact_wp[mi]) > best_emp_wp + prune_eps
+                        or (
+                            abs(float(exact_wp[mi]) - best_emp_wp) <= prune_eps
+                            and (float(prior_wp[mi]), float(prior_sp[mi])) > best_emp_key
+                        )
+                    )
+                ]
+            if threat_ne:
+                assert S >= 2, f"bag2_honest_1tile requires sim_batch_size >= 2, got {S}"
+                threat_ne.sort(
+                    key=lambda mi: (-float(exact_wp[mi]), -float(prior_wp[mi]), -float(prior_sp[mi]))
+                )
+                best_verified = best_emp_wp
+                W_u = int(unord_t0_arr.size)
+                opp_k = max(1, int(self.cfg.bag2_honest_opp_k))
+                opp_bud = max(1, int(self.cfg.bag2_honest_opp_budget))
+                opp_cache: dict[tuple[str, int], tuple] = {}
+                for mi in threat_ne:
+                    self.bag2_honest_rechecks += 1
+                    hon_win = 0.0
+                    hon_rem = float(unord_total_w)
+                    was_pruned = False
+                    # Batch unordered worlds in chunks so solve_endgame utilizes CPU threads while
+                    # preserving candidate-level BnB pruning between chunks!
+                    chunk_w = max(1, min(W_u, S // 2, int(self.cfg.num_threads)))
+                    for w0 in range(0, W_u, chunk_w):
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise SearchCancelledError("Search cancelled")
+                        if hon_win + hon_rem < best_verified - prune_eps:
+                            was_pruned = True
+                            break
+                        w1 = min(W_u, w0 + chunk_w)
+                        nw_c = w1 - w0
+                        # 1. Batch-fork the `nw_c` distinct opponent information sets (identical for (ta, tb) and (tb, ta)!)
+                        src_buf[:nw_c] = 0
+                        if nw_c < S:
+                            src_buf[nw_c:] = -1
+                        cand_buf[:nw_c] = cand_locals[mi]
+                        t0_buf[:nw_c] = unord_t0_arr[w0:w1]
+                        t1_buf[:nw_c] = unord_t1_arr[w0:w1]
+                        obs_o0, _ = self._sim_vec.fork_bag2_exact_csr(
+                            parent_vec, src_buf, cand_buf, t0_buf, t1_buf,
+                            sort_by_equity=False, sort_moves=False,
+                        )
+                        term_o0 = np.zeros((S,), dtype=bool)
+                        term_o0[:nw_c] = obs_o0.game_over[:nw_c] == 1
+                        wp_t0 = np.zeros((nw_c,), dtype=np.float64)
+                        _term_wp(term_o0, wp_t0)
+
+                        pair_t0: list[int] = []
+                        pair_t1: list[int] = []
+                        pair_w: list[float] = []
+                        pair_sig: list[tuple] = []
+                        for ci in range(nw_c):
+                            wi = w0 + ci
+                            ta = int(unord_t0_arr[wi])
+                            tb = int(unord_t1_arr[wi])
+                            pab = float(unord_p_ab_arr[wi])
+                            pba = float(unord_p_ba_arr[wi])
+                            pu = pab + pba
+                            hon_rem -= pu
+                            if bool(term_o0[ci]):
+                                hon_win += pu * float(wp_t0[ci])
+                                continue
+                            opp_cgp = _obs_slot_to_public_cgp(obs_o0, ci)
+                            opp_sig = self._solve_public_b12_move_sig(
+                                opp_cgp,
+                                turn_number=int(obs_o0.turn_number[ci]),
+                                k_short=opp_k,
+                                eg_budget=opp_bud,
+                                cache=opp_cache,
+                            )
+                            if ta == tb or pba <= 0.0:
+                                pair_t0.append(ta); pair_t1.append(tb); pair_w.append(pab); pair_sig.append(opp_sig)
+                            else:
+                                pair_t0.append(ta); pair_t1.append(tb); pair_w.append(pab); pair_sig.append(opp_sig)
+                                pair_t0.append(tb); pair_t1.append(ta); pair_w.append(pba); pair_sig.append(opp_sig)
+
+                        # 2. Execute all information-set-consistent opponent moves in concrete ordered worlds in one batch!
+                        nu_p = len(pair_t0)
+                        if nu_p > 0:
+                            src_buf[:nu_p] = 0
+                            if nu_p < S:
+                                src_buf[nu_p:] = -1
+                            cand_buf[:nu_p] = cand_locals[mi]
+                            t0_buf[:nu_p] = np.asarray(pair_t0, dtype=np.uint8)
+                            t1_buf[:nu_p] = np.asarray(pair_t1, dtype=np.uint8)
+                            obs_ex, csr_ex = self._sim_vec.fork_bag2_exact_csr(
+                                parent_vec, src_buf, cand_buf, t0_buf, t1_buf,
+                                sort_by_equity=False, sort_moves=False,
+                            )
+                            step_arr = np.zeros((S,), dtype=np.int32)
+                            live_ex = np.zeros((S,), dtype=bool)
+                            for pi_i in range(nu_p):
+                                if int(obs_ex.game_over[pi_i]) == 0:
+                                    step_arr[pi_i] = _match_move_sig_in_slot(csr_ex, pi_i, pair_sig[pi_i])
+                                    live_ex[pi_i] = True
+                            if np.any(live_ex):
+                                obs_ao, csr_ao = self._sim_vec.step_obs_gen_csr(
+                                    step_arr, Policy.NONE, env_mask=live_ex.astype(np.uint8),
+                                    sort_by_equity=False, sort_moves=False,
+                                )
+                            else:
+                                obs_ao, csr_ao = obs_ex, csr_ex
+                            wp_ex = np.zeros((nu_p,), dtype=np.float64)
+                            act_ex = np.zeros((S,), dtype=bool); act_ex[:nu_p] = True
+                            term_ex = act_ex & (obs_ao.game_over == 1)
+                            live_ao = act_ex & (obs_ao.game_over == 0)
+                            _term_wp(term_ex, wp_ex)
+                            if np.any(live_ao):
+                                self._run_late_playout_loop(
+                                    obs_cur=obs_ao, csr_cur=csr_ao, live_cur=live_ao, wp_chunk=wp_ex,
+                                    root_mover=root_mover, bag_ref=1, run_eg=True,
+                                    eg_soft_sec=self.cfg.bag2_eg_soft_sec, eg_hard_sec=self.cfg.bag2_eg_hard_sec,
+                                    eg_movegen_budget=self.cfg.bag2_eg_movegen_budget,
+                                    allow_late_as=True, eff_leaf_mode="", term_wp_fn=_term_wp, stats_bag=0,
+                                    no_trunc_fw_override=self.cfg.bag12_eg_no_trunc_fw,
+                                    retry_eg_override=self.cfg.bag12_eg_retry,
+                                )
+                            for pi_i, pw in enumerate(pair_w):
+                                hon_win += pw * float(np.clip(wp_ex[pi_i], 0.0, 1.0))
+                    exact_wp[mi] = -1.0 if was_pruned else hon_win
+                    honest_verified[mi] = True
+                    if not was_pruned and hon_win > best_verified:
+                        best_verified = hon_win
+                post_best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
+                if post_best_m != pre_best_m:
+                    self.bag2_honest_flips += 1
+
         if out_exact_wp is not None:
             out_exact_wp["cand_locals"] = cand_locals.copy()
             out_exact_wp["exact_wp"] = exact_wp.copy()
             out_exact_wp["worlds"] = int(len(unord_t0))
+            if self.cfg.bag2_honest_1tile:
+                out_exact_wp["bag2_honest_verified"] = honest_verified.copy()
         best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
         return int(cand_locals[best_m])
 
@@ -2911,6 +3350,7 @@ class OnlineASSearchPolicy:
     ) -> int:
         """Select a local move index for env 0 of `parent_vec` (batch_size must be 1)."""
         self._move_eg_cache = {}
+        self._inner_b12_cache = {}
         try:
             return self._choose_move_inner(
                 parent_vec,
@@ -2926,6 +3366,7 @@ class OnlineASSearchPolicy:
             )
         finally:
             self._move_eg_cache = None
+            self._inner_b12_cache = None
 
     def _choose_move_inner(
         self,

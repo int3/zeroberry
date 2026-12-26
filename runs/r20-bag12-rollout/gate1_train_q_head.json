@@ -1,0 +1,108 @@
+{
+  "arch": "q_head",
+  "run_id": "q_head",
+  "n_train": 18041,
+  "n_dev": 1975,
+  "best_path": "/home/ubuntu/src/zeroberry/artifacts/checkpoints/q_head/ckpt_best.pt",
+  "init": {
+    "dev_bce": 0.72493,
+    "dev_top1_regret_pct": 15.36,
+    "dev_top4_prop_regret_pct": 8.746,
+    "dev_top8_prop_regret_pct": 4.948
+  },
+  "best_bce": 0.17109,
+  "best_top4_regret_pct": 1.509,
+  "history": [
+    {
+      "epoch": 0.0,
+      "dev_bce": 0.72493,
+      "dev_top1_regret_pct": 15.36,
+      "dev_top4_prop_regret_pct": 8.746,
+      "dev_top8_prop_regret_pct": 4.948
+    },
+    {
+      "epoch": 1.0,
+      "dev_bce": 0.19604,
+      "dev_top1_regret_pct": 5.673,
+      "dev_top4_prop_regret_pct": 2.347,
+      "dev_top8_prop_regret_pct": 1.234
+    },
+    {
+      "epoch": 2.0,
+      "dev_bce": 0.18448,
+      "dev_top1_regret_pct": 4.993,
+      "dev_top4_prop_regret_pct": 1.951,
+      "dev_top8_prop_regret_pct": 0.927
+    },
+    {
+      "epoch": 3.0,
+      "dev_bce": 0.1792,
+      "dev_top1_regret_pct": 4.688,
+      "dev_top4_prop_regret_pct": 1.691,
+      "dev_top8_prop_regret_pct": 0.872
+    },
+    {
+      "epoch": 4.0,
+      "dev_bce": 0.1762,
+      "dev_top1_regret_pct": 4.496,
+      "dev_top4_prop_regret_pct": 1.645,
+      "dev_top8_prop_regret_pct": 0.78
+    },
+    {
+      "epoch": 5.0,
+      "dev_bce": 0.17434,
+      "dev_top1_regret_pct": 4.398,
+      "dev_top4_prop_regret_pct": 1.603,
+      "dev_top8_prop_regret_pct": 0.698
+    },
+    {
+      "epoch": 6.0,
+      "dev_bce": 0.17323,
+      "dev_top1_regret_pct": 4.386,
+      "dev_top4_prop_regret_pct": 1.539,
+      "dev_top8_prop_regret_pct": 0.683
+    },
+    {
+      "epoch": 7.0,
+      "dev_bce": 0.17238,
+      "dev_top1_regret_pct": 4.464,
+      "dev_top4_prop_regret_pct": 1.531,
+      "dev_top8_prop_regret_pct": 0.67
+    },
+    {
+      "epoch": 8.0,
+      "dev_bce": 0.1719,
+      "dev_top1_regret_pct": 4.391,
+      "dev_top4_prop_regret_pct": 1.501,
+      "dev_top8_prop_regret_pct": 0.653
+    },
+    {
+      "epoch": 9.0,
+      "dev_bce": 0.17153,
+      "dev_top1_regret_pct": 4.374,
+      "dev_top4_prop_regret_pct": 1.527,
+      "dev_top8_prop_regret_pct": 0.65
+    },
+    {
+      "epoch": 10.0,
+      "dev_bce": 0.17126,
+      "dev_top1_regret_pct": 4.417,
+      "dev_top4_prop_regret_pct": 1.493,
+      "dev_top8_prop_regret_pct": 0.654
+    },
+    {
+      "epoch": 11.0,
+      "dev_bce": 0.17115,
+      "dev_top1_regret_pct": 4.41,
+      "dev_top4_prop_regret_pct": 1.507,
+      "dev_top8_prop_regret_pct": 0.655
+    },
+    {
+      "epoch": 12.0,
+      "dev_bce": 0.17109,
+      "dev_top1_regret_pct": 4.403,
+      "dev_top4_prop_regret_pct": 1.509,
+      "dev_top8_prop_regret_pct": 0.652
+    }
+  ]
+}

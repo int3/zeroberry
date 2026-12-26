@@ -1,0 +1,47 @@
+{
+  "elapsed_sec": 1228.2,
+  "val_base_seed": 400000,
+  "pairs": 192,
+  "games": 384,
+  "player_games": 768,
+  "counters": {
+    "games": 384,
+    "player_games": 768,
+    "roots_bag3_7_total": 515,
+    "roots_bag3_7_searched": 322,
+    "roots_bag3_7_hit_b12": 322,
+    "roots_bag8_14_total": 743,
+    "roots_bag8_14_searched": 433,
+    "roots_bag8_14_hit_b12": 433,
+    "visits_total_b12": 1451877,
+    "visits_rb3_7_ib1_opp": 261029,
+    "visits_rb3_7_ib1_own": 219106,
+    "visits_rb3_7_ib2_opp": 225910,
+    "visits_rb3_7_ib2_own": 69490,
+    "visits_rb8_14_ib1_opp": 213271,
+    "visits_rb8_14_ib1_own": 206813,
+    "visits_rb8_14_ib2_opp": 113068,
+    "visits_rb8_14_ib2_own": 143190
+  },
+  "rates_per_player_game": {
+    "roots_bag3_7_total": 0.671,
+    "roots_bag3_7_searched": 0.419,
+    "roots_bag3_7_hit_b12": 0.419,
+    "roots_bag8_14_total": 0.967,
+    "roots_bag8_14_searched": 0.564,
+    "roots_bag8_14_hit_b12": 0.564,
+    "inner_b12_visits_per_player_game": 1890.5
+  },
+  "visit_shares_pct": {
+    "visits_rb3_7_ib1_opp": 17.98,
+    "visits_rb3_7_ib1_own": 15.09,
+    "visits_rb3_7_ib2_opp": 15.56,
+    "visits_rb3_7_ib2_own": 4.79,
+    "visits_rb8_14_ib1_opp": 14.69,
+    "visits_rb8_14_ib1_own": 14.24,
+    "visits_rb8_14_ib2_opp": 7.79,
+    "visits_rb8_14_ib2_own": 9.86
+  },
+  "total_reservoir_saved": 8192,
+  "total_root_snapshots": 755
+}

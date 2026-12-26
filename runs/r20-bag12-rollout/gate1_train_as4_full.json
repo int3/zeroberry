@@ -1,0 +1,94 @@
+{
+  "arch": "as4",
+  "run_id": "as4_full",
+  "n_train": 18041,
+  "n_dev": 1975,
+  "best_path": "/home/ubuntu/src/zeroberry/artifacts/checkpoints/as4_full/ckpt_best.pt",
+  "init": {
+    "dev_bce": 0.15973,
+    "dev_regret_pct": 2.879,
+    "dev_bag1_regret_pct": 2.94,
+    "dev_bag2_regret_pct": 2.818
+  },
+  "best_bce": 0.15731,
+  "best_regret_pct": 2.776,
+  "history": [
+    {
+      "epoch": 0.0,
+      "dev_bce": 0.15973,
+      "dev_regret_pct": 2.879,
+      "dev_bag1_regret_pct": 2.94,
+      "dev_bag2_regret_pct": 2.818
+    },
+    {
+      "epoch": 1.0,
+      "dev_bce": 0.15801,
+      "dev_regret_pct": 2.738,
+      "dev_bag1_regret_pct": 2.746,
+      "dev_bag2_regret_pct": 2.729
+    },
+    {
+      "epoch": 2.0,
+      "dev_bce": 0.15765,
+      "dev_regret_pct": 2.752,
+      "dev_bag1_regret_pct": 2.771,
+      "dev_bag2_regret_pct": 2.732
+    },
+    {
+      "epoch": 3.0,
+      "dev_bce": 0.15731,
+      "dev_regret_pct": 2.776,
+      "dev_bag1_regret_pct": 2.758,
+      "dev_bag2_regret_pct": 2.795
+    },
+    {
+      "epoch": 4.0,
+      "dev_bce": 0.15744,
+      "dev_regret_pct": 2.682,
+      "dev_bag1_regret_pct": 2.721,
+      "dev_bag2_regret_pct": 2.643
+    },
+    {
+      "epoch": 5.0,
+      "dev_bce": 0.15748,
+      "dev_regret_pct": 2.685,
+      "dev_bag1_regret_pct": 2.733,
+      "dev_bag2_regret_pct": 2.635
+    },
+    {
+      "epoch": 6.0,
+      "dev_bce": 0.1577,
+      "dev_regret_pct": 2.697,
+      "dev_bag1_regret_pct": 2.721,
+      "dev_bag2_regret_pct": 2.673
+    },
+    {
+      "epoch": 7.0,
+      "dev_bce": 0.15797,
+      "dev_regret_pct": 2.78,
+      "dev_bag1_regret_pct": 2.783,
+      "dev_bag2_regret_pct": 2.777
+    },
+    {
+      "epoch": 8.0,
+      "dev_bce": 0.15835,
+      "dev_regret_pct": 2.718,
+      "dev_bag1_regret_pct": 2.746,
+      "dev_bag2_regret_pct": 2.69
+    },
+    {
+      "epoch": 9.0,
+      "dev_bce": 0.15872,
+      "dev_regret_pct": 2.777,
+      "dev_bag1_regret_pct": 2.834,
+      "dev_bag2_regret_pct": 2.719
+    },
+    {
+      "epoch": 10.0,
+      "dev_bce": 0.15894,
+      "dev_regret_pct": 2.707,
+      "dev_bag1_regret_pct": 2.752,
+      "dev_bag2_regret_pct": 2.661
+    }
+  ]
+}

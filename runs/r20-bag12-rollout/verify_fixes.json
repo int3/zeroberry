@@ -1,0 +1,49 @@
+{
+  "bag2_honest_1tile": {
+    "n_roots": 48,
+    "v15_mean_ms": 3935.1,
+    "honest_mean_ms": 5054.3,
+    "delta_ms_per_bag2_turn": 1119.2,
+    "amortized_delta_ms_per_pg": 178.0,
+    "rechecks": 7,
+    "flips": 3,
+    "flip_rate_pct": 6.25,
+    "flip_details": [
+      {
+        "idx": 27,
+        "v15_siu": "13C.A(B)",
+        "v15_tp": 1,
+        "hon_siu": "11B.CR(ED)",
+        "hon_tp": 2
+      },
+      {
+        "idx": 42,
+        "v15_siu": "14N.(N)O",
+        "v15_tp": 1,
+        "hon_siu": "E6.N(O)O",
+        "hon_tp": 2
+      },
+      {
+        "idx": 45,
+        "v15_siu": "12G.A(Y)",
+        "v15_tp": 1,
+        "hon_siu": "B2.AA",
+        "hon_tp": 2
+      }
+    ]
+  },
+  "alleten_ply22_readonly": {
+    "v15_prod": {
+      "pick_siu": "B6.ALLEE",
+      "elapsed_sec": 2.9
+    },
+    "inner_exact_q8": {
+      "pick_siu": "B6.ALLEE",
+      "elapsed_sec": 296.9
+    },
+    "inner_exact_as12": {
+      "pick_siu": "B6.ALLEE",
+      "elapsed_sec": 397.7
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "arch": "as10",
+  "run_id": "as10_full",
+  "n_train": 18041,
+  "n_dev": 1975,
+  "best_path": "/home/ubuntu/src/zeroberry/artifacts/checkpoints/as10_full/ckpt_best.pt",
+  "init": {
+    "dev_bce": 0.15832,
+    "dev_regret_pct": 2.577,
+    "dev_bag1_regret_pct": 2.551,
+    "dev_bag2_regret_pct": 2.604
+  },
+  "best_bce": 0.1541,
+  "best_regret_pct": 2.43,
+  "history": [
+    {
+      "epoch": 0.0,
+      "dev_bce": 0.15832,
+      "dev_regret_pct": 2.577,
+      "dev_bag1_regret_pct": 2.551,
+      "dev_bag2_regret_pct": 2.604
+    },
+    {
+      "epoch": 1.0,
+      "dev_bce": 0.15469,
+      "dev_regret_pct": 2.335,
+      "dev_bag1_regret_pct": 2.376,
+      "dev_bag2_regret_pct": 2.294
+    },
+    {
+      "epoch": 2.0,
+      "dev_bce": 0.1541,
+      "dev_regret_pct": 2.43,
+      "dev_bag1_regret_pct": 2.47,
+      "dev_bag2_regret_pct": 2.39
+    },
+    {
+      "epoch": 3.0,
+      "dev_bce": 0.15433,
+      "dev_regret_pct": 2.358,
+      "dev_bag1_regret_pct": 2.332,
+      "dev_bag2_regret_pct": 2.384
+    },
+    {
+      "epoch": 4.0,
+      "dev_bce": 0.15515,
+      "dev_regret_pct": 2.383,
+      "dev_bag1_regret_pct": 2.401,
+      "dev_bag2_regret_pct": 2.365
+    },
+    {
+      "epoch": 5.0,
+      "dev_bce": 0.15577,
+      "dev_regret_pct": 2.428,
+      "dev_bag1_regret_pct": 2.401,
+      "dev_bag2_regret_pct": 2.455
+    },
+    {
+      "epoch": 6.0,
+      "dev_bce": 0.15635,
+      "dev_regret_pct": 2.398,
+      "dev_bag1_regret_pct": 2.37,
+      "dev_bag2_regret_pct": 2.428
+    },
+    {
+      "epoch": 7.0,
+      "dev_bce": 0.15695,
+      "dev_regret_pct": 2.498,
+      "dev_bag1_regret_pct": 2.495,
+      "dev_bag2_regret_pct": 2.5
+    },
+    {
+      "epoch": 8.0,
+      "dev_bce": 0.15749,
+      "dev_regret_pct": 2.531,
+      "dev_bag1_regret_pct": 2.564,
+      "dev_bag2_regret_pct": 2.498
+    }
+  ]
+}
