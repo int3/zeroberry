@@ -1,0 +1,26 @@
+{
+  "v15_blood_late": {
+    "wall_sec": 3.69,
+    "pick": "B6.ALLEE"
+  },
+  "batched_q8_s23": {
+    "wall_sec": 8.14,
+    "pick": "ex.EELLNT"
+  },
+  "batched_qas4_12_s23": {
+    "wall_sec": 11.51,
+    "pick": "ex.EELLNT"
+  },
+  "batched_qas4_12_all": {
+    "wall_sec": 22.58,
+    "pick": "ex.EELLNT"
+  },
+  "batched_as10_12_s23": {
+    "wall_sec": 38.0,
+    "pick": "ex.EELLNT"
+  },
+  "batched_as10_12_all": {
+    "wall_sec": 51.24,
+    "pick": "ex.EELLNT"
+  }
+}

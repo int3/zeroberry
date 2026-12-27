@@ -163,6 +163,7 @@ class SearchConfig:
     inner_eg0_k_opp: int = 8
     inner_eg0_c_budget: int = 500
     inner_eg0_s23_only: bool = False  # if True, only run inner EG0 on Stage 2/3 (allow_late_as=True), skipping discarded Stage 1 screen
+    inner_eg0_max_bag: int = 14  # only invoke inner EG0 on Late roots with 3 <= bag_ref <= inner_eg0_max_bag (e.g. 7 = exact 1-move reach to bag 1/2)
     bag12_branch_and_bound: bool = True  # exact candidate-level B&B pruning in bag==1/2 (zero heuristics)
     infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
     stratified_belief_resample: bool = False  # unbiased stratified resampling (with shuffle) for unequal belief weights
@@ -1442,7 +1443,11 @@ class OnlineASSearchPolicy:
     ) -> None:
         if not np.any(mask):
             return
-        if self.eg0_inner is not None and bag_ref >= 3 and (allow_late_as or not self.cfg.inner_eg0_s23_only):
+        if (
+            self.eg0_inner is not None
+            and 3 <= bag_ref <= int(self.cfg.inner_eg0_max_bag)
+            and (allow_late_as or not self.cfg.inner_eg0_s23_only)
+        ):
             b12_m = mask & ((obs_cur.bag_size == 1) | (obs_cur.bag_size == 2))
             if np.any(b12_m):
                 if self._inner_b12_cache is None:
@@ -1787,7 +1792,11 @@ class OnlineASSearchPolicy:
                 and self._overlap_eg_gpu
                 and not (
                     (
-                        (self.eg0_inner is not None and (allow_late_as or not self.cfg.inner_eg0_s23_only))
+                        (
+                            self.eg0_inner is not None
+                            and bag_ref <= int(self.cfg.inner_eg0_max_bag)
+                            and (allow_late_as or not self.cfg.inner_eg0_s23_only)
+                        )
                         or self.cfg.inner_exact_bag12
                     )
                     and bag_ref >= 3

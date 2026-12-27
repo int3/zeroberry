@@ -181,6 +181,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             inner_eg0_k_opp=int(spec.get("inner_eg0_k_opp", 8)),
             inner_eg0_c_budget=int(spec.get("inner_eg0_c_budget", 500)),
             inner_eg0_s23_only=bool(spec.get("inner_eg0_s23_only", False)),
+            inner_eg0_max_bag=int(spec.get("inner_eg0_max_bag", 14)),
             eg_plies=int(spec.get("eg_plies", 0)),
             eg_soft_sec=float(spec.get("eg_soft_ms", 100.0)) / 1000.0,
             eg_hard_sec=float(spec.get("eg_hard_ms", 300.0)) / 1000.0,
