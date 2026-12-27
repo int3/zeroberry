@@ -234,6 +234,8 @@ priv struct LineCtx {
     placed: [u8; 15]
     rack: [u8; 27]
     rack_left: i32
+    letter_mask: u32
+    first_placed: u64
     count: u64
     base: u64
     cap: u64
@@ -301,7 +303,7 @@ priv fn go_right(
         let new_sum: i32 = m_sum + cell_score(cell)
         let right_free: bool = pos == 14 || ctx.tiles[p + 1] == 0
         if kwg_accepts(w) && right_free {
-            if !(ctx.dir == 1 && played == 1 && ctx.cscores[anchor.to_u64()] >= 0) {
+            if !(ctx.dir == 1 && played == 1 && ctx.cscores[ctx.first_placed] >= 0) {
                 let bonus: i32 = if played == 7 { BINGO_BONUS } else { 0 }
                 emit_move(mut ctx, mut out, left_col, pos, new_sum * m_mult + c_total + bonus, played)
             }
@@ -321,6 +323,10 @@ priv fn go_right(
         return
     }
     let has_blank: bool = ctx.rack[0] > 0
+    let avail: u32 = if has_blank { cset } else { cset & ctx.letter_mask }
+    if avail == 0 {
+        return
+    }
     let lm: i32 = ctx.lm[p]
     let wm: i32 = ctx.wm[p]
     let cs: i32 = ctx.cscores[p]
@@ -331,45 +337,61 @@ priv fn go_right(
     let kwg_len: u64 = kwg.len()
 
     let idx: u64 = node_arc.to_u64()
+    let rem: u32 = avail
     while idx < kwg_len {
         let w: u32 = kwg[idx]
         let t: u8 = kwg_tile(w)
-        if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
-            let tu: u64 = t.to_u64()
-            let acc: bool = kwg_accepts(w)
-            let next_arc: u32 = kwg_arc(w)
-            if ctx.rack[tu] > 0 {
-                let val: i32 = TILE_SCORES[tu]
-                let vlm: i32 = val * lm
-                let new_sum: i32 = m_sum + vlm
-                let new_ctot: i32 = if cs >= 0 { c_total + (cs + vlm) * wm } else { c_total }
-                ctx.placed[p] = t
-                if acc && right_free {
-                    emit_move(mut ctx, mut out, left_col, pos, new_sum * new_mult + new_ctot + bonus, new_played)
+        if t >= 1 {
+            let bit: u32 = 1u32 << t.to_u32()
+            if (rem & bit) != 0 {
+                rem &= ~bit
+                let tu: u64 = t.to_u64()
+                let acc: bool = kwg_accepts(w)
+                let next_arc: u32 = kwg_arc(w)
+                if ctx.rack[tu] > 0 {
+                    let val: i32 = TILE_SCORES[tu]
+                    let vlm: i32 = val * lm
+                    let new_sum: i32 = m_sum + vlm
+                    let new_ctot: i32 = if cs >= 0 { c_total + (cs + vlm) * wm } else { c_total }
+                    ctx.placed[p] = t
+                    if acc && right_free {
+                        if !(ctx.dir == 1 && new_played == 1 && cs >= 0) {
+                            emit_move(mut ctx, mut out, left_col, pos, new_sum * new_mult + new_ctot + bonus, new_played)
+                        }
+                    }
+                    if pos < 14 && next_arc != 0 {
+                        ctx.rack[tu] -= 1
+                        if ctx.rack[tu] == 0 {
+                            ctx.letter_mask &= ~bit
+                        }
+                        ctx.rack_left -= 1
+                        go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, new_sum, new_mult, new_ctot, new_played)
+                        ctx.rack_left += 1
+                        ctx.rack[tu] += 1
+                        ctx.letter_mask |= bit
+                    }
+                    ctx.placed[p] = 0
                 }
-                if pos < 14 && next_arc != 0 {
-                    ctx.rack[tu] -= 1
-                    ctx.rack_left -= 1
-                    go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, new_sum, new_mult, new_ctot, new_played)
-                    ctx.rack_left += 1
-                    ctx.rack[tu] += 1
+                if has_blank {
+                    let new_ctot: i32 = if cs >= 0 { c_total + cs * wm } else { c_total }
+                    ctx.placed[p] = BLANK_BIT | t
+                    if acc && right_free {
+                        if !(ctx.dir == 1 && new_played == 1 && cs >= 0) {
+                            emit_move(mut ctx, mut out, left_col, pos, m_sum * new_mult + new_ctot + bonus, new_played)
+                        }
+                    }
+                    if pos < 14 && next_arc != 0 {
+                        ctx.rack[0] -= 1
+                        ctx.rack_left -= 1
+                        go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, m_sum, new_mult, new_ctot, new_played)
+                        ctx.rack_left += 1
+                        ctx.rack[0] += 1
+                    }
+                    ctx.placed[p] = 0
                 }
-                ctx.placed[p] = 0
-            }
-            if has_blank {
-                let new_ctot: i32 = if cs >= 0 { c_total + cs * wm } else { c_total }
-                ctx.placed[p] = BLANK_BIT | t
-                if acc && right_free {
-                    emit_move(mut ctx, mut out, left_col, pos, m_sum * new_mult + new_ctot + bonus, new_played)
+                if rem == 0 {
+                    break
                 }
-                if pos < 14 && next_arc != 0 {
-                    ctx.rack[0] -= 1
-                    ctx.rack_left -= 1
-                    go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, m_sum, new_mult, new_ctot, new_played)
-                    ctx.rack_left += 1
-                    ctx.rack[0] += 1
-                }
-                ctx.placed[p] = 0
             }
         }
         if kwg_is_end(w) {
@@ -426,7 +448,7 @@ priv fn go_left(
     // Case B: left of left_col is empty (or board edge).
     // B1: Accept word ending at anchor (if square right of anchor is empty/edge).
     if accepts && (anchor == 14 || ctx.tiles[(anchor + 1).to_u64()] == 0) {
-        if !(ctx.dir == 1 && played == 1 && ctx.cscores[anchor.to_u64()] >= 0) {
+        if !(ctx.dir == 1 && played == 1 && ctx.cscores[ctx.first_placed] >= 0) {
             let bonus: i32 = if played == 7 { BINGO_BONUS } else { 0 }
             emit_move(mut ctx, mut out, left_col, anchor, m_sum * m_mult + c_total + bonus, played)
         }
@@ -436,14 +458,11 @@ priv fn go_left(
         return
     }
 
-    // B2: Cross separator (tile == 0) and extend right from anchor + 1.
-    if anchor < 14 {
-        let sep_w: u32 = kwg_find_word(kwg, node_arc, 0)
-        if sep_w != 0 {
-            let sep_arc: u32 = kwg_arc(sep_w)
-            if sep_arc != 0 {
-                go_right(kwg, mut ctx, mut out, anchor + 1, anchor, sep_arc, left_col, m_sum, m_mult, c_total, played)
-            }
+    // B2: Cross separator (tile == 0) in O(1) and extend right from anchor + 1.
+    if anchor < 14 && (ctx.rack_left > 0 || ctx.tiles[(anchor + 1).to_u64()] != 0) {
+        let sep_arc: u32 = kwg_sep_arc(kwg, node_arc)
+        if sep_arc != 0 {
+            go_right(kwg, mut ctx, mut out, anchor + 1, anchor, sep_arc, left_col, m_sum, m_mult, c_total, played)
         }
     }
 
@@ -455,6 +474,10 @@ priv fn go_left(
             return
         }
         let has_blank: bool = ctx.rack[0] > 0
+        let avail: u32 = if has_blank { cset } else { cset & ctx.letter_mask }
+        if avail == 0 {
+            return
+        }
         let lm: i32 = ctx.lm[p]
         let wm: i32 = ctx.wm[p]
         let cs: i32 = ctx.cscores[p]
@@ -463,62 +486,74 @@ priv fn go_left(
         let kwg_len: u64 = kwg.len()
 
         let idx: u64 = node_arc.to_u64()
+        let rem: u32 = avail
         while idx < kwg_len {
             let w: u32 = kwg[idx]
             let t: u8 = kwg_tile(w)
-            if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
-                let tu: u64 = t.to_u64()
-                let acc: bool = kwg_accepts(w)
-                let next_arc: u32 = kwg_arc(w)
-                if ctx.rack[tu] > 0 {
-                    let val: i32 = TILE_SCORES[tu]
-                    let vlm: i32 = val * lm
-                    let new_ctot: i32 = if cs >= 0 { c_total + (cs + vlm) * wm } else { c_total }
-                    ctx.placed[p] = t
-                    ctx.rack[tu] -= 1
-                    ctx.rack_left -= 1
-                    go_left(
-                        kwg,
-                        mut ctx,
-                        mut out,
-                        pos - 1,
-                        anchor,
-                        prev_anchor,
-                        next_arc,
-                        acc,
-                        pos,
-                        m_sum + vlm,
-                        new_mult,
-                        new_ctot,
-                        new_played,
-                    )
-                    ctx.rack_left += 1
-                    ctx.rack[tu] += 1
-                    ctx.placed[p] = 0
-                }
-                if has_blank {
-                    let new_ctot: i32 = if cs >= 0 { c_total + cs * wm } else { c_total }
-                    ctx.placed[p] = BLANK_BIT | t
-                    ctx.rack[0] -= 1
-                    ctx.rack_left -= 1
-                    go_left(
-                        kwg,
-                        mut ctx,
-                        mut out,
-                        pos - 1,
-                        anchor,
-                        prev_anchor,
-                        next_arc,
-                        acc,
-                        pos,
-                        m_sum,
-                        new_mult,
-                        new_ctot,
-                        new_played,
-                    )
-                    ctx.rack_left += 1
-                    ctx.rack[0] += 1
-                    ctx.placed[p] = 0
+            if t >= 1 {
+                let bit: u32 = 1u32 << t.to_u32()
+                if (rem & bit) != 0 {
+                    rem &= ~bit
+                    let tu: u64 = t.to_u64()
+                    let acc: bool = kwg_accepts(w)
+                    let next_arc: u32 = kwg_arc(w)
+                    if ctx.rack[tu] > 0 {
+                        let val: i32 = TILE_SCORES[tu]
+                        let vlm: i32 = val * lm
+                        let new_ctot: i32 = if cs >= 0 { c_total + (cs + vlm) * wm } else { c_total }
+                        ctx.placed[p] = t
+                        ctx.rack[tu] -= 1
+                        if ctx.rack[tu] == 0 {
+                            ctx.letter_mask &= ~bit
+                        }
+                        ctx.rack_left -= 1
+                        go_left(
+                            kwg,
+                            mut ctx,
+                            mut out,
+                            pos - 1,
+                            anchor,
+                            prev_anchor,
+                            next_arc,
+                            acc,
+                            pos,
+                            m_sum + vlm,
+                            new_mult,
+                            new_ctot,
+                            new_played,
+                        )
+                        ctx.rack_left += 1
+                        ctx.rack[tu] += 1
+                        ctx.letter_mask |= bit
+                        ctx.placed[p] = 0
+                    }
+                    if has_blank {
+                        let new_ctot: i32 = if cs >= 0 { c_total + cs * wm } else { c_total }
+                        ctx.placed[p] = BLANK_BIT | t
+                        ctx.rack[0] -= 1
+                        ctx.rack_left -= 1
+                        go_left(
+                            kwg,
+                            mut ctx,
+                            mut out,
+                            pos - 1,
+                            anchor,
+                            prev_anchor,
+                            next_arc,
+                            acc,
+                            pos,
+                            m_sum,
+                            new_mult,
+                            new_ctot,
+                            new_played,
+                        )
+                        ctx.rack_left += 1
+                        ctx.rack[0] += 1
+                        ctx.placed[p] = 0
+                    }
+                    if rem == 0 {
+                        break
+                    }
                 }
             }
             if kwg_is_end(w) {
@@ -556,68 +591,157 @@ priv fn generate_line(
             continue
         }
         let cset: u32 = ctx.csets[a_u]
-        if cset != 0 && ctx.rack_left > 0 {
-            let has_blank: bool = ctx.rack[0] > 0
+        let has_blank: bool = ctx.rack[0] > 0
+        let avail: u32 = if has_blank { cset } else { cset & ctx.letter_mask }
+        if avail != 0 && ctx.rack_left > 0 {
+            // Fast DAWG left-prefix walk when anchor is directly right of existing tiles:
+            // since left_start - 1 (if >= 0) is already <= prev_anchor, every legal play at
+            // anchor `a` MUST start with the exact contiguous prefix `tiles[left_start..a]`!
+            if a_u > 0 && ctx.tiles[a_u - 1] != 0 {
+                ctx.first_placed = a_u
+                let left_start: u64 = a_u - 1
+                while left_start > 0 && ctx.tiles[left_start - 1] != 0 {
+                    left_start -= 1
+                }
+                let dnode: u32 = kwg_dawg_root(kwg)
+                let p_sum: i32 = 0
+                let p_ok: bool = true
+                let k: u64 = left_start
+                while k < a_u {
+                    let cell: u8 = ctx.tiles[k]
+                    p_sum += cell_score(cell)
+                    let dw: u32 = kwg_find_word(kwg, dnode, cell & TILE_MASK)
+                    if dw == 0 {
+                        p_ok = false
+                        break
+                    }
+                    dnode = kwg_arc(dw)
+                    if dnode == 0 {
+                        p_ok = false
+                        break
+                    }
+                    k += 1
+                }
+                if p_ok {
+                    go_right(kwg, mut ctx, mut out, a, a, dnode, left_start.to_i32(), p_sum, 1, 0, 0)
+                }
+                prev_anchor = a
+                continue
+            }
+
+            // Case 2: Anchor directly LEFT of an existing contiguous word (tiles[a-1]==0, tiles[a+1]!=0).
+            // Walk GADDAG backwards from `right_end` down to `a+1` ONCE before branching on the rack at `a`!
+            // Eliminates exponential blank branching on suffixes like `9DRYERS`, `14E`, `14W`!
+            let start_arc: u32 = gaddag_root
+            let eff_anchor: i32 = a
+            let base_sum: i32 = 0
+            if a_u < 14 && ctx.tiles[a_u + 1] != 0 {
+                let right_end: u64 = a_u + 1
+                while right_end < 14 && ctx.tiles[right_end + 1] != 0 {
+                    right_end += 1
+                }
+                let gnode: u32 = gaddag_root
+                let g_ok: bool = true
+                let k: u64 = right_end
+                while true {
+                    let cell: u8 = ctx.tiles[k]
+                    base_sum += cell_score(cell)
+                    let gw: u32 = kwg_find_word(kwg, gnode, cell & TILE_MASK)
+                    if gw == 0 {
+                        g_ok = false
+                        break
+                    }
+                    gnode = kwg_arc(gw)
+                    if gnode == 0 {
+                        g_ok = false
+                        break
+                    }
+                    if k == a_u + 1 {
+                        break
+                    }
+                    k -= 1
+                }
+                if !g_ok {
+                    prev_anchor = a
+                    continue
+                }
+                start_arc = gnode
+                eff_anchor = right_end.to_i32()
+            }
+
+            ctx.first_placed = a_u
             let lm: i32 = ctx.lm[a_u]
             let wm: i32 = ctx.wm[a_u]
             let cs: i32 = ctx.cscores[a_u]
-            let idx: u64 = gaddag_root.to_u64()
+            let idx: u64 = start_arc.to_u64()
+            let rem: u32 = avail
             while idx < kwg_len {
                 let w: u32 = kwg[idx]
                 let t: u8 = kwg_tile(w)
-                if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
-                    let tu: u64 = t.to_u64()
-                    let acc: bool = kwg_accepts(w)
-                    let next_arc: u32 = kwg_arc(w)
-                    if ctx.rack[tu] > 0 {
-                        let val: i32 = TILE_SCORES[tu]
-                        let vlm: i32 = val * lm
-                        let c_add: i32 = if cs >= 0 { (cs + vlm) * wm } else { 0 }
-                        ctx.placed[a_u] = t
-                        ctx.rack[tu] -= 1
-                        ctx.rack_left -= 1
-                        go_left(
-                            kwg,
-                            mut ctx,
-                            mut out,
-                            a - 1,
-                            a,
-                            prev_anchor,
-                            next_arc,
-                            acc,
-                            a,
-                            vlm,
-                            wm,
-                            c_add,
-                            1,
-                        )
-                        ctx.rack_left += 1
-                        ctx.rack[tu] += 1
-                        ctx.placed[a_u] = 0
-                    }
-                    if has_blank {
-                        let c_add: i32 = if cs >= 0 { cs * wm } else { 0 }
-                        ctx.placed[a_u] = BLANK_BIT | t
-                        ctx.rack[0] -= 1
-                        ctx.rack_left -= 1
-                        go_left(
-                            kwg,
-                            mut ctx,
-                            mut out,
-                            a - 1,
-                            a,
-                            prev_anchor,
-                            next_arc,
-                            acc,
-                            a,
-                            0,
-                            wm,
-                            c_add,
-                            1,
-                        )
-                        ctx.rack_left += 1
-                        ctx.rack[0] += 1
-                        ctx.placed[a_u] = 0
+                if t >= 1 {
+                    let bit: u32 = 1u32 << t.to_u32()
+                    if (rem & bit) != 0 {
+                        rem &= ~bit
+                        let tu: u64 = t.to_u64()
+                        let acc: bool = kwg_accepts(w)
+                        let next_arc: u32 = kwg_arc(w)
+                        if ctx.rack[tu] > 0 {
+                            let val: i32 = TILE_SCORES[tu]
+                            let vlm: i32 = val * lm
+                            let c_add: i32 = if cs >= 0 { (cs + vlm) * wm } else { 0 }
+                            ctx.placed[a_u] = t
+                            ctx.rack[tu] -= 1
+                            if ctx.rack[tu] == 0 {
+                                ctx.letter_mask &= ~bit
+                            }
+                            ctx.rack_left -= 1
+                            go_left(
+                                kwg,
+                                mut ctx,
+                                mut out,
+                                a - 1,
+                                eff_anchor,
+                                prev_anchor,
+                                next_arc,
+                                acc,
+                                a,
+                                base_sum + vlm,
+                                wm,
+                                c_add,
+                                1,
+                            )
+                            ctx.rack_left += 1
+                            ctx.rack[tu] += 1
+                            ctx.letter_mask |= bit
+                            ctx.placed[a_u] = 0
+                        }
+                        if has_blank {
+                            let c_add: i32 = if cs >= 0 { cs * wm } else { 0 }
+                            ctx.placed[a_u] = BLANK_BIT | t
+                            ctx.rack[0] -= 1
+                            ctx.rack_left -= 1
+                            go_left(
+                                kwg,
+                                mut ctx,
+                                mut out,
+                                a - 1,
+                                eff_anchor,
+                                prev_anchor,
+                                next_arc,
+                                acc,
+                                a,
+                                base_sum,
+                                wm,
+                                c_add,
+                                1,
+                            )
+                            ctx.rack_left += 1
+                            ctx.rack[0] += 1
+                            ctx.placed[a_u] = 0
+                        }
+                        if rem == 0 {
+                            break
+                        }
                     }
                 }
                 if kwg_is_end(w) {
@@ -630,22 +754,19 @@ priv fn generate_line(
     }
 }
 
-// Generate all legal bag == 0 moves (all tile plays + Pass) into out[out_start..].
-// Returns total number of moves written.
+// Generate all legal bag == 0 moves using caller-supplied cross-sets into out[out_start..].
 @overflow(wrap)
-pub fn generate_moves(
+pub fn generate_moves_with_csets(
     kwg: [u32],
     board: [u8; 225],
     rack: [u8; 27],
+    csets_h: [u32; 225],
+    cscores_h: [i32; 225],
+    csets_v: [u32; 225],
+    cscores_v: [i32; 225],
     mut out: [Move],
     out_start: u64,
 ) -> u64 {
-    let csets_h: [u32; 225] = [0; 225]
-    let cscores_h: [i32; 225] = [-1; 225]
-    let csets_v: [u32; 225] = [0; 225]
-    let cscores_v: [i32; 225] = [-1; 225]
-    compute_cross_sets(kwg, board, mut csets_h, mut cscores_h, mut csets_v, mut cscores_v)
-
     let board_empty: bool = board[7 * 15 + 7] == 0
     let ctx = LineCtx {
         line: 0,
@@ -658,6 +779,8 @@ pub fn generate_moves(
         placed: [0; 15],
         rack: rack,
         rack_left: rack_count(rack),
+        letter_mask: rack_letter_mask(rack),
+        first_placed: 0,
         count: 0,
         base: out_start,
         cap: out.len(),
@@ -703,5 +826,172 @@ pub fn generate_moves(
         ctx.count += 1
     }
 
+    ctx.count
+}
+
+// Generate all legal bag == 0 moves (all tile plays + Pass) into out[out_start..].
+// Returns total number of moves written.
+pub fn generate_moves(
+    kwg: [u32],
+    board: [u8; 225],
+    rack: [u8; 27],
+    mut out: [Move],
+    out_start: u64,
+) -> u64 {
+    let csets_h: [u32; 225] = [0; 225]
+    let cscores_h: [i32; 225] = [-1; 225]
+    let csets_v: [u32; 225] = [0; 225]
+    let cscores_v: [i32; 225] = [-1; 225]
+    compute_cross_sets(kwg, board, mut csets_h, mut cscores_h, mut csets_v, mut cscores_v)
+    generate_moves_with_csets(kwg, board, rack, csets_h, cscores_h, csets_v, cscores_v, mut out, out_start)
+}
+
+// Borrowed CrossSetState version (avoids copying 3,600 bytes of csets arrays on every call).
+@overflow(wrap)
+pub fn generate_moves_from_cs(
+    kwg: [u32],
+    board: [u8; 225],
+    rack: [u8; 27],
+    cs: CrossSetState,
+    mut out: [Move],
+    out_start: u64,
+) -> (u64, bool) {
+    let board_empty: bool = board[7 * 15 + 7] == 0
+    let ctx = LineCtx {
+        line: 0,
+        dir: 0,
+        tiles: [0; 15],
+        csets: [0; 15],
+        cscores: [-1; 15],
+        lm: [1; 15],
+        wm: [1; 15],
+        placed: [0; 15],
+        rack: rack,
+        rack_left: rack_count(rack),
+        letter_mask: rack_letter_mask(rack),
+        first_placed: 0,
+        count: 0,
+        base: out_start,
+        cap: out.len(),
+    }
+
+    ctx.dir = 0
+    for r in 0u64..15u64 {
+        ctx.line = r.to_u8()
+        let base_sq: u64 = r * 15
+        for c in 0u64..15u64 {
+            let sq: u64 = base_sq + c
+            ctx.tiles[c] = board[sq]
+            ctx.csets[c] = cs.csets_h[sq]
+            ctx.cscores[c] = cs.cscores_h[sq]
+            ctx.lm[c] = LETTER_MULT[sq]
+            ctx.wm[c] = WORD_MULT[sq]
+        }
+        generate_line(kwg, mut ctx, mut out, board_empty)
+    }
+
+    if !board_empty {
+        ctx.dir = 1
+        for c in 0u64..15u64 {
+            ctx.line = c.to_u8()
+            for r in 0u64..15u64 {
+                let sq: u64 = r * 15 + c
+                ctx.tiles[r] = board[sq]
+                ctx.csets[r] = cs.csets_v[sq]
+                ctx.cscores[r] = cs.cscores_v[sq]
+                ctx.lm[r] = LETTER_MULT[sq]
+                ctx.wm[r] = WORD_MULT[sq]
+            }
+            generate_line(kwg, mut ctx, mut out, false)
+        }
+    }
+
+    let slot: u64 = ctx.base + ctx.count
+    let truncated: bool = slot >= ctx.cap
+    if !truncated {
+        out[slot] = Move.pass()
+        ctx.count += 1
+    }
+    (ctx.count, truncated)
+}
+
+@overflow(wrap)
+pub fn generate_single_row_from_cs(
+    kwg: [u32],
+    board: [u8; 225],
+    cs: CrossSetState,
+    r: u64,
+    rack: [u8; 27],
+    rack_cnt: i32,
+    mut out: [Move],
+    out_start: u64,
+) -> u64 {
+    let ctx = LineCtx {
+        line: r.to_u8(),
+        dir: 0,
+        tiles: [0; 15],
+        csets: [0; 15],
+        cscores: [-1; 15],
+        lm: [1; 15],
+        wm: [1; 15],
+        placed: [0; 15],
+        rack: rack,
+        rack_left: rack_cnt,
+        letter_mask: rack_letter_mask(rack),
+        first_placed: 0,
+        count: 0,
+        base: out_start,
+        cap: out.len(),
+    }
+    let base_sq: u64 = r * 15
+    for c in 0u64..15u64 {
+        let sq: u64 = base_sq + c
+        ctx.tiles[c] = board[sq]
+        ctx.csets[c] = cs.csets_h[sq]
+        ctx.cscores[c] = cs.cscores_h[sq]
+        ctx.lm[c] = LETTER_MULT[sq]
+        ctx.wm[c] = WORD_MULT[sq]
+    }
+    generate_line(kwg, mut ctx, mut out, false)
+    ctx.count
+}
+
+@overflow(wrap)
+pub fn generate_single_col_from_cs(
+    kwg: [u32],
+    board: [u8; 225],
+    cs: CrossSetState,
+    c: u64,
+    rack: [u8; 27],
+    rack_cnt: i32,
+    mut out: [Move],
+    out_start: u64,
+) -> u64 {
+    let ctx = LineCtx {
+        line: c.to_u8(),
+        dir: 1,
+        tiles: [0; 15],
+        csets: [0; 15],
+        cscores: [-1; 15],
+        lm: [1; 15],
+        wm: [1; 15],
+        placed: [0; 15],
+        rack: rack,
+        rack_left: rack_cnt,
+        letter_mask: rack_letter_mask(rack),
+        first_placed: 0,
+        count: 0,
+        base: out_start,
+        cap: out.len(),
+    }
+    for r in 0u64..15u64 {
+        let sq: u64 = r * 15 + c
+        ctx.tiles[r] = board[sq]
+        ctx.csets[r] = cs.csets_v[sq]
+        ctx.cscores[r] = cs.cscores_v[sq]
+        ctx.lm[r] = LETTER_MULT[sq]
+        ctx.wm[r] = WORD_MULT[sq]
+    }
+    generate_line(kwg, mut ctx, mut out, false)
     ctx.count
 }

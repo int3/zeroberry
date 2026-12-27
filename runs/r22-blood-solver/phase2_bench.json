@@ -1,0 +1,320 @@
+{
+  "gate3a": {
+    "boards": 400,
+    "worlds": 6650,
+    "ms": 1654.2
+  },
+  "b1": {
+    "blood": {
+      "blood_p2_1t_bud64": {
+        "threads": 1,
+        "max_cell_budget": 64,
+        "wall_ms": 6704.84,
+        "mean_ms_per_fam": 67.048,
+        "exact_argmax_pct": 19.0,
+        "mean_regret_pct": 0.5,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 2034,
+        "pruned_cells": 472,
+        "total_cells": 5472,
+        "total_movegens": 193628,
+        "total_nodes": 10466036,
+        "superset_passes": 741,
+        "sibling_refutations": 320
+      },
+      "blood_p2_1t_bud256": {
+        "threads": 1,
+        "max_cell_budget": 256,
+        "wall_ms": 17073.64,
+        "mean_ms_per_fam": 170.736,
+        "exact_argmax_pct": 21.0,
+        "mean_regret_pct": 0.625,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 2174,
+        "pruned_cells": 472,
+        "total_cells": 5472,
+        "total_movegens": 708287,
+        "total_nodes": 33857030,
+        "superset_passes": 741,
+        "sibling_refutations": 347
+      },
+      "blood_p2_1t_bud1024": {
+        "threads": 1,
+        "max_cell_budget": 1024,
+        "wall_ms": 45663.52,
+        "mean_ms_per_fam": 456.635,
+        "exact_argmax_pct": 29.0,
+        "mean_regret_pct": 0.5,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 2484,
+        "pruned_cells": 472,
+        "total_cells": 5472,
+        "total_movegens": 2422424,
+        "total_nodes": 100345391,
+        "superset_passes": 741,
+        "sibling_refutations": 397
+      },
+      "blood_p2_16t_bud64": {
+        "threads": 16,
+        "max_cell_budget": 64,
+        "wall_ms": 468.4,
+        "mean_ms_per_fam": 4.684,
+        "exact_argmax_pct": 19.0,
+        "mean_regret_pct": 0.5,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 2034,
+        "pruned_cells": 472,
+        "total_cells": 5472,
+        "total_movegens": 193628,
+        "total_nodes": 10466036,
+        "superset_passes": 741,
+        "sibling_refutations": 320
+      },
+      "blood_p2_16t_bud256": {
+        "threads": 16,
+        "max_cell_budget": 256,
+        "wall_ms": 1249.66,
+        "mean_ms_per_fam": 12.497,
+        "exact_argmax_pct": 21.0,
+        "mean_regret_pct": 0.625,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 2174,
+        "pruned_cells": 472,
+        "total_cells": 5472,
+        "total_movegens": 708287,
+        "total_nodes": 33857030,
+        "superset_passes": 741,
+        "sibling_refutations": 347
+      },
+      "blood_p2_16t_bud1024": {
+        "threads": 16,
+        "max_cell_budget": 1024,
+        "wall_ms": 3521.17,
+        "mean_ms_per_fam": 35.212,
+        "exact_argmax_pct": 29.0,
+        "mean_regret_pct": 0.5,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 2484,
+        "pruned_cells": 472,
+        "total_cells": 5472,
+        "total_movegens": 2422424,
+        "total_nodes": 100345391,
+        "superset_passes": 741,
+        "sibling_refutations": 397
+      }
+    },
+    "magpie_bnb": {
+      "magpie_v2_bnb_1t_bud500": {
+        "wall_ms": 23955.36,
+        "mean_ms_per_fam": 239.554,
+        "p50_ms": 233.494,
+        "p95_ms": 460.597,
+        "exact_argmax_pct": 9.0,
+        "mean_regret_pct": 1.0,
+        "exact_cells": 1496,
+        "pruned_cells": 355,
+        "total_cells": 5472,
+        "total_movegens": 2139840
+      },
+      "magpie_v2_bnb_1t_bud2000": {
+        "wall_ms": 46256.42,
+        "mean_ms_per_fam": 462.564,
+        "p50_ms": 442.133,
+        "p95_ms": 913.359,
+        "exact_argmax_pct": 20.0,
+        "mean_regret_pct": 0.375,
+        "exact_cells": 1909,
+        "pruned_cells": 755,
+        "total_cells": 5472,
+        "total_movegens": 6385139
+      },
+      "magpie_v2_bnb_16t_bud500": {
+        "wall_ms": 5824.96,
+        "mean_ms_per_fam": 58.25,
+        "p50_ms": 51.376,
+        "p95_ms": 120.384,
+        "exact_argmax_pct": 9.0,
+        "mean_regret_pct": 1.0,
+        "exact_cells": 1529,
+        "pruned_cells": 305,
+        "total_cells": 5472,
+        "total_movegens": 2155654
+      },
+      "magpie_v2_bnb_16t_bud2000": {
+        "wall_ms": 11526.98,
+        "mean_ms_per_fam": 115.27,
+        "p50_ms": 115.687,
+        "p95_ms": 196.901,
+        "exact_argmax_pct": 20.0,
+        "mean_regret_pct": 0.375,
+        "exact_cells": 1976,
+        "pruned_cells": 632,
+        "total_cells": 5472,
+        "total_movegens": 6538442
+      }
+    }
+  },
+  "b2": {
+    "blood": {
+      "blood_p2_1t_bud64": {
+        "threads": 1,
+        "max_cell_budget": 64,
+        "wall_ms": 44353.55,
+        "mean_ms_per_fam": 443.535,
+        "exact_argmax_pct": 1.0,
+        "mean_regret_pct": 1.4583,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 7342,
+        "pruned_cells": 256,
+        "total_cells": 21128,
+        "total_movegens": 910494,
+        "total_nodes": 41441693,
+        "superset_passes": 800,
+        "sibling_refutations": 1843
+      },
+      "blood_p2_16t_bud64": {
+        "threads": 16,
+        "max_cell_budget": 64,
+        "wall_ms": 16012.12,
+        "mean_ms_per_fam": 160.121,
+        "exact_argmax_pct": 1.0,
+        "mean_regret_pct": 1.4583,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 7342,
+        "pruned_cells": 256,
+        "total_cells": 21128,
+        "total_movegens": 910494,
+        "total_nodes": 41441693,
+        "superset_passes": 800,
+        "sibling_refutations": 1843
+      },
+      "blood_p2_16t_bud256": {
+        "threads": 16,
+        "max_cell_budget": 256,
+        "wall_ms": 24474.96,
+        "mean_ms_per_fam": 244.75,
+        "exact_argmax_pct": 2.0,
+        "mean_regret_pct": 1.2222,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 8235,
+        "pruned_cells": 256,
+        "total_cells": 21128,
+        "total_movegens": 3373695,
+        "total_nodes": 148054750,
+        "superset_passes": 800,
+        "sibling_refutations": 2258
+      },
+      "blood_p2_16t_bud1024": {
+        "threads": 16,
+        "max_cell_budget": 1024,
+        "wall_ms": 25615.67,
+        "mean_ms_per_fam": 256.157,
+        "exact_argmax_pct": 9.0,
+        "mean_regret_pct": 0.7778,
+        "cert_regret_max": 0.0,
+        "unsound_cands": 0,
+        "exact_cells": 9781,
+        "pruned_cells": 256,
+        "total_cells": 21128,
+        "total_movegens": 11960137,
+        "total_nodes": 487971973,
+        "superset_passes": 800,
+        "sibling_refutations": 2835
+      }
+    },
+    "magpie_bnb": {
+      "magpie_v2_bnb_1t_bud500": {
+        "wall_ms": 131367.53,
+        "mean_ms_per_fam": 1313.675,
+        "p50_ms": 956.391,
+        "p95_ms": 2586.285,
+        "exact_argmax_pct": 0.0,
+        "mean_regret_pct": 1.2917,
+        "exact_cells": 5313,
+        "pruned_cells": 8,
+        "total_cells": 21128,
+        "total_movegens": 9267331
+      },
+      "magpie_v2_bnb_16t_bud500": {
+        "wall_ms": 20100.49,
+        "mean_ms_per_fam": 201.005,
+        "p50_ms": 121.593,
+        "p95_ms": 346.656,
+        "exact_argmax_pct": 0.0,
+        "mean_regret_pct": 1.2917,
+        "exact_cells": 5317,
+        "pruned_cells": 1,
+        "total_cells": 21128,
+        "total_movegens": 9270095
+      },
+      "magpie_v2_bnb_16t_bud2000": {
+        "wall_ms": 36142.07,
+        "mean_ms_per_fam": 361.421,
+        "p50_ms": 286.075,
+        "p95_ms": 616.713,
+        "exact_argmax_pct": 6.0,
+        "mean_regret_pct": 1.0139,
+        "exact_cells": 7863,
+        "pruned_cells": 697,
+        "total_cells": 21128,
+        "total_movegens": 28906216
+      }
+    }
+  },
+  "b2_excl_fam52_99": {
+    "magpie_v2_bnb_16t_bud500": {
+      "wall_ms": 15604.83,
+      "mean_ms_per_fam": 157.625,
+      "p50_ms": 122.417,
+      "p95_ms": 344.483,
+      "exact_argmax_pct": 0.0,
+      "mean_regret_pct": 1.3047,
+      "exact_cells": 5184,
+      "pruned_cells": 1,
+      "total_cells": 20896,
+      "total_movegens": 9184286
+    },
+    "magpie_v2_bnb_16t_bud2000": {
+      "wall_ms": 31507.73,
+      "mean_ms_per_fam": 318.26,
+      "p50_ms": 286.691,
+      "p95_ms": 616.564,
+      "exact_argmax_pct": 6.06,
+      "mean_regret_pct": 1.0241,
+      "exact_cells": 7723,
+      "pruned_cells": 697,
+      "total_cells": 20896,
+      "total_movegens": 28681901
+    },
+    "blood_p2_16t_bud64": {
+      "wall_ms": 2929.11,
+      "mean_ms_per_fam": 29.587,
+      "exact_argmax_pct": 1.01,
+      "exact_cells": 7245,
+      "total_cells": 20896
+    },
+    "blood_p2_16t_bud256": {
+      "wall_ms": 5341.24,
+      "mean_ms_per_fam": 53.952,
+      "exact_argmax_pct": 2.02,
+      "exact_cells": 8101,
+      "total_cells": 20896
+    },
+    "blood_p2_16t_bud1024": {
+      "wall_ms": 15326.54,
+      "mean_ms_per_fam": 154.814,
+      "exact_argmax_pct": 9.09,
+      "exact_cells": 9646,
+      "total_cells": 20896
+    }
+  }
+}

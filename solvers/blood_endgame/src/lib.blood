@@ -261,6 +261,807 @@ pub fn zb_blood_solve_batch(
     0
 }
 
+// Strict input validation helpers for C-ABI entrypoints.
+priv fn validate_board_and_racks(
+    boards_tiles: [u8],
+    my_racks: [u8],
+    opp_racks: [u8],
+    n_pos: u64,
+) -> bool {
+    for i in 0u64..(n_pos * 225) {
+        if boards_tiles[i] > 26 {
+            return false
+        }
+    }
+    for p in 0u64..n_pos {
+        let r_off: u64 = p * 27
+        let m_sum: u32 = 0
+        let o_sum: u32 = 0
+        for t in 0u64..27u64 {
+            let mc: u8 = my_racks[r_off + t]
+            let oc: u8 = opp_racks[r_off + t]
+            if mc > 7 || oc > 7 {
+                return false
+            }
+            m_sum += mc.to_u32()
+            o_sum += oc.to_u32()
+        }
+        if m_sum > 7 || o_sum > 7 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn validate_peg_family_inputs(
+    cand_boards_tiles: [u8],
+    cand_leaves: [u8],
+    unseen_root: [u8],
+    w_t0: [u8],
+    w_t1: [u8],
+    bag_size: u8,
+    n_cands: u64,
+    n_worlds: u64,
+) -> bool {
+    if (bag_size != 1 && bag_size != 2) || n_cands == 0 || n_worlds == 0 || n_cands > PEG_MAX_CANDS || n_worlds > PEG_MAX_WORLDS {
+        return false
+    }
+    for i in 0u64..(n_cands * 225) {
+        if cand_boards_tiles[i] > 26 {
+            return false
+        }
+    }
+    for ci in 0u64..n_cands {
+        let l_sum: u32 = 0
+        for t in 0u64..27u64 {
+            let lc: u8 = cand_leaves[ci * 27 + t]
+            if lc > 7 {
+                return false
+            }
+            l_sum += lc.to_u32()
+        }
+        // After drawing `bag_size` tiles, our rack must fit within 7 tiles!
+        if l_sum + bag_size.to_u32() > 7 {
+            return false
+        }
+    }
+    let unseen_sum: u32 = 0
+    for t in 0u64..27u64 {
+        unseen_sum += unseen_root[t].to_u32()
+    }
+    if unseen_sum < bag_size.to_u32() || unseen_sum - bag_size.to_u32() > 7 {
+        return false
+    }
+    for w in 0u64..n_worlds {
+        let t0: u64 = w_t0[w].to_u64()
+        if t0 >= 27 || unseen_root[t0] == 0 {
+            return false
+        }
+        if bag_size == 2 {
+            let t1: u64 = w_t1[w].to_u64()
+            if t1 >= 27 {
+                return false
+            }
+            if t0 == t1 {
+                if unseen_root[t0] < 2 {
+                    return false
+                }
+            } else if unseen_root[t1] == 0 {
+                return false
+            }
+        }
+        // Verify resulting opp_rack[w] has <= 7 of every letter
+        for t in 0u64..27u64 {
+            let rem: u8 = unseen_root[t]
+            if t == t0 { rem -= 1 }
+            if bag_size == 2 && t == w_t1[w].to_u64() { rem -= 1 }
+            if rem > 7 {
+                return false
+            }
+        }
+    }
+    true
+}
+
+// Phase 1 C-ABI: WDL classification batch (1-test win + draw-only-if-needed) using
+// prove_ge + 2-bound TT + witness-first + incremental cross-sets + optional line cache.
+@export("zb_blood_classify_wdl_batch")
+pub fn zb_blood_classify_wdl_batch(
+    kwg: [u32],
+    boards_tiles: [u8],
+    boards_is_blank: [u8],
+    my_racks: [u8],
+    opp_racks: [u8],
+    consec_zeros: [u8],
+    cur_leads: [i32],
+    n_pos: u64,
+    movegen_budget: u64,
+    tt_bits: u8,
+    use_line_cache: u8,
+    num_threads: u32,
+    mut out_results: [WdlResult],
+) -> i32 {
+    if kwg.len() < 2 || out_results.len() < n_pos {
+        return -1
+    }
+    if n_pos == 0 {
+        return 0
+    }
+    if boards_tiles.len() < n_pos * 225
+        || boards_is_blank.len() < n_pos * 225
+        || my_racks.len() < n_pos * 27
+        || opp_racks.len() < n_pos * 27
+        || consec_zeros.len() < n_pos
+        || cur_leads.len() < n_pos
+        || !validate_board_and_racks(boards_tiles, my_racks, opp_racks, n_pos)
+    {
+        return -1
+    }
+
+    let lc_b: bool = use_line_cache != 0
+    let eff_threads: u64 = if num_threads == 0 { 1 } else { num_threads.to_u64() }
+    if eff_threads > n_pos {
+        eff_threads = n_pos
+    }
+
+    if eff_threads <= 1 {
+        let searcher: WdlSearcher = WdlSearcher.new(tt_bits, lc_b)
+        for p in 0u64..n_pos {
+            let b_off: u64 = p * 225
+            let r_off: u64 = p * 27
+            let board: [u8; 225] = [0; 225]
+            for i in 0u64..225u64 {
+                let t: u8 = boards_tiles[b_off + i]
+                board[i] = if t != 0 && boards_is_blank[b_off + i] != 0 { BLANK_BIT | t } else { t }
+            }
+            let my_rack: [u8; 27] = [0; 27]
+            let opp_rack: [u8; 27] = [0; 27]
+            for i in 0u64..27u64 {
+                my_rack[i] = my_racks[r_off + i]
+                opp_rack[i] = opp_racks[r_off + i]
+            }
+            let salt_s: u64 = p + 1
+            let salt: u64 = splitmix64(mut salt_s)
+            out_results[p] = classify_wdl_pos(
+                kwg,
+                mut searcher,
+                mut board,
+                mut my_rack,
+                mut opp_rack,
+                consec_zeros[p],
+                cur_leads[p],
+                movegen_budget,
+                salt,
+                true,
+            )
+        }
+        return 0
+    }
+
+    let next_idx: Atomic<u64> = Atomic.new(0u64)
+    let buckets: Vec<Vec<(u64, WdlResult)>> = provide { std.tasks.PoolTasks } {
+        std.tasks.run_workers(eff_threads) { _worker_id =>
+            let searcher: WdlSearcher = WdlSearcher.new(tt_bits, lc_b)
+            let local_out: Vec<(u64, WdlResult)> = []
+            while true {
+                let p: u64 = next_idx.fetch_add(1, std.sync.Ordering.Relaxed)
+                if p >= n_pos {
+                    break
+                }
+                let b_off: u64 = p * 225
+                let r_off: u64 = p * 27
+                let board: [u8; 225] = [0; 225]
+                for i in 0u64..225u64 {
+                    let t: u8 = boards_tiles[b_off + i]
+                    board[i] = if t != 0 && boards_is_blank[b_off + i] != 0 { BLANK_BIT | t } else { t }
+                }
+                let my_rack: [u8; 27] = [0; 27]
+                let opp_rack: [u8; 27] = [0; 27]
+                for i in 0u64..27u64 {
+                    my_rack[i] = my_racks[r_off + i]
+                    opp_rack[i] = opp_racks[r_off + i]
+                }
+                let salt_s: u64 = p + 1
+                let salt: u64 = splitmix64(mut salt_s)
+                let res: WdlResult = classify_wdl_pos(
+                    kwg,
+                    mut searcher,
+                    mut board,
+                    mut my_rack,
+                    mut opp_rack,
+                    consec_zeros[p],
+                    cur_leads[p],
+                    movegen_budget,
+                    salt,
+                    true,
+                )
+                local_out.push((p, res))
+            }
+            move local_out
+        }
+    }
+    for b in 0u64..buckets.len() {
+        let bucket_len: u64 = buckets[b].len()
+        for k in 0u64..bucket_len {
+            let (idx, res) = buckets[b][k]
+            out_results[idx] = res
+        }
+    }
+    0
+}
+
+// Phase 1 C-ABI: Exact spread batch via MTD(f) over `prove_ge`.
+@export("zb_blood_solve_spread_mtdf_batch")
+pub fn zb_blood_solve_spread_mtdf_batch(
+    kwg: [u32],
+    boards_tiles: [u8],
+    boards_is_blank: [u8],
+    my_racks: [u8],
+    opp_racks: [u8],
+    consec_zeros: [u8],
+    init_guesses: [i32],
+    n_pos: u64,
+    movegen_budget: u64,
+    tt_bits: u8,
+    use_line_cache: u8,
+    num_threads: u32,
+    mut out_results: [WdlResult],
+) -> i32 {
+    if kwg.len() < 2 || out_results.len() < n_pos {
+        return -1
+    }
+    if n_pos == 0 {
+        return 0
+    }
+    if boards_tiles.len() < n_pos * 225
+        || boards_is_blank.len() < n_pos * 225
+        || my_racks.len() < n_pos * 27
+        || opp_racks.len() < n_pos * 27
+        || consec_zeros.len() < n_pos
+        || init_guesses.len() < n_pos
+        || !validate_board_and_racks(boards_tiles, my_racks, opp_racks, n_pos)
+    {
+        return -1
+    }
+
+    let lc_b: bool = use_line_cache != 0
+    let eff_threads: u64 = if num_threads == 0 { 1 } else { num_threads.to_u64() }
+    if eff_threads > n_pos {
+        eff_threads = n_pos
+    }
+
+    if eff_threads <= 1 {
+        let searcher: WdlSearcher = WdlSearcher.new(tt_bits, lc_b)
+        for p in 0u64..n_pos {
+            let b_off: u64 = p * 225
+            let r_off: u64 = p * 27
+            let board: [u8; 225] = [0; 225]
+            for i in 0u64..225u64 {
+                let t: u8 = boards_tiles[b_off + i]
+                board[i] = if t != 0 && boards_is_blank[b_off + i] != 0 { BLANK_BIT | t } else { t }
+            }
+            let my_rack: [u8; 27] = [0; 27]
+            let opp_rack: [u8; 27] = [0; 27]
+            for i in 0u64..27u64 {
+                my_rack[i] = my_racks[r_off + i]
+                opp_rack[i] = opp_racks[r_off + i]
+            }
+            let salt_s: u64 = p + 1
+            let salt: u64 = splitmix64(mut salt_s)
+            out_results[p] = solve_spread_mtdf_pos(
+                kwg,
+                mut searcher,
+                mut board,
+                mut my_rack,
+                mut opp_rack,
+                consec_zeros[p],
+                init_guesses[p],
+                movegen_budget,
+                salt,
+                true,
+            )
+        }
+        return 0
+    }
+
+    let next_idx: Atomic<u64> = Atomic.new(0u64)
+    let buckets: Vec<Vec<(u64, WdlResult)>> = provide { std.tasks.PoolTasks } {
+        std.tasks.run_workers(eff_threads) { _worker_id =>
+            let searcher: WdlSearcher = WdlSearcher.new(tt_bits, lc_b)
+            let local_out: Vec<(u64, WdlResult)> = []
+            while true {
+                let p: u64 = next_idx.fetch_add(1, std.sync.Ordering.Relaxed)
+                if p >= n_pos {
+                    break
+                }
+                let b_off: u64 = p * 225
+                let r_off: u64 = p * 27
+                let board: [u8; 225] = [0; 225]
+                for i in 0u64..225u64 {
+                    let t: u8 = boards_tiles[b_off + i]
+                    board[i] = if t != 0 && boards_is_blank[b_off + i] != 0 { BLANK_BIT | t } else { t }
+                }
+                let my_rack: [u8; 27] = [0; 27]
+                let opp_rack: [u8; 27] = [0; 27]
+                for i in 0u64..27u64 {
+                    my_rack[i] = my_racks[r_off + i]
+                    opp_rack[i] = opp_racks[r_off + i]
+                }
+                let salt_s: u64 = p + 1
+                let salt: u64 = splitmix64(mut salt_s)
+                let res: WdlResult = solve_spread_mtdf_pos(
+                    kwg,
+                    mut searcher,
+                    mut board,
+                    mut my_rack,
+                    mut opp_rack,
+                    consec_zeros[p],
+                    init_guesses[p],
+                    movegen_budget,
+                    salt,
+                    true,
+                )
+                local_out.push((p, res))
+            }
+            move local_out
+        }
+    }
+    for b in 0u64..buckets.len() {
+        let bucket_len: u64 = buckets[b].len()
+        for k in 0u64..bucket_len {
+            let (idx, res) = buckets[b][k]
+            out_results[idx] = res
+        }
+    }
+    0
+}
+
+// Parity helper: verify incremental cross-sets + line hashes + line cache against full
+// compute_cross_sets & generate_moves after applying & unapplying EVERY legal move of each pos.
+// Returns 0 on 100% bit-exact parity, >0 mismatch code on failure.
+@export("zb_blood_verify_inc_csets")
+pub fn zb_blood_verify_inc_csets(
+    kwg: [u32],
+    boards_tiles: [u8],
+    boards_is_blank: [u8],
+    my_racks: [u8],
+    n_pos: u64,
+    max_moves_per_pos: u64,
+) -> i32 {
+    if kwg.len() < 2 || boards_tiles.len() < n_pos * 225 || boards_is_blank.len() < n_pos * 225 || my_racks.len() < n_pos * 27 {
+        return -1
+    }
+    let zt: ZobristTable = ZobristTable.new()
+    let cs: CrossSetState = CrossSetState.new()
+    let arena: Vec<Move> = Vec.filled<Move>(4096, Move.empty())
+    let ref_ch: [u32; 225] = [0; 225]
+    let ref_sh: [i32; 225] = [-1; 225]
+    let ref_cv: [u32; 225] = [0; 225]
+    let ref_sv: [i32; 225] = [-1; 225]
+
+    for p in 0u64..n_pos {
+        let b_off: u64 = p * 225
+        let r_off: u64 = p * 27
+        let board: [u8; 225] = [0; 225]
+        for i in 0u64..225u64 {
+            let t: u8 = boards_tiles[b_off + i]
+            board[i] = if t != 0 && boards_is_blank[b_off + i] != 0 { BLANK_BIT | t } else { t }
+        }
+        let rack: [u8; 27] = [0; 27]
+        for i in 0u64..27u64 {
+            rack[i] = my_racks[r_off + i]
+        }
+        let orig_cs_h: [u32; 225] = [0; 225]
+        let orig_sh: [i32; 225] = [-1; 225]
+        let orig_cs_v: [u32; 225] = [0; 225]
+        let orig_sv: [i32; 225] = [-1; 225]
+        compute_cross_sets(kwg, board, mut orig_cs_h, mut orig_sh, mut orig_cs_v, mut orig_sv)
+        cs_init(kwg, board, mut cs, true)
+        let n_m: u64 = generate_moves(kwg, board, rack, mut arena.view_of_mut(), 0)
+        let lim: u64 = if max_moves_per_pos > 0 && n_m > max_moves_per_pos { max_moves_per_pos } else { n_m }
+        let bh: u64 = zt.hash_board(board, 1)
+
+        for mi in 0u64..lim {
+            let m: Move = arena[mi]
+            if m.move_type == MOVE_PASS {
+                continue
+            }
+            let _nh: u64 = apply_move_pub(zt, mut board, mut rack, bh, m)
+            let (sq_mk, lh_mk) = cs_apply_move(kwg, board, m, mut cs, true)
+            compute_cross_sets(kwg, board, mut ref_ch, mut ref_sh, mut ref_cv, mut ref_sv)
+
+            for sq in 0u64..225u64 {
+                if cs.csets_h[sq] != ref_ch[sq] || cs.cscores_h[sq] != ref_sh[sq] {
+                    return 1
+                }
+                if cs.csets_v[sq] != ref_cv[sq] || cs.cscores_v[sq] != ref_sv[sq] {
+                    return 2
+                }
+            }
+            for r in 0u64..15u64 {
+                let (eh1, eh2) = compute_row_hash(board, ref_ch, ref_sh, r)
+                if cs.line_h1_h[r] != eh1 || cs.line_h2_h[r] != eh2 {
+                    return 3
+                }
+            }
+            for c in 0u64..15u64 {
+                let (eh1, eh2) = compute_col_hash(board, ref_cv, ref_sv, c)
+                if cs.line_h1_v[c] != eh1 || cs.line_h2_v[c] != eh2 {
+                    return 4
+                }
+            }
+
+            cs_unapply_move(mut cs, sq_mk, lh_mk)
+            unapply_move_pub(mut board, mut rack, m)
+
+            for sq in 0u64..225u64 {
+                if cs.csets_h[sq] != orig_cs_h[sq] || cs.cscores_h[sq] != orig_sh[sq] {
+                    return 5
+                }
+                if cs.csets_v[sq] != orig_cs_v[sq] || cs.cscores_v[sq] != orig_sv[sq] {
+                    return 6
+                }
+            }
+        }
+    }
+    0
+}
+
+// Phase 2 Parity Hook: verify u64-masked `generate_superset_moves` produces 100.000%
+// identical move sets (count, placement, score, blanks) to per-world `generate_moves`
+// across all `n_worlds <= 64` worlds of a shared post-move board!
+// Returns 0 on 100% exact match, >0 mismatch code otherwise.
+@export("zb_blood_verify_superset_movegen")
+pub fn zb_blood_verify_superset_movegen(
+    kwg: [u32],
+    board_tiles: [u8],
+    board_is_blank: [u8],
+    opp_racks_in: [u8],
+    n_worlds: u64,
+) -> i32 {
+    if kwg.len() < 2 || board_tiles.len() < 225 || board_is_blank.len() < 225 || n_worlds == 0 || n_worlds > 64 {
+        return -1
+    }
+    if opp_racks_in.len() < n_worlds * 27 {
+        return -1
+    }
+    let board: [u8; 225] = [0; 225]
+    for i in 0u64..225u64 {
+        let t: u8 = board_tiles[i]
+        board[i] = if t != 0 && board_is_blank[i] != 0 { BLANK_BIT | t } else { t }
+    }
+    let opp_racks: [[u8; 27]; 64] = [[0; 27]; 64]
+    for w in 0u64..n_worlds {
+        let off: u64 = w * 27
+        for t in 0u64..27u64 {
+            opp_racks[w][t] = opp_racks_in[off + t]
+        }
+    }
+    let cs: CrossSetState = CrossSetState.new()
+    cs_init(kwg, board, mut cs, false)
+    let hc: [[u64; 8]; 27] = build_world_has_count(opp_racks, n_worlds)
+    let sup_out: Vec<SharedMove> = Vec.filled<SharedMove>(PEG_SHARED_MOVES_CAP, SharedMove.empty())
+    let (n_sup, trunc) = generate_superset_moves(kwg, board, cs, hc, n_worlds, mut sup_out.view_of_mut(), 0)
+    if trunc {
+        return 10
+    }
+
+    let ref_out: Vec<Move> = Vec.filled<Move>(16384, Move.empty())
+    for w in 0u64..n_worlds {
+        let w_bit: u64 = 1u64 << w
+        let n_ref: u64 = generate_moves(kwg, board, opp_racks[w], mut ref_out.view_of_mut(), 0)
+        // Count moves in sup_out legal in world w, and verify exact 1-to-1 order & content parity!
+        // Note: sup_generate_line visits the EXACT same anchor/tile/blank order as generate_line!
+        let sup_idx: u64 = 0
+        let matched: u64 = 0
+        for r_i in 0u64..n_ref {
+            let rm: Move = ref_out[r_i]
+            while sup_idx < n_sup && (sup_out[sup_idx].legal_worlds & w_bit) == 0 {
+                sup_idx += 1
+            }
+            if sup_idx >= n_sup {
+                return 1
+            }
+            let sm: Move = sup_out[sup_idx].m
+            if sm.move_type != rm.move_type
+                || sm.score != rm.score
+                || sm.row != rm.row
+                || sm.col != rm.col
+                || sm.dir != rm.dir
+                || sm.tiles_length != rm.tiles_length
+                || sm.tiles_played != rm.tiles_played
+            {
+                return 2
+            }
+            for k in 0u64..rm.tiles_length.to_u64() {
+                if sm.tiles[k] != rm.tiles[k] {
+                    return 3
+                }
+            }
+            sup_idx += 1
+            matched += 1
+        }
+        // Verify no leftover moves in sup_out for world w
+        while sup_idx < n_sup {
+            if (sup_out[sup_idx].legal_worlds & w_bit) != 0 {
+                return 4
+            }
+            sup_idx += 1
+        }
+        if matched != n_ref {
+            return 5
+        }
+    }
+    0
+}
+
+// Phase 2 C-ABI: Solve ONE complete bag == 1 or bag == 2 CandidateFamily.
+@export("zb_blood_solve_peg_family")
+pub fn zb_blood_solve_peg_family(
+    kwg: [u32],
+    cand_boards_tiles: [u8],
+    cand_boards_is_blank: [u8],
+    cand_leaves: [u8],
+    cand_after_lead_us: [i32],
+    cand_consec_zeros: [u8],
+    unseen_root: [u8],
+    w_t0: [u8],
+    w_t1: [u8],
+    w_probs: [f64],
+    bag_size: u8,
+    n_cands: u64,
+    n_worlds: u64,
+    max_cell_budget: u64,
+    tt_bits: u8,
+    mut out_wp_lo: [f64],
+    mut out_wp_hi: [f64],
+    mut out_res: [PegFamilyResult],
+) -> i32 {
+    if kwg.len() < 2
+        || (bag_size != 1 && bag_size != 2)
+        || n_cands == 0
+        || n_worlds == 0
+        || n_cands > PEG_MAX_CANDS
+        || n_worlds > PEG_MAX_WORLDS
+        || cand_boards_tiles.len() < n_cands * 225
+        || cand_boards_is_blank.len() < n_cands * 225
+        || cand_leaves.len() < n_cands * 27
+        || cand_after_lead_us.len() < n_cands
+        || cand_consec_zeros.len() < n_cands
+        || unseen_root.len() < 27
+        || w_t0.len() < n_worlds
+        || w_t1.len() < n_worlds
+        || w_probs.len() < n_worlds
+        || out_wp_lo.len() < n_cands
+        || out_wp_hi.len() < n_cands
+        || out_res.len() < 1
+        || !validate_peg_family_inputs(
+            cand_boards_tiles, cand_leaves, unseen_root, w_t0, w_t1, bag_size, n_cands, n_worlds,
+        )
+    {
+        return -1
+    }
+    let ws: PegWorkspace = PegWorkspace.new(tt_bits)
+    let salt_s: u64 = 1
+    let salt: u64 = splitmix64(mut salt_s)
+    out_res[0] = solve_peg_family_one(
+        kwg, mut ws,
+        cand_boards_tiles, cand_boards_is_blank, cand_leaves,
+        cand_after_lead_us, cand_consec_zeros,
+        unseen_root, w_t0, w_t1, w_probs,
+        bag_size, n_cands, n_worlds, max_cell_budget, salt,
+        mut out_wp_lo, mut out_wp_hi,
+    )
+    0
+}
+
+// Phase 2 C-ABI: Multi-threaded batch of `n_fams` PEG families (each worker reuses ONE PegWorkspace!).
+// Flat CSR packing:
+//   cand_offsets[f .. f+1] indexes candidates of family f (count = M_f <= 64).
+//   world_offsets[f .. f+1] indexes worlds of family f (count = W_f <= 64).
+@export("zb_blood_solve_peg_batch")
+pub fn zb_blood_solve_peg_batch(
+    kwg: [u32],
+    cand_offsets: [u64],
+    world_offsets: [u64],
+    bag_sizes: [u8],
+    cand_boards_tiles: [u8],
+    cand_boards_is_blank: [u8],
+    cand_leaves: [u8],
+    cand_after_lead_us: [i32],
+    cand_consec_zeros: [u8],
+    unseen_roots: [u8],
+    w_t0_all: [u8],
+    w_t1_all: [u8],
+    w_probs_all: [f64],
+    n_fams: u64,
+    max_cell_budget: u64,
+    tt_bits: u8,
+    num_threads: u32,
+    mut out_wp_lo: [f64],
+    mut out_wp_hi: [f64],
+    mut out_results: [PegFamilyResult],
+) -> i32 {
+    if kwg.len() < 2
+        || cand_offsets.len() <= n_fams
+        || world_offsets.len() <= n_fams
+        || bag_sizes.len() < n_fams
+        || unseen_roots.len() < n_fams * 27
+        || out_results.len() < n_fams
+    {
+        return -1
+    }
+    if n_fams == 0 {
+        return 0
+    }
+    let tot_cands: u64 = cand_offsets[n_fams]
+    let tot_worlds: u64 = world_offsets[n_fams]
+    if cand_offsets[0] != 0
+        || world_offsets[0] != 0
+        || cand_boards_tiles.len() < tot_cands * 225
+        || cand_boards_is_blank.len() < tot_cands * 225
+        || cand_leaves.len() < tot_cands * 27
+        || cand_after_lead_us.len() < tot_cands
+        || cand_consec_zeros.len() < tot_cands
+        || w_t0_all.len() < tot_worlds
+        || w_t1_all.len() < tot_worlds
+        || w_probs_all.len() < tot_worlds
+        || out_wp_lo.len() < tot_cands
+        || out_wp_hi.len() < tot_cands
+    {
+        return -1
+    }
+    for f in 0u64..n_fams {
+        let c0: u64 = cand_offsets[f]
+        let c1: u64 = cand_offsets[f + 1]
+        let w0: u64 = world_offsets[f]
+        let w1: u64 = world_offsets[f + 1]
+        if c1 <= c0 || w1 <= w0 {
+            return -1
+        }
+        let nc: u64 = c1 - c0
+        let nw: u64 = w1 - w0
+        if !validate_peg_family_inputs(
+            cand_boards_tiles[c0 * 225 .. c1 * 225],
+            cand_leaves[c0 * 27 .. c1 * 27],
+            unseen_roots[f * 27 .. (f + 1) * 27],
+            w_t0_all[w0 .. w1],
+            w_t1_all[w0 .. w1],
+            bag_sizes[f],
+            nc,
+            nw,
+        ) {
+            return -1
+        }
+    }
+    let eff_threads: u64 = if num_threads == 0 { 1 } else { num_threads.to_u64() }
+    if eff_threads > n_fams {
+        eff_threads = n_fams
+    }
+
+    if eff_threads <= 1 {
+        let ws: PegWorkspace = PegWorkspace.new(tt_bits)
+        for f in 0u64..n_fams {
+            let c0: u64 = cand_offsets[f]
+            let c1: u64 = cand_offsets[f + 1]
+            let w0: u64 = world_offsets[f]
+            let w1: u64 = world_offsets[f + 1]
+            let nc: u64 = c1 - c0
+            let nw: u64 = w1 - w0
+            let salt_s: u64 = f + 1
+            let salt: u64 = splitmix64(mut salt_s)
+            out_results[f] = solve_peg_family_one(
+                kwg, mut ws,
+                cand_boards_tiles[c0 * 225 .. c1 * 225],
+                cand_boards_is_blank[c0 * 225 .. c1 * 225],
+                cand_leaves[c0 * 27 .. c1 * 27],
+                cand_after_lead_us[c0 .. c1],
+                cand_consec_zeros[c0 .. c1],
+                unseen_roots[f * 27 .. (f + 1) * 27],
+                w_t0_all[w0 .. w1],
+                w_t1_all[w0 .. w1],
+                w_probs_all[w0 .. w1],
+                bag_sizes[f], nc, nw, max_cell_budget, salt,
+                mut out_wp_lo[c0 .. c1],
+                mut out_wp_hi[c0 .. c1],
+            )
+        }
+        return 0
+    }
+
+    // Longest-first public-metadata ordering for dynamic work-stealing:
+    // prioritize families with blanks (in unseen or leaves) and more worlds so heavy
+    // families start at t=0 rather than stalling at the end of a parallel batch!
+    let fam_order: Vec<u64> = Vec.with_capacity<u64>(n_fams)
+    let fam_prio: Vec<u64> = Vec.with_capacity<u64>(n_fams)
+    for f in 0u64..n_fams {
+        fam_order.push(f)
+        let c0: u64 = cand_offsets[f]
+        let c1: u64 = cand_offsets[f + 1]
+        let nw: u64 = world_offsets[f + 1] - world_offsets[f]
+        let max_blk: u64 = unseen_roots[f * 27].to_u64()
+        for ci in c0..c1 {
+            let lb: u64 = cand_leaves[ci * 27].to_u64()
+            if lb > max_blk {
+                max_blk = lb
+            }
+        }
+        fam_prio.push((max_blk << 16) + nw * (c1 - c0))
+    }
+    // Insertion sort descending by fam_prio (n_fams <= a few thousand -> <0.1ms)
+    let si: u64 = 1
+    while si < n_fams {
+        let cur_f: u64 = fam_order[si]
+        let cur_p: u64 = fam_prio[si]
+        let sj: u64 = si
+        while sj > 0 && fam_prio[sj - 1] < cur_p {
+            fam_order[sj] = fam_order[sj - 1]
+            fam_prio[sj] = fam_prio[sj - 1]
+            sj -= 1
+        }
+        fam_order[sj] = cur_f
+        fam_prio[sj] = cur_p
+        si += 1
+    }
+
+    // Multi-threaded batch with dynamic atomic work-stealing (1 PegWorkspace per worker!)
+    let next_pos: Atomic<u64> = Atomic.new(0u64)
+    let buckets: Vec<Vec<(u64, PegFamilyResult, [f64; 64], [f64; 64], u64)>> = provide { std.tasks.PoolTasks } {
+        std.tasks.run_workers(eff_threads) { _wid =>
+            let ws: PegWorkspace = PegWorkspace.new(tt_bits)
+            let local: Vec<(u64, PegFamilyResult, [f64; 64], [f64; 64], u64)> = []
+            while true {
+                let pos: u64 = next_pos.fetch_add(1, std.sync.Ordering.Relaxed)
+                if pos >= n_fams {
+                    break
+                }
+                let f: u64 = fam_order[pos]
+                let c0: u64 = cand_offsets[f]
+                let c1: u64 = cand_offsets[f + 1]
+                let w0: u64 = world_offsets[f]
+                let w1: u64 = world_offsets[f + 1]
+                let nc: u64 = c1 - c0
+                let nw: u64 = w1 - w0
+                let lo_loc: [f64; 64] = [0.0; 64]
+                let hi_loc: [f64; 64] = [1.0; 64]
+                let salt_s: u64 = f + 1
+                let salt: u64 = splitmix64(mut salt_s)
+                let res: PegFamilyResult = solve_peg_family_one(
+                    kwg, mut ws,
+                    cand_boards_tiles[c0 * 225 .. c1 * 225],
+                    cand_boards_is_blank[c0 * 225 .. c1 * 225],
+                    cand_leaves[c0 * 27 .. c1 * 27],
+                    cand_after_lead_us[c0 .. c1],
+                    cand_consec_zeros[c0 .. c1],
+                    unseen_roots[f * 27 .. (f + 1) * 27],
+                    w_t0_all[w0 .. w1],
+                    w_t1_all[w0 .. w1],
+                    w_probs_all[w0 .. w1],
+                    bag_sizes[f], nc, nw, max_cell_budget, salt,
+                    mut lo_loc[0 .. nc],
+                    mut hi_loc[0 .. nc],
+                )
+                local.push((f, res, lo_loc, hi_loc, nc))
+            }
+            move local
+        }
+    }
+
+    for b in 0u64..buckets.len() {
+        let blen: u64 = buckets[b].len()
+        for k in 0u64..blen {
+            let (f, res, lo_loc, hi_loc, nc) = buckets[b][k]
+            out_results[f] = res
+            let c0: u64 = cand_offsets[f]
+            for ci in 0u64..nc {
+                out_wp_lo[c0 + ci] = lo_loc[ci]
+                out_wp_hi[c0 + ci] = hi_loc[ci]
+            }
+        }
+    }
+    0
+}
+
 test "board constants symmetry" {
     assert TILE_SCORES[1] == 1
     assert TILE_SCORES[17] == 10
@@ -285,4 +1086,141 @@ test "zobrist determinism" {
     assert z1.board[1] != 0
     assert z1.board[1] == z2.board[1]
     assert z1.consec[0] == z2.consec[0]
+}
+
+test "swar nibble containment exactness" {
+    let r: [u8; 27] = [0; 27]
+    r[0] = 1
+    r[1] = 2
+    r[5] = 3
+    r[26] = 1
+    let (cl, ch) = pack_rack_nibbles(r)
+    let cl8: u64 = cl | NIBBLE_HIGH_BITS
+    let ch8: u64 = ch | NIBBLE_HIGH_BITS
+
+    // Subset: 1 blank, 2 A, 1 E, 1 Z -> contained
+    let m1: Move = Move {
+        score: 10, move_type: MOVE_PLAY, row: 7, col: 7, dir: 0,
+        tiles_length: 5, tiles_played: 5,
+        tiles: [BLANK_BIT | 3, 1, 1, 5, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    }
+    let (rl1, rh1) = pack_move_req_nibbles(m1)
+    assert rack_contains_move(cl8, ch8, rl1, rh1)
+
+    // Exceeds A count (needs 3 A, rack has 2) -> NOT contained
+    let m2: Move = Move {
+        score: 10, move_type: MOVE_PLAY, row: 7, col: 7, dir: 0,
+        tiles_length: 3, tiles_played: 3,
+        tiles: [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    }
+    let (rl2, rh2) = pack_move_req_nibbles(m2)
+    assert !rack_contains_move(cl8, ch8, rl2, rh2)
+
+    // Exceeds blank count (needs 2 blanks, rack has 1) -> NOT contained
+    let m3: Move = Move {
+        score: 10, move_type: MOVE_PLAY, row: 7, col: 7, dir: 0,
+        tiles_length: 2, tiles_played: 2,
+        tiles: [BLANK_BIT | 1, BLANK_BIT | 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    }
+    let (rl3, rh3) = pack_move_req_nibbles(m3)
+    assert !rack_contains_move(cl8, ch8, rl3, rh3)
+
+    // Exceeds high nibble tile (needs 2 Z, rack has 1) -> NOT contained
+    let m4: Move = Move {
+        score: 10, move_type: MOVE_PLAY, row: 7, col: 7, dir: 0,
+        tiles_length: 2, tiles_played: 2,
+        tiles: [26, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    }
+    let (rl4, rh4) = pack_move_req_nibbles(m4)
+    assert !rack_contains_move(cl8, ch8, rl4, rh4)
+}
+
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn zero_alloc_wdl_step(
+    kwg: [u32],
+    mut s: WdlSearcher,
+    mut board: [u8; 225],
+    mut my_rack: [u8; 27],
+    mut opp_rack: [u8; 27],
+) -> WdlResult {
+    classify_wdl_pos(kwg, mut s, mut board, mut my_rack, mut opp_rack, 0, 0, 0, 42, true)
+}
+
+test "zero heap allocations inside phase1 wdl kernel" {
+    let kwg: Vec<u32> = make_tiny_kwg()
+    let s: WdlSearcher = WdlSearcher.new(12, true)
+    let board: [u8; 225] = [0; 225]
+    board[7 * 15 + 7] = 1
+    let my_rack: [u8; 27] = [0; 27]
+    let opp_rack: [u8; 27] = [0; 27]
+    my_rack[1] = 1
+    my_rack[2] = 1
+    opp_rack[1] = 1
+    opp_rack[2] = 1
+
+    let a0: u64 = std.perf.heap_allocs()
+    let c0: u64 = std.perf.buffer_copies()
+    let res: WdlResult = zero_alloc_wdl_step(kwg.view_of(), mut s, mut board, mut my_rack, mut opp_rack)
+    let a1: u64 = std.perf.heap_allocs()
+    let c1: u64 = std.perf.buffer_copies()
+
+    assert res.is_exact_wdl == 1
+    assert a1 == a0
+    assert c1 == c0
+}
+
+test "multi-ply lazy cross-sets sync and pop parity" {
+    let kwg: Vec<u32> = make_tiny_kwg()
+    let s: WdlSearcher = WdlSearcher.new(12, true)
+    let board: [u8; 225] = [0; 225]
+    board[7 * 15 + 7] = 1 // 'A' at (7,7)
+    cs_init(kwg.view_of(), board, mut s.cs, true)
+
+    // Apply 3 moves in sequence WITHOUT syncing cross-sets between them:
+    //   m0: 'B' at (7,8) forming "AB" horizontally
+    //   m1: 'A' at (8,7) forming "AA" vertically
+    //   m2: 'A' at (8,8) forming "BA" vertically & "AA" horizontally
+    let m0 = Move { score: 4, move_type: MOVE_PLAY, row: 7, col: 7, dir: 0, tiles_length: 2, tiles_played: 1, tiles: [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+    let m1 = Move { score: 2, move_type: MOVE_PLAY, row: 7, col: 7, dir: 1, tiles_length: 2, tiles_played: 1, tiles: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+    let m2 = Move { score: 5, move_type: MOVE_PLAY, row: 8, col: 7, dir: 0, tiles_length: 2, tiles_played: 1, tiles: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }
+
+    let r_dummy: [u8; 27] = [0; 27]
+    r_dummy[1] = 3
+    r_dummy[2] = 3
+    let bh: u64 = s.zt.hash_board(board, 1)
+    let _h1: u64 = apply_move_pub(s.zt, mut board, mut r_dummy, bh, m0)
+    s.pending_moves[0] = m0
+    s.pending_len = 1
+    let _h2: u64 = apply_move_pub(s.zt, mut board, mut r_dummy, _h1, m1)
+    s.pending_moves[1] = m1
+    s.pending_len = 2
+    let _h3: u64 = apply_move_pub(s.zt, mut board, mut r_dummy, _h2, m2)
+    s.pending_moves[2] = m2
+    s.pending_len = 3
+
+    // Sync all 3 batched pending moves at once and compare against full compute_cross_sets!
+    cs_ensure_synced(kwg.view_of(), board, mut s)
+    let rch: [u32; 225] = [0; 225]
+    let rsh: [i32; 225] = [-1; 225]
+    let rcv: [u32; 225] = [0; 225]
+    let rsv: [i32; 225] = [-1; 225]
+    compute_cross_sets(kwg.view_of(), board, mut rch, mut rsh, mut rcv, mut rsv)
+    for sq in 0u64..225u64 {
+        assert s.cs.csets_h[sq] == rch[sq]
+        assert s.cs.cscores_h[sq] == rsh[sq]
+        assert s.cs.csets_v[sq] == rcv[sq]
+        assert s.cs.cscores_v[sq] == rsv[sq]
+    }
+
+    // Pop m2, re-sync (should roll back whole batch and re-sync m0+m1), verify bit-exact parity!
+    cs_lazy_pop(mut s)
+    unapply_move_pub(mut board, mut r_dummy, m2)
+    cs_ensure_synced(kwg.view_of(), board, mut s)
+    compute_cross_sets(kwg.view_of(), board, mut rch, mut rsh, mut rcv, mut rsv)
+    for sq in 0u64..225u64 {
+        assert s.cs.csets_h[sq] == rch[sq]
+        assert s.cs.cscores_h[sq] == rsh[sq]
+        assert s.cs.csets_v[sq] == rcv[sq]
+        assert s.cs.cscores_v[sq] == rsv[sq]
+    }
 }

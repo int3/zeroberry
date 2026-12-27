@@ -99,6 +99,10 @@ priv fn move_sort_key(m: Move) -> i32 {
 
 // Zero-allocation in-place descending sort on arena[lo..hi].
 // Uses insertion sort for small slices and iterative quicksort with median-of-3.
+pub fn sort_moves_desc_pub(mut arena: [Move], lo_in: u64, hi_in: u64) {
+    sort_moves_desc(mut arena, lo_in, hi_in)
+}
+
 @overflow(wrap)
 priv fn sort_moves_desc(mut arena: [Move], lo_in: u64, hi_in: u64) {
     if hi_in <= lo_in + 1 {
@@ -203,6 +207,24 @@ priv fn sort_moves_desc(mut arena: [Move], lo_in: u64, hi_in: u64) {
             }
         }
     }
+}
+
+pub fn apply_move_pub(
+    zt: ZobristTable,
+    mut board: [u8; 225],
+    mut rack: [u8; 27],
+    board_hash: u64,
+    m: Move,
+) -> u64 {
+    apply_move(zt, mut board, mut rack, board_hash, m)
+}
+
+pub fn unapply_move_pub(
+    mut board: [u8; 225],
+    mut rack: [u8; 27],
+    m: Move,
+) {
+    unapply_move(mut board, mut rack, m)
 }
 
 @inline

@@ -1,0 +1,1240 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Phase 1 Clean-Sheet Threshold-Proof Endgame Kernel (`prove_ge`).
+//
+// Architectural pillars:
+//   1. Score-invariant threshold-proof primitive `prove_ge(pos, theta, budget)`
+//      returning sound numeric bounds `[lo, hi]` with `lo <= V(pos) <= hi` ALWAYS.
+//   2. Lead-independent 2-bound TT `[lo: i16, hi: i16, witness, gen]` (32 bytes,
+//      2 entries per cache line, generation-salted, never memset).
+//   3. TT-witness-first cutoff: validates and searches the TT witness move BEFORE
+//      calling movegen, skipping movegen completely on cut nodes.
+//   4. Incremental cross-sets (`CrossSetState`) + optional per-root Line Play-Table
+//      Cache (`LinePlayCache`) with 2-word SWAR nibble containment filtering.
+//   5. Immediate 1-ply going-out shortcut before sorting + lazy top-k selection.
+//   6. WDL classification (`classify_wdl`) using 1 win test (+ draw test only if
+//      fail-soft bound did not already prove loss/draw) AND exact spread via MTD(f).
+
+pub const NEG_INF_I16: i16 = -30000
+pub const POS_INF_I16: i16 = 30000
+pub const MAX_SEARCH_PLY: u64 = 90
+pub const PHASE1_ARENA_CAP: u64 = 32_768
+
+// Compact 32-byte 2-bound TT entry (exactly 1/2 cache line).
+// Witness encoding:
+//   w_rcdl: bit 15 = has_witness, bit 14 = is_pass, bit 13 = dir,
+//           bits 9..12 = tiles_length (0..15), bits 4..7 = row (0..14), bits 0..3 = col (0..14)
+//   w_mask: 15-bit mask of which offsets in 0..tiles_length place a tile from rack
+//   w_codes[0..7]: placed tile codes (1..=26 or BLANK_BIT|letter) in left-to-right order
+@derive(Copy)
+pub struct TT2Entry {
+    pub key: u64
+    pub lo: i16
+    pub hi: i16
+    pub gen: u16
+    pub w_rcdl: u16
+    pub w_mask: u16
+    pub w_codes: [u8; 7]
+    pub _pad: u8
+    pub _pad2: u32
+}
+
+@inline
+priv fn TT2Entry.empty() -> TT2Entry {
+    TT2Entry {
+        key: 0,
+        lo: NEG_INF_I16,
+        hi: POS_INF_I16,
+        gen: 0,
+        w_rcdl: 0,
+        w_mask: 0,
+        w_codes: [0; 7],
+        _pad: 0,
+        _pad2: 0,
+    }
+}
+
+@derive(Copy)
+pub struct ProofBounds {
+    pub lo: i16
+    pub hi: i16
+}
+
+// C-ABI result for WDL classification and MTD(f) spread solves.
+// wdl_lo, wdl_hi in {0=LOSS, 1=DRAW, 2=WIN}.
+// Exact WDL iff wdl_lo == wdl_hi.
+@repr(C) @derive(Copy)
+pub struct WdlResult {
+    pub delta_lo: i32
+    pub delta_hi: i32
+    pub nodes: u64
+    pub movegens: u64
+    pub best_move: Move
+    pub wdl_lo: u8
+    pub wdl_hi: u8
+    pub is_exact_wdl: u8
+    pub is_exact_spread: u8
+}
+
+pub fn WdlResult.zero() -> WdlResult {
+    WdlResult {
+        delta_lo: -30000,
+        delta_hi: 30000,
+        nodes: 0,
+        movegens: 0,
+        best_move: Move.pass(),
+        wdl_lo: 0,
+        wdl_hi: 2,
+        is_exact_wdl: 0,
+        is_exact_spread: 0,
+    }
+}
+
+@derive(Copy)
+pub struct KillerEntry {
+    pub w_rcdl: u16
+    pub w_mask: u16
+    pub w_codes: [u8; 7]
+    pub _pad: u8
+}
+
+@inline
+priv fn KillerEntry.empty() -> KillerEntry {
+    KillerEntry { w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0 }
+}
+
+@derive(Copy)
+pub struct CsSyncFrame {
+    pub from_len: u16
+    pub to_len: u16
+    pub _pad: u32
+    pub sq_mark: u64
+    pub lh_mark: u64
+}
+
+@inline
+priv fn CsSyncFrame.empty() -> CsSyncFrame {
+    CsSyncFrame { from_len: 0, to_len: 0, _pad: 0, sq_mark: 0, lh_mark: 0 }
+}
+
+pub struct WdlSearcher {
+    pub zt: ZobristTable
+    pub arena: Vec<Move>
+    pub tt: Vec<TT2Entry>
+    pub tt_mask: u64
+    pub tt_gen: u16
+    pub cs: CrossSetState
+    pub lc: LinePlayCache
+    pub killers: [KillerEntry; 192]
+    pub pending_moves: [Move; 96]
+    pub pending_len: u64
+    pub cs_synced_len: u64
+    pub sync_stack: [CsSyncFrame; 96]
+    pub sync_sp: u64
+    pub use_line_cache: bool
+    pub nodes: u64
+    pub movegens: u64
+    pub movegen_budget: u64
+    pub root_best: Move
+    pub witness_hits: u64
+    pub witness_cutoffs: u64
+}
+
+pub fn WdlSearcher.new(tt_bits: u8, use_line_cache: bool) -> WdlSearcher {
+    let clamped: u8 = if tt_bits < 10 { 10 } else if tt_bits > 22 { 22 } else { tt_bits }
+    let tt_len: u64 = 1u64 << clamped.to_u64()
+    WdlSearcher {
+        zt: ZobristTable.new(),
+        arena: Vec.filled<Move>(PHASE1_ARENA_CAP, Move.empty()),
+        tt: Vec.filled<TT2Entry>(tt_len, TT2Entry.empty()),
+        tt_mask: tt_len - 1,
+        tt_gen: 1,
+        cs: CrossSetState.new(),
+        lc: LinePlayCache.new(use_line_cache),
+        killers: [KillerEntry.empty(); 192],
+        pending_moves: [Move.empty(); 96],
+        pending_len: 0,
+        cs_synced_len: 0,
+        sync_stack: [CsSyncFrame.empty(); 96],
+        sync_sp: 0,
+        use_line_cache: use_line_cache,
+        nodes: 0,
+        movegens: 0,
+        movegen_budget: 0,
+        root_best: Move.pass(),
+        witness_hits: 0,
+        witness_cutoffs: 0,
+    }
+}
+
+@inline
+@overflow(wrap)
+pub fn cs_ensure_synced(kwg: [u32], board: [u8; 225], mut s: WdlSearcher) {
+    if s.cs_synced_len >= s.pending_len {
+        return
+    }
+    let from_l: u64 = s.cs_synced_len
+    let to_l: u64 = s.pending_len
+    let sq_m: u64 = s.cs.sq_undo_len
+    let lh_m: u64 = s.cs.lh_undo_len
+    for k in from_l..to_l {
+        let (_sm, _lm) = cs_apply_move(kwg, board, s.pending_moves[k], mut s.cs, s.use_line_cache)
+    }
+    if s.sync_sp < 96 {
+        s.sync_stack[s.sync_sp] = CsSyncFrame {
+            from_len: from_l.to_u16(),
+            to_len: to_l.to_u16(),
+            _pad: 0,
+            sq_mark: sq_m,
+            lh_mark: lh_m,
+        }
+        s.sync_sp += 1
+    }
+    s.cs_synced_len = to_l
+}
+
+@inline
+@overflow(wrap)
+pub fn cs_lazy_pop(mut s: WdlSearcher) {
+    if s.pending_len > 0 {
+        s.pending_len -= 1
+    }
+    while s.sync_sp > 0 {
+        let top: CsSyncFrame = s.sync_stack[s.sync_sp - 1]
+        if top.to_len.to_u64() <= s.pending_len {
+            break
+        }
+        s.sync_sp -= 1
+        cs_unapply_move(mut s.cs, top.sq_mark, top.lh_mark)
+        s.cs_synced_len = top.from_len.to_u64()
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn record_killer(mut s: WdlSearcher, ply: u64, m: Move) {
+    if ply >= MAX_SEARCH_PLY || m.move_type == MOVE_PASS {
+        return
+    }
+    let (rcdl, msk, cds) = encode_witness(m)
+    let k0: u64 = ply * 2
+    let cur0: KillerEntry = s.killers[k0]
+    let same: bool = cur0.w_rcdl == rcdl && cur0.w_mask == msk
+    if same {
+        for j in 0u64..7u64 {
+            if cur0.w_codes[j] != cds[j] {
+                same = false
+                break
+            }
+        }
+    }
+    if !same {
+        s.killers[k0 + 1] = cur0
+        s.killers[k0] = KillerEntry { w_rcdl: rcdl, w_mask: msk, w_codes: cds, _pad: 0 }
+    }
+}
+
+@inline
+priv fn clear_killers(mut s: WdlSearcher) {
+    for i in 0u64..192u64 {
+        s.killers[i].w_rcdl = 0
+    }
+}
+
+@inline
+@overflow(wrap)
+pub fn wdl_next_tt_gen(mut s: WdlSearcher) {
+    s.tt_gen += 1
+    if s.tt_gen == 0 {
+        for i in 0u64..s.tt.len() {
+            s.tt[i].gen = 0
+        }
+        s.tt_gen = 1
+    }
+}
+
+@inline
+pub fn clamp_i16(v: i32) -> i16 {
+    if v <= -30000 {
+        NEG_INF_I16
+    } else if v >= 30000 {
+        POS_INF_I16
+    } else {
+        v.to_i16()
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn encode_witness(m: Move) -> (u16, u16, [u8; 7]) {
+    if m.move_type == MOVE_PASS {
+        return (0xC000u16, 0u16, [0; 7]) // has_witness=1, is_pass=1
+    }
+    let rcdl: u16 = 0x8000u16
+        | ((m.dir.to_u16() & 1) << 13)
+        | ((m.tiles_length.to_u16() & 15) << 9)
+        | ((m.row.to_u16() & 15) << 4)
+        | (m.col.to_u16() & 15)
+    let mask: u16 = 0
+    let codes: [u8; 7] = [0; 7]
+    let p_idx: u64 = 0
+    let ln: u64 = m.tiles_length.to_u64()
+    for k in 0u64..ln {
+        let code: u8 = m.tiles[k]
+        if code != 0 {
+            mask |= 1u16 << k.to_u16()
+            if p_idx < 7 {
+                codes[p_idx] = code
+                p_idx += 1
+            }
+        }
+    }
+    (rcdl, mask, codes)
+}
+
+// Reconstruct and strictly validate a TT/killer witness move directly against the
+// live board, rack, and DAWG (does NOT require synced CrossSetState — only computes
+// perpendicular cross-word check on the witness's placed squares that have neighbors!).
+// Returns `(is_valid, reconstructed_move_with_exact_score)`.
+@overflow(wrap)
+priv fn decode_and_verify_witness(
+    kwg: [u32],
+    board: [u8; 225],
+    rack: [u8; 27],
+    w_rcdl: u16,
+    w_mask: u16,
+    w_codes: [u8; 7],
+) -> (bool, Move) {
+    if (w_rcdl & 0x8000u16) == 0 {
+        return (false, Move.pass())
+    }
+    if (w_rcdl & 0x4000u16) != 0 {
+        return (true, Move.pass())
+    }
+    let dir: u8 = ((w_rcdl >> 13) & 1).to_u8()
+    let ln_u: u64 = ((w_rcdl >> 9) & 15).to_u64()
+    let row_u: u64 = ((w_rcdl >> 4) & 15).to_u64()
+    let col_u: u64 = (w_rcdl & 15).to_u64()
+
+    if ln_u == 0 || ln_u > 15 || row_u >= 15 || col_u >= 15 {
+        return (false, Move.pass())
+    }
+    if dir == 0 {
+        if col_u + ln_u > 15 {
+            return (false, Move.pass())
+        }
+        if col_u > 0 && board[row_u * 15 + (col_u - 1)] != 0 {
+            return (false, Move.pass())
+        }
+        if col_u + ln_u < 15 && board[row_u * 15 + (col_u + ln_u)] != 0 {
+            return (false, Move.pass())
+        }
+    } else {
+        if row_u + ln_u > 15 {
+            return (false, Move.pass())
+        }
+        if row_u > 0 && board[(row_u - 1) * 15 + col_u] != 0 {
+            return (false, Move.pass())
+        }
+        if row_u + ln_u < 15 && board[(row_u + ln_u) * 15 + col_u] != 0 {
+            return (false, Move.pass())
+        }
+    }
+
+    let step: u64 = if dir == 0 { 1 } else { 15 }
+    let sq: u64 = row_u * 15 + col_u
+    let board_empty: bool = board[7 * 15 + 7] == 0
+    let used_cnt: [u8; 27] = [0; 27]
+    let tiles_out: [u8; 15] = [0; 15]
+    let p_idx: u64 = 0
+    let m_sum: i32 = 0
+    let m_mult: i32 = 1
+    let c_total: i32 = 0
+    let any_anchor: bool = false
+    let node: u32 = kwg_dawg_root(kwg)
+    let accepted: bool = false
+
+    for k in 0u64..ln_u {
+        let is_placed: bool = ((w_mask >> k.to_u16()) & 1) != 0
+        let letter: u8 = 0
+        if is_placed {
+            if board[sq] != 0 || p_idx >= 7 {
+                return (false, Move.pass())
+            }
+            let code: u8 = w_codes[p_idx]
+            p_idx += 1
+            letter = code & TILE_MASK
+            if letter < 1 || letter > 26 {
+                return (false, Move.pass())
+            }
+            let rk_t: u64 = if (code & BLANK_BIT) != 0 { 0 } else { letter.to_u64() }
+            used_cnt[rk_t] += 1
+            if used_cnt[rk_t] > rack[rk_t] {
+                return (false, Move.pass())
+            }
+            let r_sq: u64 = if dir == 0 { row_u } else { row_u + k }
+            let c_sq: u64 = if dir == 0 { col_u + k } else { col_u }
+            let cset: u32 = ALL_LETTERS_MASK
+            let csc: i32 = -1
+            if dir == 0 {
+                if (r_sq > 0 && board[sq - 15] != 0) || (r_sq < 14 && board[sq + 15] != 0) {
+                    let (cm, cs_v) = compute_single_h(kwg, board, r_sq, c_sq)
+                    cset = cm
+                    csc = cs_v
+                }
+            } else {
+                if (c_sq > 0 && board[sq - 1] != 0) || (c_sq < 14 && board[sq + 1] != 0) {
+                    let (cm, cs_v) = compute_single_v(kwg, board, r_sq, c_sq)
+                    cset = cm
+                    csc = cs_v
+                }
+            }
+            if ((cset >> letter.to_u32()) & 1) == 0 {
+                return (false, Move.pass())
+            }
+            if board_empty {
+                if sq == 112 {
+                    any_anchor = true
+                }
+            } else if csc >= 0 {
+                any_anchor = true
+            }
+            let lm: i32 = LETTER_MULT[sq]
+            let wm: i32 = WORD_MULT[sq]
+            let vlm: i32 = if (code & BLANK_BIT) != 0 { 0 } else { TILE_SCORES[letter.to_u64()] * lm }
+            m_sum += vlm
+            m_mult *= wm
+            if csc >= 0 {
+                c_total += (csc + vlm) * wm
+            }
+            tiles_out[k] = code
+        } else {
+            let cell: u8 = board[sq]
+            if cell == 0 {
+                return (false, Move.pass())
+            }
+            letter = cell & TILE_MASK
+            m_sum += cell_score(cell)
+            any_anchor = true
+            tiles_out[k] = 0
+        }
+
+        // Verify main word along DAWG
+        if node == 0 {
+            return (false, Move.pass())
+        }
+        let w: u32 = kwg_find_word(kwg, node, letter)
+        if w == 0 {
+            return (false, Move.pass())
+        }
+        if k + 1 == ln_u {
+            accepted = kwg_accepts(w)
+        } else {
+            node = kwg_arc(w)
+        }
+        sq += step
+    }
+
+    if p_idx == 0 || !any_anchor || !accepted {
+        return (false, Move.pass())
+    }
+    if board_empty && ln_u < 2 {
+        return (false, Move.pass())
+    }
+    let bonus: i32 = if p_idx == 7 { BINGO_BONUS } else { 0 }
+    let score: i32 = m_sum * m_mult + c_total + bonus
+    let m = Move {
+        score: score,
+        move_type: MOVE_PLAY,
+        row: row_u.to_u8(),
+        col: col_u.to_u8(),
+        dir: dir,
+        tiles_length: ln_u.to_u8(),
+        tiles_played: p_idx.to_u8(),
+        tiles: tiles_out,
+    }
+    (true, m)
+}
+
+@inline
+priv fn moves_equal(a: Move, b: Move) -> bool {
+    if a.move_type != b.move_type {
+        return false
+    }
+    if a.move_type == MOVE_PASS {
+        return true
+    }
+    if a.row != b.row || a.col != b.col || a.dir != b.dir || a.tiles_length != b.tiles_length {
+        return false
+    }
+    let ln: u64 = a.tiles_length.to_u64()
+    for k in 0u64..ln {
+        if a.tiles[k] != b.tiles[k] {
+            return false
+        }
+    }
+    true
+}
+
+// Evaluate a single move `m` against threshold `theta` (we want v(m) >= theta).
+// Returns `(v_lo, v_hi)` sound bounds on `v(m)`.
+@overflow(wrap)
+pub fn eval_move_for_theta(
+    kwg: [u32],
+    mut s: WdlSearcher,
+    mut board: [u8; 225],
+    mut my_rack: [u8; 27],
+    mut opp_rack: [u8; 27],
+    my_cnt: i32,
+    opp_cnt: i32,
+    my_pts: i32,
+    opp_pts: i32,
+    consec_zeros: u8,
+    board_hash: u64,
+    theta: i32,
+    ply: u64,
+    side: u64,
+    next_base: u64,
+    m: Move,
+) -> ProofBounds {
+    if m.move_type == MOVE_PASS {
+        let next_consec: u8 = consec_zeros + 1
+        if next_consec >= 6 {
+            s.nodes += 1
+            let v: i16 = clamp_i16(opp_pts - my_pts)
+            return ProofBounds { lo: v, hi: v }
+        }
+        let child_theta: i32 = 1 - theta
+        let cb: ProofBounds = prove_ge(
+            kwg,
+            mut s,
+            mut board,
+            mut opp_rack,
+            mut my_rack,
+            opp_cnt,
+            my_cnt,
+            opp_pts,
+            my_pts,
+            next_consec,
+            board_hash,
+            child_theta,
+            ply + 1,
+            side ^ 1,
+            next_base,
+            false,
+        )
+        let v_lo: i16 = if cb.hi >= POS_INF_I16 { NEG_INF_I16 } else { clamp_i16(-cb.hi.to_i32()) }
+        let v_hi: i16 = if cb.lo <= NEG_INF_I16 { POS_INF_I16 } else { clamp_i16(-cb.lo.to_i32()) }
+        return ProofBounds { lo: v_lo, hi: v_hi }
+    }
+
+    let played: i32 = m.tiles_played.to_i32()
+    if played == my_cnt {
+        s.nodes += 1
+        let v: i16 = clamp_i16(m.score + 2 * opp_pts)
+        return ProofBounds { lo: v, hi: v }
+    }
+
+    let played_pts: i32 = 0
+    let ln: u64 = m.tiles_length.to_u64()
+    for k in 0u64..ln {
+        let code: u8 = m.tiles[k]
+        if code != 0 && (code & BLANK_BIT) == 0 {
+            played_pts += TILE_SCORES[code.to_u64()]
+        }
+    }
+    let new_hash: u64 = apply_move_pub(s.zt, mut board, mut my_rack, board_hash, m)
+    s.pending_moves[s.pending_len] = m
+    s.pending_len += 1
+    let child_theta: i32 = m.score - theta + 1
+    let cb: ProofBounds = prove_ge(
+        kwg,
+        mut s,
+        mut board,
+        mut opp_rack,
+        mut my_rack,
+        opp_cnt,
+        my_cnt - played,
+        opp_pts,
+        my_pts - played_pts,
+        0,
+        new_hash,
+        child_theta,
+        ply + 1,
+        side ^ 1,
+        next_base,
+        false,
+    )
+    cs_lazy_pop(mut s)
+    unapply_move_pub(mut board, mut my_rack, m)
+
+    let v_lo: i16 = if cb.hi >= POS_INF_I16 { NEG_INF_I16 } else { clamp_i16(m.score - cb.hi.to_i32()) }
+    let v_hi: i16 = if cb.lo <= NEG_INF_I16 { POS_INF_I16 } else { clamp_i16(m.score - cb.lo.to_i32()) }
+    ProofBounds { lo: v_lo, hi: v_hi }
+}
+
+@inline
+@overflow(wrap)
+priv fn tt_store_merge(
+    mut s: WdlSearcher,
+    full_hash: u64,
+    lo: i16,
+    hi: i16,
+    has_new_witness: bool,
+    witness: Move,
+) {
+    let slot: u64 = full_hash & s.tt_mask
+    let prev: TT2Entry = s.tt[slot]
+    let out_lo: i16 = lo
+    let out_hi: i16 = hi
+    let w_rcdl: u16 = 0
+    let w_mask: u16 = 0
+    let w_codes: [u8; 7] = [0; 7]
+    let prev_same: bool = prev.gen == s.tt_gen && prev.key == full_hash
+    let prev_has_w: bool = prev_same && (prev.w_rcdl & 0x8000u16) != 0
+    let lo_improved: bool = !prev_same || lo > prev.lo
+
+    if prev_same {
+        if prev.lo > out_lo {
+            out_lo = prev.lo
+        }
+        if prev.hi < out_hi {
+            out_hi = prev.hi
+        }
+        w_rcdl = prev.w_rcdl
+        w_mask = prev.w_mask
+        w_codes = prev.w_codes
+    }
+    // Only overwrite an existing valid witness if this store actually improves `lo`
+    // (or no witness was stored yet). Prevents fail-low probes from clobbering a
+    // proven fail-high witness move!
+    if has_new_witness && (!prev_has_w || lo_improved) {
+        let (rcdl, msk, cds) = encode_witness(witness)
+        w_rcdl = rcdl
+        w_mask = msk
+        w_codes = cds
+    }
+    s.tt[slot] = TT2Entry {
+        key: full_hash,
+        lo: out_lo,
+        hi: out_hi,
+        gen: s.tt_gen,
+        w_rcdl: w_rcdl,
+        w_mask: w_mask,
+        w_codes: w_codes,
+        _pad: 0,
+        _pad2: 0,
+    }
+}
+
+// Primary score-invariant threshold-proof kernel: tests `V(pos) >= theta`.
+// ALWAYS returns sound bounds `ProofBounds { lo, hi }` with `lo <= V(pos) <= hi`.
+@overflow(wrap)
+pub fn prove_ge(
+    kwg: [u32],
+    mut s: WdlSearcher,
+    mut board: [u8; 225],
+    mut my_rack: [u8; 27],
+    mut opp_rack: [u8; 27],
+    my_cnt: i32,
+    opp_cnt: i32,
+    my_pts: i32,
+    opp_pts: i32,
+    consec_zeros: u8,
+    board_hash: u64,
+    theta: i32,
+    ply: u64,
+    side: u64,
+    arena_base: u64,
+    is_root: bool,
+) -> ProofBounds {
+    s.nodes += 1
+
+    // 1. Exact terminal checks
+    if consec_zeros >= 6 {
+        let v: i16 = clamp_i16(opp_pts - my_pts)
+        return ProofBounds { lo: v, hi: v }
+    }
+    if my_cnt == 0 {
+        let v: i16 = clamp_i16(2 * opp_pts)
+        return ProofBounds { lo: v, hi: v }
+    }
+    if opp_cnt == 0 {
+        let v: i16 = clamp_i16(-2 * my_pts)
+        return ProofBounds { lo: v, hi: v }
+    }
+    if ply >= MAX_SEARCH_PLY {
+        return ProofBounds { lo: NEG_INF_I16, hi: POS_INF_I16 }
+    }
+    // Immediate 6th-pass cutoff (ZERO movegen!)
+    if consec_zeros == 5 && (opp_pts - my_pts) >= theta {
+        let v: i16 = clamp_i16(opp_pts - my_pts)
+        if is_root {
+            s.root_best = Move.pass()
+        }
+        return ProofBounds { lo: v, hi: POS_INF_I16 }
+    }
+
+    // 2. Lead-independent 2-bound TT lookup
+    let full_hash: u64 = board_hash ^ s.zt.hash_racks_and_consec(my_rack, opp_rack, consec_zeros)
+    let e: TT2Entry = s.tt[full_hash & s.tt_mask]
+    let tt_lo: i16 = NEG_INF_I16
+    let tt_hi: i16 = POS_INF_I16
+    let has_witness: bool = false
+    let witness_move: Move = Move.pass()
+
+    if e.gen == s.tt_gen && e.key == full_hash {
+        tt_lo = e.lo
+        tt_hi = e.hi
+        if (e.w_rcdl & 0x8000u16) != 0 {
+            let (ok, wm) = decode_and_verify_witness(kwg, board, my_rack, e.w_rcdl, e.w_mask, e.w_codes)
+            if ok {
+                has_witness = true
+                witness_move = wm
+            }
+        }
+        if tt_lo.to_i32() >= theta && (!is_root || has_witness) {
+            if is_root {
+                s.root_best = witness_move
+            }
+            return ProofBounds { lo: tt_lo, hi: tt_hi }
+        }
+        if tt_hi.to_i32() < theta {
+            return ProofBounds { lo: tt_lo, hi: tt_hi }
+        }
+    }
+
+    let best_lo: i16 = tt_lo
+    let all_max_hi: i16 = NEG_INF_I16
+    let best_witness: Move = Move.pass()
+    let has_best_witness: bool = false
+    let tested_moves: [Move; 3] = [Move.pass(); 3]
+    let n_tested: u64 = 0
+
+    // 3. TT-witness-first + 2 per-ply killer-refutation witness tests (ZERO movegen on cut nodes!)
+    if has_witness {
+        s.witness_hits += 1
+        let wb: ProofBounds = eval_move_for_theta(
+            kwg,
+            mut s,
+            mut board,
+            mut my_rack,
+            mut opp_rack,
+            my_cnt,
+            opp_cnt,
+            my_pts,
+            opp_pts,
+            consec_zeros,
+            board_hash,
+            theta,
+            ply,
+            side,
+            arena_base,
+            witness_move,
+        )
+        tested_moves[n_tested] = witness_move
+        n_tested += 1
+        if wb.lo > best_lo {
+            best_lo = wb.lo
+            best_witness = witness_move
+            has_best_witness = true
+        }
+        if wb.hi > all_max_hi {
+            all_max_hi = wb.hi
+        }
+        if wb.lo.to_i32() >= theta {
+            s.witness_cutoffs += 1
+            record_killer(mut s, ply, witness_move)
+            if is_root {
+                s.root_best = witness_move
+            }
+            tt_store_merge(mut s, full_hash, best_lo, tt_hi, true, witness_move)
+            return ProofBounds { lo: best_lo, hi: tt_hi }
+        }
+    }
+
+    // 3b. Test up to 2 per-ply sibling-refutation killer moves BEFORE calling movegen!
+    // Each killer is strictly verified for 100% legality & exact score on the live board/rack.
+    let k_base: u64 = ply * 2
+    for ks in 0u64..2u64 {
+        let ke: KillerEntry = s.killers[k_base + ks]
+        if (ke.w_rcdl & 0x8000u16) == 0 {
+            continue
+        }
+        let (k_ok, km) = decode_and_verify_witness(kwg, board, my_rack, ke.w_rcdl, ke.w_mask, ke.w_codes)
+        if !k_ok {
+            continue
+        }
+        let dup: bool = for ti in 0u64..n_tested {
+            if moves_equal(km, tested_moves[ti]) {
+                break true
+            }
+        } else {
+            false
+        }
+        if dup {
+            continue
+        }
+        if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+            break
+        }
+        s.witness_hits += 1
+        let kb: ProofBounds = eval_move_for_theta(
+            kwg,
+            mut s,
+            mut board,
+            mut my_rack,
+            mut opp_rack,
+            my_cnt,
+            opp_cnt,
+            my_pts,
+            opp_pts,
+            consec_zeros,
+            board_hash,
+            theta,
+            ply,
+            side,
+            arena_base,
+            km,
+        )
+        if n_tested < 3 {
+            tested_moves[n_tested] = km
+            n_tested += 1
+        }
+        if kb.lo > best_lo {
+            best_lo = kb.lo
+            best_witness = km
+            has_best_witness = true
+        }
+        if kb.hi > all_max_hi {
+            all_max_hi = kb.hi
+        }
+        if kb.lo.to_i32() >= theta {
+            s.witness_cutoffs += 1
+            record_killer(mut s, ply, km)
+            if is_root {
+                s.root_best = km
+            }
+            tt_store_merge(mut s, full_hash, best_lo, tt_hi, true, km)
+            return ProofBounds { lo: best_lo, hi: tt_hi }
+        }
+    }
+
+    // 4. Budget & arena capacity check before movegen
+    if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+        return ProofBounds { lo: best_lo, hi: tt_hi }
+    }
+    if arena_base + 256 >= PHASE1_ARENA_CAP {
+        return ProofBounds { lo: best_lo, hi: tt_hi }
+    }
+
+    // 5. Lazily sync incremental cross-sets ONLY now that we actually need movegen!
+    cs_ensure_synced(kwg, board, mut s)
+    s.movegens += 1
+    let (n_moves, truncated) = generate_moves_fast(
+        kwg,
+        board,
+        s.cs,
+        my_rack,
+        side,
+        s.use_line_cache,
+        mut s.lc,
+        mut s.arena.view_of_mut(),
+        arena_base,
+    )
+    if truncated {
+        return ProofBounds { lo: best_lo, hi: tt_hi }
+    }
+
+    // 6. Immediate 1-ply going-out scan BEFORE sorting!
+    // If ANY legal move empties our rack and achieves `score + 2*opp_pts >= theta`,
+    // prove immediately without sorting or searching any other move.
+    let go_bonus: i32 = 2 * opp_pts
+    let my_cnt_u8: u8 = my_cnt.to_u8()
+    for i in 0u64..n_moves {
+        let m: Move = s.arena[arena_base + i]
+        if m.move_type == MOVE_PLAY && m.tiles_played == my_cnt_u8 {
+            let v_i32: i32 = m.score + go_bonus
+            let v: i16 = clamp_i16(v_i32)
+            if v > best_lo {
+                best_lo = v
+                best_witness = m
+                has_best_witness = true
+            }
+            if v > all_max_hi {
+                all_max_hi = v
+            }
+            if v_i32 >= theta {
+                s.nodes += 1
+                record_killer(mut s, ply, m)
+                if is_root {
+                    s.root_best = m
+                }
+                tt_store_merge(mut s, full_hash, best_lo, tt_hi, true, m)
+                return ProofBounds { lo: best_lo, hi: tt_hi }
+            }
+        }
+    }
+
+    // 7. Search remaining moves with lazy top-k selection (pick highest raw score first;
+    // only sort the remainder if the first 6 moves fail to cut off).
+    let next_base: u64 = arena_base + n_moves
+    let sorted_tail: bool = false
+    let budget_aborted: bool = false
+    let best_fail_hi: i16 = NEG_INF_I16
+    let best_fail_move: Move = Move.pass()
+    let has_best_fail: bool = false
+
+    for i in 0u64..n_moves {
+        if !sorted_tail {
+            if i < 6 {
+                // Linear select best score in [i..n_moves)
+                let best_j: u64 = i
+                let best_k: i32 = (s.arena[arena_base + i].score << 1)
+                    | (if s.arena[arena_base + i].move_type == MOVE_PLAY { 1 } else { 0 })
+                let j: u64 = i + 1
+                while j < n_moves {
+                    let cand: Move = s.arena[arena_base + j]
+                    let ck: i32 = (cand.score << 1) | (if cand.move_type == MOVE_PLAY { 1 } else { 0 })
+                    if ck > best_k {
+                        best_k = ck
+                        best_j = j
+                    }
+                    j += 1
+                }
+                if best_j != i {
+                    let tmp: Move = s.arena[arena_base + i]
+                    s.arena[arena_base + i] = s.arena[arena_base + best_j]
+                    s.arena[arena_base + best_j] = tmp
+                }
+            } else {
+                sort_moves_desc_pub(mut s.arena.view_of_mut(), arena_base + i, arena_base + n_moves)
+                sorted_tail = true
+            }
+        }
+
+        let m: Move = s.arena[arena_base + i]
+        // Skip going-out moves (already accounted for in step 6) and already-tested witnesses/killers
+        if m.move_type == MOVE_PLAY && m.tiles_played == my_cnt_u8 {
+            continue
+        }
+        let already_tested: bool = for ti in 0u64..n_tested {
+            if moves_equal(m, tested_moves[ti]) {
+                break true
+            }
+        } else {
+            false
+        }
+        if already_tested {
+            continue
+        }
+
+        if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+            budget_aborted = true
+            break
+        }
+
+        let mb: ProofBounds = eval_move_for_theta(
+            kwg,
+            mut s,
+            mut board,
+            mut my_rack,
+            mut opp_rack,
+            my_cnt,
+            opp_cnt,
+            my_pts,
+            opp_pts,
+            consec_zeros,
+            board_hash,
+            theta,
+            ply,
+            side,
+            next_base,
+            m,
+        )
+        if mb.lo > best_lo {
+            best_lo = mb.lo
+            best_witness = m
+            has_best_witness = true
+        }
+        if mb.hi > all_max_hi {
+            all_max_hi = mb.hi
+        }
+        if mb.hi > best_fail_hi {
+            best_fail_hi = mb.hi
+            best_fail_move = m
+            has_best_fail = true
+        }
+        if mb.lo.to_i32() >= theta {
+            record_killer(mut s, ply, m)
+            if is_root {
+                s.root_best = m
+            }
+            tt_store_merge(mut s, full_hash, best_lo, tt_hi, true, m)
+            return ProofBounds { lo: best_lo, hi: tt_hi }
+        }
+    }
+
+    let out_hi: i16 = if budget_aborted {
+        tt_hi
+    } else if all_max_hi < tt_hi {
+        all_max_hi
+    } else {
+        tt_hi
+    }
+    let store_w: bool = has_best_witness || has_best_fail
+    let chosen_w: Move = if has_best_witness { best_witness } else { best_fail_move }
+    if is_root && store_w {
+        s.root_best = chosen_w
+    }
+    tt_store_merge(mut s, full_hash, best_lo, out_hi, store_w, chosen_w)
+    ProofBounds { lo: best_lo, hi: out_hi }
+}
+
+// Classify WDL at `cur_lead` using at most 2 null-window threshold proofs
+// (1 win test at `theta = 1 - cur_lead`; 2nd draw test at `theta = -cur_lead`
+// ONLY if fail-soft bounds did not already settle draw/loss).
+@overflow(wrap)
+pub fn classify_wdl_pos(
+    kwg: [u32],
+    mut s: WdlSearcher,
+    mut board: [u8; 225],
+    mut my_rack: [u8; 27],
+    mut opp_rack: [u8; 27],
+    consec_zeros: u8,
+    cur_lead: i32,
+    movegen_budget: u64,
+    salt: u64,
+    reset_tt: bool,
+) -> WdlResult {
+    s.nodes = 0
+    s.movegens = 0
+    s.movegen_budget = movegen_budget
+    s.root_best = Move.pass()
+    if reset_tt {
+        wdl_next_tt_gen(mut s)
+        clear_killers(mut s)
+    }
+    s.pending_len = 0
+    s.cs_synced_len = 0
+    s.sync_sp = 0
+    cs_init(kwg, board, mut s.cs, s.use_line_cache)
+    if s.use_line_cache {
+        lc_reset_for_root(mut s.lc, my_rack, opp_rack)
+    }
+
+    let my_cnt: i32 = rack_count(my_rack)
+    let opp_cnt: i32 = rack_count(opp_rack)
+    let my_pts: i32 = rack_points(my_rack)
+    let opp_pts: i32 = rack_points(opp_rack)
+    let bh: u64 = s.zt.hash_board(board, salt)
+
+    let theta_win: i32 = 1 - cur_lead
+    let theta_draw: i32 = -cur_lead
+
+    let b1: ProofBounds = prove_ge(
+        kwg,
+        mut s,
+        mut board,
+        mut my_rack,
+        mut opp_rack,
+        my_cnt,
+        opp_cnt,
+        my_pts,
+        opp_pts,
+        consec_zeros,
+        bh,
+        theta_win,
+        0,
+        0,
+        0,
+        true,
+    )
+    let lo: i32 = b1.lo.to_i32()
+    let hi: i32 = b1.hi.to_i32()
+
+    // If win failed (hi < theta_win) AND draw is still undecided (lo < theta_draw && hi >= theta_draw),
+    // run a 2nd probe at theta_draw with the same warm TT + line cache!
+    if hi < theta_win && lo < theta_draw && hi >= theta_draw {
+        if movegen_budget == 0 || s.movegens < movegen_budget {
+            let b2: ProofBounds = prove_ge(
+                kwg,
+                mut s,
+                mut board,
+                mut my_rack,
+                mut opp_rack,
+                my_cnt,
+                opp_cnt,
+                my_pts,
+                opp_pts,
+                consec_zeros,
+                bh,
+                theta_draw,
+                0,
+                0,
+                0,
+                true,
+            )
+            if b2.lo.to_i32() > lo {
+                lo = b2.lo.to_i32()
+            }
+            if b2.hi.to_i32() < hi {
+                hi = b2.hi.to_i32()
+            }
+        }
+    }
+
+    let wdl_lo: u8 = if lo >= theta_win {
+        2
+    } else if lo >= theta_draw {
+        1
+    } else {
+        0
+    }
+    let wdl_hi: u8 = if hi < theta_draw {
+        0
+    } else if hi < theta_win {
+        1
+    } else {
+        2
+    }
+
+    WdlResult {
+        delta_lo: lo,
+        delta_hi: hi,
+        nodes: s.nodes,
+        movegens: s.movegens,
+        best_move: s.root_best,
+        wdl_lo: wdl_lo,
+        wdl_hi: wdl_hi,
+        is_exact_wdl: if wdl_lo == wdl_hi { 1 } else { 0 },
+        is_exact_spread: if lo == hi { 1 } else { 0 },
+    }
+}
+
+// Exact spread solver via MTD(f) over the exact same `prove_ge` primitive!
+@overflow(wrap)
+pub fn solve_spread_mtdf_pos(
+    kwg: [u32],
+    mut s: WdlSearcher,
+    mut board: [u8; 225],
+    mut my_rack: [u8; 27],
+    mut opp_rack: [u8; 27],
+    consec_zeros: u8,
+    init_guess: i32,
+    movegen_budget: u64,
+    salt: u64,
+    reset_tt: bool,
+) -> WdlResult {
+    s.nodes = 0
+    s.movegens = 0
+    s.movegen_budget = movegen_budget
+    s.root_best = Move.pass()
+    if reset_tt {
+        wdl_next_tt_gen(mut s)
+        clear_killers(mut s)
+    }
+    s.pending_len = 0
+    s.cs_synced_len = 0
+    s.sync_sp = 0
+    cs_init(kwg, board, mut s.cs, s.use_line_cache)
+    if s.use_line_cache {
+        lc_reset_for_root(mut s.lc, my_rack, opp_rack)
+    }
+
+    let my_cnt: i32 = rack_count(my_rack)
+    let opp_cnt: i32 = rack_count(opp_rack)
+    let my_pts: i32 = rack_points(my_rack)
+    let opp_pts: i32 = rack_points(opp_rack)
+    let bh: u64 = s.zt.hash_board(board, salt)
+
+    let lo: i32 = NEG_INF_I16.to_i32()
+    let hi: i32 = POS_INF_I16.to_i32()
+    let g: i32 = init_guess
+    let proven_best_move: Move = Move.pass()
+    let has_proven_best: bool = false
+
+    while lo < hi {
+        if movegen_budget > 0 && s.movegens >= movegen_budget {
+            break
+        }
+        let theta: i32 = if g <= lo { lo + 1 } else if g > hi { hi } else { g }
+        let b: ProofBounds = prove_ge(
+            kwg,
+            mut s,
+            mut board,
+            mut my_rack,
+            mut opp_rack,
+            my_cnt,
+            opp_cnt,
+            my_pts,
+            opp_pts,
+            consec_zeros,
+            bh,
+            theta,
+            0,
+            0,
+            0,
+            true,
+        )
+        let r_lo: i32 = b.lo.to_i32()
+        let r_hi: i32 = b.hi.to_i32()
+        if r_lo > lo {
+            lo = r_lo
+        }
+        if r_hi < hi {
+            hi = r_hi
+        }
+        if r_lo >= theta {
+            proven_best_move = s.root_best
+            has_proven_best = true
+            g = lo + 1
+        } else if r_hi < theta {
+            g = hi
+        } else {
+            // Budget hit without deciding `theta`
+            break
+        }
+    }
+
+    // If MTD(f) converged solely via fail-low probes (e.g. init_guess > exact V and
+    // final probe at V didn't run because hi dropped directly to lo == V), run one
+    // cheap warm-TT witness probe at theta = lo to capture the exact optimal move!
+    if !has_proven_best && lo == hi && lo > NEG_INF_I16.to_i32() && (movegen_budget == 0 || s.movegens < movegen_budget) {
+        let b_w: ProofBounds = prove_ge(
+            kwg,
+            mut s,
+            mut board,
+            mut my_rack,
+            mut opp_rack,
+            my_cnt,
+            opp_cnt,
+            my_pts,
+            opp_pts,
+            consec_zeros,
+            bh,
+            lo,
+            0,
+            0,
+            0,
+            true,
+        )
+        if b_w.lo.to_i32() >= lo {
+            proven_best_move = s.root_best
+            has_proven_best = true
+        }
+    }
+
+    WdlResult {
+        delta_lo: lo,
+        delta_hi: hi,
+        nodes: s.nodes,
+        movegens: s.movegens,
+        best_move: if has_proven_best { proven_best_move } else { s.root_best },
+        wdl_lo: if lo > 0 { 2 } else if lo == 0 { 1 } else { 0 },
+        wdl_hi: if hi < 0 { 0 } else if hi == 0 { 1 } else { 2 },
+        is_exact_wdl: 0,
+        is_exact_spread: if lo == hi { 1 } else { 0 },
+    }
+}

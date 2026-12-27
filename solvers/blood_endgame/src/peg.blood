@@ -1,0 +1,1378 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Phase 2 Clean-Sheet Shared-Board Multi-World PEG Solver (`bag in {1, 2}`).
+//
+// Architectural pillars:
+//   1. u64-masked superset movegen (`generate_superset_moves`): precomputes
+//      `has_count[27][8] -> u64` over all W <= 36 unordered worlds and runs ONE
+//      GADDAG + DAWG left-prefix traversal per candidate post-move board,
+//      emitting `SharedMove { m, legal_worlds: u64 }` (Phase 0 measured 12.13x
+//      move sharing on bag == 2, 4.71x on bag == 1).
+//   2. Zero ply-0 movegen during cell search + Sibling-World Refutation Sharing:
+//      when opponent reply `r` refutes candidate `a` in world `w`, `r` is tested
+//      FIRST across all sibling worlds in `r.legal_worlds`.
+//   3. Exact [L_a, U_a] Star-minimax candidate elimination (including 3-valued
+//      partial bounds where ruling out our win tightens U_a by 0.5 * p_w) with
+//      progressive suspendable effort-budgeted tiers sharing ONE root-group TT.
+
+pub const PEG_MAX_CANDS: u64 = 64
+pub const PEG_MAX_WORLDS: u64 = 64
+pub const PEG_SHARED_MOVES_CAP: u64 = 32768
+
+@derive(Copy)
+pub struct SharedMove {
+    pub m: Move
+    pub legal_worlds: u64
+}
+
+@inline
+pub fn SharedMove.empty() -> SharedMove {
+    SharedMove { m: Move.empty(), legal_worlds: 0 }
+}
+
+@repr(C) @derive(Copy)
+pub struct PegFamilyResult {
+    pub best_cand: i32
+    pub is_exact_argmax: u8
+    pub _pad0: u8
+    pub _pad1: u8
+    pub _pad2: u8
+    pub exact_cells: u32
+    pub total_cells: u32
+    pub pruned_cells: u32
+    pub fallback_cands: u32
+    pub total_movegens: u64
+    pub total_nodes: u64
+    pub superset_passes: u64
+    pub sibling_refutations: u64
+}
+
+pub fn PegFamilyResult.zero() -> PegFamilyResult {
+    PegFamilyResult {
+        best_cand: 0,
+        is_exact_argmax: 0,
+        _pad0: 0,
+        _pad1: 0,
+        _pad2: 0,
+        exact_cells: 0,
+        total_cells: 0,
+        pruned_cells: 0,
+        fallback_cands: 0,
+        total_movegens: 0,
+        total_nodes: 0,
+        superset_passes: 0,
+        sibling_refutations: 0,
+    }
+}
+
+// =========================================================================
+// 1. u64-Masked Superset Movegen (1 GADDAG traversal for all W <= 36 worlds)
+// =========================================================================
+
+priv struct SupLineCtx {
+    line: u8
+    dir: u8
+    tiles: [u8; 15]
+    csets: [u32; 15]
+    cscores: [i32; 15]
+    lm: [i32; 15]
+    wm: [i32; 15]
+    placed: [u8; 15]
+    used: [u8; 27]
+    has_count: [[u64; 8]; 27]
+    first_placed: u64
+    count: u64
+    base: u64
+    cap: u64
+    truncated: bool
+}
+
+@inline
+@overflow(wrap)
+priv fn sup_emit_move(
+    mut ctx: SupLineCtx,
+    mut out: [SharedMove],
+    left_col: i32,
+    right_col: i32,
+    score: i32,
+    played: i32,
+    worlds: u64,
+) {
+    let slot: u64 = ctx.base + ctx.count
+    if slot >= ctx.cap {
+        ctx.truncated = true
+        return
+    }
+    let len: u8 = (right_col - left_col + 1).to_u8()
+    let m_row: u8 = if ctx.dir == 0 { ctx.line } else { left_col.to_u8() }
+    let m_col: u8 = if ctx.dir == 0 { left_col.to_u8() } else { ctx.line }
+    let t_arr: [u8; 15] = [0; 15]
+    let ln: i32 = right_col - left_col + 1
+    let k: i32 = 0
+    while k < ln {
+        t_arr[k.to_u64()] = ctx.placed[(left_col + k).to_u64()]
+        k += 1
+    }
+    out[slot] = SharedMove {
+        m: Move {
+            score: score,
+            move_type: MOVE_PLAY,
+            row: m_row,
+            col: m_col,
+            dir: ctx.dir,
+            tiles_length: len,
+            tiles_played: played.to_u8(),
+            tiles: t_arr,
+        },
+        legal_worlds: worlds,
+    }
+    ctx.count += 1
+}
+
+@overflow(wrap)
+priv fn sup_go_right(
+    kwg: [u32],
+    mut ctx: SupLineCtx,
+    mut out: [SharedMove],
+    pos: i32,
+    anchor: i32,
+    node_arc: u32,
+    left_col: i32,
+    m_sum: i32,
+    m_mult: i32,
+    c_total: i32,
+    played: i32,
+    active_worlds: u64,
+) {
+    let p: u64 = pos.to_u64()
+    let cell: u8 = ctx.tiles[p]
+    if cell != 0 {
+        let t: u8 = cell & TILE_MASK
+        let w: u32 = kwg_find_word(kwg, node_arc, t)
+        if w == 0 {
+            return
+        }
+        let new_sum: i32 = m_sum + cell_score(cell)
+        let right_free: bool = pos == 14 || ctx.tiles[p + 1] == 0
+        if kwg_accepts(w) && right_free {
+            if !(ctx.dir == 1 && played == 1 && ctx.cscores[ctx.first_placed] >= 0) {
+                let bonus: i32 = if played == 7 { BINGO_BONUS } else { 0 }
+                sup_emit_move(mut ctx, mut out, left_col, pos, new_sum * m_mult + c_total + bonus, played, active_worlds)
+            }
+        }
+        let next_arc: u32 = kwg_arc(w)
+        if pos < 14 && next_arc != 0 {
+            sup_go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, new_sum, m_mult, c_total, played, active_worlds)
+        }
+        return
+    }
+
+    if played >= 7 {
+        return
+    }
+    let cset: u32 = ctx.csets[p]
+    if cset == 0 {
+        return
+    }
+    let next_blk_u: u64 = (ctx.used[0] + 1).to_u64()
+    let blk_worlds: u64 = if next_blk_u <= 7 { active_worlds & ctx.has_count[0][next_blk_u] } else { 0 }
+
+    let lm: i32 = ctx.lm[p]
+    let wm: i32 = ctx.wm[p]
+    let cs: i32 = ctx.cscores[p]
+    let right_free: bool = pos == 14 || ctx.tiles[p + 1] == 0
+    let new_mult: i32 = m_mult * wm
+    let new_played: i32 = played + 1
+    let bonus: i32 = if new_played == 7 { BINGO_BONUS } else { 0 }
+    let kwg_len: u64 = kwg.len()
+
+    let idx: u64 = node_arc.to_u64()
+    while idx < kwg_len {
+        let w: u32 = kwg[idx]
+        let t: u8 = kwg_tile(w)
+        if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
+            let tu: u64 = t.to_u64()
+            let acc: bool = kwg_accepts(w)
+            let next_arc: u32 = kwg_arc(w)
+
+            let next_cnt: u64 = (ctx.used[tu] + 1).to_u64()
+            let reg_worlds: u64 = if next_cnt <= 7 { active_worlds & ctx.has_count[tu][next_cnt] } else { 0 }
+            if reg_worlds != 0 {
+                let val: i32 = TILE_SCORES[tu]
+                let vlm: i32 = val * lm
+                let new_sum: i32 = m_sum + vlm
+                let new_ctot: i32 = if cs >= 0 { c_total + (cs + vlm) * wm } else { c_total }
+                ctx.placed[p] = t
+                if acc && right_free {
+                    if !(ctx.dir == 1 && new_played == 1 && cs >= 0) {
+                        sup_emit_move(mut ctx, mut out, left_col, pos, new_sum * new_mult + new_ctot + bonus, new_played, reg_worlds)
+                    }
+                }
+                if pos < 14 && next_arc != 0 {
+                    ctx.used[tu] += 1
+                    sup_go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, new_sum, new_mult, new_ctot, new_played, reg_worlds)
+                    ctx.used[tu] -= 1
+                }
+                ctx.placed[p] = 0
+            }
+
+            if blk_worlds != 0 {
+                let new_ctot: i32 = if cs >= 0 { c_total + cs * wm } else { c_total }
+                ctx.placed[p] = BLANK_BIT | t
+                if acc && right_free {
+                    if !(ctx.dir == 1 && new_played == 1 && cs >= 0) {
+                        sup_emit_move(mut ctx, mut out, left_col, pos, m_sum * new_mult + new_ctot + bonus, new_played, blk_worlds)
+                    }
+                }
+                if pos < 14 && next_arc != 0 {
+                    ctx.used[0] += 1
+                    sup_go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, m_sum, new_mult, new_ctot, new_played, blk_worlds)
+                    ctx.used[0] -= 1
+                }
+                ctx.placed[p] = 0
+            }
+        }
+        if kwg_is_end(w) {
+            break
+        }
+        idx += 1
+    }
+}
+
+@overflow(wrap)
+priv fn sup_go_left(
+    kwg: [u32],
+    mut ctx: SupLineCtx,
+    mut out: [SharedMove],
+    pos: i32,
+    anchor: i32,
+    prev_anchor: i32,
+    node_arc: u32,
+    accepts: bool,
+    left_col: i32,
+    m_sum: i32,
+    m_mult: i32,
+    c_total: i32,
+    played: i32,
+    active_worlds: u64,
+) {
+    if pos >= 0 && ctx.tiles[pos.to_u64()] != 0 {
+        if node_arc == 0 {
+            return
+        }
+        let cell: u8 = ctx.tiles[pos.to_u64()]
+        let w: u32 = kwg_find_word(kwg, node_arc, cell & TILE_MASK)
+        if w == 0 {
+            return
+        }
+        sup_go_left(
+            kwg,
+            mut ctx,
+            mut out,
+            pos - 1,
+            anchor,
+            prev_anchor,
+            kwg_arc(w),
+            kwg_accepts(w),
+            pos,
+            m_sum + cell_score(cell),
+            m_mult,
+            c_total,
+            played,
+            active_worlds,
+        )
+        return
+    }
+
+    if accepts && (anchor == 14 || ctx.tiles[(anchor + 1).to_u64()] == 0) {
+        if !(ctx.dir == 1 && played == 1 && ctx.cscores[ctx.first_placed] >= 0) {
+            let bonus: i32 = if played == 7 { BINGO_BONUS } else { 0 }
+            sup_emit_move(mut ctx, mut out, left_col, anchor, m_sum * m_mult + c_total + bonus, played, active_worlds)
+        }
+    }
+
+    if node_arc == 0 {
+        return
+    }
+
+    if anchor < 14 && (played < 7 || ctx.tiles[(anchor + 1).to_u64()] != 0) {
+        let sep_arc: u32 = kwg_sep_arc(kwg, node_arc)
+        if sep_arc != 0 {
+            sup_go_right(kwg, mut ctx, mut out, anchor + 1, anchor, sep_arc, left_col, m_sum, m_mult, c_total, played, active_worlds)
+        }
+    }
+
+    if pos > prev_anchor && played < 7 {
+        let p: u64 = pos.to_u64()
+        let cset: u32 = ctx.csets[p]
+        if cset == 0 {
+            return
+        }
+        let next_blk_u: u64 = (ctx.used[0] + 1).to_u64()
+        let blk_worlds: u64 = if next_blk_u <= 7 { active_worlds & ctx.has_count[0][next_blk_u] } else { 0 }
+        let lm: i32 = ctx.lm[p]
+        let wm: i32 = ctx.wm[p]
+        let cs: i32 = ctx.cscores[p]
+        let new_mult: i32 = m_mult * wm
+        let new_played: i32 = played + 1
+        let kwg_len: u64 = kwg.len()
+
+        let idx: u64 = node_arc.to_u64()
+        while idx < kwg_len {
+            let w: u32 = kwg[idx]
+            let t: u8 = kwg_tile(w)
+            if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
+                let tu: u64 = t.to_u64()
+                let acc: bool = kwg_accepts(w)
+                let next_arc: u32 = kwg_arc(w)
+                let next_cnt: u64 = (ctx.used[tu] + 1).to_u64()
+                let reg_worlds: u64 = if next_cnt <= 7 { active_worlds & ctx.has_count[tu][next_cnt] } else { 0 }
+                if reg_worlds != 0 {
+                    let val: i32 = TILE_SCORES[tu]
+                    let vlm: i32 = val * lm
+                    let new_ctot: i32 = if cs >= 0 { c_total + (cs + vlm) * wm } else { c_total }
+                    ctx.placed[p] = t
+                    ctx.used[tu] += 1
+                    sup_go_left(
+                        kwg, mut ctx, mut out, pos - 1, anchor, prev_anchor, next_arc, acc,
+                        pos, m_sum + vlm, new_mult, new_ctot, new_played, reg_worlds,
+                    )
+                    ctx.used[tu] -= 1
+                    ctx.placed[p] = 0
+                }
+                if blk_worlds != 0 {
+                    let new_ctot: i32 = if cs >= 0 { c_total + cs * wm } else { c_total }
+                    ctx.placed[p] = BLANK_BIT | t
+                    ctx.used[0] += 1
+                    sup_go_left(
+                        kwg, mut ctx, mut out, pos - 1, anchor, prev_anchor, next_arc, acc,
+                        pos, m_sum, new_mult, new_ctot, new_played, blk_worlds,
+                    )
+                    ctx.used[0] -= 1
+                    ctx.placed[p] = 0
+                }
+            }
+            if kwg_is_end(w) {
+                break
+            }
+            idx += 1
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn sup_generate_line(
+    kwg: [u32],
+    mut ctx: SupLineCtx,
+    mut out: [SharedMove],
+    all_worlds: u64,
+    board_empty: bool,
+) {
+    let gaddag_root: u32 = kwg_gaddag_root(kwg)
+    let kwg_len: u64 = kwg.len()
+    let prev_anchor: i32 = -1
+    let blk_worlds: u64 = all_worlds & ctx.has_count[0][1]
+
+    for a_u in 0u64..15u64 {
+        let a: i32 = a_u.to_i32()
+        if ctx.tiles[a_u] != 0 {
+            continue
+        }
+        let is_anchor: bool = if board_empty {
+            ctx.dir == 0 && ctx.line == 7 && a_u == 7
+        } else {
+            ctx.cscores[a_u] >= 0
+                || (a_u > 0 && ctx.tiles[a_u - 1] != 0)
+                || (a_u < 14 && ctx.tiles[a_u + 1] != 0)
+        }
+        if !is_anchor {
+            continue
+        }
+        let cset: u32 = ctx.csets[a_u]
+        if cset != 0 {
+            if a_u > 0 && ctx.tiles[a_u - 1] != 0 {
+                ctx.first_placed = a_u
+                let left_start: u64 = a_u - 1
+                while left_start > 0 && ctx.tiles[left_start - 1] != 0 {
+                    left_start -= 1
+                }
+                let dnode: u32 = kwg_dawg_root(kwg)
+                let p_sum: i32 = 0
+                let p_ok: bool = true
+                let k: u64 = left_start
+                while k < a_u {
+                    let cell: u8 = ctx.tiles[k]
+                    p_sum += cell_score(cell)
+                    let dw: u32 = kwg_find_word(kwg, dnode, cell & TILE_MASK)
+                    if dw == 0 {
+                        p_ok = false
+                        break
+                    }
+                    dnode = kwg_arc(dw)
+                    if dnode == 0 {
+                        p_ok = false
+                        break
+                    }
+                    k += 1
+                }
+                if p_ok {
+                    sup_go_right(kwg, mut ctx, mut out, a, a, dnode, left_start.to_i32(), p_sum, 1, 0, 0, all_worlds)
+                }
+                prev_anchor = a
+                continue
+            }
+
+            let start_arc: u32 = gaddag_root
+            let eff_anchor: i32 = a
+            let base_sum: i32 = 0
+            if a_u < 14 && ctx.tiles[a_u + 1] != 0 {
+                let right_end: u64 = a_u + 1
+                while right_end < 14 && ctx.tiles[right_end + 1] != 0 {
+                    right_end += 1
+                }
+                let gnode: u32 = gaddag_root
+                let g_ok: bool = true
+                let k: u64 = right_end
+                while true {
+                    let cell: u8 = ctx.tiles[k]
+                    base_sum += cell_score(cell)
+                    let gw: u32 = kwg_find_word(kwg, gnode, cell & TILE_MASK)
+                    if gw == 0 {
+                        g_ok = false
+                        break
+                    }
+                    gnode = kwg_arc(gw)
+                    if gnode == 0 {
+                        g_ok = false
+                        break
+                    }
+                    if k == a_u + 1 {
+                        break
+                    }
+                    k -= 1
+                }
+                if !g_ok {
+                    prev_anchor = a
+                    continue
+                }
+                start_arc = gnode
+                eff_anchor = right_end.to_i32()
+            }
+
+            ctx.first_placed = a_u
+            let lm: i32 = ctx.lm[a_u]
+            let wm: i32 = ctx.wm[a_u]
+            let cs: i32 = ctx.cscores[a_u]
+            let idx: u64 = start_arc.to_u64()
+            while idx < kwg_len {
+                let w: u32 = kwg[idx]
+                let t: u8 = kwg_tile(w)
+                if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
+                    let tu: u64 = t.to_u64()
+                    let acc: bool = kwg_accepts(w)
+                    let next_arc: u32 = kwg_arc(w)
+                    let reg_worlds: u64 = all_worlds & ctx.has_count[tu][1]
+                    if reg_worlds != 0 {
+                        let val: i32 = TILE_SCORES[tu]
+                        let vlm: i32 = val * lm
+                        let c_add: i32 = if cs >= 0 { (cs + vlm) * wm } else { 0 }
+                        ctx.placed[a_u] = t
+                        ctx.used[tu] = 1
+                        sup_go_left(
+                            kwg, mut ctx, mut out, a - 1, eff_anchor, prev_anchor, next_arc, acc,
+                            a, base_sum + vlm, wm, c_add, 1, reg_worlds,
+                        )
+                        ctx.used[tu] = 0
+                        ctx.placed[a_u] = 0
+                    }
+                    if blk_worlds != 0 {
+                        let c_add: i32 = if cs >= 0 { cs * wm } else { 0 }
+                        ctx.placed[a_u] = BLANK_BIT | t
+                        ctx.used[0] = 1
+                        sup_go_left(
+                            kwg, mut ctx, mut out, a - 1, eff_anchor, prev_anchor, next_arc, acc,
+                            a, base_sum, wm, c_add, 1, blk_worlds,
+                        )
+                        ctx.used[0] = 0
+                        ctx.placed[a_u] = 0
+                    }
+                }
+                if kwg_is_end(w) {
+                    break
+                }
+                idx += 1
+            }
+        }
+        prev_anchor = a
+    }
+}
+
+// Build `has_count[letter][k] -> u64` over `n_worlds <= 64` opponent racks.
+@overflow(wrap)
+pub fn build_world_has_count(opp_racks: [[u8; 27]; 64], n_worlds: u64) -> [[u64; 8]; 27] {
+    let hc: [[u64; 8]; 27] = [[0; 8]; 27]
+    let all_w: u64 = if n_worlds >= 64 { ~0u64 } else { (1u64 << n_worlds) - 1 }
+    for t in 0u64..27u64 {
+        hc[t][0] = all_w
+    }
+    for w in 0u64..n_worlds {
+        let wbit: u64 = 1u64 << w
+        for t in 0u64..27u64 {
+            let cnt: u64 = opp_racks[w][t].to_u64()
+            let lim: u64 = if cnt > 7 { 7 } else { cnt }
+            let k: u64 = 1
+            while k <= lim {
+                hc[t][k] |= wbit
+                k += 1
+            }
+        }
+    }
+    hc
+}
+
+// Generate all legal moves across all `n_worlds` simultaneously in ONE GADDAG pass!
+// Returns `(n_shared_moves, truncated)`.
+@overflow(wrap)
+pub fn generate_superset_moves(
+    kwg: [u32],
+    board: [u8; 225],
+    cs: CrossSetState,
+    has_count: [[u64; 8]; 27],
+    n_worlds: u64,
+    mut out: [SharedMove],
+    out_start: u64,
+) -> (u64, bool) {
+    let all_worlds: u64 = if n_worlds >= 64 { ~0u64 } else { (1u64 << n_worlds) - 1 }
+    let board_empty: bool = board[7 * 15 + 7] == 0
+    let ctx = SupLineCtx {
+        line: 0,
+        dir: 0,
+        tiles: [0; 15],
+        csets: [0; 15],
+        cscores: [-1; 15],
+        lm: [1; 15],
+        wm: [1; 15],
+        placed: [0; 15],
+        used: [0; 27],
+        has_count: has_count,
+        first_placed: 0,
+        count: 0,
+        base: out_start,
+        cap: out.len(),
+        truncated: false,
+    }
+
+    ctx.dir = 0
+    for r in 0u64..15u64 {
+        ctx.line = r.to_u8()
+        let base_sq: u64 = r * 15
+        for c in 0u64..15u64 {
+            let sq: u64 = base_sq + c
+            ctx.tiles[c] = board[sq]
+            ctx.csets[c] = cs.csets_h[sq]
+            ctx.cscores[c] = cs.cscores_h[sq]
+            ctx.lm[c] = LETTER_MULT[sq]
+            ctx.wm[c] = WORD_MULT[sq]
+        }
+        sup_generate_line(kwg, mut ctx, mut out, all_worlds, board_empty)
+    }
+
+    if !board_empty {
+        ctx.dir = 1
+        for c in 0u64..15u64 {
+            ctx.line = c.to_u8()
+            for r in 0u64..15u64 {
+                let sq: u64 = r * 15 + c
+                ctx.tiles[r] = board[sq]
+                ctx.csets[r] = cs.csets_v[sq]
+                ctx.cscores[r] = cs.cscores_v[sq]
+                ctx.lm[r] = LETTER_MULT[sq]
+                ctx.wm[r] = WORD_MULT[sq]
+            }
+            sup_generate_line(kwg, mut ctx, mut out, all_worlds, false)
+        }
+    }
+
+    // Append Pass move (legal in all worlds)
+    let slot: u64 = ctx.base + ctx.count
+    if slot < ctx.cap {
+        out[slot] = SharedMove { m: Move.pass(), legal_worlds: all_worlds }
+        ctx.count += 1
+    } else {
+        ctx.truncated = true
+    }
+
+    (ctx.count, ctx.truncated)
+}
+
+@inline
+@overflow(wrap)
+priv fn shared_move_key(sm: SharedMove) -> i32 {
+    (sm.m.score << 1) | (if sm.m.move_type == MOVE_PLAY { 1 } else { 0 })
+}
+
+@overflow(wrap)
+priv fn sort_shared_moves_desc(mut arr: [SharedMove], lo_in: u64, hi_in: u64) {
+    if hi_in <= lo_in + 1 {
+        return
+    }
+    let stack_lo: [u64; 64] = [0; 64]
+    let stack_hi: [u64; 64] = [0; 64]
+    let sp: u64 = 1
+    stack_lo[0] = lo_in
+    stack_hi[0] = hi_in
+
+    while sp > 0 {
+        sp -= 1
+        let lo: u64 = stack_lo[sp]
+        let hi: u64 = stack_hi[sp]
+        let len: u64 = hi - lo
+        if len <= 16 {
+            let i: u64 = lo + 1
+            while i < hi {
+                let cur: SharedMove = arr[i]
+                let ck: i32 = shared_move_key(cur)
+                let j: u64 = i
+                while j > lo && shared_move_key(arr[j - 1]) < ck {
+                    arr[j] = arr[j - 1]
+                    j -= 1
+                }
+                arr[j] = cur
+                i += 1
+            }
+            continue
+        }
+        let mid: u64 = lo + (len >> 1)
+        let last: u64 = hi - 1
+        if shared_move_key(arr[mid]) > shared_move_key(arr[lo]) {
+            let tmp: SharedMove = arr[lo]; arr[lo] = arr[mid]; arr[mid] = tmp
+        }
+        if shared_move_key(arr[last]) > shared_move_key(arr[lo]) {
+            let tmp: SharedMove = arr[lo]; arr[lo] = arr[last]; arr[last] = tmp
+        }
+        if shared_move_key(arr[last]) > shared_move_key(arr[mid]) {
+            let tmp: SharedMove = arr[mid]; arr[mid] = arr[last]; arr[last] = tmp
+        }
+        let ptmp: SharedMove = arr[lo]; arr[lo] = arr[mid]; arr[mid] = ptmp
+        let pivot_k: i32 = shared_move_key(arr[lo])
+
+        let left: u64 = lo
+        let right: u64 = last
+        while true {
+            while shared_move_key(arr[left]) > pivot_k { left += 1 }
+            while shared_move_key(arr[right]) < pivot_k { right -= 1 }
+            if left >= right { break }
+            let tmp: SharedMove = arr[left]; arr[left] = arr[right]; arr[right] = tmp
+            left += 1
+            right -= 1
+        }
+        let split: u64 = right + 1
+        let l_len: u64 = split - lo
+        let r_len: u64 = hi - split
+        if l_len >= r_len {
+            if l_len > 1 && sp < 64 { stack_lo[sp] = lo; stack_hi[sp] = split; sp += 1 }
+            if r_len > 1 && sp < 64 { stack_lo[sp] = split; stack_hi[sp] = hi; sp += 1 }
+        } else {
+            if r_len > 1 && sp < 64 { stack_lo[sp] = split; stack_hi[sp] = hi; sp += 1 }
+            if l_len > 1 && sp < 64 { stack_lo[sp] = lo; stack_hi[sp] = split; sp += 1 }
+        }
+    }
+}
+
+// =========================================================================
+// 2. Shared-Board Multi-World PEG Family Solver (Star-Minimax Elimination)
+// =========================================================================
+
+// Evaluate ply-0 opponent threshold `V(opp) >= theta` directly from the pre-generated
+// sorted `shared_moves[sm_start .. sm_start + sm_len]` WITHOUT running ply-0 movegen!
+// Uses sibling-world refutation witnesses `refuters[0..n_ref]` FIRST.
+// Returns `(ProofBounds { lo, hi }, hit_refuter: bool, cutoff_move_idx: i64)`.
+@overflow(wrap)
+priv fn prove_ge_peg_ply0(
+    kwg: [u32],
+    mut s: WdlSearcher,
+    mut board: [u8; 225],
+    mut opp_rack: [u8; 27],
+    mut our_rack: [u8; 27],
+    opp_cnt: i32,
+    our_cnt: i32,
+    opp_pts: i32,
+    our_pts: i32,
+    consec_zeros: u8,
+    board_hash: u64,
+    theta: i32,
+    w_bit: u64,
+    shared_moves: [SharedMove],
+    sm_start: u64,
+    sm_len: u64,
+    refuters: [u32; 4],
+    n_ref: u64,
+) -> (ProofBounds, bool, i64) {
+    s.nodes += 1
+    if consec_zeros >= 6 {
+        let v: i16 = clamp_i16(our_pts - opp_pts)
+        return (ProofBounds { lo: v, hi: v }, false, -1)
+    }
+    if opp_cnt == 0 {
+        let v: i16 = clamp_i16(2 * our_pts)
+        return (ProofBounds { lo: v, hi: v }, false, -1)
+    }
+    if our_cnt == 0 {
+        let v: i16 = clamp_i16(-2 * opp_pts)
+        return (ProofBounds { lo: v, hi: v }, false, -1)
+    }
+    if consec_zeros == 5 && (our_pts - opp_pts) >= theta {
+        let v: i16 = clamp_i16(our_pts - opp_pts)
+        return (ProofBounds { lo: v, hi: POS_INF_I16 }, false, -1)
+    }
+
+    // Root-group TT check (valid across tiers, worlds, and candidates!)
+    let full_hash: u64 = board_hash ^ s.zt.hash_racks_and_consec(opp_rack, our_rack, consec_zeros)
+    let e: TT2Entry = s.tt[full_hash & s.tt_mask]
+    let tt_lo: i16 = NEG_INF_I16
+    let tt_hi: i16 = POS_INF_I16
+    if e.gen == s.tt_gen && e.key == full_hash {
+        tt_lo = e.lo
+        tt_hi = e.hi
+        if tt_lo.to_i32() >= theta || tt_hi.to_i32() < theta {
+            return (ProofBounds { lo: tt_lo, hi: tt_hi }, false, -1)
+        }
+    }
+
+    let best_lo: i16 = tt_lo
+    let all_max_hi: i16 = NEG_INF_I16
+    let opp_cnt_u8: u8 = opp_cnt.to_u8()
+    let go_bonus: i32 = 2 * our_pts
+
+    // 1. Test sibling-world refutation witnesses FIRST (zero scanning of move list!)
+    let tested_idx: [u32; 4] = [0xFFFF_FFFFu32; 4]
+    let n_tested: u64 = 0
+    for ri in 0u64..n_ref {
+        let r_idx: u32 = refuters[ri]
+        let r_u: u64 = r_idx.to_u64()
+        if r_u >= sm_len {
+            continue
+        }
+        let sm: SharedMove = shared_moves[sm_start + r_u]
+        if (sm.legal_worlds & w_bit) == 0 {
+            continue
+        }
+        if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+            return (ProofBounds { lo: best_lo, hi: tt_hi }, false, -1)
+        }
+        tested_idx[n_tested] = r_idx
+        n_tested += 1
+        let mb: ProofBounds = eval_move_for_theta(
+            kwg, mut s, mut board, mut opp_rack, mut our_rack,
+            opp_cnt, our_cnt, opp_pts, our_pts, consec_zeros, board_hash,
+            theta, 0, 0, 0, sm.m,
+        )
+        if mb.lo > best_lo {
+            best_lo = mb.lo
+        }
+        if mb.hi > all_max_hi {
+            all_max_hi = mb.hi
+        }
+        if mb.lo.to_i32() >= theta {
+            // Sibling-world refutation HIT!
+            let slot: u64 = full_hash & s.tt_mask
+            s.tt[slot] = TT2Entry {
+                key: full_hash, lo: best_lo, hi: tt_hi, gen: s.tt_gen,
+                w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0, _pad2: 0,
+            }
+            return (ProofBounds { lo: best_lo, hi: tt_hi }, true, r_u.to_i64())
+        }
+    }
+
+    // 2. Scan going-out moves legal in this world BEFORE searching non-going-out moves
+    for k in 0u64..sm_len {
+        let sm: SharedMove = shared_moves[sm_start + k]
+        if (sm.legal_worlds & w_bit) == 0 {
+            continue
+        }
+        if sm.m.move_type == MOVE_PLAY && sm.m.tiles_played == opp_cnt_u8 {
+            let v_i32: i32 = sm.m.score + go_bonus
+            let v: i16 = clamp_i16(v_i32)
+            if v > best_lo { best_lo = v }
+            if v > all_max_hi { all_max_hi = v }
+            if v_i32 >= theta {
+                s.nodes += 1
+                let slot: u64 = full_hash & s.tt_mask
+                s.tt[slot] = TT2Entry {
+                    key: full_hash, lo: best_lo, hi: tt_hi, gen: s.tt_gen,
+                    w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0, _pad2: 0,
+                }
+                return (ProofBounds { lo: best_lo, hi: tt_hi }, false, k.to_i64())
+            }
+        }
+    }
+
+    // 3. Iterate pre-sorted SharedMoves legal in this world
+    let budget_aborted: bool = for k in 0u64..sm_len {
+        let sm: SharedMove = shared_moves[sm_start + k]
+        if (sm.legal_worlds & w_bit) == 0 {
+            continue
+        }
+        if sm.m.move_type == MOVE_PLAY && sm.m.tiles_played == opp_cnt_u8 {
+            continue
+        }
+        let k_u32: u32 = k.to_u32()
+        let skip_dup: bool = for ti in 0u64..n_tested {
+            if tested_idx[ti] == k_u32 {
+                break true
+            }
+        } else {
+            false
+        }
+        if skip_dup {
+            continue
+        }
+        if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+            break true
+        }
+        let mb: ProofBounds = eval_move_for_theta(
+            kwg, mut s, mut board, mut opp_rack, mut our_rack,
+            opp_cnt, our_cnt, opp_pts, our_pts, consec_zeros, board_hash,
+            theta, 0, 0, 0, sm.m,
+        )
+        if mb.lo > best_lo { best_lo = mb.lo }
+        if mb.hi > all_max_hi { all_max_hi = mb.hi }
+        if mb.lo.to_i32() >= theta {
+            let slot: u64 = full_hash & s.tt_mask
+            s.tt[slot] = TT2Entry {
+                key: full_hash, lo: best_lo, hi: tt_hi, gen: s.tt_gen,
+                w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0, _pad2: 0,
+            }
+            return (ProofBounds { lo: best_lo, hi: tt_hi }, false, k.to_i64())
+        }
+    } else {
+        false
+    }
+
+    let out_hi: i16 = if budget_aborted {
+        tt_hi
+    } else if all_max_hi < tt_hi {
+        all_max_hi
+    } else {
+        tt_hi
+    }
+    let slot: u64 = full_hash & s.tt_mask
+    let prev: TT2Entry = s.tt[slot]
+    let st_lo: i16 = best_lo
+    let st_hi: i16 = out_hi
+    if prev.gen == s.tt_gen && prev.key == full_hash {
+        if prev.lo > st_lo { st_lo = prev.lo }
+        if prev.hi < st_hi { st_hi = prev.hi }
+    }
+    s.tt[slot] = TT2Entry {
+        key: full_hash, lo: st_lo, hi: st_hi, gen: s.tt_gen,
+        w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0, _pad2: 0,
+    }
+    (ProofBounds { lo: st_lo, hi: st_hi }, false, -1)
+}
+
+@inline
+priv fn push_refuter(mut refuters: [[u32; 4]; 64], mut n_ref: [u64; 64], ci: u64, r_idx: u32) {
+    let n: u64 = n_ref[ci]
+    for k in 0u64..n {
+        if refuters[ci][k] == r_idx {
+            // Move to front
+            let j: u64 = k
+            while j > 0 {
+                refuters[ci][j] = refuters[ci][j - 1]
+                j -= 1
+            }
+            refuters[ci][0] = r_idx
+            return
+        }
+    }
+    let lim: u64 = if n < 4 { n } else { 3 }
+    let j: u64 = lim
+    while j > 0 {
+        refuters[ci][j] = refuters[ci][j - 1]
+        j -= 1
+    }
+    refuters[ci][0] = r_idx
+    if n < 4 {
+        n_ref[ci] = n + 1
+    }
+}
+
+// Reusable per-worker workspace for Phase 2 PEG family solves (zero heap allocs per family!).
+pub struct PegWorkspace {
+    pub searcher: WdlSearcher
+    pub shared_pool: Vec<SharedMove>
+    pub cand_boards: Vec<u8> // PEG_MAX_CANDS * 225
+}
+
+pub fn PegWorkspace.new(tt_bits: u8) -> PegWorkspace {
+    PegWorkspace {
+        searcher: WdlSearcher.new(tt_bits, false),
+        shared_pool: Vec.filled<SharedMove>(PEG_SHARED_MOVES_CAP, SharedMove.empty()),
+        cand_boards: Vec.filled<u8>(PEG_MAX_CANDS * 225, 0),
+    }
+}
+
+// Solve ONE complete bag == 1 or bag == 2 CandidateFamily (M <= 64 cands, W <= 64 worlds).
+// Writes exact sound marginalized WP bounds into `out_wp_lo[0..n_cands]` and `out_wp_hi[0..n_cands]`.
+@overflow(wrap)
+pub fn solve_peg_family_one(
+    kwg: [u32],
+    mut ws: PegWorkspace,
+    cand_boards_tiles: [u8],
+    cand_boards_is_blank: [u8],
+    cand_leaves: [u8],
+    cand_after_lead_us: [i32],
+    cand_consec_zeros: [u8],
+    unseen_root: [u8],
+    w_t0: [u8],
+    w_t1: [u8],
+    w_probs: [f64],
+    bag_size: u8,
+    n_cands: u64,
+    n_worlds: u64,
+    max_cell_budget: u64,
+    family_salt: u64,
+    mut out_wp_lo: [f64],
+    mut out_wp_hi: [f64],
+) -> PegFamilyResult {
+    if n_cands == 0 || n_worlds == 0 || n_cands > PEG_MAX_CANDS || n_worlds > PEG_MAX_WORLDS {
+        return PegFamilyResult.zero()
+    }
+
+    // One shared root-group TT generation across ALL candidates x ALL worlds!
+    wdl_next_tt_gen(mut ws.searcher)
+    clear_killers(mut ws.searcher)
+
+    // Precompute opponent racks across all W worlds + u64 `has_count` table
+    let opp_racks: [[u8; 27]; 64] = [[0; 27]; 64]
+    let opp_cnts: [i32; 64] = [0; 64]
+    let opp_pts_arr: [i32; 64] = [0; 64]
+    let probs: [f64; 64] = [0.0; 64]
+    let prob_sum: f64 = 0.0
+    for w in 0u64..n_worlds {
+        probs[w] = w_probs[w]
+        prob_sum += probs[w]
+        for t in 0u64..27u64 {
+            opp_racks[w][t] = unseen_root[t]
+        }
+        let t0: u64 = w_t0[w].to_u64()
+        if t0 < 27 && opp_racks[w][t0] > 0 {
+            opp_racks[w][t0] -= 1
+        }
+        if bag_size == 2 {
+            let t1: u64 = w_t1[w].to_u64()
+            if t1 < 27 && opp_racks[w][t1] > 0 {
+                opp_racks[w][t1] -= 1
+            }
+        }
+        opp_cnts[w] = rack_count(opp_racks[w])
+        opp_pts_arr[w] = rack_points(opp_racks[w])
+    }
+    let has_count: [[u64; 8]; 27] = build_world_has_count(opp_racks, n_worlds)
+
+    // Pack candidate post-move boards and leaves once
+    let cand_leaf_arr: [[u8; 27]; 64] = [[0; 27]; 64]
+    let cand_bh: [u64; 64] = [0; 64]
+    for ci in 0u64..n_cands {
+        let b_off: u64 = ci * 225
+        let board_tmp: [u8; 225] = [0; 225]
+        for i in 0u64..225u64 {
+            let t: u8 = cand_boards_tiles[b_off + i]
+            let code: u8 = if t != 0 && cand_boards_is_blank[b_off + i] != 0 { BLANK_BIT | t } else { t }
+            ws.cand_boards[b_off + i] = code
+            board_tmp[i] = code
+        }
+        cand_bh[ci] = ws.searcher.zt.hash_board(board_tmp, family_salt)
+        let l_off: u64 = ci * 27
+        for t in 0u64..27u64 {
+            cand_leaf_arr[ci][t] = cand_leaves[l_off + t]
+        }
+    }
+
+    // Per-cell state: opp_wdl_lo / opp_wdl_hi in {0, 1, 2}
+    // Our WP in cell (ci, w) is in [(2 - opp_wdl_hi)*0.5, (2 - opp_wdl_lo)*0.5]
+    let cell_opp_lo: [u8; 4096] = [0; 4096]
+    let cell_opp_hi: [u8; 4096] = [2; 4096]
+    let cell_spent: [u64; 4096] = [0; 4096]
+
+    let cand_L: [f64; 64] = [0.0; 64]
+    let cand_U: [f64; 64] = [prob_sum; 64]
+    let cand_inited: [bool; 64] = [false; 64]
+    let cand_sm_start: [u64; 64] = [0; 64]
+    let cand_sm_len: [u64; 64] = [0; 64]
+    let cand_sm_valid: [bool; 64] = [false; 64]
+    let refuters: [[u32; 4]; 64] = [[0; 4]; 64]
+    let n_ref: [u64; 64] = [0; 64]
+
+    let pool_used: u64 = 0
+    let cur_cs_cand: u64 = 999
+    let tot_mg: u64 = 0
+    let tot_nodes: u64 = 0
+    let superset_passes: u64 = 0
+    let sibling_ref_hits: u64 = 0
+    let fallback_cands: u32 = 0
+
+    // Progressive suspendable per-cell movegen budget tiers
+    let tiers: [u64; 5] = [16, 64, 256, 1024, max_cell_budget]
+    let n_tiers: u64 = 5
+    let eps: f64 = 1.0e-12
+
+    for ti in 0u64..n_tiers {
+        let tier_bud: u64 = tiers[ti]
+        if max_cell_budget > 0 && tier_bud > max_cell_budget {
+            tier_bud = max_cell_budget
+        }
+        if ti > 0 && max_cell_budget > 0 && tiers[ti - 1] >= max_cell_budget {
+            break
+        }
+
+        // Build candidate visit order: current leader (highest L, tie-break highest U) FIRST,
+        // then remaining alive challengers by descending U!
+        let best_idx: u64 = 0
+        let best_L: f64 = cand_L[0]
+        for ci in 1u64..n_cands {
+            if cand_L[ci] > best_L + eps || (cand_L[ci] >= best_L - eps && cand_U[ci] > cand_U[best_idx] + eps) {
+                best_L = cand_L[ci]
+                best_idx = ci
+            }
+        }
+
+        // Check exact argmax termination before starting tier
+        let all_killed: bool = for ci in 0u64..n_cands {
+            if ci != best_idx && cand_U[ci] > best_L + eps {
+                break false
+            }
+        } else {
+            true
+        }
+        if all_killed {
+            break
+        }
+
+        // Order candidates: [best_idx] followed by alive challengers sorted by descending U
+        let order: [u64; 64] = [0; 64]
+        let n_ord: u64 = 0
+        order[0] = best_idx
+        n_ord = 1
+        for ci in 0u64..n_cands {
+            if ci != best_idx && cand_U[ci] > best_L + eps {
+                order[n_ord] = ci
+                n_ord += 1
+            }
+        }
+        // Simple insertion sort challengers [1..n_ord) by descending cand_U
+        let oi: u64 = 2
+        while oi < n_ord {
+            let cur_c: u64 = order[oi]
+            let cur_u: f64 = cand_U[cur_c]
+            let oj: u64 = oi
+            while oj > 1 && cand_U[order[oj - 1]] < cur_u {
+                order[oj] = order[oj - 1]
+                oj -= 1
+            }
+            order[oj] = cur_c
+            oi += 1
+        }
+
+        for oi_idx in 0u64..n_ord {
+            let ci: u64 = order[oi_idx]
+            // Re-check elimination (best_L may have risen during this tier!)
+            if ci != best_idx && cand_U[ci] <= best_L + eps {
+                continue
+            }
+
+            // Load candidate board into stack array & ensure s.cs matches candidate ci
+            let board: [u8; 225] = [0; 225]
+            let b_off: u64 = ci * 225
+            for sq in 0u64..225u64 {
+                board[sq] = ws.cand_boards[b_off + sq]
+            }
+            if cur_cs_cand != ci {
+                ws.searcher.pending_len = 0
+                ws.searcher.cs_synced_len = 0
+                ws.searcher.sync_sp = 0
+                clear_killers(mut ws.searcher)
+                cs_init(kwg, board, mut ws.searcher.cs, false)
+                cur_cs_cand = ci
+            }
+
+            let lead_us: i32 = cand_after_lead_us[ci]
+            let theta_opp_win: i32 = lead_us + 1
+            let theta_opp_draw: i32 = lead_us
+            let consec: u8 = cand_consec_zeros[ci]
+
+            // Lazy one-time superset movegen + 0-movegen going-out pass for candidate ci!
+            if !cand_inited[ci] {
+                cand_inited[ci] = true
+                // Guard terminal consec_zeros >= 6 before running going-out sweep!
+                if consec >= 6 {
+                    cand_sm_valid[ci] = false
+                } else {
+                    let (sm_cnt, trunc) = generate_superset_moves(
+                        kwg, board, ws.searcher.cs, has_count, n_worlds,
+                        mut ws.shared_pool.view_of_mut(), pool_used,
+                    )
+                    superset_passes += 1
+                    if !trunc {
+                        sort_shared_moves_desc(mut ws.shared_pool.view_of_mut(), pool_used, pool_used + sm_cnt)
+                        cand_sm_start[ci] = pool_used
+                        cand_sm_len[ci] = sm_cnt
+                        cand_sm_valid[ci] = true
+                        pool_used += sm_cnt
+
+                        // Instant 0-movegen going-out sweep across ALL W worlds!
+                        let sm_st: u64 = cand_sm_start[ci]
+                        for k in 0u64..sm_cnt {
+                            let sm: SharedMove = ws.shared_pool[sm_st + k]
+                            if sm.m.move_type != MOVE_PLAY {
+                                continue
+                            }
+                            let tp: i32 = sm.m.tiles_played.to_i32()
+                            let lw: u64 = sm.legal_worlds
+                            for w in 0u64..n_worlds {
+                                if ((lw >> w) & 1) == 0 || tp != opp_cnts[w] {
+                                    continue
+                                }
+                                let c_idx: u64 = ci * 64 + w
+                                if cell_opp_lo[c_idx] == cell_opp_hi[c_idx] {
+                                    continue
+                                }
+                                // Compute our post-draw rack points in world w
+                                let our_pts: i32 = rack_points(cand_leaf_arr[ci])
+                                    + TILE_SCORES[w_t0[w].to_u64()]
+                                    + (if bag_size == 2 { TILE_SCORES[w_t1[w].to_u64()] } else { 0 })
+                                let v_go: i32 = sm.m.score + 2 * our_pts
+                                let old_lo: u8 = cell_opp_lo[c_idx]
+                                let old_hi: u8 = cell_opp_hi[c_idx]
+                                let new_lo: u8 = old_lo
+                                if v_go >= theta_opp_win {
+                                    new_lo = 2
+                                } else if v_go >= theta_opp_draw && new_lo < 1 {
+                                    new_lo = 1
+                                }
+                                if new_lo > old_lo {
+                                    let old_our_hi: f64 = (2 - old_lo.to_i32()).to_f64() * 0.5
+                                    let new_our_hi: f64 = (2 - new_lo.to_i32()).to_f64() * 0.5
+                                    cand_U[ci] -= probs[w] * (old_our_hi - new_our_hi)
+                                    cell_opp_lo[c_idx] = new_lo
+                                    if new_lo == 2 {
+                                        cell_opp_hi[c_idx] = 2
+                                        if old_hi < 2 {
+                                            let old_our_lo: f64 = (2 - old_hi.to_i32()).to_f64() * 0.5
+                                            cand_L[ci] -= probs[w] * old_our_lo
+                                        }
+                                        push_refuter(mut refuters, mut n_ref, ci, k.to_u32())
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        fallback_cands += 1
+                    }
+                }
+            }
+
+            // Re-check if 0-movegen going-out pass already eliminated challenger ci!
+            if ci != best_idx && cand_U[ci] <= best_L + eps {
+                continue
+            }
+
+            // Refine unresolved worlds of candidate ci in descending w_probs order
+            for w in 0u64..n_worlds {
+                if ci != best_idx && cand_U[ci] <= best_L + eps {
+                    break
+                }
+                let c_idx: u64 = ci * 64 + w
+                let o_lo: u8 = cell_opp_lo[c_idx]
+                let o_hi: u8 = cell_opp_hi[c_idx]
+                if o_lo == o_hi {
+                    continue
+                }
+                if tier_bud > 0 && cell_spent[c_idx] >= tier_bud {
+                    continue
+                }
+                let delta_bud: u64 = if tier_bud == 0 { 0 } else { tier_bud - cell_spent[c_idx] }
+
+                // Build our post-draw rack for (ci, w)
+                let our_rk: [u8; 27] = cand_leaf_arr[ci]
+                our_rk[w_t0[w].to_u64()] += 1
+                if bag_size == 2 {
+                    our_rk[w_t1[w].to_u64()] += 1
+                }
+                let our_cnt: i32 = rack_count(our_rk)
+                let our_pts: i32 = rack_points(our_rk)
+                let opp_rk: [u8; 27] = opp_racks[w]
+                let opp_cnt: i32 = opp_cnts[w]
+                let opp_pts: i32 = opp_pts_arr[w]
+
+                ws.searcher.nodes = 0
+                ws.searcher.movegens = 0
+                ws.searcher.movegen_budget = delta_bud
+                ws.searcher.pending_len = 0
+                ws.searcher.cs_synced_len = 0
+                ws.searcher.sync_sp = 0
+
+                let new_lo: u8 = o_lo
+                let new_hi: u8 = o_hi
+
+                if cand_sm_valid[ci] {
+                    let w_bit: u64 = 1u64 << w
+                    let sm_st: u64 = cand_sm_start[ci]
+                    let sm_ln: u64 = cand_sm_len[ci]
+
+                    // Test 1: Can opponent WIN (`opp_delta >= lead_us + 1`, i.e., OUR LOSS)?
+                    if new_hi == 2 && new_lo < 2 {
+                        let (b1, hit_r, cut_k) = prove_ge_peg_ply0(
+                            kwg, mut ws.searcher, mut board, mut opp_rk, mut our_rk,
+                            opp_cnt, our_cnt, opp_pts, our_pts, consec, cand_bh[ci],
+                            theta_opp_win, w_bit, ws.shared_pool.view_of(), sm_st, sm_ln,
+                            refuters[ci], n_ref[ci],
+                        )
+                        if hit_r {
+                            sibling_ref_hits += 1
+                        }
+                        if cut_k >= 0 {
+                            push_refuter(mut refuters, mut n_ref, ci, cut_k.to_u32())
+                        }
+                        let d_lo: i32 = b1.lo.to_i32()
+                        let d_hi: i32 = b1.hi.to_i32()
+                        if d_lo >= theta_opp_win {
+                            new_lo = 2
+                            new_hi = 2
+                        } else {
+                            if d_lo >= theta_opp_draw && new_lo < 1 {
+                                new_lo = 1
+                            }
+                            if d_hi < theta_opp_draw {
+                                new_lo = 0
+                                new_hi = 0
+                            } else if d_hi < theta_opp_win && new_hi > 1 {
+                                new_hi = 1
+                            }
+                        }
+                    }
+
+                    // Test 2: If opponent win is ruled out (`new_hi == 1`) and draw undecided (`new_lo == 0`),
+                    // test `opp_delta >= lead_us` (opponent draw vs opponent loss = OUR WIN)!
+                    if new_hi == 1 && new_lo == 0 && (delta_bud == 0 || ws.searcher.movegens < delta_bud) {
+                        let (b2, hit_r2, cut_k2) = prove_ge_peg_ply0(
+                            kwg, mut ws.searcher, mut board, mut opp_rk, mut our_rk,
+                            opp_cnt, our_cnt, opp_pts, our_pts, consec, cand_bh[ci],
+                            theta_opp_draw, w_bit, ws.shared_pool.view_of(), sm_st, sm_ln,
+                            refuters[ci], n_ref[ci],
+                        )
+                        if hit_r2 {
+                            sibling_ref_hits += 1
+                        }
+                        if cut_k2 >= 0 {
+                            push_refuter(mut refuters, mut n_ref, ci, cut_k2.to_u32())
+                        }
+                        let d_lo: i32 = b2.lo.to_i32()
+                        let d_hi: i32 = b2.hi.to_i32()
+                        if d_lo >= theta_opp_draw {
+                            new_lo = 1
+                            new_hi = 1
+                        } else if d_hi < theta_opp_draw {
+                            new_lo = 0
+                            new_hi = 0
+                        }
+                    }
+                } else {
+                    // Fallback if shared_pool overflowed (rare): call Phase 1 classify_wdl_pos directly!
+                    let r_fb: WdlResult = classify_wdl_pos(
+                        kwg, mut ws.searcher, mut board, mut opp_rk, mut our_rk,
+                        consec, -lead_us, delta_bud, family_salt, false,
+                    )
+                    if r_fb.wdl_lo > new_lo { new_lo = r_fb.wdl_lo }
+                    if r_fb.wdl_hi < new_hi { new_hi = r_fb.wdl_hi }
+                }
+
+                tot_mg += ws.searcher.movegens
+                tot_nodes += ws.searcher.nodes
+                cell_spent[c_idx] += ws.searcher.movegens
+
+                // Update exact marginalized [cand_L, cand_U]
+                if new_lo != o_lo || new_hi != o_hi {
+                    let old_our_lo: f64 = (2 - o_hi.to_i32()).to_f64() * 0.5
+                    let old_our_hi: f64 = (2 - o_lo.to_i32()).to_f64() * 0.5
+                    let new_our_lo: f64 = (2 - new_hi.to_i32()).to_f64() * 0.5
+                    let new_our_hi: f64 = (2 - new_lo.to_i32()).to_f64() * 0.5
+                    cand_L[ci] += probs[w] * (new_our_lo - old_our_lo)
+                    cand_U[ci] += probs[w] * (new_our_hi - old_our_hi)
+                    cell_opp_lo[c_idx] = new_lo
+                    cell_opp_hi[c_idx] = new_hi
+
+                    if cand_L[ci] > best_L + eps {
+                        best_L = cand_L[ci]
+                        best_idx = ci
+                    }
+                }
+            }
+        }
+    }
+
+    // Recompute exact marginalized bounds from cell_opp_lo/hi cleanly (eliminates any fp drift!)
+    for ci in 0u64..n_cands {
+        let l_sum: f64 = 0.0
+        let u_sum: f64 = 0.0
+        for w in 0u64..n_worlds {
+            let c_idx: u64 = ci * 64 + w
+            l_sum += probs[w] * (2 - cell_opp_hi[c_idx].to_i32()).to_f64() * 0.5
+            u_sum += probs[w] * (2 - cell_opp_lo[c_idx].to_i32()).to_f64() * 0.5
+        }
+        cand_L[ci] = l_sum
+        cand_U[ci] = u_sum
+        out_wp_lo[ci] = l_sum
+        out_wp_hi[ci] = u_sum
+    }
+
+    // Select best candidate by midpoint (exact argmax when L[best] >= U[a] for all a != best)
+    let best_c: u64 = 0
+    let best_mid: f64 = 0.5 * (cand_L[0] + cand_U[0])
+    for ci in 1u64..n_cands {
+        let mid: f64 = 0.5 * (cand_L[ci] + cand_U[ci])
+        if mid > best_mid + eps || (mid >= best_mid - eps && cand_L[ci] > cand_L[best_c] + eps) {
+            best_mid = mid
+            best_c = ci
+        }
+    }
+
+    let exact_arg: bool = for ci in 0u64..n_cands {
+        if ci != best_c && cand_U[ci] > cand_L[best_c] + eps {
+            break false
+        }
+    } else {
+        true
+    }
+
+    let ex_cells: u32 = 0
+    let pr_cells: u32 = 0
+    for ci in 0u64..n_cands {
+        for w in 0u64..n_worlds {
+            let c_idx: u64 = ci * 64 + w
+            if cell_opp_lo[c_idx] == cell_opp_hi[c_idx] {
+                ex_cells += 1
+            } else if cell_spent[c_idx] == 0 {
+                pr_cells += 1
+            }
+        }
+    }
+
+    PegFamilyResult {
+        best_cand: best_c.to_i32(),
+        is_exact_argmax: if exact_arg { 1 } else { 0 },
+        _pad0: 0,
+        _pad1: 0,
+        _pad2: 0,
+        exact_cells: ex_cells,
+        total_cells: (n_cands * n_worlds).to_u32(),
+        pruned_cells: pr_cells,
+        fallback_cands: fallback_cands,
+        total_movegens: tot_mg,
+        total_nodes: tot_nodes,
+        superset_passes: superset_passes,
+        sibling_refutations: sibling_ref_hits,
+    }
+}

@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Per-root Line Play-Table Cache with 2-word SWAR nibble rack containment filter.
+//
+// In bag == 0 endgames, every descendant rack of player `side` is a multiset subset
+// of `root_rack[side]`, and Phase 0 telemetry showed 90.5% of (dir, line, side,
+// line_tiles, line_csets, line_cscores) states repeat across plies!
+//
+// Key safeguards (unablated structural guardrails — never affect exactness):
+//   - Lazy allocation: 0 bytes allocated when `enabled == false`.
+//   - On cache HIT: always filter cached moves in O(k) via branchless 2-word SWAR.
+//   - On cache MISS: ONLY generate & insert against `root_rack[side]` if:
+//       (a) pool has headroom (`pool_used + 2048 <= LC_POOL_CAP`), AND
+//       (b) `root_rack[side][0] == 0` (no blank in root rack) AND `cur_cnt >= 2`.
+//     Otherwise fall straight through to direct `cur_rack` movegen with zero wasted work!
+
+pub const LC_SLOTS: u64 = 4096
+pub const LC_MASK: u64 = 4095
+pub const LC_POOL_CAP: u64 = 65536
+pub const NIBBLE_HIGH_BITS: u64 = 0x8888_8888_8888_8888
+
+@derive(Copy)
+pub struct CachedMove {
+    pub m: Move
+    pub req_lo: u64
+    pub req_hi: u64
+}
+
+@derive(Copy)
+pub struct LineCacheSlot {
+    pub h1: u64
+    pub h2: u64
+    pub start: u32
+    pub count: u32
+    pub gen: u32
+    pub meta: u32
+}
+
+pub struct LinePlayCache {
+    pub slots: Vec<LineCacheSlot>
+    pub pool: Vec<CachedMove>
+    pub scratch: Vec<Move>
+    pub pool_used: u64
+    pub gen: u32
+    pub root_racks: [[u8; 27]; 2]
+    pub root_rack_cnt: [i32; 2]
+    pub hits: u64
+    pub misses: u64
+}
+
+pub fn LinePlayCache.new(enabled: bool) -> LinePlayCache {
+    let empty_slot = LineCacheSlot { h1: 0, h2: 0, start: 0, count: 0, gen: 0, meta: 0 }
+    let empty_cm = CachedMove { m: Move.empty(), req_lo: 0, req_hi: 0 }
+    let s_cap: u64 = if enabled { LC_SLOTS } else { 1 }
+    let p_cap: u64 = if enabled { LC_POOL_CAP } else { 1 }
+    let sc_cap: u64 = if enabled { 2048 } else { 1 }
+    LinePlayCache {
+        slots: Vec.filled<LineCacheSlot>(s_cap, empty_slot),
+        pool: Vec.filled<CachedMove>(p_cap, empty_cm),
+        scratch: Vec.filled<Move>(sc_cap, Move.empty()),
+        pool_used: 0,
+        gen: 0,
+        root_racks: [[0; 27]; 2],
+        root_rack_cnt: [0; 2],
+        hits: 0,
+        misses: 0,
+    }
+}
+
+@inline
+@overflow(wrap)
+pub fn lc_reset_for_root(mut lc: LinePlayCache, rack0: [u8; 27], rack1: [u8; 27]) {
+    lc.gen += 1
+    if lc.gen == 0 {
+        for i in 0u64..lc.slots.len() {
+            lc.slots[i].gen = 0
+        }
+        lc.gen = 1
+    }
+    lc.pool_used = 0
+    lc.root_racks[0] = rack0
+    lc.root_racks[1] = rack1
+    lc.root_rack_cnt[0] = rack_count(rack0)
+    lc.root_rack_cnt[1] = rack_count(rack1)
+}
+
+@inline
+@overflow(wrap)
+pub fn pack_rack_nibbles(rack: [u8; 27]) -> (u64, u64) {
+    let lo: u64 = 0
+    for t in 0u64..16u64 {
+        lo |= (rack[t].to_u64() & 7) << (t * 4)
+    }
+    let hi: u64 = 0
+    for t in 16u64..27u64 {
+        hi |= (rack[t].to_u64() & 7) << ((t - 16) * 4)
+    }
+    (lo, hi)
+}
+
+@inline
+@overflow(wrap)
+pub fn pack_move_req_nibbles(m: Move) -> (u64, u64) {
+    let lo: u64 = 0
+    let hi: u64 = 0
+    let ln: u64 = m.tiles_length.to_u64()
+    for k in 0u64..ln {
+        let code: u8 = m.tiles[k]
+        if code != 0 {
+            let t: u64 = if (code & BLANK_BIT) != 0 { 0 } else { (code & TILE_MASK).to_u64() }
+            if t < 16 {
+                lo += 1u64 << (t * 4)
+            } else {
+                hi += 1u64 << ((t - 16) * 4)
+            }
+        }
+    }
+    (lo, hi)
+}
+
+@inline
+@overflow(wrap)
+pub fn rack_contains_move(cur_lo_8: u64, cur_hi_8: u64, req_lo: u64, req_hi: u64) -> bool {
+    (((cur_lo_8 - req_lo) & NIBBLE_HIGH_BITS) == NIBBLE_HIGH_BITS)
+        && (((cur_hi_8 - req_hi) & NIBBLE_HIGH_BITS) == NIBBLE_HIGH_BITS)
+}
+
+// Generate all legal moves using precomputed CrossSetState + optional LinePlayCache.
+// Returns `(n_moves, truncated)`.
+@overflow(wrap)
+pub fn generate_moves_fast(
+    kwg: [u32],
+    board: [u8; 225],
+    cs: CrossSetState,
+    rack: [u8; 27],
+    side: u64,
+    use_cache: bool,
+    mut lc: LinePlayCache,
+    mut out: [Move],
+    out_start: u64,
+) -> (u64, bool) {
+    let board_empty: bool = board[7 * 15 + 7] == 0
+    if !use_cache || board_empty {
+        return generate_moves_from_cs(kwg, board, rack, cs, mut out, out_start)
+    }
+
+    let (cur_lo, cur_hi) = pack_rack_nibbles(rack)
+    let cur_lo_8: u64 = cur_lo | NIBBLE_HIGH_BITS
+    let cur_hi_8: u64 = cur_hi | NIBBLE_HIGH_BITS
+    let cur_cnt_i: i32 = rack_count(rack)
+    let cur_cnt: u8 = cur_cnt_i.to_u8()
+    let out_cap: u64 = out.len()
+    let out_pos: u64 = out_start
+    let truncated: bool = false
+    let cur_gen: u32 = lc.gen
+
+    // Only populate cache from root_rack[side] when root_rack has no blank (so each line has
+    // a tiny move list!) and cur_rack has >= 2 tiles; if root_rack has a blank, bypass insertion
+    // to avoid blank-rack line blowup on deep nodes!
+    let allow_insert_base: bool = lc.root_racks[side][0] == 0 && cur_cnt_i >= 2
+
+    // Horizontal lines (dir = 0, r = 0..15)
+    for r in 0u64..15u64 {
+        let h1: u64 = cs.line_h1_h[r] ^ (side * 0xD6E8FEB86659FD93)
+        let h2: u64 = cs.line_h2_h[r] ^ (side * 0xA5A3564E27F8862D)
+        let meta: u32 = ((side << 8) | r).to_u32()
+
+        let base_idx: u64 = h1 & LC_MASK
+        let found: bool = false
+        let slot_idx: u64 = base_idx
+        let empty_idx: u64 = LC_SLOTS
+        for probe in 0u64..4u64 {
+            let idx: u64 = (base_idx + probe) & LC_MASK
+            let sl: LineCacheSlot = lc.slots[idx]
+            if sl.gen != cur_gen {
+                if empty_idx == LC_SLOTS {
+                    empty_idx = idx
+                }
+                break
+            }
+            if sl.h1 == h1 && sl.h2 == h2 && sl.meta == meta {
+                found = true
+                slot_idx = idx
+                break
+            }
+        }
+
+        if found {
+            lc.hits += 1
+            let sl: LineCacheSlot = lc.slots[slot_idx]
+            let st: u64 = sl.start.to_u64()
+            let en: u64 = st + sl.count.to_u64()
+            for k in st..en {
+                let cm: CachedMove = lc.pool[k]
+                if cm.m.tiles_played <= cur_cnt
+                    && rack_contains_move(cur_lo_8, cur_hi_8, cm.req_lo, cm.req_hi)
+                {
+                    if out_pos < out_cap {
+                        out[out_pos] = cm.m
+                        out_pos += 1
+                    } else {
+                        truncated = true
+                    }
+                }
+            }
+        } else {
+            lc.misses += 1
+            if allow_insert_base && lc.pool_used + 2048 <= LC_POOL_CAP {
+                let n_root: u64 = generate_single_row_from_cs(
+                    kwg,
+                    board,
+                    cs,
+                    r,
+                    lc.root_racks[side],
+                    lc.root_rack_cnt[side],
+                    mut lc.scratch.view_of_mut(),
+                    0,
+                )
+                if n_root < lc.scratch.len() && lc.pool_used + n_root <= LC_POOL_CAP {
+                    let ins_idx: u64 = if empty_idx < LC_SLOTS { empty_idx } else { base_idx }
+                    let pool_st: u64 = lc.pool_used
+                    for k in 0u64..n_root {
+                        let m: Move = lc.scratch[k]
+                        let (rl, rh) = pack_move_req_nibbles(m)
+                        lc.pool[pool_st + k] = CachedMove { m: m, req_lo: rl, req_hi: rh }
+                        if m.tiles_played <= cur_cnt
+                            && rack_contains_move(cur_lo_8, cur_hi_8, rl, rh)
+                        {
+                            if out_pos < out_cap {
+                                out[out_pos] = m
+                                out_pos += 1
+                            } else {
+                                truncated = true
+                            }
+                        }
+                    }
+                    lc.pool_used = pool_st + n_root
+                    lc.slots[ins_idx] = LineCacheSlot {
+                        h1: h1,
+                        h2: h2,
+                        start: pool_st.to_u32(),
+                        count: n_root.to_u32(),
+                        gen: cur_gen,
+                        meta: meta,
+                    }
+                } else {
+                    let n_cur: u64 = generate_single_row_from_cs(
+                        kwg, board, cs, r, rack, cur_cnt_i, mut out, out_pos,
+                    )
+                    out_pos += n_cur
+                    if out_pos >= out_cap {
+                        truncated = true
+                    }
+                }
+            } else {
+                let n_cur: u64 = generate_single_row_from_cs(
+                    kwg, board, cs, r, rack, cur_cnt_i, mut out, out_pos,
+                )
+                out_pos += n_cur
+                if out_pos >= out_cap {
+                    truncated = true
+                }
+            }
+        }
+    }
+
+    // Vertical lines (dir = 1, c = 0..15)
+    for c in 0u64..15u64 {
+        let h1: u64 = cs.line_h1_v[c] ^ (side * 0xD6E8FEB86659FD93)
+        let h2: u64 = cs.line_h2_v[c] ^ (side * 0xA5A3564E27F8862D)
+        let meta: u32 = ((side << 8) | 0x10 | c).to_u32()
+
+        let base_idx: u64 = h1 & LC_MASK
+        let found: bool = false
+        let slot_idx: u64 = base_idx
+        let empty_idx: u64 = LC_SLOTS
+        for probe in 0u64..4u64 {
+            let idx: u64 = (base_idx + probe) & LC_MASK
+            let sl: LineCacheSlot = lc.slots[idx]
+            if sl.gen != cur_gen {
+                if empty_idx == LC_SLOTS {
+                    empty_idx = idx
+                }
+                break
+            }
+            if sl.h1 == h1 && sl.h2 == h2 && sl.meta == meta {
+                found = true
+                slot_idx = idx
+                break
+            }
+        }
+
+        if found {
+            lc.hits += 1
+            let sl: LineCacheSlot = lc.slots[slot_idx]
+            let st: u64 = sl.start.to_u64()
+            let en: u64 = st + sl.count.to_u64()
+            for k in st..en {
+                let cm: CachedMove = lc.pool[k]
+                if cm.m.tiles_played <= cur_cnt
+                    && rack_contains_move(cur_lo_8, cur_hi_8, cm.req_lo, cm.req_hi)
+                {
+                    if out_pos < out_cap {
+                        out[out_pos] = cm.m
+                        out_pos += 1
+                    } else {
+                        truncated = true
+                    }
+                }
+            }
+        } else {
+            lc.misses += 1
+            if allow_insert_base && lc.pool_used + 2048 <= LC_POOL_CAP {
+                let n_root: u64 = generate_single_col_from_cs(
+                    kwg,
+                    board,
+                    cs,
+                    c,
+                    lc.root_racks[side],
+                    lc.root_rack_cnt[side],
+                    mut lc.scratch.view_of_mut(),
+                    0,
+                )
+                if n_root < lc.scratch.len() && lc.pool_used + n_root <= LC_POOL_CAP {
+                    let ins_idx: u64 = if empty_idx < LC_SLOTS { empty_idx } else { base_idx }
+                    let pool_st: u64 = lc.pool_used
+                    for k in 0u64..n_root {
+                        let m: Move = lc.scratch[k]
+                        let (rl, rh) = pack_move_req_nibbles(m)
+                        lc.pool[pool_st + k] = CachedMove { m: m, req_lo: rl, req_hi: rh }
+                        if m.tiles_played <= cur_cnt
+                            && rack_contains_move(cur_lo_8, cur_hi_8, rl, rh)
+                        {
+                            if out_pos < out_cap {
+                                out[out_pos] = m
+                                out_pos += 1
+                            } else {
+                                truncated = true
+                            }
+                        }
+                    }
+                    lc.pool_used = pool_st + n_root
+                    lc.slots[ins_idx] = LineCacheSlot {
+                        h1: h1,
+                        h2: h2,
+                        start: pool_st.to_u32(),
+                        count: n_root.to_u32(),
+                        gen: cur_gen,
+                        meta: meta,
+                    }
+                } else {
+                    let n_cur: u64 = generate_single_col_from_cs(
+                        kwg, board, cs, c, rack, cur_cnt_i, mut out, out_pos,
+                    )
+                    out_pos += n_cur
+                    if out_pos >= out_cap {
+                        truncated = true
+                    }
+                }
+            } else {
+                let n_cur: u64 = generate_single_col_from_cs(
+                    kwg, board, cs, c, rack, cur_cnt_i, mut out, out_pos,
+                )
+                out_pos += n_cur
+                if out_pos >= out_cap {
+                    truncated = true
+                }
+            }
+        }
+    }
+
+    // Append Pass move (always legal in bag == 0).
+    if out_pos < out_cap {
+        out[out_pos] = Move.pass()
+        out_pos += 1
+    } else {
+        truncated = true
+    }
+
+    (out_pos - out_start, truncated)
+}

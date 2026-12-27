@@ -1,0 +1,590 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Incremental cross-sets, cross-scores, and 128-bit per-line state fingerprints.
+// On play_move, only the 1 parallel line endpoints + 2 perpendicular endpoints
+// per newly placed tile (typically 4..10 squares vs 450) are recomputed, and
+// every mutation is logged to a pre-allocated undo stack for O(played) unmake.
+
+pub const CS_UNDO_CAP: u64 = 4096
+pub const LINE_UNDO_CAP: u64 = 2048
+
+@derive(Copy)
+pub struct CsSquareUndo {
+    pub sq: u16
+    pub is_v: u8
+    pub _pad: u8
+    pub old_cset: u32
+    pub old_cscore: i32
+}
+
+@derive(Copy)
+pub struct LineHashUndo {
+    pub line: u8
+    pub is_v: u8
+    pub _pad0: u16
+    pub _pad1: u32
+    pub old_h1: u64
+    pub old_h2: u64
+}
+
+pub struct CrossSetState {
+    pub csets_h: [u32; 225]
+    pub cscores_h: [i32; 225]
+    pub csets_v: [u32; 225]
+    pub cscores_v: [i32; 225]
+    pub line_h1_h: [u64; 15]
+    pub line_h2_h: [u64; 15]
+    pub line_h1_v: [u64; 15]
+    pub line_h2_v: [u64; 15]
+    pub sq_undo: Vec<CsSquareUndo>
+    pub sq_undo_len: u64
+    pub lh_undo: Vec<LineHashUndo>
+    pub lh_undo_len: u64
+}
+
+pub fn CrossSetState.new() -> CrossSetState {
+    let empty_sq = CsSquareUndo { sq: 0, is_v: 0, _pad: 0, old_cset: 0, old_cscore: -1 }
+    let empty_lh = LineHashUndo { line: 0, is_v: 0, _pad0: 0, _pad1: 0, old_h1: 0, old_h2: 0 }
+    CrossSetState {
+        csets_h: [0; 225],
+        cscores_h: [-1; 225],
+        csets_v: [0; 225],
+        cscores_v: [-1; 225],
+        line_h1_h: [0; 15],
+        line_h2_h: [0; 15],
+        line_h1_v: [0; 15],
+        line_h2_v: [0; 15],
+        sq_undo: Vec.filled<CsSquareUndo>(CS_UNDO_CAP, empty_sq),
+        sq_undo_len: 0,
+        lh_undo: Vec.filled<LineHashUndo>(LINE_UNDO_CAP, empty_lh),
+        lh_undo_len: 0,
+    }
+}
+
+// Compute horizontal-play cross-set & cross-score at empty square (r, c)
+// (perpendicular word runs vertically along column c).
+@inline
+@overflow(wrap)
+pub fn compute_single_h(kwg: [u32], board: [u8; 225], r: u64, c: u64) -> (u32, i32) {
+    let sq: u64 = r * 15 + c
+    if board[sq] != 0 {
+        return (0, -1)
+    }
+    let has_up: bool = r > 0 && board[sq - 15] != 0
+    let has_dn: bool = r < 14 && board[sq + 15] != 0
+    if !has_up && !has_dn {
+        return (ALL_LETTERS_MASK, -1)
+    }
+    let top: u64 = r
+    while top > 0 && board[(top - 1) * 15 + c] != 0 {
+        top -= 1
+    }
+    let bot: u64 = r
+    while bot < 14 && board[(bot + 1) * 15 + c] != 0 {
+        bot += 1
+    }
+    let dawg_root: u32 = kwg_dawg_root(kwg)
+    let kwg_len: u64 = kwg.len()
+    let cscore: i32 = 0
+    let node: u32 = dawg_root
+    let ok: bool = true
+    let k: u64 = top
+    while k < r {
+        let cell: u8 = board[k * 15 + c]
+        cscore += cell_score(cell)
+        let w: u32 = kwg_find_word(kwg, node, cell & TILE_MASK)
+        if w == 0 {
+            ok = false
+            break
+        }
+        node = kwg_arc(w)
+        if node == 0 {
+            ok = false
+            break
+        }
+        k += 1
+    }
+    let k2: u64 = r + 1
+    while k2 <= bot {
+        cscore += cell_score(board[k2 * 15 + c])
+        k2 += 1
+    }
+    if !ok {
+        return (0, cscore)
+    }
+    let mask: u32 = 0
+    let idx: u64 = node.to_u64()
+    while idx < kwg_len {
+        let w: u32 = kwg[idx]
+        let t: u8 = kwg_tile(w)
+        if t >= 1 && t <= 26 {
+            if r == bot {
+                if kwg_accepts(w) {
+                    mask |= 1u32 << t.to_u32()
+                }
+            } else {
+                let snode: u32 = kwg_arc(w)
+                if snode != 0 {
+                    let s_ok: bool = true
+                    let s_acc: bool = false
+                    let m: u64 = r + 1
+                    while m <= bot {
+                        let sw: u32 = kwg_find_word(kwg, snode, board[m * 15 + c] & TILE_MASK)
+                        if sw == 0 {
+                            s_ok = false
+                            break
+                        }
+                        if m == bot {
+                            s_acc = kwg_accepts(sw)
+                        } else {
+                            snode = kwg_arc(sw)
+                            if snode == 0 {
+                                s_ok = false
+                                break
+                            }
+                        }
+                        m += 1
+                    }
+                    if s_ok && s_acc {
+                        mask |= 1u32 << t.to_u32()
+                    }
+                }
+            }
+        }
+        if kwg_is_end(w) {
+            break
+        }
+        idx += 1
+    }
+    (mask, cscore)
+}
+
+// Compute vertical-play cross-set & cross-score at empty square (r, c)
+// (perpendicular word runs horizontally along row r).
+@inline
+@overflow(wrap)
+pub fn compute_single_v(kwg: [u32], board: [u8; 225], r: u64, c: u64) -> (u32, i32) {
+    let row_base: u64 = r * 15
+    let sq: u64 = row_base + c
+    if board[sq] != 0 {
+        return (0, -1)
+    }
+    let has_lt: bool = c > 0 && board[sq - 1] != 0
+    let has_rt: bool = c < 14 && board[sq + 1] != 0
+    if !has_lt && !has_rt {
+        return (ALL_LETTERS_MASK, -1)
+    }
+    let lt: u64 = c
+    while lt > 0 && board[row_base + lt - 1] != 0 {
+        lt -= 1
+    }
+    let rt: u64 = c
+    while rt < 14 && board[row_base + rt + 1] != 0 {
+        rt += 1
+    }
+    let dawg_root: u32 = kwg_dawg_root(kwg)
+    let kwg_len: u64 = kwg.len()
+    let cscore: i32 = 0
+    let node: u32 = dawg_root
+    let ok: bool = true
+    let k: u64 = lt
+    while k < c {
+        let cell: u8 = board[row_base + k]
+        cscore += cell_score(cell)
+        let w: u32 = kwg_find_word(kwg, node, cell & TILE_MASK)
+        if w == 0 {
+            ok = false
+            break
+        }
+        node = kwg_arc(w)
+        if node == 0 {
+            ok = false
+            break
+        }
+        k += 1
+    }
+    let k2: u64 = c + 1
+    while k2 <= rt {
+        cscore += cell_score(board[row_base + k2])
+        k2 += 1
+    }
+    if !ok {
+        return (0, cscore)
+    }
+    let mask: u32 = 0
+    let idx: u64 = node.to_u64()
+    while idx < kwg_len {
+        let w: u32 = kwg[idx]
+        let t: u8 = kwg_tile(w)
+        if t >= 1 && t <= 26 {
+            if c == rt {
+                if kwg_accepts(w) {
+                    mask |= 1u32 << t.to_u32()
+                }
+            } else {
+                let snode: u32 = kwg_arc(w)
+                if snode != 0 {
+                    let s_ok: bool = true
+                    let s_acc: bool = false
+                    let m: u64 = c + 1
+                    while m <= rt {
+                        let sw: u32 = kwg_find_word(kwg, snode, board[row_base + m] & TILE_MASK)
+                        if sw == 0 {
+                            s_ok = false
+                            break
+                        }
+                        if m == rt {
+                            s_acc = kwg_accepts(sw)
+                        } else {
+                            snode = kwg_arc(sw)
+                            if snode == 0 {
+                                s_ok = false
+                                break
+                            }
+                        }
+                        m += 1
+                    }
+                    if s_ok && s_acc {
+                        mask |= 1u32 << t.to_u32()
+                    }
+                }
+            }
+        }
+        if kwg_is_end(w) {
+            break
+        }
+        idx += 1
+    }
+    (mask, cscore)
+}
+
+// Compute 128-bit fingerprint (h1, h2) for horizontal row `r`.
+@inline
+@overflow(wrap)
+pub fn compute_row_hash(
+    board: [u8; 225],
+    csets_h: [u32; 225],
+    cscores_h: [i32; 225],
+    r: u64,
+) -> (u64, u64) {
+    let h1: u64 = (r * 0x9E3779B97F4A7C15) ^ 0xA0761D6478BD642F
+    let h2: u64 = (r * 0xBF58476D1CE4E5B9) ^ 0xE7037ED1A0B428DB
+    let base: u64 = r * 15
+    for c in 0u64..15u64 {
+        let sq: u64 = base + c
+        let v: u64 = board[sq].to_u64()
+            | (csets_h[sq].to_u64() << 8)
+            | ((cscores_h[sq] + 1).to_u64() << 36)
+        h1 ^= v
+        h1 = (h1 ^ (h1 >> 30)) * 0xBF58476D1CE4E5B9
+        h2 ^= v + (c << 56)
+        h2 = (h2 ^ (h2 >> 27)) * 0x94D049BB133111EB
+    }
+    (h1, h2)
+}
+
+// Compute 128-bit fingerprint (h1, h2) for vertical column `c`.
+@inline
+@overflow(wrap)
+pub fn compute_col_hash(
+    board: [u8; 225],
+    csets_v: [u32; 225],
+    cscores_v: [i32; 225],
+    c: u64,
+) -> (u64, u64) {
+    let h1: u64 = ((16 + c) * 0x9E3779B97F4A7C15) ^ 0x8EBC6AF09C88C6E3
+    let h2: u64 = ((16 + c) * 0xBF58476D1CE4E5B9) ^ 0x589965CC75374CC3
+    for r in 0u64..15u64 {
+        let sq: u64 = r * 15 + c
+        let v: u64 = board[sq].to_u64()
+            | (csets_v[sq].to_u64() << 8)
+            | ((cscores_v[sq] + 1).to_u64() << 36)
+        h1 ^= v
+        h1 = (h1 ^ (h1 >> 30)) * 0xBF58476D1CE4E5B9
+        h2 ^= v + (r << 56)
+        h2 = (h2 ^ (h2 >> 27)) * 0x94D049BB133111EB
+    }
+    (h1, h2)
+}
+
+// Full initialization at root.
+@overflow(wrap)
+pub fn cs_init(kwg: [u32], board: [u8; 225], mut cs: CrossSetState, track_hashes: bool) {
+    cs.sq_undo_len = 0
+    cs.lh_undo_len = 0
+    compute_cross_sets(
+        kwg,
+        board,
+        mut cs.csets_h,
+        mut cs.cscores_h,
+        mut cs.csets_v,
+        mut cs.cscores_v,
+    )
+    if track_hashes {
+        for r in 0u64..15u64 {
+            let (h1, h2) = compute_row_hash(board, cs.csets_h, cs.cscores_h, r)
+            cs.line_h1_h[r] = h1
+            cs.line_h2_h[r] = h2
+        }
+        for c in 0u64..15u64 {
+            let (h1, h2) = compute_col_hash(board, cs.csets_v, cs.cscores_v, c)
+            cs.line_h1_v[c] = h1
+            cs.line_h2_v[c] = h2
+        }
+    }
+}
+
+@inline
+@overflow(wrap)
+priv fn cs_set_h(mut cs: CrossSetState, sq: u64, new_cset: u32, new_cscore: i32) {
+    let old_cset: u32 = cs.csets_h[sq]
+    let old_cscore: i32 = cs.cscores_h[sq]
+    if old_cset == new_cset && old_cscore == new_cscore {
+        return
+    }
+    if cs.sq_undo_len < CS_UNDO_CAP {
+        cs.sq_undo[cs.sq_undo_len] = CsSquareUndo {
+            sq: sq.to_u16(),
+            is_v: 0,
+            _pad: 0,
+            old_cset: old_cset,
+            old_cscore: old_cscore,
+        }
+        cs.sq_undo_len += 1
+    }
+    cs.csets_h[sq] = new_cset
+    cs.cscores_h[sq] = new_cscore
+}
+
+@inline
+@overflow(wrap)
+priv fn cs_set_v(mut cs: CrossSetState, sq: u64, new_cset: u32, new_cscore: i32) {
+    let old_cset: u32 = cs.csets_v[sq]
+    let old_cscore: i32 = cs.cscores_v[sq]
+    if old_cset == new_cset && old_cscore == new_cscore {
+        return
+    }
+    if cs.sq_undo_len < CS_UNDO_CAP {
+        cs.sq_undo[cs.sq_undo_len] = CsSquareUndo {
+            sq: sq.to_u16(),
+            is_v: 1,
+            _pad: 0,
+            old_cset: old_cset,
+            old_cscore: old_cscore,
+        }
+        cs.sq_undo_len += 1
+    }
+    cs.csets_v[sq] = new_cset
+    cs.cscores_v[sq] = new_cscore
+}
+
+// Update cross-sets and (optionally) line hashes incrementally AFTER `m` has been placed onto `board`.
+// Returns `(sq_mark, lh_mark)` to pass to `cs_unapply_move`.
+@overflow(wrap)
+pub fn cs_apply_move(
+    kwg: [u32],
+    board: [u8; 225],
+    m: Move,
+    mut cs: CrossSetState,
+    track_hashes: bool,
+) -> (u64, u64) {
+    let sq_mark: u64 = cs.sq_undo_len
+    let lh_mark: u64 = cs.lh_undo_len
+    let dirty_h: u32 = 0
+    let dirty_v: u32 = 0
+
+    let ln: u64 = m.tiles_length.to_u64()
+    if m.dir == 0 {
+        let r: u64 = m.row.to_u64()
+        let c0: u64 = m.col.to_u64()
+        dirty_h |= 1u32 << r.to_u32()
+
+        // Newly placed tiles on row r: clear both H and V cross-sets,
+        // and update vertical cross-word endpoints (csets_h) in each column c.
+        for k in 0u64..ln {
+            if m.tiles[k] != 0 {
+                let c: u64 = c0 + k
+                let sq: u64 = r * 15 + c
+                cs_set_h(mut cs, sq, 0, -1)
+                cs_set_v(mut cs, sq, 0, -1)
+                dirty_v |= 1u32 << c.to_u32()
+
+                let top: u64 = r
+                while top > 0 && board[(top - 1) * 15 + c] != 0 {
+                    top -= 1
+                }
+                if top > 0 {
+                    let tr: u64 = top - 1
+                    let (cm, csc) = compute_single_h(kwg, board, tr, c)
+                    cs_set_h(mut cs, tr * 15 + c, cm, csc)
+                    dirty_h |= 1u32 << tr.to_u32()
+                }
+                let bot: u64 = r
+                while bot < 14 && board[(bot + 1) * 15 + c] != 0 {
+                    bot += 1
+                }
+                if bot < 14 {
+                    let br: u64 = bot + 1
+                    let (cm, csc) = compute_single_h(kwg, board, br, c)
+                    cs_set_h(mut cs, br * 15 + c, cm, csc)
+                    dirty_h |= 1u32 << br.to_u32()
+                }
+            }
+        }
+
+        // Parallel endpoints on row r affect vertical-play cross-sets (csets_v).
+        // Walk outward to handle batched lazy sync where later moves extended this word.
+        let p_lt: u64 = c0
+        while p_lt > 0 && board[r * 15 + (p_lt - 1)] != 0 {
+            p_lt -= 1
+        }
+        if p_lt > 0 {
+            let lc: u64 = p_lt - 1
+            let (cm, csc) = compute_single_v(kwg, board, r, lc)
+            cs_set_v(mut cs, r * 15 + lc, cm, csc)
+            dirty_v |= 1u32 << lc.to_u32()
+        }
+        let p_rt: u64 = c0 + ln - 1
+        while p_rt < 14 && board[r * 15 + (p_rt + 1)] != 0 {
+            p_rt += 1
+        }
+        if p_rt < 14 {
+            let rc: u64 = p_rt + 1
+            let (cm, csc) = compute_single_v(kwg, board, r, rc)
+            cs_set_v(mut cs, r * 15 + rc, cm, csc)
+            dirty_v |= 1u32 << rc.to_u32()
+        }
+    } else {
+        let r0: u64 = m.row.to_u64()
+        let c: u64 = m.col.to_u64()
+        dirty_v |= 1u32 << c.to_u32()
+
+        // Newly placed tiles on col c: clear both H and V cross-sets,
+        // and update horizontal cross-word endpoints (csets_v) in each row r.
+        for k in 0u64..ln {
+            if m.tiles[k] != 0 {
+                let r: u64 = r0 + k
+                let sq: u64 = r * 15 + c
+                cs_set_h(mut cs, sq, 0, -1)
+                cs_set_v(mut cs, sq, 0, -1)
+                dirty_h |= 1u32 << r.to_u32()
+
+                let lt: u64 = c
+                while lt > 0 && board[r * 15 + (lt - 1)] != 0 {
+                    lt -= 1
+                }
+                if lt > 0 {
+                    let lc: u64 = lt - 1
+                    let (cm, csc) = compute_single_v(kwg, board, r, lc)
+                    cs_set_v(mut cs, r * 15 + lc, cm, csc)
+                    dirty_v |= 1u32 << lc.to_u32()
+                }
+                let rt: u64 = c
+                while rt < 14 && board[r * 15 + (rt + 1)] != 0 {
+                    rt += 1
+                }
+                if rt < 14 {
+                    let rc: u64 = rt + 1
+                    let (cm, csc) = compute_single_v(kwg, board, r, rc)
+                    cs_set_v(mut cs, r * 15 + rc, cm, csc)
+                    dirty_v |= 1u32 << rc.to_u32()
+                }
+            }
+        }
+
+        // Parallel endpoints on col c affect horizontal-play cross-sets (csets_h).
+        // Walk outward to handle batched lazy sync where later moves extended this word.
+        let p_top: u64 = r0
+        while p_top > 0 && board[(p_top - 1) * 15 + c] != 0 {
+            p_top -= 1
+        }
+        if p_top > 0 {
+            let tr: u64 = p_top - 1
+            let (cm, csc) = compute_single_h(kwg, board, tr, c)
+            cs_set_h(mut cs, tr * 15 + c, cm, csc)
+            dirty_h |= 1u32 << tr.to_u32()
+        }
+        let p_bot: u64 = r0 + ln - 1
+        while p_bot < 14 && board[(p_bot + 1) * 15 + c] != 0 {
+            p_bot += 1
+        }
+        if p_bot < 14 {
+            let br: u64 = p_bot + 1
+            let (cm, csc) = compute_single_h(kwg, board, br, c)
+            cs_set_h(mut cs, br * 15 + c, cm, csc)
+            dirty_h |= 1u32 << br.to_u32()
+        }
+    }
+
+    // Recompute 128-bit fingerprints ONLY for dirty lines when line cache is enabled.
+    if track_hashes {
+        for r in 0u64..15u64 {
+            if ((dirty_h >> r.to_u32()) & 1) != 0 {
+                if cs.lh_undo_len < LINE_UNDO_CAP {
+                    cs.lh_undo[cs.lh_undo_len] = LineHashUndo {
+                        line: r.to_u8(),
+                        is_v: 0,
+                        _pad0: 0,
+                        _pad1: 0,
+                        old_h1: cs.line_h1_h[r],
+                        old_h2: cs.line_h2_h[r],
+                    }
+                    cs.lh_undo_len += 1
+                }
+                let (h1, h2) = compute_row_hash(board, cs.csets_h, cs.cscores_h, r)
+                cs.line_h1_h[r] = h1
+                cs.line_h2_h[r] = h2
+            }
+        }
+        for c in 0u64..15u64 {
+            if ((dirty_v >> c.to_u32()) & 1) != 0 {
+                if cs.lh_undo_len < LINE_UNDO_CAP {
+                    cs.lh_undo[cs.lh_undo_len] = LineHashUndo {
+                        line: c.to_u8(),
+                        is_v: 1,
+                        _pad0: 0,
+                        _pad1: 0,
+                        old_h1: cs.line_h1_v[c],
+                        old_h2: cs.line_h2_v[c],
+                    }
+                    cs.lh_undo_len += 1
+                }
+                let (h1, h2) = compute_col_hash(board, cs.csets_v, cs.cscores_v, c)
+                cs.line_h1_v[c] = h1
+                cs.line_h2_v[c] = h2
+            }
+        }
+    }
+
+    (sq_mark, lh_mark)
+}
+
+@inline
+@overflow(wrap)
+pub fn cs_unapply_move(mut cs: CrossSetState, sq_mark: u64, lh_mark: u64) {
+    while cs.sq_undo_len > sq_mark {
+        cs.sq_undo_len -= 1
+        let u: CsSquareUndo = cs.sq_undo[cs.sq_undo_len]
+        let sq: u64 = u.sq.to_u64()
+        if u.is_v == 0 {
+            cs.csets_h[sq] = u.old_cset
+            cs.cscores_h[sq] = u.old_cscore
+        } else {
+            cs.csets_v[sq] = u.old_cset
+            cs.cscores_v[sq] = u.old_cscore
+        }
+    }
+    while cs.lh_undo_len > lh_mark {
+        cs.lh_undo_len -= 1
+        let u: LineHashUndo = cs.lh_undo[cs.lh_undo_len]
+        let ln: u64 = u.line.to_u64()
+        if u.is_v == 0 {
+            cs.line_h1_h[ln] = u.old_h1
+            cs.line_h2_h[ln] = u.old_h2
+        } else {
+            cs.line_h1_v[ln] = u.old_h1
+            cs.line_h2_v[ln] = u.old_h2
+        }
+    }
+}

@@ -53,8 +53,12 @@ pub fn kwg_find_word(kwg: [u32], start_idx: u32, tile: u8) -> u32 {
     let n: u64 = kwg.len()
     while idx < n {
         let w: u32 = kwg[idx]
-        if kwg_tile(w) == tile {
-            return w
+        let wt: u8 = kwg_tile(w)
+        if wt >= tile {
+            if wt == tile {
+                return w
+            }
+            return 0
         }
         if kwg_is_end(w) {
             return 0
@@ -62,4 +66,20 @@ pub fn kwg_find_word(kwg: [u32], start_idx: u32, tile: u8) -> u32 {
         idx += 1
     }
     0
+}
+
+// Fast O(1) separator (tile == 0) lookup in sorted KWG GADDAG nodes.
+// Returns separator arc index (> 0) if present, or 0 otherwise.
+@inline
+pub fn kwg_sep_arc(kwg: [u32], node_arc: u32) -> u32 {
+    let idx: u64 = node_arc.to_u64()
+    if idx == 0 || idx >= kwg.len() {
+        return 0
+    }
+    let w: u32 = kwg[idx]
+    if kwg_tile(w) == 0 {
+        kwg_arc(w)
+    } else {
+        0
+    }
 }

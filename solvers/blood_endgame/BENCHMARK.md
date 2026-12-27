@@ -150,3 +150,22 @@ An ad-hoc check with `tt_bits=16` and warmed `BLOOD_THREADS=64` reached `2579 ms
   - Stored closures require explicit `fn(...) -> ...` annotation when bound to a `let` (or use a `priv fn`).
   - `provide { std.sys.Host }` is only permitted in a root `main` or `test` (not arbitrary named helper functions) — great capability discipline, minor surprise when naming a profiling entry `profile_main`.
   - Per-call `Searcher` allocation inside `zb_blood_solve_one` (~7.5 MiB) adds ~0.75 ms of zero-fill overhead on tiny 1v1 calls; for production single-call APIs, exposing an opaque reusable solver handle (or smaller arena/TT sizing) eliminates that overhead completely.
+
+---
+
+## Rung 22 Update: Clean-Sheet Threshold-Native Endgame & Shared-Board Multi-World PEG Solver
+
+Following the Rung 21 baseline prototype above, Rung 22 rebuilt the MIT Blood solver around ZeroBerry's actual workload (`notes/blood-solver-architecture.md`, `notes/rung22-report.md`, `runs/r22-blood-solver/phase{0,1,2}_bench.json`):
+
+- **Phase 1 (`bag == 0` threshold-native WDL + MTD(f), `src/{cross_sets,line_cache,wdl_solver}.blood`):**
+  - Score-invariant `prove_ge(pos, θ, budget) -> [lo, hi]` with lead-independent 2-bound TT, lazy incremental cross-sets (`cs_ensure_synced`/`cs_lazy_pop`), TT/killer witness-first cutoffs (`~97%` movegen-free nodes), Case 2 right-occupied-word GADDAG suffix walk, and per-root SWAR line play-table cache.
+  - **183/183 exact MTD(f) spreads** (with verified optimal `best_move`): **`41.19 ms` 1T / `8.42 ms` 8T** (`5,404` movegens vs `64,252` in R21 `v0` — **`47.6×` faster 1T**).
+  - **256 unfiltered real ZeroBerry `bag == 0` roots** (same-session 3-repeat single-batch C calls, 100% parity, 0 unsound):
+    - `57.8%` vs `57.4%` exact: Blood `bud=50` **`189.4 ms` 1T / `15.6 ms` 16T** vs MAGPIE `v2_fast` `bud=500` `641.1 / 49.0 ms` (**`3.38×` / `3.14×` faster**) and MAGPIE `default` `1,299.3 / 102.0 ms` (**`6.86×` / `6.54×` faster**).
+    - `67.6%` vs `65.2%` exact: Blood `bud=500` **`960.9 ms` 1T / `70.9 ms` 16T** vs MAGPIE `v2_fast` `bud=2000` `1,464.1 / 110.7 ms` (**`1.52×` / `1.56×` faster**).
+    - `77.0%` vs `77.0%` exact: Blood `bud=8000 lc` **`5,661.9 ms` 1T / `529.0 ms` 16T** vs MAGPIE `v2_fast` `bud=32000` `9,893.8 / 695.3 ms` (**`1.75×` / `1.31×` faster**).
+- **Phase 2 (`bag ∈ {1, 2}` shared-board multi-world PEG, `src/peg.blood`, `blood_solver.py`):**
+  - Single-pass `u64`-masked superset move generator (`400/400` boards, `6,650` worlds, 100.000% 1-to-1 parity), root-group shared TT, sibling-world refutation cache, exact `[L_a, U_a]` Star-minimax elimination, and longest-first public-metadata batch scheduling.
+  - **`100 b1` families (`5,472` cells, 0 unsound):** Blood `bud=64` (`19.0%` cert, `2,034` exact cells) **`6.70 s` 1T / `468.4 ms` 16T (`4.68 ms/fam`, `14.31×` scaling)** vs MAGPIE `bud=2000` (`20.0%` cert, `1,976` exact cells) `46.26 s` 1T / `11.53 s` 16T (**`6.90×` 1T / `24.6×` 16T faster**).
+  - **`100 b2` families (`21,128` cells, 0 unsound):** Blood `bud=64` 1T **`44.35 s`** (`7,342` exact) vs MAGPIE `bud=500` `131.37 s` (`5,313` exact, **`2.96×` faster**); Blood `bud=1024` 16T **`25.62 s`** (`9.0%` cert, `0.78%` regret) vs MAGPIE `bud=2000` `36.14 s` (`6.0%` cert, `1.01%` regret). Excluding single 2-blank serial outlier `fam=52` (`16.0 s` on 1 core), the 99 `b2` families run in **`2.93 s` (`bud=64`) / `5.34 s` (`bud=256`) / `15.33 s` (`bud=1024`)** at 16T (**`2.06×–5.90×` faster** than MAGPIE).
+- **Quality gates:** `blood check` clean, `blood lint` `0 findings`, `blood test --release` `6/6 pass` (including `@budget(max_heap_allocs: 0)` and multi-ply lazy cross-sets), Opus high-effort audited, full `tests/test_blood_solver.py` + repo `pytest` green. See `notes/rung22-report.md` for full tables and outlier breakdown.

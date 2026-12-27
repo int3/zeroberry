@@ -22,26 +22,6 @@ priv fn mk_kwg_node(tile: u32, acc: u32, end_b: u32, arc: u32) -> u32 {
 }
 
 priv fn make_tiny_kwg() -> Vec<u32> {
-    // Node layout:
-    //   0: DAWG root -> 2
-    //   1: GADDAG root -> 7
-    // DAWG:
-    //   2: A (1), acc=0, end=0, arc=4
-    //   3: B (2), acc=0, end=1, arc=6
-    //   4: A (1), acc=1, end=0, arc=0  ("AA")
-    //   5: B (2), acc=1, end=1, arc=0  ("AB")
-    //   6: A (1), acc=1, end=1, arc=0  ("BA")
-    // GADDAG (AA: A-A, A-0-A; AB: B-A, A-0-B; BA: A-B, B-0-A):
-    //   7: A (1), acc=0, end=0, arc=9
-    //   8: B (2), acc=0, end=1, arc=14
-    //   9: SEP(0), acc=0, end=0, arc=12
-    //  10: A (1), acc=1, end=0, arc=0  ("AA" going left)
-    //  11: B (2), acc=1, end=1, arc=0  ("BA" going left)
-    //  12: A (1), acc=1, end=0, arc=0  ("A0A")
-    //  13: B (2), acc=1, end=1, arc=0  ("A0B")
-    //  14: SEP(0), acc=0, end=0, arc=16
-    //  15: A (1), acc=1, end=1, arc=0  ("AB" going left)
-    //  16: A (1), acc=1, end=1, arc=0  ("B0A")
     let v: Vec<u32> = [
         mk_kwg_node(0, 0, 1, 2),
         mk_kwg_node(0, 0, 1, 7),
@@ -89,47 +69,364 @@ test "zero heap allocations inside search hot loop" {
     assert copies_after == copies_before
 }
 
-// Standalone entry for `blood profile --alloc --heap-live` on real NWL23.kwg.
+// Phase 0 Telemetry: exact component timing split + line-state recurrence on frozen ZeroBerry bag0_roots.
+@overflow(wrap)
+priv fn hash_line_state(
+    dir: u64,
+    line: u64,
+    side: u64,
+    tiles: [u8; 15],
+    csets: [u32; 15],
+    cscores: [i32; 15],
+) -> u64 {
+    let h: u64 = (dir * 31 + line * 2 + side) ^ 0x9E3779B97F4A7C15
+    for k in 0u64..15u64 {
+        let v: u64 = tiles[k].to_u64()
+            | (csets[k].to_u64() << 8)
+            | ((cscores[k] + 1).to_u64() << 36)
+        h ^= v
+        h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9
+    }
+    if h == 0 { 1 } else { h }
+}
+
+priv struct Phase0Counters {
+    t_csets_ns: u64
+    t_gaddag_ns: u64
+    t_sort_ns: u64
+    t_tt_ns: u64
+    t_apply_ns: u64
+    total_mg: u64
+    total_nodes: u64
+    total_moves_gen: u64
+    total_lines_eval: u64
+    line_cache_hits: u64
+    line_zero_anchor: u64
+    line_table: Vec<u64>
+    line_gen: Vec<u32>
+    cur_gen: u32
+    budget_limit: u64
+}
+
+@overflow(wrap)
+priv fn phase0_record_line(mut pc: Phase0Counters, h: u64) {
+    let mask: u64 = pc.line_table.len() - 1
+    let idx: u64 = h & mask
+    let step: u64 = 0
+    while step < 32 {
+        let slot: u64 = (idx + step) & mask
+        if pc.line_gen[slot] != pc.cur_gen {
+            pc.line_gen[slot] = pc.cur_gen
+            pc.line_table[slot] = h
+            return
+        }
+        if pc.line_table[slot] == h {
+            pc.line_cache_hits += 1
+            return
+        }
+        step += 1
+    }
+}
+
+// Instrumented v0 search capped by movegen budget for Phase 0 telemetry.
+@overflow(wrap)
+priv fn phase0_negamax(
+    kwg: [u32],
+    zt: ZobristTable,
+    mut s: Searcher,
+    mut pc: Phase0Counters,
+    mut board: [u8; 225],
+    mut my_rack: [u8; 27],
+    mut opp_rack: [u8; 27],
+    my_cnt: i32,
+    opp_cnt: i32,
+    my_pts: i32,
+    opp_pts: i32,
+    consec_zeros: u8,
+    board_hash: u64,
+    alpha_in: i32,
+    beta_in: i32,
+    ply: u64,
+    arena_base: u64,
+) -> i32 {
+    pc.total_nodes += 1
+    if consec_zeros >= 6 {
+        return opp_pts - my_pts
+    }
+    if my_cnt == 0 {
+        return 2 * opp_pts
+    }
+    if opp_cnt == 0 {
+        return -2 * my_pts
+    }
+    if ply >= 64 || s.movegens >= pc.budget_limit {
+        return 0
+    }
+
+    let alpha: i32 = alpha_in
+    let beta: i32 = beta_in
+    let orig_alpha: i32 = alpha_in
+
+    let t_tt0: u64 = std.perf.now_ns()
+    let full_hash: u64 = board_hash ^ zt.hash_racks_and_consec(my_rack, opp_rack, consec_zeros)
+    let e: TTEntry = s.tt[full_hash & s.tt_mask]
+    if e.flag != TT_EMPTY && e.key == full_hash && e.gen == s.tt_gen {
+        if e.flag == TT_EXACT {
+            pc.t_tt_ns += std.perf.now_ns() - t_tt0
+            return e.score
+        } else if e.flag == TT_LOWER && e.score > alpha {
+            alpha = e.score
+        } else if e.flag == TT_UPPER && e.score < beta {
+            beta = e.score
+        }
+        if alpha >= beta {
+            pc.t_tt_ns += std.perf.now_ns() - t_tt0
+            return e.score
+        }
+    }
+    pc.t_tt_ns += std.perf.now_ns() - t_tt0
+
+    s.movegens += 1
+    pc.total_mg += 1
+
+    // Time cross-sets separately
+    let csets_h: [u32; 225] = [0; 225]
+    let cscores_h: [i32; 225] = [-1; 225]
+    let csets_v: [u32; 225] = [0; 225]
+    let cscores_v: [i32; 225] = [-1; 225]
+    let t_cs0: u64 = std.perf.now_ns()
+    compute_cross_sets(kwg, board, mut csets_h, mut cscores_h, mut csets_v, mut cscores_v)
+    pc.t_csets_ns += std.perf.now_ns() - t_cs0
+
+    // Measure line-state recurrence (excluded from t_gaddag_ns!)
+    let side: u64 = ply & 1
+    for r in 0u64..15u64 {
+        let lt: [u8; 15] = [0; 15]
+        let lc: [u32; 15] = [0; 15]
+        let ls: [i32; 15] = [-1; 15]
+        let any_a: bool = false
+        let base_sq: u64 = r * 15
+        for c in 0u64..15u64 {
+            let sq: u64 = base_sq + c
+            lt[c] = board[sq]
+            lc[c] = csets_h[sq]
+            ls[c] = cscores_h[sq]
+            if lt[c] == 0 && (ls[c] >= 0 || (c > 0 && board[sq - 1] != 0) || (c < 14 && board[sq + 1] != 0)) {
+                any_a = true
+            }
+        }
+        pc.total_lines_eval += 1
+        if !any_a {
+            pc.line_zero_anchor += 1
+        }
+        phase0_record_line(mut pc, hash_line_state(0, r, side, lt, lc, ls))
+    }
+    for c in 0u64..15u64 {
+        let lt: [u8; 15] = [0; 15]
+        let lc: [u32; 15] = [0; 15]
+        let ls: [i32; 15] = [-1; 15]
+        let any_a: bool = false
+        for r in 0u64..15u64 {
+            let sq: u64 = r * 15 + c
+            lt[r] = board[sq]
+            lc[r] = csets_v[sq]
+            ls[r] = cscores_v[sq]
+            if lt[r] == 0 && (ls[r] >= 0 || (r > 0 && board[(r - 1) * 15 + c] != 0) || (r < 14 && board[(r + 1) * 15 + c] != 0)) {
+                any_a = true
+            }
+        }
+        pc.total_lines_eval += 1
+        if !any_a {
+            pc.line_zero_anchor += 1
+        }
+        phase0_record_line(mut pc, hash_line_state(1, c, side, lt, lc, ls))
+    }
+
+    // Time GADDAG walk using precomputed cross-sets
+    let t_gd0: u64 = std.perf.now_ns()
+    let n_moves: u64 = generate_moves_with_csets(
+        kwg,
+        board,
+        my_rack,
+        csets_h,
+        cscores_h,
+        csets_v,
+        cscores_v,
+        mut s.arena.view_of_mut(),
+        arena_base,
+    )
+    pc.t_gaddag_ns += std.perf.now_ns() - t_gd0
+    pc.total_moves_gen += n_moves
+
+    let t_sr0: u64 = std.perf.now_ns()
+    if n_moves > 1 {
+        sort_moves_desc_pub(mut s.arena.view_of_mut(), arena_base, arena_base + n_moves)
+    }
+    pc.t_sort_ns += std.perf.now_ns() - t_sr0
+
+    let next_base: u64 = arena_base + n_moves
+    let best_val: i32 = -INF_SCORE - 1
+    let aborted: bool = false
+    for i in 0u64..n_moves {
+        if s.movegens >= pc.budget_limit {
+            aborted = true
+            break
+        }
+        let m: Move = s.arena[arena_base + i]
+        let val: i32 = 0
+        if m.move_type == MOVE_PASS {
+            if consec_zeros + 1 >= 6 {
+                val = opp_pts - my_pts
+            } else {
+                val = -phase0_negamax(
+                    kwg, zt, mut s, mut pc, mut board, mut opp_rack, mut my_rack,
+                    opp_cnt, my_cnt, opp_pts, my_pts, consec_zeros + 1, board_hash,
+                    -beta, -alpha, ply + 1, next_base,
+                )
+            }
+        } else {
+            let played: i32 = m.tiles_played.to_i32()
+            if played == my_cnt {
+                val = m.score + 2 * opp_pts
+            } else {
+                let t_ap0: u64 = std.perf.now_ns()
+                let played_pts: i32 = 0
+                let ln: u64 = m.tiles_length.to_u64()
+                for k in 0u64..ln {
+                    let code: u8 = m.tiles[k]
+                    if code != 0 && (code & BLANK_BIT) == 0 {
+                        played_pts += TILE_SCORES[code.to_u64()]
+                    }
+                }
+                let new_hash: u64 = apply_move_pub(zt, mut board, mut my_rack, board_hash, m)
+                pc.t_apply_ns += std.perf.now_ns() - t_ap0
+                let cv: i32 = phase0_negamax(
+                    kwg, zt, mut s, mut pc, mut board, mut opp_rack, mut my_rack,
+                    opp_cnt, my_cnt - played, opp_pts, my_pts - played_pts, 0, new_hash,
+                    m.score - beta, m.score - alpha, ply + 1, next_base,
+                )
+                let t_un0: u64 = std.perf.now_ns()
+                unapply_move_pub(mut board, mut my_rack, m)
+                pc.t_apply_ns += std.perf.now_ns() - t_un0
+                val = m.score - cv
+            }
+        }
+        if val > best_val {
+            best_val = val
+        }
+        if best_val > alpha {
+            alpha = best_val
+        }
+        if alpha >= beta {
+            break
+        }
+    }
+
+    if !aborted {
+        let t_tt1: u64 = std.perf.now_ns()
+        let flag: u8 = if best_val <= orig_alpha { TT_UPPER } else if best_val >= beta { TT_LOWER } else { TT_EXACT }
+        s.tt[full_hash & s.tt_mask] = TTEntry {
+            key: full_hash,
+            score: best_val,
+            gen: s.tt_gen,
+            depth: EXACT_DEPTH,
+            flag: flag,
+        }
+        pc.t_tt_ns += std.perf.now_ns() - t_tt1
+    }
+    best_val
+}
+
 pub fn main() fails { std.sys.IoError } {
     provide { std.sys.Host } {
-        let raw: Vec<u8> = std.sys.Fs.read("../../third_party/MAGPIE/data/lexica/NWL23.kwg")?
-        let n_nodes: u64 = raw.len() / 4
+        let raw_kwg: Vec<u8> = std.sys.Fs.read("../../third_party/MAGPIE/data/lexica/NWL23.kwg")?
+        let n_nodes: u64 = raw_kwg.len() / 4
         let kwg: Vec<u32> = Vec.with_capacity<u32>(n_nodes)
         for i in 0u64..n_nodes {
             let b: u64 = i * 4
-            let w: u32 = raw[b].to_u32()
-                | (raw[b + 1].to_u32() << 8)
-                | (raw[b + 2].to_u32() << 16)
-                | (raw[b + 3].to_u32() << 24)
+            let w: u32 = raw_kwg[b].to_u32()
+                | (raw_kwg[b + 1].to_u32() << 8)
+                | (raw_kwg[b + 2].to_u32() << 16)
+                | (raw_kwg[b + 3].to_u32() << 24)
             kwg.push(w)
         }
+
+        let raw_bin: Vec<u8> = std.sys.Fs.read("../../artifacts/tmp/r22_bag0_roots.bin")?
+        let n_pos: u64 = raw_bin[0].to_u64()
+            | (raw_bin[1].to_u64() << 8)
+            | (raw_bin[2].to_u64() << 16)
+            | (raw_bin[3].to_u64() << 24)
+            | (raw_bin[4].to_u64() << 32)
+            | (raw_bin[5].to_u64() << 40)
+            | (raw_bin[6].to_u64() << 48)
+            | (raw_bin[7].to_u64() << 56)
+
         let zt: ZobristTable = ZobristTable.new()
         let s: Searcher = Searcher.new(true, 18)
+        let pc = Phase0Counters {
+            t_csets_ns: 0,
+            t_gaddag_ns: 0,
+            t_sort_ns: 0,
+            t_tt_ns: 0,
+            t_apply_ns: 0,
+            total_mg: 0,
+            total_nodes: 0,
+            total_moves_gen: 0,
+            total_lines_eval: 0,
+            line_cache_hits: 0,
+            line_zero_anchor: 0,
+            line_table: Vec.filled<u64>(65536, 0),
+            line_gen: Vec.filled<u32>(65536, 0),
+            cur_gen: 0,
+            budget_limit: 500,
+        }
 
-        // Small realistic board around center: "CAT" horizontally at row 7, cols 6..8
-        let board: [u8; 225] = [0; 225]
-        board[7 * 15 + 6] = 3  // C
-        board[7 * 15 + 7] = 1  // A
-        board[7 * 15 + 8] = 20 // T
-        board[6 * 15 + 7] = 19 // S above A ("SA"?) - use "AT": put 'O' at (6,7) -> OA not valid; put 'A' at (6,7) -> AA valid!
-        board[6 * 15 + 7] = 1
+        // Record stride: 225 + 225 + 27 + 27 + 8 = 512 bytes
+        let stride: u64 = 512
+        let t_wall0: u64 = std.perf.now_ns()
+        for p in 0u64..n_pos {
+            let off: u64 = 8 + p * stride
+            let board: [u8; 225] = [0; 225]
+            for i in 0u64..225u64 {
+                let t: u8 = raw_bin[off + i]
+                let ib: u8 = raw_bin[off + 225 + i]
+                board[i] = if t != 0 && ib != 0 { BLANK_BIT | t } else { t }
+            }
+            let my_rack: [u8; 27] = [0; 27]
+            let opp_rack: [u8; 27] = [0; 27]
+            for i in 0u64..27u64 {
+                my_rack[i] = raw_bin[off + 450 + i]
+                opp_rack[i] = raw_bin[off + 477 + i]
+            }
+            let consec: u8 = raw_bin[off + 504]
+            let lead_u: u32 = raw_bin[off + 508].to_u32()
+                | (raw_bin[off + 509].to_u32() << 8)
+                | (raw_bin[off + 510].to_u32() << 16)
+                | (raw_bin[off + 511].to_u32() << 24)
+            let cur_lead: i32 = lead_u.to_i32()
+            let theta: i32 = 1 - cur_lead
 
-        let my_rack: [u8; 27] = [0; 27]
-        let opp_rack: [u8; 27] = [0; 27]
-        my_rack[5] = 1  // E
-        my_rack[18] = 1 // R
-        my_rack[19] = 1 // S
-        opp_rack[1] = 1 // A
-        opp_rack[20] = 1 // T
-
-        let a0: u64 = std.perf.heap_allocs()
-        let c0: u64 = std.perf.buffer_copies()
-        let t0: u64 = std.perf.now_ns()
-        let res: SolveResult = solve_position(kwg.view_of(), zt, mut s, mut board, mut my_rack, mut opp_rack, 0, 64, false, 1)
-        let dt_ns: u64 = std.perf.now_ns() - t0
-        let a1: u64 = std.perf.heap_allocs()
-        let c1: u64 = std.perf.buffer_copies()
-        let msg: str = "profile_main: spread=${res.spread_delta} exact=${res.is_exact} nodes=${res.nodes} mg=${res.movegens} dt_us=${dt_ns / 1000} hot_allocs=${a1 - a0} hot_copies=${c1 - c0}\n"
-        std.sys.Stdio.write_out(msg)?
+            s.movegens = 0
+            s.tt_gen += 1
+            if s.tt_gen == 0 { s.tt_gen = 1 }
+            pc.cur_gen += 1
+            let salt_s: u64 = p + 1
+            let salt: u64 = splitmix64(mut salt_s)
+            let bh: u64 = zt.hash_board(board, salt)
+            // Null-window WDL win probe (alpha = theta - 1, beta = theta)
+            let _v: i32 = phase0_negamax(
+                kwg.view_of(), zt, mut s, mut pc,
+                mut board, mut my_rack, mut opp_rack,
+                rack_count(my_rack), rack_count(opp_rack),
+                rack_points(my_rack), rack_points(opp_rack),
+                consec, bh, theta - 1, theta, 0, 0,
+            )
+        }
+        let wall_ns: u64 = std.perf.now_ns() - t_wall0
+        let sum_ns: u64 = pc.t_csets_ns + pc.t_gaddag_ns + pc.t_sort_ns + pc.t_tt_ns + pc.t_apply_ns
+        std.sys.Stdio.write_out("PHASE0_BLOOD_V0_BREAKDOWN n=${n_pos} bud=${pc.budget_limit}\n")?
+        std.sys.Stdio.write_out("  total_mg=${pc.total_mg} total_nodes=${pc.total_nodes} avg_moves_per_mg=${pc.total_moves_gen / pc.total_mg}\n")?
+        std.sys.Stdio.write_out("  t_csets_us=${pc.t_csets_ns / 1000} t_gaddag_us=${pc.t_gaddag_ns / 1000} t_sort_us=${pc.t_sort_ns / 1000} t_tt_us=${pc.t_tt_ns / 1000} t_apply_us=${pc.t_apply_ns / 1000} sum_us=${sum_ns / 1000} wall_us=${wall_ns / 1000}\n")?
+        std.sys.Stdio.write_out("  lines_eval=${pc.total_lines_eval} line_cache_hits=${pc.line_cache_hits} line_zero_anchor=${pc.line_zero_anchor}\n")?
     }
 }
