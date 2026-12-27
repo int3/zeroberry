@@ -1,0 +1,26 @@
+rung: 23
+run_id: r23-blood-integration
+baseline: ZeroBerry v1.5 (R18-v1.5, artifacts/weights/v1.5/nwl23)
+blood_version: v0.0.24
+hardware: 8x NVIDIA H100 80GB (224-vCPU Sapphire Rapids KVM)
+confirm_arms:
+  - name: blood_late_b250_b3000
+    spec: runs/r23-blood-integration/spec_r23_blood_late_b250_b3000.json
+    split: val
+    pair_offset: 380000
+    pairs: 512
+    games: 1024
+    peg_prefix_bag: 0
+    workers: 16
+    search_threads: 8
+    out: runs/r23-blood-integration/val_h2h_512p_blood_late_b250_b3000_vs_v15.json
+  - name: blood_late_b250_b1000
+    spec: runs/r23-blood-integration/spec_r23_blood_late_b250_b1000.json
+    split: val
+    pair_offset: 381000
+    pairs: 256
+    games: 512
+    peg_prefix_bag: 0
+    workers: 16
+    search_threads: 8
+    out: runs/r23-blood-integration/val_h2h_256p_blood_late_b250_b1000_vs_v15.json
