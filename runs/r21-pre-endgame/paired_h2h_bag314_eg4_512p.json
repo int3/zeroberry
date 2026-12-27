@@ -1,0 +1,26 @@
+{
+  "eg0_ckpt": "artifacts/checkpoints/r21_eg0_4l160_480k.pt",
+  "eg0_mode": "1ply",
+  "eg0_proposer": "q",
+  "eg0_k": 8,
+  "pairs_valid": 512,
+  "games": 1024,
+  "wr_pct": 50.2,
+  "wr_ci95_pct": 0.75,
+  "wr_z": 0.51,
+  "spread_per_game": 0.35,
+  "spread_ci95": 0.9,
+  "pairs_won_lost_tied": [
+    10,
+    7,
+    495
+  ],
+  "pairs_2_0_vs_0_2": [
+    8,
+    7
+  ],
+  "base_b314_mean_ms": 1290.0,
+  "cand_b314_mean_ms": 3487.6,
+  "cand_b314_p95_ms": 9565.5,
+  "elapsed_s": 494.5
+}

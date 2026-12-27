@@ -143,6 +143,13 @@ class SearchConfig:
     inner_exact_bag12_k: int = 8  # shortlist size for inner_exact_bag12
     inner_exact_bag12_eg_budget: int = 2000  # deterministic MovegenBudget for inner_exact_bag12
     inner_exact_bag12_proposer: str = "q"  # "q" (fast Q11) or "as" (high-recall root AS-10L) for inner_exact_bag12
+    inner_eg0_checkpoint: str | None = None  # optional open-hands ZeroBerryEG0Net checkpoint for inner bag∈{1,2} rollouts
+    inner_eg0_mode: str = "1ply"  # "0ply", "1ply", or "c_fast_hybrid"
+    inner_eg0_proposer: str = "q"  # "q", "as4", "as", or "q_as4"
+    inner_eg0_k: int = 8
+    inner_eg0_refine_top_r: int = 3
+    inner_eg0_k_opp: int = 8
+    inner_eg0_c_budget: int = 500
     bag12_branch_and_bound: bool = True  # exact candidate-level B&B pruning in bag==1/2 (zero heuristics)
     infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
     stratified_belief_resample: bool = False  # unbiased stratified resampling (with shuffle) for unequal belief weights
@@ -386,7 +393,27 @@ class OnlineASSearchPolicy:
         self.leaf_as_policy = leaf_as_policy
         self.rollout_as_policy = rollout_as_policy
         self.cached_vleaf = cached_vleaf
-        self.eg0_inner = eg0_inner
+        self._owns_eg0_inner = False
+        if eg0_inner is not None:
+            self.eg0_inner = eg0_inner
+        elif cfg.inner_eg0_checkpoint:
+            from zeroberry.eg0_inner import BatchedEG0InnerEvaluator
+
+            self.eg0_inner = BatchedEG0InnerEvaluator(
+                ctx=ctx,
+                ckpt_path=cfg.inner_eg0_checkpoint,
+                device=as_policy.device,
+                mode=str(cfg.inner_eg0_mode),
+                k_short=int(cfg.inner_eg0_k),
+                refine_top_r=int(cfg.inner_eg0_refine_top_r),
+                k_opp=int(cfg.inner_eg0_k_opp),
+                c_budget=int(cfg.inner_eg0_c_budget),
+                proposer=str(cfg.inner_eg0_proposer),
+                num_threads=max(2, int(cfg.num_threads)),
+            )
+            self._owns_eg0_inner = True
+        else:
+            self.eg0_inner = None
         self.q_policy = (
             leaf_as_policy.proposal_policy
             if (cfg.use_leaf_for_rollout_policy and leaf_as_policy is not None)
@@ -509,18 +536,24 @@ class OnlineASSearchPolicy:
 
     def close(self) -> None:
         try:
-            if getattr(self, "_inner_solver", None) is not None:
-                self._inner_solver.close()
-                self._inner_solver = None
+            if getattr(self, "_owns_eg0_inner", False) and getattr(self, "eg0_inner", None) is not None:
+                self.eg0_inner.close()
+                self.eg0_inner = None
+                self._owns_eg0_inner = False
         finally:
             try:
-                if getattr(self, "_inner_root_vec", None) is not None:
-                    self._inner_root_vec.close()
-                    self._inner_root_vec = None
+                if getattr(self, "_inner_solver", None) is not None:
+                    self._inner_solver.close()
+                    self._inner_solver = None
             finally:
-                if getattr(self, "_sim_vec", None) is not None:
-                    self._sim_vec.close()
-                    self._sim_vec = None
+                try:
+                    if getattr(self, "_inner_root_vec", None) is not None:
+                        self._inner_root_vec.close()
+                        self._inner_root_vec = None
+                finally:
+                    if getattr(self, "_sim_vec", None) is not None:
+                        self._sim_vec.close()
+                        self._sim_vec = None
 
     def _ensure_inner_b12_solver(self, eg_budget: int) -> tuple[OnlineASSearchPolicy, VecGameEnv]:
         """Lazy-allocate non-recursive helper solver for public-info-set bag ∈ {1, 2} subproblems."""

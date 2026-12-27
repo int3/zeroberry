@@ -391,10 +391,10 @@ class BatchedEG0InnerEvaluator:
 
         # 4. Optional refinement on top-`refine_top_r` 0-ply bag-emptying contenders per unique slot
         emp_wp_final = dict(emp_wp_0ply)
+        ref_cands_by_ui: dict[int, list[int]] = {}
         if self.mode in ("1ply", "c_fast_hybrid") and emp_envs:
             # Collect all refinement (ui, ei, loc, al_us, wi, w_t0, w_t1, bg, turn_next) tasks across ALL unique slots!
             ref_tasks: list[tuple[int, int, int, int, int, int, int, int, int]] = []
-            ref_cands_by_ui: dict[int, list[int]] = {}
             for ui, ei in enumerate(uniq_slots):
                 s0, s1 = slot_emp_slice[ui]
                 if s0 == s1:
