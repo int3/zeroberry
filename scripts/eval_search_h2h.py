@@ -526,6 +526,7 @@ def _worker_loop(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None
 
                     res_q.put(
                         {
+                            "worker_id": int(cfg.get("worker_id", -1)),
                             "pair_idx": int(p_idx),
                             "seed": int(seed),
                             "pair_win": 0.5 * sum(game_wins),
@@ -607,6 +608,7 @@ def main(argv: list[str] | None = None) -> int:
     procs = []
     for w in range(n_workers):
         w_cfg = {
+            "worker_id": int(w),
             "gpu_id": gpu_ids[w % len(gpu_ids)],
             "a_spec": a_spec,
             "b_spec": b_spec,
@@ -621,6 +623,11 @@ def main(argv: list[str] | None = None) -> int:
     pair_spreads_list: list[float] = []
     a_lat_list: list[float] = []
     b_lat_list: list[float] = []
+    a_lat_warm: list[float] = []
+    b_lat_warm: list[float] = []
+    a_pg_warm: list[float] = []
+    b_pg_warm: list[float] = []
+    seen_workers: set[int] = set()
     b0_l_list: list[float] = []
     b0_w_list: list[float] = []
     import queue as _queue
@@ -643,6 +650,14 @@ def main(argv: list[str] | None = None) -> int:
             pair_spreads_list.append(float(r["pair_spread"]))
             a_lat_list.extend(r["a_lat_ms"])
             b_lat_list.extend(r["b_lat_ms"])
+            wid = int(r.get("worker_id", -1))
+            if wid in seen_workers:
+                a_lat_warm.extend(r["a_lat_ms"])
+                b_lat_warm.extend(r["b_lat_ms"])
+                a_pg_warm.append(0.5 * float(sum(r["a_lat_ms"])) / 1000.0)
+                b_pg_warm.append(0.5 * float(sum(r["b_lat_ms"])) / 1000.0)
+            else:
+                seen_workers.add(wid)
             b0_l_list.extend(r["bag0_leads"])
             b0_w_list.extend(r["bag0_wins"])
             if sidecar_f is not None:
@@ -653,6 +668,8 @@ def main(argv: list[str] | None = None) -> int:
                     "pair_spread": r["pair_spread"],
                     "game_wins": r["game_wins"],
                     "game_spreads": r["game_spreads"],
+                    "a_sec": round(0.5 * float(sum(r["a_lat_ms"])) / 1000.0, 3),
+                    "b_sec": round(0.5 * float(sum(r["b_lat_ms"])) / 1000.0, 3),
                 }
                 sidecar_f.write(json.dumps(rec) + "\n")
                 if done_i % 32 == 0:
@@ -703,8 +720,18 @@ def main(argv: list[str] | None = None) -> int:
         "spread_z": sp_z,
         "a_ms_p50": float(np.median(a_lat)) if a_lat.size else 0.0,
         "a_ms_mean": float(a_lat.mean()) if a_lat.size else 0.0,
+        "a_ms_p95": float(np.percentile(a_lat, 95)) if a_lat.size else 0.0,
         "b_ms_p50": float(np.median(b_lat)) if b_lat.size else 0.0,
         "b_ms_mean": float(b_lat.mean()) if b_lat.size else 0.0,
+        "b_ms_p95": float(np.percentile(b_lat, 95)) if b_lat.size else 0.0,
+        "a_ms_mean_warm": float(np.mean(a_lat_warm)) if a_lat_warm else 0.0,
+        "b_ms_mean_warm": float(np.mean(b_lat_warm)) if b_lat_warm else 0.0,
+        "a_sec_per_game_warm": float(np.mean(a_pg_warm)) if a_pg_warm else 0.0,
+        "b_sec_per_game_warm": float(np.mean(b_pg_warm)) if b_pg_warm else 0.0,
+        "speedup_warm": (
+            round(float(np.mean(b_pg_warm)) / max(1e-9, float(np.mean(a_pg_warm))), 3)
+            if (a_pg_warm and b_pg_warm) else 0.0
+        ),
         "bag0_mean_lead": float(b0_l.mean()) if b0_l.size else 0.0,
         "bag0_lead_frac": (
             float((b0_l > 0).mean() + 0.5 * (b0_l == 0).mean()) if b0_l.size else None
@@ -716,8 +743,8 @@ def main(argv: list[str] | None = None) -> int:
         f"H2H A vs B ({n_p}p = {2*n_p}g, peg_prefix={args.peg_prefix_bag}, {elapsed:.1f}s): "
         f"WR={wr*100:.2f}% +/- {1.96*wr_se*100:.2f}% (z={wr_z:+.2f}), "
         f"Spread={sp:+.2f} +/- {1.96*sp_se:.2f} (z={sp_z:+.2f}) | "
-        f"lat A={summary['a_ms_p50']:.0f}/{summary['a_ms_mean']:.0f}ms vs "
-        f"B={summary['b_ms_p50']:.0f}/{summary['b_ms_mean']:.0f}ms | "
+        f"lat A={summary['a_ms_p50']:.0f}/{summary['a_ms_mean']:.0f}ms (warm {summary['a_sec_per_game_warm']:.2f}s/g) vs "
+        f"B={summary['b_ms_p50']:.0f}/{summary['b_ms_mean']:.0f}ms (warm {summary['b_sec_per_game_warm']:.2f}s/g, {summary['speedup_warm']:.2f}x) | "
         f"bag0_lead={summary['bag0_mean_lead']:+.2f}",
         flush=True,
     )

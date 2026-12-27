@@ -193,8 +193,9 @@ def test_move_eg_cache_exact_parity() -> None:
                     self.cfg = SearchConfig(late_eg_retry=True, late_eg_no_trunc_fw=True, late_max_plies=8)
                     self.eg_cache_hits = 0
                     self._move_eg_cache = {} if enable_cache else None
+                    self._blood_solver = None
 
-                _solve_eg = staticmethod(OnlineASSearchPolicy._solve_eg)
+                _solve_eg = OnlineASSearchPolicy._solve_eg
                 _run_late_playout_loop = OnlineASSearchPolicy._run_late_playout_loop
 
                 def _eval_late_policy_into(self, obs_cur, csr_cur, mask, acts_cur, **kw):

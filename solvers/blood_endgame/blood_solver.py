@@ -399,6 +399,8 @@ class BloodEndgameSolver:
         t0 = np.ascontiguousarray(w_t0, dtype=np.uint8).reshape(nw)
         t1 = np.ascontiguousarray(w_t1, dtype=np.uint8).reshape(nw)
         pr = np.ascontiguousarray(w_probs, dtype=np.float64).reshape(nw)
+        if (not np.all(np.isfinite(pr))) or np.any(pr < 0.0) or float(pr.sum()) <= 0.0:
+            raise ValueError("w_probs must be finite, non-negative, and have positive sum")
         out_lo = np.zeros(nc, dtype=np.float64)
         out_hi = np.ones(nc, dtype=np.float64)
         out_res = (BloodPegFamilyResult * 1)()
@@ -465,6 +467,8 @@ class BloodEndgameSolver:
         t0 = np.ascontiguousarray(w_t0, dtype=np.uint8).reshape(nw)
         t1 = np.ascontiguousarray(w_t1, dtype=np.uint8).reshape(nw)
         pr = np.ascontiguousarray(w_probs, dtype=np.float64).reshape(nw)
+        if (not np.all(np.isfinite(pr))) or np.any(pr < 0.0) or float(pr.sum()) <= 0.0:
+            raise ValueError("w_probs must be finite, non-negative, and have positive sum")
         out_lo = np.zeros(nc, dtype=np.float64)
         out_hi = np.ones(nc, dtype=np.float64)
         out_cell_lo = np.zeros(nc * nw, dtype=np.uint8)

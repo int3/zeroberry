@@ -399,6 +399,8 @@ class OnlineASSearchPolicy:
             raise ValueError(f"tau_curve must have length 3 (c, b0, alpha), got {len(cfg.tau_curve)}")
         if cfg.bag2_honest_1tile and (cfg.bag12_interval_bnb or cfg.late_eg_dual_fb):
             raise ValueError("bag2_honest_1tile is not supported together with bag12_interval_bnb or late_eg_dual_fb")
+        if cfg.blood_peg_bag12 and (cfg.bag12_interval_bnb or cfg.late_eg_dual_fb):
+            raise ValueError("blood_peg_bag12 is not supported together with bag12_interval_bnb or late_eg_dual_fb")
         if cfg.inner_exact_bag12_proposer not in ("q", "as"):
             raise ValueError(
                 f"inner_exact_bag12_proposer must be 'q' or 'as', got {cfg.inner_exact_bag12_proposer!r}"
@@ -463,6 +465,9 @@ class OnlineASSearchPolicy:
                 c_budget=int(cfg.inner_eg0_c_budget),
                 proposer=str(cfg.inner_eg0_proposer),
                 num_threads=max(2, int(cfg.num_threads)),
+                blood_solver=self._blood_solver,
+                blood_kwg_path=cfg.blood_kwg_path,
+                blood_lib_path=cfg.blood_lib_path,
             )
             self._owns_eg0_inner = True
         else:
@@ -1778,15 +1783,17 @@ class OnlineASSearchPolicy:
                 and has_gpu
                 and self._overlap_eg_gpu
                 and not (
-                    self.eg0_inner is not None
+                    (
+                        (self.eg0_inner is not None and (allow_late_as or not self.cfg.inner_eg0_s23_only))
+                        or self.cfg.inner_exact_bag12
+                    )
                     and bag_ref >= 3
-                    and (allow_late_as or not self.cfg.inner_eg0_s23_only)
                     and bool(np.any(gpu_m & ((obs_cur.bag_size == 1) | (obs_cur.bag_size == 2))))
                 )
             )
             use_blood_here = (
                 (self.cfg.eg_backend == "blood")
-                or (self.cfg.eg_backend == "blood_late" and stats_bag == 0)
+                or (self.cfg.eg_backend == "blood_late" and bag_ref >= 3)
             )
             if can_overlap:
                 # Overlap C endgame solver threads on `eg_m` with GPU/ANE neural rollout on `gpu_m`!
@@ -3127,13 +3134,12 @@ class OnlineASSearchPolicy:
                 stats_bag=2,
                 has_non_emp=(non_emp_idx_b2.size > 0),
             )
-            best_emp_lb = float(exact_wp[emp_idx_b2].max())
-            # Evaluate non-emptying candidates (1-tile plays / PASS) with exact BnB pruning!
-            # Under bag2_honest_1tile, guard pruning strictly against verified best_emp_lb (never unverified neural 1-tile).
-            if non_emp_idx_b2.size > 0 and best_emp_lb < float(ord_total_w) - 1e-9:
+            best_emp_wp = float(exact_wp[emp_idx_b2].max())
+            # Evaluate non-emptying candidates (1-tile plays / PASS) with exact BnB pruning against best_emp_wp.
+            if non_emp_idx_b2.size > 0 and best_emp_wp < float(ord_total_w) - 1e-9:
                 ord_cum_ne = np.concatenate(([0.0], np.cumsum(ord_p_arr)))
                 nw_ord = int(ord_t0_arr.size)
-                cur_ne_lb = best_emp_lb
+                cur_ne_lb = best_emp_wp
                 for mi_np in non_emp_idx_b2:
                     mi = int(mi_np)
                     w_so_far = 0.0
@@ -3897,6 +3903,7 @@ class OnlineASSearchPolicy:
                 hard_sec=self.cfg.eg_hard_sec,
                 movegen_budget=self.cfg.eg_movegen_budget,
                 first_win=self.cfg.eg_first_win,
+                need_move_idx=True,
             )
             if (
                 (not self.cfg.eg_first_win)
