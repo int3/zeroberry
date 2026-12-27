@@ -1,0 +1,22 @@
+{
+  "v15_blood_b250_b2000": {
+    "wall_sec": 1.95,
+    "pick": "B6.ALLEE",
+    "top4": []
+  },
+  "blood_eg0_b16_as4_12": {
+    "wall_sec": 12.71,
+    "pick": "A1.(V)ELATE",
+    "top4": []
+  },
+  "blood_eg0_b64_as4_12": {
+    "wall_sec": 17.15,
+    "pick": "A1.(V)ELATE",
+    "top4": []
+  },
+  "blood_eg0_b16_as10_12": {
+    "wall_sec": 26.88,
+    "pick": "ex.AEELLNT",
+    "top4": []
+  }
+}

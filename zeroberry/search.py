@@ -100,7 +100,7 @@ class SearchConfig:
     late_s1_eoc: bool = False  # if True, top-M2 budgeted EOC racing in Late 3..14 Stage 1
     late_s1_eoc_chunk_worlds: int = 16  # worlds per look for Late 3..14 Stage 1 racing
     use_endgame_solver: bool = True
-    eg_backend: str = "magpie"  # "magpie" (default v1.5), "magpie_v2" (fast C wrapper), or "blood" (MIT Blood Phase 1 WDL)
+    eg_backend: str = "magpie"  # "magpie" (default v1.5), "magpie_v2", "blood_late" (Blood Late 3..14 + MAGPIE Bag 0..2), or "blood" (all first_win WDL)
     blood_kwg_path: str | None = None  # optional override for NWL23.kwg path (default: third_party/MAGPIE/data/lexica/NWL23.kwg)
     blood_lib_path: str | None = None  # optional override for libblood_endgame.so
     blood_late_budget: int = 0  # Blood WDL movegen budget for Stage 2/3 late_eg_solve (0 = inherit late_eg_movegen_budget)
@@ -156,12 +156,13 @@ class SearchConfig:
     inner_exact_bag12_eg_budget: int = 2000  # deterministic MovegenBudget for inner_exact_bag12
     inner_exact_bag12_proposer: str = "q"  # "q" (fast Q11) or "as" (high-recall root AS-10L) for inner_exact_bag12
     inner_eg0_checkpoint: str | None = None  # optional open-hands ZeroBerryEG0Net checkpoint for inner bag∈{1,2} rollouts
-    inner_eg0_mode: str = "1ply"  # "0ply", "1ply", or "c_fast_hybrid"
+    inner_eg0_mode: str = "1ply"  # "0ply", "1ply", "c_fast_hybrid", or "blood_eg0"
     inner_eg0_proposer: str = "q"  # "q", "as4", "as", or "q_as4"
     inner_eg0_k: int = 8
     inner_eg0_refine_top_r: int = 3
     inner_eg0_k_opp: int = 8
     inner_eg0_c_budget: int = 500
+    inner_eg0_s23_only: bool = False  # if True, only run inner EG0 on Stage 2/3 (allow_late_as=True), skipping discarded Stage 1 screen
     bag12_branch_and_bound: bool = True  # exact candidate-level B&B pruning in bag==1/2 (zero heuristics)
     infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
     stratified_belief_resample: bool = False  # unbiased stratified resampling (with shuffle) for unequal belief weights
@@ -402,9 +403,9 @@ class OnlineASSearchPolicy:
             raise ValueError(
                 f"inner_exact_bag12_proposer must be 'q' or 'as', got {cfg.inner_exact_bag12_proposer!r}"
             )
-        if cfg.eg_backend not in ("magpie", "magpie_v2", "blood"):
+        if cfg.eg_backend not in ("magpie", "magpie_v2", "blood_late", "blood"):
             raise ValueError(
-                f"eg_backend must be 'magpie', 'magpie_v2', or 'blood', got {cfg.eg_backend!r}"
+                f"eg_backend must be 'magpie', 'magpie_v2', 'blood_late', or 'blood', got {cfg.eg_backend!r}"
             )
         self.ctx = ctx
         self.as_policy = as_policy
@@ -414,7 +415,7 @@ class OnlineASSearchPolicy:
         self._blood_solver: Any | None = None
         if blood_solver is not None:
             self._blood_solver = blood_solver
-        elif cfg.eg_backend == "blood" or cfg.blood_peg_bag12:
+        elif cfg.eg_backend in ("blood", "blood_late") or cfg.blood_peg_bag12:
             import importlib.util as _ilu
             from pathlib import Path as _Path
 
@@ -988,7 +989,7 @@ class OnlineASSearchPolicy:
                             or eff_leaf_mode in ("late_terminal", "late_terminal_q")
                         )
                     )
-                    if self.cfg.eg_backend == "blood":
+                    if self.cfg.eg_backend in ("blood", "blood_late"):
                         eff_eg_bud = (
                             int(eg_budget_override)
                             if eg_budget_override is not None
@@ -1435,7 +1436,7 @@ class OnlineASSearchPolicy:
     ) -> None:
         if not np.any(mask):
             return
-        if self.eg0_inner is not None and bag_ref >= 3:
+        if self.eg0_inner is not None and bag_ref >= 3 and (allow_late_as or not self.cfg.inner_eg0_s23_only):
             b12_m = mask & ((obs_cur.bag_size == 1) | (obs_cur.bag_size == 2))
             if np.any(b12_m):
                 if self._inner_b12_cache is None:
@@ -1537,10 +1538,16 @@ class OnlineASSearchPolicy:
         movegen_budget: int = 0,
         first_win: bool = False,
         need_move_idx: bool = False,
+        allow_blood: bool | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
         """Dispatch `solve_endgame` with deterministic `MovegenBudget` (when >0) or legacy timers."""
         b = int(movegen_budget)
-        if b > 0 and first_win and (not need_move_idx) and self.cfg.eg_backend == "blood" and self._blood_solver is not None:
+        use_blood = (
+            (self.cfg.eg_backend == "blood")
+            if allow_blood is None
+            else bool(allow_blood)
+        )
+        if b > 0 and first_win and (not need_move_idx) and use_blood and self._blood_solver is not None:
             bsz = int(vec.batch_size)
             best_idx = np.full((bsz,), -1, dtype=np.int32)
             spread_delta = np.zeros((bsz,), dtype=np.int32)
@@ -1773,8 +1780,13 @@ class OnlineASSearchPolicy:
                 and not (
                     self.eg0_inner is not None
                     and bag_ref >= 3
+                    and (allow_late_as or not self.cfg.inner_eg0_s23_only)
                     and bool(np.any(gpu_m & ((obs_cur.bag_size == 1) | (obs_cur.bag_size == 2))))
                 )
+            )
+            use_blood_here = (
+                (self.cfg.eg_backend == "blood")
+                or (self.cfg.eg_backend == "blood_late" and stats_bag == 0)
             )
             if can_overlap:
                 # Overlap C endgame solver threads on `eg_m` with GPU/ANE neural rollout on `gpu_m`!
@@ -1796,6 +1808,7 @@ class OnlineASSearchPolicy:
                                 hard_sec=eg_hard_sec,
                                 movegen_budget=eg_movegen_budget,
                                 first_win=True,
+                                allow_blood=use_blood_here,
                             )
                         )
                     except BaseException as exc:
@@ -1828,6 +1841,7 @@ class OnlineASSearchPolicy:
                     hard_sec=eg_hard_sec,
                     movegen_budget=eg_movegen_budget,
                     first_win=True,
+                    allow_blood=use_blood_here,
                 )
 
             fb_m = cached_fb_m
@@ -4325,7 +4339,7 @@ class OnlineASSearchPolicy:
         # Only apply cheaper Stage-1 EG screening overrides / Stage-1 EOC when Stage 2 WILL run AND Stage-1 worlds are DISCARDED!
         s1_is_discarded_screen = is_late_root and s1_will_run_s2 and (use_peg_v2_late or (not s1_allow_late_as))
         s1_retry_ov = self.cfg.late_s1_eg_retry if s1_is_discarded_screen else None
-        if self.cfg.eg_backend == "blood" and s1_is_discarded_screen and int(self.cfg.blood_late_s1_budget) > 0:
+        if self.cfg.eg_backend in ("blood", "blood_late") and s1_is_discarded_screen and int(self.cfg.blood_late_s1_budget) > 0:
             s1_bud_ov: int | None = int(self.cfg.blood_late_s1_budget)
         else:
             s1_bud_ov = (

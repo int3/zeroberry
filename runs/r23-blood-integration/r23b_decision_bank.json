@@ -1,0 +1,257 @@
+{
+  "config": {
+    "games": 96,
+    "seed_offset": 370000,
+    "gpus": 8,
+    "search_threads": 8,
+    "r_eval": 512,
+    "weights_dir": "artifacts/weights/v1.5/nwl23",
+    "out": "runs/r23-blood-integration/r23b_decision_bank.json"
+  },
+  "wall_sec": 1409.0,
+  "n_records": 208,
+  "late_3_14": {
+    "n": 180,
+    "base_mean_ms": 9423.4,
+    "base_p50_ms": 8688.4,
+    "base_p95_ms": 18687.6,
+    "variants": {
+      "V1_magpie_v2": {
+        "mean_ms": 8360.2,
+        "p50_ms": 8020.4,
+        "p95_ms": 15164.3,
+        "speedup": 1.127,
+        "flips": 0,
+        "wins": 0,
+        "losses": 0,
+        "delta_bps": 0.0,
+        "ci95_bps": 0.0,
+        "worst_bps": 0.0
+      },
+      "V2_blood_b250_b1000": {
+        "mean_ms": 4128.9,
+        "p50_ms": 3855.4,
+        "p95_ms": 7754.5,
+        "speedup": 2.282,
+        "flips": 13,
+        "wins": 4,
+        "losses": 9,
+        "delta_bps": -9.22,
+        "ci95_bps": 9.65,
+        "worst_bps": -595.7
+      },
+      "V3_blood_b250_b2000": {
+        "mean_ms": 5374.9,
+        "p50_ms": 4914.3,
+        "p95_ms": 10677.5,
+        "speedup": 1.753,
+        "flips": 10,
+        "wins": 3,
+        "losses": 7,
+        "delta_bps": -8.73,
+        "ci95_bps": 9.77,
+        "worst_bps": -595.7
+      }
+    }
+  },
+  "late_8_14": {
+    "n": 109,
+    "base_mean_ms": 9527.2,
+    "base_p50_ms": 8905.1,
+    "base_p95_ms": 18799.9,
+    "variants": {
+      "V1_magpie_v2": {
+        "mean_ms": 8770.6,
+        "p50_ms": 8458.4,
+        "p95_ms": 17087.9,
+        "speedup": 1.086,
+        "flips": 0,
+        "wins": 0,
+        "losses": 0,
+        "delta_bps": 0.0,
+        "ci95_bps": 0.0,
+        "worst_bps": 0.0
+      },
+      "V2_blood_b250_b1000": {
+        "mean_ms": 4310.8,
+        "p50_ms": 4119.5,
+        "p95_ms": 8001.5,
+        "speedup": 2.21,
+        "flips": 7,
+        "wins": 2,
+        "losses": 5,
+        "delta_bps": -2.69,
+        "ci95_bps": 8.1,
+        "worst_bps": -205.1
+      },
+      "V3_blood_b250_b2000": {
+        "mean_ms": 5773.0,
+        "p50_ms": 5089.7,
+        "p95_ms": 11495.5,
+        "speedup": 1.65,
+        "flips": 5,
+        "wins": 2,
+        "losses": 3,
+        "delta_bps": -0.63,
+        "ci95_bps": 7.21,
+        "worst_bps": -205.1
+      }
+    }
+  },
+  "late_3_7": {
+    "n": 71,
+    "base_mean_ms": 9264.0,
+    "base_p50_ms": 8104.2,
+    "base_p95_ms": 18039.3,
+    "variants": {
+      "V1_magpie_v2": {
+        "mean_ms": 7730.1,
+        "p50_ms": 7526.0,
+        "p95_ms": 13928.1,
+        "speedup": 1.198,
+        "flips": 0,
+        "wins": 0,
+        "losses": 0,
+        "delta_bps": 0.0,
+        "ci95_bps": 0.0,
+        "worst_bps": 0.0
+      },
+      "V2_blood_b250_b1000": {
+        "mean_ms": 3849.6,
+        "p50_ms": 3484.3,
+        "p95_ms": 7155.7,
+        "speedup": 2.406,
+        "flips": 6,
+        "wins": 2,
+        "losses": 4,
+        "delta_bps": -19.26,
+        "ci95_bps": 20.97,
+        "worst_bps": -595.7
+      },
+      "V3_blood_b250_b2000": {
+        "mean_ms": 4763.8,
+        "p50_ms": 4129.2,
+        "p95_ms": 10088.9,
+        "speedup": 1.945,
+        "flips": 5,
+        "wins": 1,
+        "losses": 4,
+        "delta_bps": -21.18,
+        "ci95_bps": 21.95,
+        "worst_bps": -595.7
+      }
+    }
+  },
+  "bag_1": {
+    "n": 16,
+    "base_mean_ms": 2721.5,
+    "base_p50_ms": 1683.3,
+    "base_p95_ms": 7173.4,
+    "variants": {
+      "V1_magpie_v2": {
+        "mean_ms": 2698.6,
+        "p50_ms": 1568.4,
+        "p95_ms": 7040.1,
+        "speedup": 1.008,
+        "flips": 0,
+        "wins": 0,
+        "losses": 0,
+        "delta_bps": 0.0,
+        "ci95_bps": 0.0,
+        "worst_bps": 0.0
+      },
+      "V3_blood_b250_b2000": {
+        "mean_ms": 2199.8,
+        "p50_ms": 1620.6,
+        "p95_ms": 5991.1,
+        "speedup": 1.237,
+        "flips": 3,
+        "wins": 0,
+        "losses": 2,
+        "delta_bps": -377.62,
+        "ci95_bps": 514.13,
+        "worst_bps": -3542.0
+      },
+      "V4_blood_p2_eg4": {
+        "mean_ms": 950.7,
+        "p50_ms": 653.8,
+        "p95_ms": 2203.4,
+        "speedup": 2.863,
+        "flips": 9,
+        "wins": 0,
+        "losses": 4,
+        "delta_bps": -722.48,
+        "ci95_bps": 679.25,
+        "worst_bps": -3613.3
+      },
+      "V5_blood_full_honest": {
+        "mean_ms": 957.4,
+        "p50_ms": 652.9,
+        "p95_ms": 2230.1,
+        "speedup": 2.843,
+        "flips": 9,
+        "wins": 0,
+        "losses": 4,
+        "delta_bps": -722.48,
+        "ci95_bps": 679.25,
+        "worst_bps": -3613.3
+      }
+    }
+  },
+  "bag_2": {
+    "n": 12,
+    "base_mean_ms": 6864.4,
+    "base_p50_ms": 4687.2,
+    "base_p95_ms": 20242.8,
+    "variants": {
+      "V1_magpie_v2": {
+        "mean_ms": 7020.0,
+        "p50_ms": 4770.2,
+        "p95_ms": 21421.6,
+        "speedup": 0.978,
+        "flips": 1,
+        "wins": 1,
+        "losses": 0,
+        "delta_bps": 28.59,
+        "ci95_bps": 56.03,
+        "worst_bps": 0.0
+      },
+      "V3_blood_b250_b2000": {
+        "mean_ms": 5545.4,
+        "p50_ms": 2885.6,
+        "p95_ms": 17889.0,
+        "speedup": 1.238,
+        "flips": 3,
+        "wins": 1,
+        "losses": 2,
+        "delta_bps": -128.52,
+        "ci95_bps": 250.25,
+        "worst_bps": -1419.7
+      },
+      "V4_blood_p2_eg4": {
+        "mean_ms": 10574.8,
+        "p50_ms": 3487.4,
+        "p95_ms": 47375.9,
+        "speedup": 0.649,
+        "flips": 3,
+        "wins": 1,
+        "losses": 1,
+        "delta_bps": 0.35,
+        "ci95_bps": 53.15,
+        "worst_bps": -218.2
+      },
+      "V5_blood_full_honest": {
+        "mean_ms": 24754.5,
+        "p50_ms": 3495.9,
+        "p95_ms": 116368.0,
+        "speedup": 0.277,
+        "flips": 4,
+        "wins": 1,
+        "losses": 2,
+        "delta_bps": 17.74,
+        "ci95_bps": 93.71,
+        "worst_bps": -218.2
+      }
+    }
+  }
+}

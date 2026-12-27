@@ -513,6 +513,39 @@ def test_blood_search_integration_and_determinism() -> None:
                     m4 = s4.choose_move(v, obs, csr, det_seed=999, out_details=d4)
                     assert m1 == m4
                     assert np.allclose(d1["exact_bag_out"]["exact_wp"], d4["exact_bag_out"]["exact_wp"], atol=1e-12)
+
+            # Verify eg_backend="blood_late" keeps Bag 1/2 identical to MAGPIE while loading Blood for Late 3..14
+            cfg_bl = SearchConfig(
+                eg_backend="blood_late", blood_late_budget=64, blood_late_s1_budget=32,
+                use_exact_bag1=True, bag1_m=6, use_exact_bag2=True, bag2_m=6, eg_margin=0,
+                bag1_eg_movegen_budget=2000, bag2_eg_movegen_budget=2000,
+                bag12_no_decided_skip=True, late_eg_solve=True, late_eg_no_trunc_fw=True,
+                late_eg_retry=True, num_threads=2, seed=123,
+            )
+            cfg_mg = SearchConfig(
+                eg_backend="magpie",
+                use_exact_bag1=True, bag1_m=6, use_exact_bag2=True, bag2_m=6, eg_margin=0,
+                bag1_eg_movegen_budget=2000, bag2_eg_movegen_budget=2000,
+                bag12_no_decided_skip=True, late_eg_solve=True, late_eg_no_trunc_fw=True,
+                late_eg_retry=True, num_threads=2, seed=123,
+            )
+            s_bl = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol, rollout_as_policy=as_pol, cfg=cfg_bl)
+            s_mg = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol, rollout_as_policy=as_pol, cfg=cfg_mg)
+            try:
+                assert s_bl._blood_solver is not None
+                with VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as v:
+                    for bg in (1, 2):
+                        v.load_cgp(cgps[bg], slot=0, turn_number=24)
+                        obs, csr = v.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                        dbl: dict = {}
+                        dmg: dict = {}
+                        mbl = s_bl.choose_move(v, obs, csr, det_seed=999, out_details=dbl)
+                        mmg = s_mg.choose_move(v, obs, csr, det_seed=999, out_details=dmg)
+                        assert mbl == mmg
+                        assert np.allclose(dbl["exact_bag_out"]["exact_wp"], dmg["exact_bag_out"]["exact_wp"], atol=1e-12)
+            finally:
+                s_bl.close()
+                s_mg.close()
         finally:
             s1.close()
             s4.close()

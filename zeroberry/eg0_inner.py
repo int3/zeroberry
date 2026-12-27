@@ -79,7 +79,7 @@ class BatchedEG0InnerEvaluator:
         proposer: str = "q",
         num_threads: int = 8,
     ) -> None:
-        if mode not in ("0ply", "1ply", "c_fast_hybrid"):
+        if mode not in ("0ply", "1ply", "c_fast_hybrid", "blood_eg0"):
             raise ValueError(f"Unsupported EG0 inner mode: {mode!r}")
         if proposer not in ("q", "as4", "as", "q_as4"):
             raise ValueError(f"Unsupported EG0 inner proposer: {proposer!r}")
@@ -103,6 +103,21 @@ class BatchedEG0InnerEvaluator:
 
         self._pool = AfterstatePool(ctx, num_threads=max(2, int(num_threads)), initial_capacity=4096)
         self._sv = VecGameEnv(ctx, batch_size=64, num_threads=max(2, int(num_threads)), include_diagnostics=False)
+        self._num_threads = max(1, int(num_threads))
+        self._blood_solver: Any | None = None
+        if mode == "blood_eg0":
+            import importlib.util as _ilu
+
+            repo_root = Path(__file__).resolve().parent.parent
+            bs_path = repo_root / "solvers/blood_endgame/blood_solver.py"
+            spec_bs = _ilu.spec_from_file_location("zeroberry_blood_solver", str(bs_path))
+            if spec_bs is None or spec_bs.loader is None:
+                raise ImportError(f"Could not load Blood solver wrapper from {bs_path}")
+            mod_bs = _ilu.module_from_spec(spec_bs)
+            spec_bs.loader.exec_module(mod_bs)
+            self._blood_solver = mod_bs.BloodEndgameSolver(
+                repo_root / "third_party/MAGPIE/data/lexica/NWL23.kwg"
+            )
 
     def close(self) -> None:
         for attr in ("_sv", "_pool"):
@@ -389,10 +404,49 @@ class BatchedEG0InnerEvaluator:
                 emp_cell_wp_0ply[(ui, loc)] = cwp
                 emp_wp_0ply[(ui, loc)] = float(cwp @ w_probs)
 
-        # 4. Optional refinement on top-`refine_top_r` 0-ply bag-emptying contenders per unique slot
+        # 4. Optional refinement on bag-emptying contenders per unique slot
         emp_wp_final = dict(emp_wp_0ply)
         ref_cands_by_ui: dict[int, list[int]] = {}
-        if self.mode in ("1ply", "c_fast_hybrid") and emp_envs:
+        if self.mode == "blood_eg0" and emp_envs and self._blood_solver is not None:
+            for ui, ei in enumerate(uniq_slots):
+                s0, s1 = slot_emp_slice[ui]
+                nc_u = s1 - s0
+                if nc_u == 0:
+                    continue
+                n_non_emp = sum(1 for _, _, is_e in cand_lists[ui] if not is_e)
+                if nc_u == 1 and n_non_emp == 0:
+                    continue
+                if nc_u > 64:
+                    continue
+                bg = int(obs_cur.bag_size[ei])
+                w_t0, w_t1, w_probs = slot_worlds[ui]
+                if int(w_probs.size) > 64:
+                    continue
+                bt_u = as_v.board_tiles[s0:s1].reshape(nc_u, BOARD_SQUARES).astype(np.uint8)
+                bb_u = as_v.board_is_blank[s0:s1].reshape(nc_u, BOARD_SQUARES).astype(np.uint8)
+                lv_u = leave_all[s0:s1].astype(np.uint8)
+                ld_u = np.array([emp_meta[ci][3] for ci in range(s0, s1)], dtype=np.int32)
+                cz_u = np.zeros((nc_u,), dtype=np.uint8)
+                unseen_u = obs_cur.unseen_counts[ei].astype(np.uint8)
+                res = self._blood_solver.solve_peg_family_mt(
+                    bt_u, bb_u, lv_u, ld_u, cz_u, unseen_u,
+                    w_t0, w_t1, w_probs, bg,
+                    max_cell_budget=self.c_budget,
+                    tt_bits=14,
+                    num_threads=self._num_threads,
+                )
+                clo = res["cell_lo"].astype(np.float64) * 0.5
+                chi = res["cell_hi"].astype(np.float64) * 0.5
+                max_lo = float(res["wp_lo"].max())
+                alive = res["wp_hi"] >= max_lo - 1e-12
+                for j, ci in enumerate(range(s0, s1)):
+                    loc = emp_meta[ci][2]
+                    if not alive[j]:
+                        emp_wp_final[(ui, loc)] = -1.0
+                    else:
+                        cwp_clip = np.clip(emp_cell_wp_0ply[(ui, loc)], clo[j], chi[j])
+                        emp_wp_final[(ui, loc)] = float(cwp_clip @ w_probs)
+        elif self.mode in ("1ply", "c_fast_hybrid") and emp_envs:
             # Collect all refinement (ui, ei, loc, al_us, wi, w_t0, w_t1, bg, turn_next) tasks across ALL unique slots!
             ref_tasks: list[tuple[int, int, int, int, int, int, int, int, int]] = []
             for ui, ei in enumerate(uniq_slots):
