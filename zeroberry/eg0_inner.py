@@ -1,0 +1,560 @@
+"""GPU-batched Open-Hands `ZeroBerryEG0Net` + Option-2 Fast C-Solver Inner `bag ∈ {1, 2}` Evaluator.
+
+Strictly zero-prior, strictly public-info-set (zero hidden-rack leakage):
+  - Deduplicates identical public `bag ∈ {1, 2}` states across parallel rollout slots via `cache[cgp]`.
+  - Proposes top-`k_short` moves from the acting player's public state (`q`, `as4`, or `as`).
+  - Evaluates all bag-emptying candidates in ONE batched GPU forward of `ZeroBerryEG0Net` across
+    exact hypergeometric `bag == 1` (<=8) / `bag == 2` (<=36) worlds.
+  - Supports three clean refinement modes on the top-`refine_top_r` 0-ply contenders:
+      * `"0ply"`          : pure batched 0-ply `ZeroBerryEG0Net`
+      * `"1ply"`          : score-ordered 1-ply exact opponent-reply minimax + `ZeroBerryEG0Net` leaf
+      * `"c_fast_hybrid"` : Option-2 accelerated MAGPIE C solver (`skip_word_pruning=True`,
+                            `first_win_fallback_moves=-1`, `small_tt=True`) with `EG0` fallback
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES
+from zeroberry.env import AfterstatePool, CSRMovesView, GameContext, ObsView, VecGameEnv
+from zeroberry.models.eg0 import (
+    EG0ModelConfig,
+    ZeroBerryEG0Net,
+    delta_logits_to_expected_delta,
+    delta_logits_to_mover_wp,
+)
+
+
+def _compute_unordered_worlds(
+    unseen: np.ndarray,
+    bag: int,
+    compute_b1_fn: Any,
+    compute_b2_fn: Any,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return `(w_t0 [W], w_t1 [W], w_probs [W])` exact unordered hypergeometric draw worlds."""
+    if bag == 1:
+        u_let, w_probs = compute_b1_fn(unseen, opp_posterior=None)
+        wo = np.argsort(-w_probs, kind="stable")
+        w_t0 = u_let[wo].astype(np.uint8)
+        w_t1 = np.zeros_like(w_t0)
+        return w_t0, w_t1, w_probs[wo].astype(np.float64)
+    u_let, p_ord = compute_b2_fn(unseen, opp_posterior=None)
+    u_n = int(u_let.size)
+    t0_l: list[int] = []
+    t1_l: list[int] = []
+    p_l: list[float] = []
+    for a in range(u_n):
+        for b in range(a, u_n):
+            pu = float(p_ord[a, b]) if a == b else float(p_ord[a, b] + p_ord[b, a])
+            if pu > 0.0:
+                t0_l.append(int(u_let[a]))
+                t1_l.append(int(u_let[b]))
+                p_l.append(pu)
+    w_probs = np.asarray(p_l, dtype=np.float64)
+    wo = np.argsort(-w_probs, kind="stable")
+    w_probs = w_probs[wo]
+    w_probs /= max(1e-12, float(w_probs.sum()))
+    return np.asarray(t0_l, dtype=np.uint8)[wo], np.asarray(t1_l, dtype=np.uint8)[wo], w_probs
+
+
+class BatchedEG0InnerEvaluator:
+    """Reusable batched inner `bag ∈ {1, 2}` evaluator for `OnlineASSearchPolicy`."""
+
+    def __init__(
+        self,
+        ctx: GameContext,
+        ckpt_path: str | Path,
+        *,
+        device: str | torch.device = "cuda:0",
+        mode: str = "1ply",
+        k_short: int = 8,
+        refine_top_r: int = 3,
+        k_opp: int = 8,
+        c_budget: int = 500,
+        proposer: str = "q",
+        num_threads: int = 8,
+    ) -> None:
+        if mode not in ("0ply", "1ply", "c_fast_hybrid"):
+            raise ValueError(f"Unsupported EG0 inner mode: {mode!r}")
+        if proposer not in ("q", "as4", "as"):
+            raise ValueError(f"Unsupported EG0 inner proposer: {proposer!r}")
+        self.ctx = ctx
+        self.device = torch.device(device)
+        self.mode = mode
+        self.k_short = max(1, int(k_short))
+        self.refine_top_r = max(1, int(refine_top_r))
+        self.k_opp = max(1, int(k_opp))
+        self.c_budget = max(1, int(c_budget))
+        self.proposer = proposer
+
+        ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        cfg = EG0ModelConfig.from_dict(ck["model_config"])
+        if cfg.mode != "delta":
+            raise ValueError(f"BatchedEG0InnerEvaluator requires mode='delta' checkpoint, got {cfg.mode!r}")
+        self.model = ZeroBerryEG0Net(cfg).to(self.device)
+        self.model.load_state_dict(ck["model_state_dict"], strict=True)
+        self.model.eval()
+        self.tile_pts = self.model.tile_scores_raw.detach().cpu().numpy().astype(np.float32)
+
+        self._pool = AfterstatePool(ctx, num_threads=max(2, int(num_threads)), initial_capacity=4096)
+        self._sv = VecGameEnv(ctx, batch_size=64, num_threads=max(2, int(num_threads)), include_diagnostics=False)
+
+    def close(self) -> None:
+        for attr in ("_sv", "_pool"):
+            obj = getattr(self, attr, None)
+            if obj is not None:
+                obj.close()
+                setattr(self, attr, None)
+
+    def __enter__(self) -> BatchedEG0InnerEvaluator:
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.close()
+
+    @torch.inference_mode()
+    def pick_moves_batch(
+        self,
+        src_vec: VecGameEnv,
+        obs_cur: ObsView,
+        csr_cur: CSRMovesView,
+        b12_mask: np.ndarray,
+        acts_cur: np.ndarray,
+        *,
+        q_policy: Any,
+        rollout_as_policy: Any | None,
+        root_as_policy: Any | None,
+        cache: dict[tuple[str, int], tuple],
+        slot_to_cgp_fn: Any,
+        move_sig_fn: Any,
+        match_sig_fn: Any,
+        compute_b1_fn: Any,
+        compute_b2_fn: Any,
+    ) -> None:
+        """Fill `acts_cur[ei]` for all `b12_mask` slots strictly from public info sets."""
+        idxs = np.flatnonzero(b12_mask)
+        if idxs.size == 0:
+            return
+
+        # 1. Deduplicate by public (CGP, turn_number) and resolve cache hits immediately
+        key_to_slots: dict[tuple[str, int], list[int]] = {}
+        uniq_slots: list[int] = []
+        uniq_keys: list[tuple[str, int]] = []
+        for ei_np in idxs:
+            ei = int(ei_np)
+            ckey = (slot_to_cgp_fn(obs_cur, ei), int(obs_cur.turn_number[ei]))
+            hit = cache.get(ckey)
+            if hit is not None:
+                acts_cur[ei] = match_sig_fn(csr_cur, ei, hit)
+                continue
+            lst = key_to_slots.get(ckey)
+            if lst is None:
+                key_to_slots[ckey] = [ei]
+                uniq_slots.append(ei)
+                uniq_keys.append(ckey)
+            else:
+                lst.append(ei)
+
+        if not uniq_slots:
+            return
+
+        u_arr = np.asarray(uniq_slots, dtype=np.int32)
+        if u_arr.size > 1:
+            assert np.all(np.diff(u_arr) > 0), "uniq_slots must remain strictly ascending for CSR offset slicing"
+        n_u = len(uniq_slots)
+
+        # 2. Propose top-`k_short` moves for all unique slots in ONE batched GPU pass
+        cand_lists: list[list[tuple[int, float, bool]]] = []  # per u: [(loc, blind_wp, is_emp)]
+        if self.proposer == "q":
+            _, wq_all, _, _, _, _ = q_policy._score_csr_tensors_with_probs(
+                obs_cur, csr_cur, u_arr, use_coarse_filter=False
+            )
+            wq_np = wq_all.cpu().numpy()
+            # Build compact offsets for `u_arr`
+            counts = csr_cur.move_offsets[u_arr + 1] - csr_cur.move_offsets[u_arr]
+            offs = np.zeros((n_u + 1,), dtype=np.int64)
+            np.cumsum(counts, out=offs[1:])
+            for ui, ei in enumerate(uniq_slots):
+                lo, hi = int(csr_cur.move_offsets[ei]), int(csr_cur.move_offsets[ei + 1])
+                n_leg = hi - lo
+                if n_leg <= 1:
+                    cand_lists.append([(0, 0.5, False)] if n_leg == 1 else [])
+                    continue
+                bg = int(obs_cur.bag_size[ei])
+                mt = csr_cur.move_type[lo:hi]
+                tp = csr_cur.tiles_played[lo:hi]
+                is_emp = (mt == 0) & (tp >= bg)
+                wq_u = wq_np[int(offs[ui]) : int(offs[ui + 1])]
+                ord_u = np.argsort(-wq_u, kind="stable")[: self.k_short]
+                cand_lists.append([(int(x), float(wq_u[int(x)]), bool(is_emp[int(x)])) for x in ord_u])
+        else:
+            pol = rollout_as_policy if (self.proposer == "as4" and rollout_as_policy is not None) else root_as_policy
+            assert pol is not None
+            mask_u = np.zeros((obs_cur.board_tiles.shape[0],), dtype=np.bool_)
+            mask_u[u_arr] = True
+            # Note: use top_k=512 so AS actually sees non-Q11 moves (like 8K.(YE)TI!)
+            as_e, as_l, as_wp, _, as_nc = pol.score_top_k(
+                obs_cur, csr_cur, mask_u, top_k=512, fast_single=True, use_coarse_filter=False
+            )
+            row_by_env = {int(e): ri for ri, e in enumerate(as_e)}
+            for ei in uniq_slots:
+                lo, hi = int(csr_cur.move_offsets[ei]), int(csr_cur.move_offsets[ei + 1])
+                n_leg = hi - lo
+                if n_leg <= 1:
+                    cand_lists.append([(0, 0.5, False)] if n_leg == 1 else [])
+                    continue
+                bg = int(obs_cur.bag_size[ei])
+                mt = csr_cur.move_type[lo:hi]
+                tp = csr_cur.tiles_played[lo:hi]
+                is_emp = (mt == 0) & (tp >= bg)
+                ri = row_by_env[ei]
+                nc = min(int(as_nc[ri]), self.k_short)
+                cand_lists.append(
+                    [(int(as_l[ri, j]), float(as_wp[ri, j]), bool(is_emp[int(as_l[ri, j])])) for j in range(nc)]
+                )
+
+        # 3. Collect all bag-emptying candidates across ALL unique slots & build post-move boards in ONE C call
+        emp_envs: list[int] = []
+        emp_locs: list[int] = []
+        emp_meta: list[tuple[int, int, int, int]] = []  # (ui, ei, loc, after_lead_us)
+        slot_emp_slice: list[tuple[int, int]] = []
+        slot_worlds: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+
+        for ui, ei in enumerate(uniq_slots):
+            bg = int(obs_cur.bag_size[ei])
+            w_t0, w_t1, w_probs = _compute_unordered_worlds(
+                obs_cur.unseen_counts[ei], bg, compute_b1_fn, compute_b2_fn
+            )
+            slot_worlds.append((w_t0, w_t1, w_probs))
+            s0 = len(emp_envs)
+            lo = int(csr_cur.move_offsets[ei])
+            cur_lead_us = int(obs_cur.my_score[ei]) - int(obs_cur.opp_score[ei])
+            for loc, _bwp, is_e in cand_lists[ui]:
+                if is_e:
+                    emp_envs.append(ei)
+                    emp_locs.append(loc)
+                    emp_meta.append((ui, ei, loc, cur_lead_us + int(csr_cur.score[lo + loc])))
+            slot_emp_slice.append((s0, len(emp_envs)))
+
+        # Map (ui, loc) -> marginalized WP
+        emp_wp_0ply: dict[tuple[int, int], float] = {}
+        emp_cell_wp_0ply: dict[tuple[int, int], np.ndarray] = {}
+
+        if emp_envs:
+            e_arr = np.asarray(emp_envs, dtype=np.int32)
+            l_arr = np.asarray(emp_locs, dtype=np.int32)
+            g_arr = csr_cur.move_offsets[e_arr] + l_arr
+            as_v = self._pool.compute(
+                obs_cur.board_tiles,
+                obs_cur.board_is_blank,
+                e_arr,
+                csr_cur.move_type[g_arr],
+                csr_cur.row[g_arr],
+                csr_cur.col[g_arr],
+                csr_cur.dir[g_arr],
+                csr_cur.tiles_length[g_arr],
+                csr_cur.tiles[g_arr],
+                csr_cur.tile_is_blank[g_arr],
+                copy_output=False,
+            )
+            leave_all = csr_cur.leave_counts[g_arr]
+
+            # Build flat expanded (cand, world) arrays across all unique slots
+            tot_cells = 0
+            for ui, (s0, s1) in enumerate(slot_emp_slice):
+                tot_cells += (s1 - s0) * int(slot_worlds[ui][2].size)
+
+            bt_c = np.empty((tot_cells, BOARD_SQUARES), dtype=np.uint8)
+            bb_c = np.empty((tot_cells, BOARD_SQUARES), dtype=np.uint8)
+            cs_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.int32)
+            csc_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.int16)
+            anc_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.uint8)
+            mr_c = np.empty((tot_cells, ALPHABET_SIZE), dtype=np.uint8)
+            or_c = np.empty((tot_cells, ALPHABET_SIZE), dtype=np.uint8)
+            turn_c = np.empty((tot_cells,), dtype=np.int16)
+            lead_opp_c = np.empty((tot_cells,), dtype=np.int32)
+
+            cell_slices: list[tuple[int, int, int, int]] = []  # (ui, loc, c0, c1)
+            pos = 0
+            for ui, ei in enumerate(uniq_slots):
+                s0, s1 = slot_emp_slice[ui]
+                if s0 == s1:
+                    continue
+                bg = int(obs_cur.bag_size[ei])
+                w_t0, w_t1, w_probs = slot_worlds[ui]
+                w_n = int(w_probs.size)
+                drawn_c = np.zeros((w_n, ALPHABET_SIZE), dtype=np.int16)
+                for wi in range(w_n):
+                    drawn_c[wi, int(w_t0[wi])] += 1
+                    if bg == 2:
+                        drawn_c[wi, int(w_t1[wi])] += 1
+                unseen_u = obs_cur.unseen_counts[ei].astype(np.int16)
+                mover_w = (unseen_u[None, :] - drawn_c).astype(np.uint8)  # [W, 27]
+                t_next = int(obs_cur.turn_number[ei]) + 1
+
+                for ci in range(s0, s1):
+                    _ui, _ei, loc, al_us = emp_meta[ci]
+                    c0, c1 = pos, pos + w_n
+                    bt_c[c0:c1] = as_v.board_tiles[ci].reshape(1, BOARD_SQUARES)
+                    bb_c[c0:c1] = as_v.board_is_blank[ci].reshape(1, BOARD_SQUARES)
+                    cs_c[c0:c1] = as_v.cross_sets[ci].reshape(1, BOARD_SQUARES, 2).astype(np.int32)
+                    csc_c[c0:c1] = as_v.cross_scores[ci].reshape(1, BOARD_SQUARES, 2)
+                    anc_c[c0:c1] = as_v.anchors[ci].reshape(1, BOARD_SQUARES, 2)
+                    mr_c[c0:c1] = mover_w
+                    or_c[c0:c1] = (leave_all[ci].astype(np.int16)[None, :] + drawn_c).astype(np.uint8)
+                    turn_c[c0:c1] = t_next
+                    lead_opp_c[c0:c1] = -al_us
+                    cell_slices.append((ui, loc, c0, c1))
+                    pos = c1
+
+            # ONE batched GPU forward pass for ALL 0-ply cells across all unique slots!
+            wp_us_all = np.empty((tot_cells,), dtype=np.float32)
+            consec_z = torch.zeros((min(1024, max(1, tot_cells)),), device=self.device, dtype=torch.int16)
+            amp_dev = self.device.type if self.device.type in ("cuda", "cpu") else "cpu"
+            for off in range(0, tot_cells, 1024):
+                hi_o = min(tot_cells, off + 1024)
+                nb = hi_o - off
+                with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
+                    logits = self.model(
+                        board_tiles=torch.from_numpy(bt_c[off:hi_o]).to(self.device),
+                        board_is_blank=torch.from_numpy(bb_c[off:hi_o]).to(self.device),
+                        cross_sets=torch.from_numpy(cs_c[off:hi_o]).to(self.device),
+                        cross_scores=torch.from_numpy(csc_c[off:hi_o]).to(self.device),
+                        anchors=torch.from_numpy(anc_c[off:hi_o]).to(self.device),
+                        mover_rack=torch.from_numpy(mr_c[off:hi_o]).to(self.device),
+                        opp_rack=torch.from_numpy(or_c[off:hi_o]).to(self.device),
+                        consec=consec_z[:nb],
+                        turn=torch.from_numpy(turn_c[off:hi_o]).to(self.device),
+                    ).float()
+                wp_opp = delta_logits_to_mover_wp(
+                    logits, torch.from_numpy(lead_opp_c[off:hi_o]).to(self.device)
+                )
+                wp_us_all[off:hi_o] = (1.0 - wp_opp).cpu().numpy()
+
+            for ui, loc, c0, c1 in cell_slices:
+                w_probs = slot_worlds[ui][2]
+                cwp = wp_us_all[c0:c1].astype(np.float64)
+                emp_cell_wp_0ply[(ui, loc)] = cwp
+                emp_wp_0ply[(ui, loc)] = float(cwp @ w_probs)
+
+        # 4. Optional refinement on top-`refine_top_r` 0-ply bag-emptying contenders per unique slot
+        emp_wp_final = dict(emp_wp_0ply)
+        if self.mode in ("1ply", "c_fast_hybrid") and emp_envs:
+            # Collect all refinement (ui, ei, loc, al_us, wi, w_t0, w_t1, bg, turn_next) tasks across ALL unique slots!
+            ref_tasks: list[tuple[int, int, int, int, int, int, int, int, int]] = []
+            ref_cands_by_ui: dict[int, list[int]] = {}
+            for ui, ei in enumerate(uniq_slots):
+                s0, s1 = slot_emp_slice[ui]
+                if s0 == s1:
+                    continue
+                n_non_emp = sum(1 for _, _, is_e in cand_lists[ui] if not is_e)
+                if (s1 - s0) == 1 and n_non_emp == 0:
+                    continue
+                # Rank bag-emptying candidates by 0-ply WP and take top `refine_top_r`
+                scored_e = [
+                    (emp_wp_0ply[(ui, emp_meta[ci][2])], emp_meta[ci][2], emp_meta[ci][3])
+                    for ci in range(s0, s1)
+                ]
+                scored_e.sort(key=lambda x: -x[0])
+                top_e = scored_e[: self.refine_top_r]
+                ref_cands_by_ui[ui] = [x[1] for x in top_e]
+                bg = int(obs_cur.bag_size[ei])
+                w_t0, w_t1, w_probs = slot_worlds[ui]
+                t_next = int(obs_cur.turn_number[ei]) + 1
+                for _w0, loc, al_us in top_e:
+                    for wi in range(int(w_probs.size)):
+                        ref_tasks.append((ui, ei, loc, al_us, wi, int(w_t0[wi]), int(w_t1[wi]), bg, t_next))
+
+            # Separate bag==1 and bag==2 tasks so each fork batch uses the matching C API
+            ref_cell_wp: dict[tuple[int, int], np.ndarray] = {
+                (ui, loc): emp_cell_wp_0ply[(ui, loc)].copy()
+                for ui, locs in ref_cands_by_ui.items()
+                for loc in locs
+            }
+            for target_bg in (1, 2):
+                bg_tasks = [t for t in ref_tasks if t[7] == target_bg]
+                if not bg_tasks:
+                    continue
+                sv = self._sv
+                s_cap = sv.batch_size
+                src_b = np.full((s_cap,), -1, dtype=np.int32)
+                cnd_b = np.zeros((s_cap,), dtype=np.int32)
+                t0_b = np.zeros((s_cap,), dtype=np.uint8)
+                t1_b = np.zeros((s_cap,), dtype=np.uint8)
+
+                for off in range(0, len(bg_tasks), s_cap):
+                    ch = bg_tasks[off : off + s_cap]
+                    nu = len(ch)
+                    if nu < s_cap:
+                        src_b[nu:] = -1
+                    for ki, t in enumerate(ch):
+                        src_b[ki] = t[1]
+                        cnd_b[ki] = t[2]
+                        t0_b[ki] = t[5]
+                        t1_b[ki] = t[6]
+                    if target_bg == 1:
+                        obs_f, csr_f = sv.fork_bag1_exact_csr(
+                            src_vec, src_b, cnd_b, t0_b, sort_by_equity=False, sort_moves=False
+                        )
+                    else:
+                        obs_f, csr_f = sv.fork_bag2_exact_csr(
+                            src_vec, src_b, cnd_b, t0_b, t1_b, sort_by_equity=False, sort_moves=False
+                        )
+
+                    if self.mode == "c_fast_hybrid":
+                        lm = np.zeros((s_cap,), dtype=np.uint8)
+                        lm[:nu] = 1
+                        bi, sp, _, st = sv.solve_endgame(
+                            env_mask=lm,
+                            plies=0,
+                            movegen_budget=self.c_budget,
+                            first_win=True,
+                            first_win_fallback_moves=-1,
+                            skip_word_pruning=True,
+                            small_tt=True,
+                            return_stats=True,
+                        )
+                        is_ex = np.asarray(st["is_exact"], dtype=bool)
+                        for ki, t in enumerate(ch):
+                            ui, _ei, loc, _al_us, wi = t[0], t[1], t[2], t[3], t[4]
+                            lead_opp_f = int(obs_f.my_score[ki]) - int(obs_f.opp_score[ki])
+                            if int(obs_f.game_over[ki]) != 0:
+                                ref_cell_wp[(ui, loc)][wi] = 0.0 if lead_opp_f > 0 else (0.5 if lead_opp_f == 0 else 1.0)
+                            elif int(bi[ki]) >= 0 and bool(is_ex[ki]):
+                                fin_opp = lead_opp_f + int(sp[ki])
+                                ref_cell_wp[(ui, loc)][wi] = 0.0 if fin_opp > 0 else (0.5 if fin_opp == 0 else 1.0)
+                    else:
+                        # Score-ordered 1-ply exact opponent-reply minimax + ZeroBerryEG0Net leaf!
+                        eval_envs: list[int] = []
+                        eval_locs: list[int] = []
+                        eval_meta: list[tuple[int, int, int, int]] = []  # (ki, lead_us_after_r, turn_next+1, consec_after_r)
+                        slot_best: dict[int, tuple[float, float]] = {}
+
+                        for ki, t in enumerate(ch):
+                            al_us, t_next = t[3], t[8]
+                            if int(obs_f.game_over[ki]) != 0:
+                                fin_us = int(obs_f.opp_score[ki]) - int(obs_f.my_score[ki])
+                                slot_best[ki] = (1.0 if fin_us > 0 else (0.5 if fin_us == 0 else 0.0), float(fin_us))
+                                continue
+                            lo, hi = int(csr_f.move_offsets[ki]), int(csr_f.move_offsets[ki + 1])
+                            if hi <= lo:
+                                slot_best[ki] = (1.0 if al_us > 0 else (0.5 if al_us == 0 else 0.0), float(al_us))
+                                continue
+                            opp_rk_sz = int(obs_f.my_rack[ki].sum())
+                            us_rk_pts = int(np.dot(obs_f.unseen_counts[ki].astype(np.float32), self.tile_pts))
+                            mt = csr_f.move_type[lo:hi]
+                            tp = csr_f.tiles_played[lo:hi]
+                            sc = csr_f.score[lo:hi]
+                            go_mask = (mt == 0) & (tp == opp_rk_sz)
+                            if np.any(go_mask):
+                                max_go_sc = int(sc[go_mask].max())
+                                fin_us = al_us - max_go_sc - 2 * us_rk_pts
+                                wp_go = 1.0 if fin_us > 0 else (0.5 if fin_us == 0 else 0.0)
+                                slot_best[ki] = (wp_go, float(fin_us))
+                                if wp_go == 0.0:
+                                    continue
+                            non_go = np.flatnonzero(~go_mask)
+                            if non_go.size > 0:
+                                ord_sc = [int(x) for x in non_go[np.argsort(-sc[non_go], kind="stable")][: self.k_opp]]
+                                # Always include PASS if legal (key endgame reply even though raw score is 0)
+                                pass_idx = np.flatnonzero(mt == 2)
+                                if pass_idx.size > 0 and int(pass_idx[0]) not in ord_sc:
+                                    ord_sc.append(int(pass_idx[0]))
+                                for rii in ord_sc:
+                                    c_after = int(obs_f.consecutive_scoreless[ki]) + 1 if int(mt[rii]) == 2 else 0
+                                    eval_envs.append(ki)
+                                    eval_locs.append(rii)
+                                    eval_meta.append((ki, al_us - int(sc[rii]), t_next + 1, c_after))
+
+                        if eval_envs:
+                            ee = np.asarray(eval_envs, dtype=np.int32)
+                            el = np.asarray(eval_locs, dtype=np.int32)
+                            eg = csr_f.move_offsets[ee] + el
+                            as_r = self._pool.compute(
+                                obs_f.board_tiles,
+                                obs_f.board_is_blank,
+                                ee,
+                                csr_f.move_type[eg],
+                                csr_f.row[eg],
+                                csr_f.col[eg],
+                                csr_f.dir[eg],
+                                csr_f.tiles_length[eg],
+                                csr_f.tiles[eg],
+                                csr_f.tile_is_blank[eg],
+                                copy_output=False,
+                            )
+                            n_ev = len(eval_envs)
+                            rep_leave = csr_f.leave_counts[eg]
+                            rep_unseen = obs_f.unseen_counts[ee]
+                            leads_us = torch.tensor([m[1] for m in eval_meta], device=self.device, dtype=torch.int32)
+                            turns_r = torch.tensor([m[2] for m in eval_meta], device=self.device, dtype=torch.int16)
+                            consec_r = torch.tensor([m[3] for m in eval_meta], device=self.device, dtype=torch.int16)
+                            amp_dev = self.device.type if self.device.type in ("cuda", "cpu") else "cpu"
+
+                            wp_r_all = np.empty((n_ev,), dtype=np.float32)
+                            ed_r_all = np.empty((n_ev,), dtype=np.float32)
+                            for eo in range(0, n_ev, 1024):
+                                ehi = min(n_ev, eo + 1024)
+                                nb = ehi - eo
+                                with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
+                                    lg = self.model(
+                                        board_tiles=torch.from_numpy(as_r.board_tiles[eo:ehi].reshape(nb, BOARD_SQUARES)).to(self.device),
+                                        board_is_blank=torch.from_numpy(as_r.board_is_blank[eo:ehi].reshape(nb, BOARD_SQUARES)).to(self.device),
+                                        cross_sets=torch.from_numpy(as_r.cross_sets[eo:ehi].reshape(nb, BOARD_SQUARES, 2).astype(np.int32)).to(self.device),
+                                        cross_scores=torch.from_numpy(as_r.cross_scores[eo:ehi].reshape(nb, BOARD_SQUARES, 2)).to(self.device),
+                                        anchors=torch.from_numpy(as_r.anchors[eo:ehi].reshape(nb, BOARD_SQUARES, 2)).to(self.device),
+                                        mover_rack=torch.from_numpy(rep_unseen[eo:ehi]).to(self.device),
+                                        opp_rack=torch.from_numpy(rep_leave[eo:ehi]).to(self.device),
+                                        consec=consec_r[eo:ehi],
+                                        turn=turns_r[eo:ehi],
+                                    ).float()
+                                wp_r_all[eo:ehi] = delta_logits_to_mover_wp(lg, leads_us[eo:ehi]).cpu().numpy()
+                                ed_r_all[eo:ehi] = delta_logits_to_expected_delta(lg).cpu().numpy()
+
+                            for ei_r, (ki, l_us, _tn, _ca) in enumerate(eval_meta):
+                                key_r = (float(wp_r_all[ei_r]), float(l_us) + float(ed_r_all[ei_r]))
+                                if ki not in slot_best or key_r < slot_best[ki]:
+                                    slot_best[ki] = key_r
+
+                        for ki, t in enumerate(ch):
+                            ui, loc, wi = t[0], t[2], t[4]
+                            if ki in slot_best:
+                                ref_cell_wp[(ui, loc)][wi] = slot_best[ki][0]
+
+            for (ui, loc), cwp in ref_cell_wp.items():
+                emp_wp_final[(ui, loc)] = float(cwp @ slot_worlds[ui][2])
+
+        # 5. Pick winning move for each unique slot, populate cache & assign all duplicate slots
+        for ui, ei in enumerate(uniq_slots):
+            ckey = uniq_keys[ui]
+            cands = cand_lists[ui]
+            if not cands:
+                best_loc = 0
+            else:
+                # When refinement ran on top-`refine_top_r` bag-emptying contenders, rank ONLY refined
+                # bag-emptying contenders against each other (avoids cross-depth bias vs unrefined 0-ply!)
+                ref_set = set(ref_cands_by_ui.get(ui, ())) if self.mode in ("1ply", "c_fast_hybrid") else None
+                best_loc = cands[0][0]
+                best_wp = -1.0
+                for loc, bwp, is_e in cands:
+                    if is_e and ref_set and (loc not in ref_set):
+                        continue
+                    w = emp_wp_final.get((ui, loc), bwp) if is_e else bwp
+                    if w > best_wp:
+                        best_wp = w
+                        best_loc = loc
+            lo = int(csr_cur.move_offsets[ei])
+            hi = int(csr_cur.move_offsets[ei + 1])
+            if hi > lo:
+                sig = move_sig_fn(csr_cur, lo + best_loc)
+                cache[ckey] = sig
+                for dup_ei in key_to_slots[ckey]:
+                    acts_cur[dup_ei] = match_sig_fn(csr_cur, dup_ei, sig)
+            else:
+                for dup_ei in key_to_slots[ckey]:
+                    acts_cur[dup_ei] = 0

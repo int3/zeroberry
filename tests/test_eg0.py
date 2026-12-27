@@ -111,3 +111,67 @@ def test_warmstart_from_v15_as4() -> None:
         out = net(**b)
     assert out.shape == (2, NUM_DELTA_BINS)
     assert torch.isfinite(out).all()
+
+
+def test_solve_endgame_v2_wdl_parity() -> None:
+    """Verify Option 2 C-wrapper flags (`skip_word_pruning`, `first_win_fallback_moves=-1`, `small_tt`,
+    `initial_window`) preserve 100% exact WDL parity with default `solve_endgame`."""
+    from zeroberry._lib import Policy
+    from zeroberry.env import GameContext, VecGameEnv
+
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=8, num_threads=4, include_diagnostics=False) as v:
+        # Advance 8 seeds to bag == 0
+        seeds = np.arange(9001, 9009, dtype=np.uint64)
+        v.reset_paired(seeds, np.zeros((8,), dtype=np.int32))
+        obs, csr = v.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+        for _ in range(45):
+            live = (obs.game_over == 0) & (obs.bag_size > 0)
+            if not np.any(live):
+                break
+            acts = np.zeros((8,), dtype=np.int32)
+            for sl in np.flatnonzero(live):
+                lo, hi = int(csr.move_offsets[sl]), int(csr.move_offsets[sl + 1])
+                if hi > lo:
+                    acts[sl] = int(np.argmax(csr.score[lo:hi]))
+            obs, csr = v.step_obs_gen_csr(acts, Policy.NONE, env_mask=live.astype(np.uint8), sort_moves=False, sort_by_equity=False)
+        eg_m = (obs.game_over == 0) & (obs.bag_size == 0)
+        assert np.any(eg_m)
+        leads = obs.my_score.astype(np.int32) - obs.opp_score.astype(np.int32)
+
+        bi_ref, sp_ref, _, st_ref = v.solve_endgame(
+            env_mask=eg_m.astype(np.uint8), plies=0, movegen_budget=4000, first_win=True, return_stats=True
+        )
+        bi_v2, sp_v2, _, st_v2 = v.solve_endgame(
+            env_mask=eg_m.astype(np.uint8), plies=0, movegen_budget=4000, first_win=True,
+            first_win_fallback_moves=-1, skip_word_pruning=True, small_tt=True, return_stats=True
+        )
+        bi_w, sp_w, _, st_w = v.solve_endgame(
+            env_mask=eg_m.astype(np.uint8), plies=0, movegen_budget=4000, first_win=False,
+            skip_word_pruning=True, small_tt=True, initial_window=(0, 1), return_stats=True
+        )
+        n_checked_v2 = 0
+        n_checked_w = 0
+        for sl in np.flatnonzero(eg_m):
+            if st_ref["is_exact"][sl] and st_v2["is_exact"][sl]:
+                assert np.sign(leads[sl] + sp_ref[sl]) == np.sign(leads[sl] + sp_v2[sl])
+                n_checked_v2 += 1
+            if st_ref["is_exact"][sl] and st_w["is_exact"][sl]:
+                assert (leads[sl] + sp_ref[sl] > 0) == (leads[sl] + sp_w[sl] > 0)
+                n_checked_w += 1
+        assert n_checked_v2 >= 2, f"Expected >=2 exact parity checks, got {n_checked_v2}"
+        assert n_checked_w >= 2, f"Expected >=2 exact window checks, got {n_checked_w}"
+
+
+def test_solve_endgame_v2_arg_validation() -> None:
+    """Verify solve_endgame raises ValueError on contradictory / ignored Option 2 arguments."""
+    import pytest
+    from zeroberry.env import GameContext, VecGameEnv
+
+    with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as v:
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            v.solve_endgame(first_win=True, initial_window=(0, 1))
+        with pytest.raises(ValueError, match="alpha < beta"):
+            v.solve_endgame(first_win=False, initial_window=(5, 5))
+        with pytest.raises(ValueError, match="requires first_win=True"):
+            v.solve_endgame(first_win=False, first_win_fallback_moves=-1)
+

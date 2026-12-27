@@ -1171,6 +1171,10 @@ class VecGameEnv:
         first_win: bool = False,
         movegen_budget: int = 0,
         return_stats: bool = False,
+        first_win_fallback_moves: int = 0,
+        skip_word_pruning: bool = False,
+        initial_window: tuple[int, int] | None = None,
+        small_tt: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
         """Solve exact pure-rules bag==0 endgames for active envs in parallel.
 
@@ -1181,6 +1185,13 @@ class VecGameEnv:
           raises `ValueError`).
         - When `movegen_budget == 0`, uses wall-clock limits (default `0.05` / `0.15` s
           when omitted; pass `0.0` / `0.0` for unrestricted exact solving).
+        - Optional Option-2 MAGPIE controls (zero-prior, pure rules):
+          * `first_win_fallback_moves`: `0` = MAGPIE default (12), `<0` = skip depth-0
+            greedy sweep (requires `first_win=True`).
+          * `skip_word_pruning`: skip per-cell pruned GADDAG rebuilds on low-budget solves.
+          * `initial_window`: `(alpha, beta)` in **absolute final-spread units** (`alpha < beta`,
+            mutually exclusive with `first_win=True`).
+          * `small_tt`: use a 256 KiB (`2^14`) L2-resident transposition table per slot.
         - Returns `(best_move_idx [B], spread_delta [B], depth [B])`, or a 4-tuple
           including `stats = {"eff_plies", "is_exact", "movegens_spent", "nodes_searched", "completed_full"}`
           when `return_stats=True`.
@@ -1207,30 +1218,76 @@ class VecGameEnv:
         spread_delta = np.zeros((self.batch_size,), dtype=np.int32)
         depth = np.full((self.batch_size,), -1, dtype=np.int32)
 
-        if budget_u64 > 0 or return_stats:
+        if initial_window is not None:
+            if first_win:
+                raise ValueError("initial_window and first_win=True are mutually exclusive in MAGPIE")
+            if len(initial_window) != 2 or int(initial_window[0]) >= int(initial_window[1]):
+                raise ValueError(f"initial_window must be (alpha, beta) with alpha < beta, got {initial_window!r}")
+        if int(first_win_fallback_moves) != 0 and not first_win:
+            raise ValueError("first_win_fallback_moves requires first_win=True")
+
+        use_v2 = (
+            int(first_win_fallback_moves) != 0
+            or bool(skip_word_pruning)
+            or initial_window is not None
+            or bool(small_tt)
+        )
+        if use_v2 or budget_u64 > 0 or return_stats:
             eff_plies = np.full((self.batch_size,), -1, dtype=np.int32)
             is_exact = np.zeros((self.batch_size,), dtype=np.uint8)
             mg_spent = np.zeros((self.batch_size,), dtype=np.uint64)
             nodes = np.zeros((self.batch_size,), dtype=np.uint64)
-            check_status(
-                self._lib.mrl_vec_solve_endgame_ex(
-                    self.handle,
-                    u8_ptr(mask),
-                    int(plies),
-                    eff_soft,
-                    eff_hard,
-                    int(bool(first_win)),
-                    budget_u64,
-                    i32_ptr(best_idx),
-                    i32_ptr(spread_delta),
-                    i32_ptr(depth),
-                    i32_ptr(eff_plies),
-                    u8_ptr(is_exact),
-                    u64_ptr(mg_spent),
-                    u64_ptr(nodes),
-                ),
-                "mrl_vec_solve_endgame_ex",
-            )
+            if use_v2:
+                if not hasattr(self._lib, "mrl_vec_solve_endgame_v2"):
+                    raise RuntimeError("libmagpie_rl.so missing mrl_vec_solve_endgame_v2; rebuild via `make all`.")
+                use_win = 1 if initial_window is not None else 0
+                alpha0 = int(initial_window[0]) if initial_window is not None else 0
+                beta0 = int(initial_window[1]) if initial_window is not None else 0
+                check_status(
+                    self._lib.mrl_vec_solve_endgame_v2(
+                        self.handle,
+                        u8_ptr(mask),
+                        int(plies),
+                        eff_soft,
+                        eff_hard,
+                        int(bool(first_win)),
+                        budget_u64,
+                        int(first_win_fallback_moves),
+                        int(bool(skip_word_pruning)),
+                        use_win,
+                        alpha0,
+                        beta0,
+                        int(bool(small_tt)),
+                        i32_ptr(best_idx),
+                        i32_ptr(spread_delta),
+                        i32_ptr(depth),
+                        i32_ptr(eff_plies),
+                        u8_ptr(is_exact),
+                        u64_ptr(mg_spent),
+                        u64_ptr(nodes),
+                    ),
+                    "mrl_vec_solve_endgame_v2",
+                )
+            else:
+                check_status(
+                    self._lib.mrl_vec_solve_endgame_ex(
+                        self.handle,
+                        u8_ptr(mask),
+                        int(plies),
+                        eff_soft,
+                        eff_hard,
+                        int(bool(first_win)),
+                        budget_u64,
+                        i32_ptr(best_idx),
+                        i32_ptr(spread_delta),
+                        i32_ptr(depth),
+                        i32_ptr(eff_plies),
+                        u8_ptr(is_exact),
+                        u64_ptr(mg_spent),
+                        u64_ptr(nodes),
+                    ),
+                    "mrl_vec_solve_endgame_ex",
+                )
             if return_stats:
                 stats = {
                     "eff_plies": eff_plies,

@@ -452,6 +452,30 @@ def load_lib(path: Path | str | None = None) -> ctypes.CDLL:
             p_u64,
         ]
         lib.mrl_vec_solve_endgame_ex.restype = c_int
+    if hasattr(lib, "mrl_vec_solve_endgame_v2"):
+        lib.mrl_vec_solve_endgame_v2.argtypes = [
+            c_void_p,
+            p_u8,
+            c_int32,
+            ctypes.c_double,
+            ctypes.c_double,
+            c_int32,
+            c_uint64,
+            c_int32,
+            c_int32,
+            c_int32,
+            c_int32,
+            c_int32,
+            c_int32,
+            p_i32,
+            p_i32,
+            p_i32,
+            p_i32,
+            p_u8,
+            p_u64,
+            p_u64,
+        ]
+        lib.mrl_vec_solve_endgame_v2.restype = c_int
 
     # Paired match
     if hasattr(lib, "mrl_vec_get_opp_racks"):

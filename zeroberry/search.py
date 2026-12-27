@@ -335,6 +335,7 @@ class OnlineASSearchPolicy:
         leaf_as_policy: AfterStateRerankerPolicy | None = None,
         cached_vleaf: Any | None = None,
         rollout_as_policy: AfterStateRerankerPolicy | None = None,
+        eg0_inner: Any | None = None,
     ) -> None:
         valid_modes = (
             "q_ply2",
@@ -385,6 +386,7 @@ class OnlineASSearchPolicy:
         self.leaf_as_policy = leaf_as_policy
         self.rollout_as_policy = rollout_as_policy
         self.cached_vleaf = cached_vleaf
+        self.eg0_inner = eg0_inner
         self.q_policy = (
             leaf_as_policy.proposal_policy
             if (cfg.use_leaf_for_rollout_policy and leaf_as_policy is not None)
@@ -1317,6 +1319,30 @@ class OnlineASSearchPolicy:
     ) -> None:
         if not np.any(mask):
             return
+        if self.eg0_inner is not None and bag_ref >= 3:
+            b12_m = mask & ((obs_cur.bag_size == 1) | (obs_cur.bag_size == 2))
+            if np.any(b12_m):
+                if self._inner_b12_cache is None:
+                    self._inner_b12_cache = {}
+                self.eg0_inner.pick_moves_batch(
+                    self._sim_vec,
+                    obs_cur,
+                    csr_cur,
+                    b12_m,
+                    acts_cur,
+                    q_policy=self.as_policy.proposal_policy,
+                    rollout_as_policy=self.rollout_as_policy,
+                    root_as_policy=self.as_policy,
+                    cache=self._inner_b12_cache,
+                    slot_to_cgp_fn=_obs_slot_to_public_cgp,
+                    move_sig_fn=_move_sig_csr,
+                    match_sig_fn=_match_move_sig_in_slot,
+                    compute_b1_fn=_compute_bag1_probs,
+                    compute_b2_fn=_compute_bag2_ordered_probs,
+                )
+                mask = mask & (~b12_m)
+                if not np.any(mask):
+                    return
         if self.cfg.inner_exact_bag12 and bag_ref >= 3:
             b12_m = mask & ((obs_cur.bag_size == 1) | (obs_cur.bag_size == 2))
             if np.any(b12_m):
@@ -1555,7 +1581,17 @@ class OnlineASSearchPolicy:
 
             eb_res: tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]] | None = None
             first_try_m = (eg_m & (~tried_eg)) if has_eg else None
-            if has_eg and has_gpu and self._overlap_eg_gpu:
+            can_overlap = (
+                has_eg
+                and has_gpu
+                and self._overlap_eg_gpu
+                and not (
+                    self.eg0_inner is not None
+                    and bag_ref >= 3
+                    and bool(np.any(gpu_m & ((obs_cur.bag_size == 1) | (obs_cur.bag_size == 2))))
+                )
+            )
+            if can_overlap:
                 # Overlap C endgame solver threads on `eg_m` with GPU/ANE neural rollout on `gpu_m`!
                 # `solve_endgame` releases the GIL and only touches `self._sim_vec.games[eg_m]`,
                 # while `_eval_late_policy_into` only reads `obs_cur`/`csr_cur` for `gpu_m`.
@@ -1721,7 +1757,7 @@ class OnlineASSearchPolicy:
             opp_moved_unproven |= unp_step & (~is_root_turn)
             rem_pol = (
                 (fb_m)
-                if (has_eg and has_gpu and self._overlap_eg_gpu)
+                if can_overlap
                 else ((gpu_m | fb_m) if eg_orig_m is not None else gpu_m)
             )
             if np.any(rem_pol):

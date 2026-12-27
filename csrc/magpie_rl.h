@@ -423,6 +423,29 @@ int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
                              uint64_t *out_movegens_spent,
                              uint64_t *out_nodes_searched);
 
+/*
+ * V2 extended pure-rules bag==0 endgame solver exposing zero-prior MAGPIE
+ * search controls for fast inner-rollout / selective-verification solving:
+ *   - `first_win_fallback_moves`: 0 = MAGPIE default (12), <0 = skip depth-0
+ *     greedy sweep completely, >0 = explicit cap (effective when first_win != 0).
+ *   - `skip_word_pruning`: 1 = use the full KWG directly instead of building a
+ *     fresh pruned GADDAG per cell (avoids per-cell KWG build overhead on
+ *     low-budget solves).
+ *   - `use_initial_window`: 1 = pass caller-supplied `[initial_alpha, initial_beta]`
+ *     final-spread proof window (effective when first_win == 0).
+ *   - `small_tt`: 1 = use a 2^14-entry (256 KiB, L2-resident) transposition table
+ *     instead of 2^18 (4 MiB), cutting per-cell memset overhead 16x on small budgets.
+ */
+int mrl_vec_solve_endgame_v2(
+    MRLVecEnv *vec, const uint8_t *env_mask, int32_t plies,
+    double soft_time_limit_sec, double hard_time_limit_sec, int32_t first_win,
+    uint64_t movegen_budget, int32_t first_win_fallback_moves,
+    int32_t skip_word_pruning, int32_t use_initial_window,
+    int32_t initial_alpha, int32_t initial_beta, int32_t small_tt,
+    int32_t *out_best_move_idx, int32_t *out_spread_delta, int32_t *out_depth,
+    int32_t *out_eff_plies, uint8_t *out_is_exact,
+    uint64_t *out_movegens_spent, uint64_t *out_nodes_searched);
+
 /* -------- Deterministic zero-prior after-state batch extractor -------- */
 
 typedef struct MRLAfterstatePool MRLAfterstatePool;

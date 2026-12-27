@@ -1100,6 +1100,7 @@ typedef struct MRLEndgameSlot {
   EndgameResults *res;
   ThreadControl *tc;
   TranspositionTable *tt;
+  TranspositionTable *tt_small;
 } MRLEndgameSlot;
 
 struct MRLVecEnv {
@@ -1203,6 +1204,9 @@ void mrl_vec_destroy(MRLVecEnv *vec) {
       }
       if (vec->eg_slots[i].tt) {
         transposition_table_destroy(vec->eg_slots[i].tt);
+      }
+      if (vec->eg_slots[i].tt_small) {
+        transposition_table_destroy(vec->eg_slots[i].tt_small);
       }
     }
     free(vec->eg_slots);
@@ -2829,6 +2833,12 @@ typedef struct VecEndgameJob {
   double hard_time_limit_sec;
   int32_t first_win;
   uint64_t movegen_budget;
+  int32_t first_win_fallback_moves;
+  int32_t skip_word_pruning;
+  int32_t use_initial_window;
+  int32_t initial_alpha;
+  int32_t initial_beta;
+  int32_t small_tt;
   int32_t *out_best_move_idx;
   int32_t *out_spread_delta;
   int32_t *out_depth;
@@ -2898,7 +2908,9 @@ static void vec_solve_endgame_item(void *arg, int b) {
     }
   }
 
-  mrl_tt_reset_single_thread(slot->tt);
+  TranspositionTable *active_tt =
+      (j->small_tt != 0 && slot->tt_small != NULL) ? slot->tt_small : slot->tt;
+  mrl_tt_reset_single_thread(active_tt);
   endgame_results_reset(slot->res);
   thread_control_set_status(slot->tc, THREAD_CONTROL_STATUS_STARTED);
 
@@ -2930,9 +2942,12 @@ static void vec_solve_endgame_item(void *arg, int b) {
       j->soft_time_limit_sec > 0.0 ? j->soft_time_limit_sec : 0.0,
       j->hard_time_limit_sec > 0.0 ? j->hard_time_limit_sec : 0.0,
       /*seed=*/0x5EED1234ULL,
-      /*skip_word_pruning=*/false, slot->tt, /*max_workers=*/0,
-      /*first_win=*/j->first_win != 0, /*first_win_fallback_moves=*/0,
-      /*use_initial_window=*/false, /*initial_alpha=*/0, /*initial_beta=*/0,
+      /*skip_word_pruning=*/j->skip_word_pruning != 0, active_tt,
+      /*max_workers=*/0,
+      /*first_win=*/j->first_win != 0,
+      /*first_win_fallback_moves=*/j->first_win_fallback_moves,
+      /*use_initial_window=*/j->use_initial_window != 0,
+      /*initial_alpha=*/j->initial_alpha, /*initial_beta=*/j->initial_beta,
       /*external_deadline_ns=*/0, /*actual_move=*/NULL, &ea);
   /* Strictly zero-prior: pure score + going-out end-of-game rules only */
   ea.static_leaf_playouts = false;
@@ -2977,15 +2992,15 @@ static void vec_solve_endgame_item(void *arg, int b) {
   atomic_store_explicit(&slot->in_use, 0, memory_order_release);
 }
 
-int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
-                             int32_t plies, double soft_time_limit_sec,
-                             double hard_time_limit_sec, int32_t first_win,
-                             uint64_t movegen_budget,
-                             int32_t *out_best_move_idx,
-                             int32_t *out_spread_delta, int32_t *out_depth,
-                             int32_t *out_eff_plies, uint8_t *out_is_exact,
-                             uint64_t *out_movegens_spent,
-                             uint64_t *out_nodes_searched) {
+int mrl_vec_solve_endgame_v2(
+    MRLVecEnv *vec, const uint8_t *env_mask, int32_t plies,
+    double soft_time_limit_sec, double hard_time_limit_sec, int32_t first_win,
+    uint64_t movegen_budget, int32_t first_win_fallback_moves,
+    int32_t skip_word_pruning, int32_t use_initial_window,
+    int32_t initial_alpha, int32_t initial_beta, int32_t small_tt,
+    int32_t *out_best_move_idx, int32_t *out_spread_delta, int32_t *out_depth,
+    int32_t *out_eff_plies, uint8_t *out_is_exact,
+    uint64_t *out_movegens_spent, uint64_t *out_nodes_searched) {
   if (!vec || !out_best_move_idx || !out_spread_delta || !out_depth) {
     return MRL_ERR_INVALID_ARG;
   }
@@ -2994,7 +3009,7 @@ int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
     return lock_rc;
   }
 
-  /* Lazily allocate one solver slot per thread in the vec's pool (4 MB TT each) */
+  /* Lazily allocate one solver slot per thread in the vec's pool */
   if (!vec->eg_slots) {
     const int n_slots = vec->pool.num_workers + 1;
     MRLEndgameSlot *slots =
@@ -3010,6 +3025,8 @@ int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
       slots[i].tc = thread_control_create();
       /* 2^18 entries * 16 bytes = 4 MiB fixed per slot (independent of host RAM) */
       slots[i].tt = transposition_table_create_with_threads(0.0, 18, 1);
+      /* 2^14 entries * 16 bytes = 256 KiB L2-resident TT for small-budget solves */
+      slots[i].tt_small = transposition_table_create_with_threads(0.0, 14, 1);
     }
     vec->eg_slots = slots;
     vec->num_eg_slots = n_slots;
@@ -3023,6 +3040,12 @@ int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
       .hard_time_limit_sec = hard_time_limit_sec,
       .first_win = first_win,
       .movegen_budget = movegen_budget,
+      .first_win_fallback_moves = first_win_fallback_moves,
+      .skip_word_pruning = skip_word_pruning,
+      .use_initial_window = use_initial_window,
+      .initial_alpha = initial_alpha,
+      .initial_beta = initial_beta,
+      .small_tt = small_tt,
       .out_best_move_idx = out_best_move_idx,
       .out_spread_delta = out_spread_delta,
       .out_depth = out_depth,
@@ -3035,6 +3058,23 @@ int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
 
   vec_release(vec);
   return MRL_OK;
+}
+
+int mrl_vec_solve_endgame_ex(MRLVecEnv *vec, const uint8_t *env_mask,
+                             int32_t plies, double soft_time_limit_sec,
+                             double hard_time_limit_sec, int32_t first_win,
+                             uint64_t movegen_budget,
+                             int32_t *out_best_move_idx,
+                             int32_t *out_spread_delta, int32_t *out_depth,
+                             int32_t *out_eff_plies, uint8_t *out_is_exact,
+                             uint64_t *out_movegens_spent,
+                             uint64_t *out_nodes_searched) {
+  return mrl_vec_solve_endgame_v2(
+      vec, env_mask, plies, soft_time_limit_sec, hard_time_limit_sec, first_win,
+      movegen_budget, /*first_win_fallback_moves=*/0, /*skip_word_pruning=*/0,
+      /*use_initial_window=*/0, /*initial_alpha=*/0, /*initial_beta=*/0,
+      /*small_tt=*/0, out_best_move_idx, out_spread_delta, out_depth,
+      out_eff_plies, out_is_exact, out_movegens_spent, out_nodes_searched);
 }
 
 int mrl_vec_solve_endgame(MRLVecEnv *vec, const uint8_t *env_mask,
