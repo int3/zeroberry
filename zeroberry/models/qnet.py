@@ -268,7 +268,23 @@ class ZeroBerryQNet(nn.Module):
             nn.Linear(d, 4) if c.use_spatial_aux else None
         )
 
+        self._eval_pos_cache: torch.Tensor | None = None
         self._init_weights()
+
+    def invalidate_eval_caches(self) -> None:
+        self._eval_pos_cache = None
+
+    def train(self, mode: bool = True) -> ZeroBerryQNet:
+        self.invalidate_eval_caches()
+        return super().train(mode)
+
+    def _apply(self, fn: Any, recurse: bool = True) -> ZeroBerryQNet:
+        self.invalidate_eval_caches()
+        return super()._apply(fn, recurse)
+
+    def _load_from_state_dict(self, *args: Any, **kwargs: Any) -> None:
+        self.invalidate_eval_caches()
+        super()._load_from_state_dict(*args, **kwargs)
 
     def _init_weights(self) -> None:
         for m in self.modules():
@@ -347,29 +363,73 @@ class ZeroBerryQNet(nn.Module):
         cls_tok = self.cls_base.expand(b, -1, -1) + self.scalar_proj(global_feats).unsqueeze(1)
 
         # 2) Board tokens [B, 225, d]
-        cs_bits = ((cs.unsqueeze(-1) >> self.bit_shifts) & 1).to(dtype)  # [B, 225, 2, 27]
-        cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0  # [B, 225, 2]
-        cs_bits_flat = cs_bits.reshape(b, BOARD_SQUARES, 54)
-        occupied = (bt > 0).to(dtype)
-        sq_feats = torch.cat(
-            [
-                bb.unsqueeze(-1),
-                occupied.unsqueeze(-1),
-                anc,
-                csc,
-                cs_bits_flat,
-                cs_pop,
-            ],
-            dim=-1,
-        )  # [B, 225, 62]
-        board_tok = (
-            self.board_tile_emb(bt)
-            + self.bonus_emb(self.bonus_types).unsqueeze(0)
-            + self.row_emb(self.sq_rows).unsqueeze(0)
-            + self.col_emb(self.sq_cols).unsqueeze(0)
-            + self.sq_pos_emb
-            + self.sq_feat_proj(sq_feats)
+        can_eval_mps_cache = (
+            (not self.training)
+            and (not torch.is_grad_enabled())
+            and (not torch.compiler.is_compiling())
+            and bt.device.type == "mps"
         )
+        pos_cached = self._eval_pos_cache if can_eval_mps_cache else None
+        if pos_cached is not None and pos_cached.dtype == dtype and pos_cached.device == bt.device:
+            static_pos = pos_cached
+        else:
+            static_pos = (
+                self.bonus_emb(self.bonus_types).unsqueeze(0)
+                + self.row_emb(self.sq_rows).unsqueeze(0)
+                + self.col_emb(self.sq_cols).unsqueeze(0)
+                + self.sq_pos_emb
+            )
+            if can_eval_mps_cache:
+                self._eval_pos_cache = static_pos.detach()
+
+        sq_feats: torch.Tensor | None = None
+        if (
+            can_eval_mps_cache
+            and dtype == torch.float16
+            and board_tiles.dtype == torch.uint8
+            and board_is_blank.dtype == torch.uint8
+            and cross_sets.dtype == torch.int32
+            and cross_scores.dtype in (torch.int32, torch.int16)
+            and anchors.dtype == torch.uint8
+        ):
+            from zeroberry.models.metal_kernels import get_metal_kernels
+
+            mlib = get_metal_kernels()
+            if mlib is not None:
+                sq_feats = torch.empty((b, BOARD_SQUARES, 62), device=bt.device, dtype=torch.float16)
+                p_t = torch.tensor([b], device=bt.device, dtype=torch.int32)
+                csc_i32 = (
+                    cross_scores
+                    if cross_scores.dtype == torch.int32
+                    else cross_scores.to(torch.int32)
+                )
+                mlib.q_sq_feats(
+                    board_tiles.reshape(b, BOARD_SQUARES).contiguous(),
+                    board_is_blank.reshape(b, BOARD_SQUARES).contiguous(),
+                    cross_sets.reshape(b, BOARD_SQUARES, 2).contiguous(),
+                    csc_i32.reshape(b, BOARD_SQUARES, 2).contiguous(),
+                    anchors.reshape(b, BOARD_SQUARES, 2).contiguous(),
+                    sq_feats,
+                    p_t,
+                    threads=b * BOARD_SQUARES,
+                )
+        if sq_feats is None:
+            cs_bits = ((cs.unsqueeze(-1) >> self.bit_shifts) & 1).to(dtype)  # [B, 225, 2, 27]
+            cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0  # [B, 225, 2]
+            cs_bits_flat = cs_bits.reshape(b, BOARD_SQUARES, 54)
+            occupied = (bt > 0).to(dtype)
+            sq_feats = torch.cat(
+                [
+                    bb.unsqueeze(-1),
+                    occupied.unsqueeze(-1),
+                    anc,
+                    csc,
+                    cs_bits_flat,
+                    cs_pop,
+                ],
+                dim=-1,
+            )  # [B, 225, 62]
+        board_tok = self.board_tile_emb(bt) + static_pos + self.sq_feat_proj(sq_feats)
 
         # 3) Tile-type tokens [B, 27, d]
         init_c = self.tile_init_counts.to(dtype).unsqueeze(0).expand(b, -1)
@@ -745,20 +805,35 @@ class ZeroBerryQNet(nn.Module):
                 valid_cnt = valid.sum(dim=1)
                 start_off = valid_cnt.cumsum(dim=0) - valid_cnt
                 local_k = torch.arange(pos.shape[0], device=pos.device, dtype=torch.long) - start_off.index_select(0, move_id)
-                max_k = int(valid_cnt.max().item())
-                sm = sq_q.new_zeros((t_n, d_sq), dtype=torch.float32)
-                sc_f32 = sc_v.float()
-                for slot_i in range(max_k):
-                    m_s = local_k == slot_i
-                    sm[move_id[m_s]] += sc_f32[m_s]
-                denom = valid_cnt.unsqueeze(1).to(torch.float32).clamp(min=1.0)
-                sq_mean = (sm / denom).to(dtype)
-                sx = sq_q.new_full((t_n, d_sq), -1e4, dtype=sc_v.dtype)
-                sx.scatter_reduce_(
-                    0, move_id.unsqueeze(1).expand(-1, d_sq), sc_v, reduce="amax", include_self=True
-                )
-                has_any = valid.any(dim=1, keepdim=True).to(dtype)
-                sq_max = sx.to(dtype) * has_any
+                if cls_out.device.type == "mps":
+                    # Zero-sync, 100% bit-deterministic scatter into [t_n, 7, d_sq] (RACK_SIZE == 7 max placed tiles):
+                    # avoids 7 boolean-mask CPU-MPS syncs and scatter_reduce_(amax) overhead (~3.8x faster on M4).
+                    buf = sc_v.new_zeros((t_n * 7, d_sq), dtype=sc_v.dtype)
+                    buf.index_copy_(0, move_id * 7 + local_k, sc_v)
+                    buf3 = buf.view(t_n, 7, d_sq)
+                    denom = valid_cnt.unsqueeze(1).to(torch.float32).clamp(min=1.0)
+                    sq_mean = (buf3.float().sum(dim=1) / denom).to(dtype)
+                    slot_m = self.move_k[:7].unsqueeze(0) < valid_cnt.unsqueeze(1)
+                    has_any = (valid_cnt > 0).unsqueeze(1).to(dtype)
+                    sq_max = (
+                        torch.where(slot_m.unsqueeze(-1), buf3, sc_v.new_tensor(-1e4)).amax(dim=1).to(dtype)
+                        * has_any
+                    )
+                else:
+                    max_k = int(valid_cnt.max().item())
+                    sm = sq_q.new_zeros((t_n, d_sq), dtype=torch.float32)
+                    sc_f32 = sc_v.float()
+                    for slot_i in range(max_k):
+                        m_s = local_k == slot_i
+                        sm[move_id[m_s]] += sc_f32[m_s]
+                    denom = valid_cnt.unsqueeze(1).to(torch.float32).clamp(min=1.0)
+                    sq_mean = (sm / denom).to(dtype)
+                    sx = sq_q.new_full((t_n, d_sq), -1e4, dtype=sc_v.dtype)
+                    sx.scatter_reduce_(
+                        0, move_id.unsqueeze(1).expand(-1, d_sq), sc_v, reduce="amax", include_self=True
+                    )
+                    has_any = valid.any(dim=1, keepdim=True).to(dtype)
+                    sq_max = sx.to(dtype) * has_any
         else:
             gathered = sq_flat.index_select(0, flat_idx).view(t_n, win_len, d_sq)
             tb_h = tb_base_lut.index_select(0, comb_idx).view(t_n, win_len, d_sq)
@@ -1313,6 +1388,22 @@ class CoarseQHead(nn.Module):
         self.fc1 = nn.Linear(in_dim, self.d_h, bias=False)
         self.fc2 = nn.Linear(self.d_h, 1)
         self.register_buffer("move_k", torch.arange(15, dtype=torch.long), persistent=False)
+        self._metal_w_cache: tuple[torch.device, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor] | None = None
+
+    def invalidate_eval_caches(self) -> None:
+        self._metal_w_cache = None
+
+    def train(self, mode: bool = True) -> CoarseQHead:
+        self.invalidate_eval_caches()
+        return super().train(mode)
+
+    def _apply(self, fn: Any, recurse: bool = True) -> CoarseQHead:
+        self.invalidate_eval_caches()
+        return super()._apply(fn, recurse)
+
+    def _load_from_state_dict(self, *args: Any, **kwargs: Any) -> None:
+        self.invalidate_eval_caches()
+        super()._load_from_state_dict(*args, **kwargs)
 
     def config_dict(self) -> dict[str, int]:
         return {
@@ -1377,12 +1468,96 @@ class CoarseQHead(nn.Module):
         if t_n == 0:
             return cls_h.new_empty((0,), dtype=torch.float32)
 
+        win_len = int(max_move_len) if (max_move_len is not None and 1 <= int(max_move_len) < 15) else 15
+        if (
+            (not self.training)
+            and (not torch.is_grad_enabled())
+            and (not torch.compiler.is_compiling())
+            and cls_h.device.type == "mps"
+            and dtype == torch.float16
+            and self.n_lv == 8
+            and self.d_h == 32
+            and move_env_idx.dtype == torch.int32
+            and move_type.dtype == torch.uint8
+            and row.dtype == torch.uint8
+            and col.dtype == torch.uint8
+            and dir_.dtype == torch.uint8
+            and tiles_length.dtype == torch.uint8
+            and tiles_played.dtype == torch.uint8
+            and tiles.dtype == torch.uint8
+            and tiles.shape[1] == 15
+            and tile_is_blank.dtype == torch.uint8
+            and tile_is_blank.shape[1] == 15
+            and score.dtype in (torch.int32, torch.int16)
+            and leave_counts.dtype == torch.uint8
+            and leave_counts.shape[1] == ALPHABET_SIZE
+            and is_bingo.dtype == torch.uint8
+        ):
+            from zeroberry.models.metal_kernels import get_metal_kernels
+
+            mlib = get_metal_kernels()
+            if mlib is not None:
+                if precomputed is not None:
+                    lut, w_lv, cls_b = precomputed
+                else:
+                    lut, w_lv, cls_b = self.precompute_board_tables(cls_h, sq_q, tile_ctx)
+                if (
+                    lut.dtype == torch.float16
+                    and w_lv.dtype == torch.float16
+                    and cls_b.dtype == torch.float16
+                    and w_lv.shape[0] == cls_b.shape[0]
+                ):
+                    w_cache = self._metal_w_cache
+                    if w_cache is None or w_cache[0] != cls_h.device:
+                        fc1_w = self.fc1.weight.detach().float().contiguous()
+                        fc1_b = (
+                            self.fc1.bias.detach().float().contiguous()
+                            if self.fc1.bias is not None
+                            else torch.zeros(self.d_h, device=cls_h.device, dtype=torch.float32)
+                        )
+                        fc2_w = self.fc2.weight.detach().float().reshape(-1).contiguous()
+                        fc2_b = (
+                            self.fc2.bias.detach().float().reshape(-1).contiguous()
+                            if self.fc2.bias is not None
+                            else torch.zeros(1, device=cls_h.device, dtype=torch.float32)
+                        )
+                        w_cache = (cls_h.device, fc1_w, fc1_b, fc2_w, fc2_b)
+                        self._metal_w_cache = w_cache
+                    _, fc1_w, fc1_b, fc2_w, fc2_b = w_cache
+                    out = torch.empty((t_n,), device=cls_h.device, dtype=torch.float32)
+                    p_t = torch.tensor([t_n, win_len], device=cls_h.device, dtype=torch.int32)
+                    sc_i32 = score if score.dtype == torch.int32 else score.to(torch.int32)
+                    mlib.coarse_q_score_8_32(
+                        lut.contiguous(),
+                        w_lv.contiguous(),
+                        cls_b.contiguous(),
+                        fc1_w,
+                        fc1_b,
+                        fc2_w,
+                        fc2_b,
+                        move_env_idx.contiguous(),
+                        move_type.contiguous(),
+                        row.contiguous(),
+                        col.contiguous(),
+                        dir_.contiguous(),
+                        tiles_length.contiguous(),
+                        tiles_played.contiguous(),
+                        tiles.contiguous(),
+                        tile_is_blank.contiguous(),
+                        sc_i32.contiguous(),
+                        leave_counts.contiguous(),
+                        is_bingo.contiguous(),
+                        out,
+                        p_t,
+                        threads=t_n,
+                    )
+                    return out
+
         env_idx = move_env_idx.long()
         mtype = move_type.long()
         r0 = row.long()
         c0 = col.long()
         d0 = dir_.long()
-        win_len = int(max_move_len) if (max_move_len is not None and 1 <= int(max_move_len) < 15) else 15
         t_long = tiles[:, :win_len].long()
         tb_long = tile_is_blank[:, :win_len].long()
 
@@ -1462,6 +1637,8 @@ def select_coarse_topk(
     env_idx: torch.Tensor,
     b_cnt: int,
     k: int,
+    *,
+    env_offs_np: np.ndarray | None = None,
 ) -> torch.Tensor:
     """2-bucket segmented per-board top-`k` selection on CSR `coarse_scores [T]`.
 
@@ -1478,6 +1655,34 @@ def select_coarse_topk(
             return torch.arange(t_n, dtype=torch.long, device=coarse_scores.device)
         _, idx = torch.topk(coarse_scores, k=k, sorted=False)
         return idx
+
+    # On MPS with precomputed CSR offsets (unified memory), CPU np.argpartition avoids
+    # slow MPS bincount + nonzero + 4 CPU-GPU syncs (~1.6x faster on M4).
+    if (
+        coarse_scores.device.type == "mps"
+        and env_offs_np is not None
+        and len(env_offs_np) == b_cnt + 1
+        and int(env_offs_np[0]) == 0
+        and int(env_offs_np[-1]) == t_n
+    ):
+        ck_np = coarse_scores.detach().cpu().numpy()
+        parts_np: list[np.ndarray] = []
+        for bi in range(b_cnt):
+            o0 = int(env_offs_np[bi])
+            o1 = int(env_offs_np[bi + 1])
+            c_i = o1 - o0
+            if c_i <= 0:
+                continue
+            if c_i <= k:
+                parts_np.append(np.arange(o0, o1, dtype=np.int64))
+            else:
+                seg = ck_np[o0:o1]
+                top = np.argpartition(seg, c_i - k)[c_i - k :]
+                parts_np.append(top.astype(np.int64) + o0)
+        if not parts_np:
+            return torch.empty((0,), dtype=torch.long, device=coarse_scores.device)
+        sel_np = parts_np[0] if len(parts_np) == 1 else np.concatenate(parts_np)
+        return torch.from_numpy(sel_np).to(coarse_scores.device)
 
     e_long = env_idx.long()
     is_mono = bool((e_long[1:] >= e_long[:-1]).all().item()) if t_n > 1 else True

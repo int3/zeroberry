@@ -194,6 +194,7 @@ def test_move_eg_cache_exact_parity() -> None:
                     self.eg_cache_hits = 0
                     self._move_eg_cache = {} if enable_cache else None
                     self._blood_solver = None
+                    self.eg0_inner = None
 
                 _solve_eg = OnlineASSearchPolicy._solve_eg
                 _run_late_playout_loop = OnlineASSearchPolicy._run_late_playout_loop

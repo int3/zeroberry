@@ -362,6 +362,19 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 late_s1_eoc=bool(cfg.get("search_late_s1_eoc", False)),
                 late_s1_eoc_chunk_worlds=int(cfg.get("search_late_s1_eoc_chunk_worlds", 16)),
                 use_endgame_solver=bool(cfg["endgame_solver"]),
+                eg_backend=str(cfg.get("eg_backend", "magpie")),
+                blood_kwg_path=cfg.get("blood_kwg_path"),
+                blood_lib_path=cfg.get("blood_lib_path"),
+                blood_late_budget=int(cfg.get("blood_late_budget", 0)),
+                blood_late_s1_budget=int(cfg.get("blood_late_s1_budget", 0)),
+                blood_bag12_budget=int(cfg.get("blood_bag12_budget", 0)),
+                blood_late_line_cache=bool(cfg.get("blood_late_line_cache", True)),
+                blood_tt_bits=int(cfg.get("blood_tt_bits", 15)),
+                blood_peg_bag12=bool(cfg.get("blood_peg_bag12", False)),
+                blood_peg_budget=int(cfg.get("blood_peg_budget", 256)),
+                blood_peg_honest_opp_budget=int(cfg.get("blood_peg_honest_opp_budget", 64)),
+                blood_peg_eg0_checkpoint=cfg.get("blood_peg_eg0_checkpoint"),
+                bag2_honest_1tile=bool(cfg.get("search_bag2_honest_1tile", False)),
                 eg_plies=int(cfg["eg_plies"]),
                 eg_soft_sec=float(cfg["eg_soft_ms"]) / 1000.0,
                 eg_hard_sec=float(cfg["eg_hard_ms"]) / 1000.0,
@@ -1210,6 +1223,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-bag12-minimax-select", action=argparse.BooleanOptionalAction, default=False, help="Select unresolved candidates by minimax worst-case regret R_m inside certified interval BnB.")
     p.add_argument("--search-bag12-escalate-budget", type=int, default=0, help="Targeted Phase-3b EG movegen budget for overlapping unproven worlds (0 = off).")
     p.add_argument("--search-bag12-cand0-first", action=argparse.BooleanOptionalAction, default=False, help="Evaluate candidate 0 alone first when Stage-1 prior >= 0.99 for fast 1.000 certification.")
+    p.add_argument("--eg-backend", choices=["magpie", "magpie_v2", "blood", "blood_late"], default="magpie", help="Exact bag==0 WDL solver backend (default: magpie).")
+    p.add_argument("--blood-kwg-path", default=None, help="Optional NWL23.kwg path override for Blood solver.")
+    p.add_argument("--blood-lib-path", default=None, help="Optional libblood_endgame.so path override for Blood solver.")
+    p.add_argument("--blood-late-budget", type=int, default=0, help="Blood WDL movegen budget for Stage 2/3 late_eg_solve (0 = inherit --search-late-eg-movegen-budget).")
+    p.add_argument("--blood-late-s1-budget", type=int, default=0, help="Blood WDL movegen budget for Stage 1 late_eg_solve (0 = inherit --search-late-s1-eg-movegen-budget).")
+    p.add_argument("--blood-bag12-budget", type=int, default=0, help="Blood WDL movegen budget for bag 1/2 playout loops (0 = inherit bag1/2_eg_movegen_budget).")
+    p.add_argument("--blood-late-line-cache", action=argparse.BooleanOptionalAction, default=True, help="Enable Blood SWAR line play-table cache when budget >= 500.")
+    p.add_argument("--blood-tt-bits", type=int, default=15, help="Per-worker Blood TT size (2^bits entries).")
+    p.add_argument("--blood-peg-bag12", action=argparse.BooleanOptionalAction, default=False, help="Use deterministic MIT Blood solve_peg_family_mt for bag 1/2 bag-emptying candidates.")
+    p.add_argument("--blood-peg-budget", type=int, default=256, help="Per-cell Blood movegen budget for root bag 1/2 PEG.")
+    p.add_argument("--blood-peg-honest-opp-budget", type=int, default=64, help="Per-cell Blood movegen budget for bag2_honest_1tile opponent bag==1 info-set solves.")
+    p.add_argument("--blood-peg-eg0-checkpoint", default=None, help="Optional ZeroBerryEG0Net (mode=delta) checkpoint for Blood PEG unproven cells.")
+    p.add_argument("--search-bag2-honest-1tile", action=argparse.BooleanOptionalAction, default=False, help="Enable honest bag==2 1-tile opponent info-set recheck.")
     p.add_argument("--search-rack-infer", action="store_true", help="Enable strictly zero-prior Bayesian opponent-rack inference.")
     p.add_argument("--search-infer-use-as", action="store_true", help="Use ZeroBerry-AS top-K likelihood instead of Q-only for rack inference.")
     p.add_argument("--search-infer-as-k", type=int, default=12, help="Top-K Q proposals reranked by AS per rack particle.")
@@ -1472,6 +1498,19 @@ def main(argv: list[str] | None = None) -> int:
                 "search_bag12_minimax_select": bool(args.search_bag12_minimax_select),
                 "search_bag12_escalate_budget": int(args.search_bag12_escalate_budget),
                 "search_bag12_cand0_first": bool(args.search_bag12_cand0_first),
+                "eg_backend": str(args.eg_backend),
+                "blood_kwg_path": args.blood_kwg_path,
+                "blood_lib_path": args.blood_lib_path,
+                "blood_late_budget": int(args.blood_late_budget),
+                "blood_late_s1_budget": int(args.blood_late_s1_budget),
+                "blood_bag12_budget": int(args.blood_bag12_budget),
+                "blood_late_line_cache": bool(args.blood_late_line_cache),
+                "blood_tt_bits": int(args.blood_tt_bits),
+                "blood_peg_bag12": bool(args.blood_peg_bag12),
+                "blood_peg_budget": int(args.blood_peg_budget),
+                "blood_peg_honest_opp_budget": int(args.blood_peg_honest_opp_budget),
+                "blood_peg_eg0_checkpoint": args.blood_peg_eg0_checkpoint,
+                "search_bag2_honest_1tile": bool(args.search_bag2_honest_1tile),
                 "search_rack_infer": args.search_rack_infer,
                 "search_infer_use_as": args.search_infer_use_as,
                 "search_infer_as_k": args.search_infer_as_k,

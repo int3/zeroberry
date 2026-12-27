@@ -167,7 +167,27 @@ class ZeroBerryASNet(nn.Module):
             nn.Linear(c.d_head_hidden, 1) if c.use_opp_reply_aux else None
         )
 
+        self._eval_pos_cache: torch.Tensor | None = None
+        self._eval_sq_pcs_w_cache: torch.Tensor | None = None
+        self._eval_t_scores_f32: torch.Tensor | None = None
         self._init_weights()
+
+    def invalidate_eval_caches(self) -> None:
+        self._eval_pos_cache = None
+        self._eval_sq_pcs_w_cache = None
+        self._eval_t_scores_f32 = None
+
+    def train(self, mode: bool = True) -> ZeroBerryASNet:
+        self.invalidate_eval_caches()
+        return super().train(mode)
+
+    def _apply(self, fn: Any, recurse: bool = True) -> ZeroBerryASNet:
+        self.invalidate_eval_caches()
+        return super()._apply(fn, recurse)
+
+    def _load_from_state_dict(self, *args: Any, **kwargs: Any) -> None:
+        self.invalidate_eval_caches()
+        super()._load_from_state_dict(*args, **kwargs)
 
     def _init_weights(self) -> None:
         for m in self.modules():
@@ -288,72 +308,145 @@ class ZeroBerryASNet(nn.Module):
         cls_tok = self.cls_base.expand(n, -1, -1) + self.scalar_proj(global_feats).unsqueeze(1)
 
         # 2) Post-move board tokens [N, 225, d]
-        cs_bits = ((cs.unsqueeze(-1) >> self.bit_shifts) & 1).to(dtype)  # [N, 225, 2, 27]
-        cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0  # [N, 225, 2]
-        cs_bits_flat = cs_bits.reshape(n, BOARD_SQUARES, 54)
-        occupied = (bt > 0).to(dtype)
-        sq_feats = torch.cat(
-            [
-                bb.unsqueeze(-1),
-                occupied.unsqueeze(-1),
-                np_mask.unsqueeze(-1),
-                anc,
-                csc,
-                cs_bits_flat,
-                cs_pop,
-            ],
-            dim=-1,
-        )  # [N, 225, 63]
-        board_tok = (
-            self.board_tile_emb(bt)
-            + self.bonus_emb(self.bonus_types).unsqueeze(0)
-            + self.row_emb(self.sq_rows).unsqueeze(0)
-            + self.col_emb(self.sq_cols).unsqueeze(0)
-            + self.sq_pos_emb
-            + self.sq_feat_proj(sq_feats)
+        can_eval_mps_cache = (
+            (not self.training)
+            and (not torch.is_grad_enabled())
+            and (not torch.compiler.is_compiling())
+            and bt.device.type == "mps"
         )
-        if self.playable_cs_proj is not None:
-            empty_sq = (bt == 0).to(dtype).view(n, BOARD_SQUARES, 1, 1)
-            cs_letters = cs_bits[:, :, :, 1:] * empty_sq  # [N, 225, 2, 26], zero on occupied sqs
-            cs_any = (cs_letters.sum(dim=-1) > 0.5).to(dtype)  # [N, 225, 2]
-            tile_sc_26 = self.tile_scores_norm[1:].to(dtype).view(1, 1, 1, 26)
-
-            opp_has_bl = (unseen_f[:, 0:1] > 0.5).to(dtype)
-            opp_let_av = (unseen_f[:, 1:] > 0.5).to(dtype)
-            opp_av_26 = torch.maximum(opp_let_av, opp_has_bl).view(n, 1, 1, 26)
-            opp_play_cs = (cs_letters * opp_av_26).reshape(n, BOARD_SQUARES, 52)
-            opp_fit_cnt = (
-                (cs_letters * unseen_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
-                + cs_any * unseen_f[:, 0].view(n, 1, 1)
+        pos_cached = self._eval_pos_cache if can_eval_mps_cache else None
+        if pos_cached is not None and pos_cached.dtype == dtype and pos_cached.device == bt.device:
+            static_pos = pos_cached
+        else:
+            static_pos = (
+                self.bonus_emb(self.bonus_types).unsqueeze(0)
+                + self.row_emb(self.sq_rows).unsqueeze(0)
+                + self.col_emb(self.sq_cols).unsqueeze(0)
+                + self.sq_pos_emb
             )
-            opp_fit_frac = opp_fit_cnt / unseen_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
-            opp_fit_norm = opp_fit_cnt / 20.0
-            opp_hook_dead = ((cs_any > 0.5) & (opp_fit_cnt <= 0.5)).to(dtype)
-            opp_max_sc = (cs_letters * opp_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+            if can_eval_mps_cache:
+                self._eval_pos_cache = static_pos.detach()
 
-            my_let_av = (leave_f[:, 1:] > 0.5).to(dtype)
-            my_fit_cnt = (
-                (cs_letters * leave_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
-                + cs_any * leave_f[:, 0].view(n, 1, 1)
-            )
-            my_fit_frac = my_fit_cnt / leave_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
-            my_has_fit = (my_fit_cnt > 0.5).to(dtype)
-            my_max_sc = (cs_letters * my_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+        used_metal_sq = False
+        if (
+            can_eval_mps_cache
+            and dtype == torch.float16
+            and (self.opp_rack_pcs_proj is None or opp_rack is None)
+            and (self.playable_cs_proj is None or self.playable_cs_proj.bias is None)
+            and board_tiles.dtype == torch.uint8
+            and board_is_blank.dtype == torch.uint8
+            and newly_placed.dtype == torch.uint8
+            and cross_sets.dtype == torch.int32
+            and cross_scores.dtype in (torch.int16, torch.int32)
+            and anchors.dtype == torch.uint8
+            and leave_counts.dtype == torch.uint8
+            and unseen_counts.dtype == torch.uint8
+        ):
+            from zeroberry.models.metal_kernels import get_metal_kernels
 
-            pcs_feats = torch.cat(
+            mlib = get_metal_kernels()
+            if mlib is not None:
+                has_pcs = 1 if self.playable_cs_proj is not None else 0
+                stride = 129 if has_pcs else 63
+                ts_f32 = self._eval_t_scores_f32
+                if ts_f32 is None or ts_f32.device != bt.device:
+                    ts_f32 = self.tile_scores_norm.detach().float().contiguous()
+                    self._eval_t_scores_f32 = ts_f32
+                out_f = torch.empty((n, BOARD_SQUARES, stride), device=bt.device, dtype=torch.float16)
+                p_t = torch.tensor([n, has_pcs], device=bt.device, dtype=torch.int32)
+                csc_i16 = (
+                    cross_scores
+                    if cross_scores.dtype == torch.int16
+                    else cross_scores.to(torch.int16)
+                )
+                mlib.as_sq_pcs_feats(
+                    board_tiles.reshape(n, BOARD_SQUARES).contiguous(),
+                    board_is_blank.reshape(n, BOARD_SQUARES).contiguous(),
+                    newly_placed.reshape(n, BOARD_SQUARES).contiguous(),
+                    cross_sets.reshape(n, BOARD_SQUARES, 2).contiguous(),
+                    csc_i16.reshape(n, BOARD_SQUARES, 2).contiguous(),
+                    anchors.reshape(n, BOARD_SQUARES, 2).contiguous(),
+                    leave_counts.reshape(n, ALPHABET_SIZE).contiguous(),
+                    unseen_counts.reshape(n, ALPHABET_SIZE).contiguous(),
+                    ts_f32,
+                    out_f,
+                    p_t,
+                    threads=n * BOARD_SQUARES,
+                )
+                if has_pcs:
+                    assert self.playable_cs_proj is not None
+                    sq_pcs_w = self._eval_sq_pcs_w_cache
+                    if sq_pcs_w is None or sq_pcs_w.dtype != dtype or sq_pcs_w.device != bt.device:
+                        sq_pcs_w = torch.cat(
+                            [self.sq_feat_proj.weight.detach(), self.playable_cs_proj.weight.detach()],
+                            dim=1,
+                        ).contiguous()
+                        self._eval_sq_pcs_w_cache = sq_pcs_w
+                    proj_out = F.linear(out_f, sq_pcs_w, self.sq_feat_proj.bias)
+                else:
+                    proj_out = self.sq_feat_proj(out_f)
+                board_tok = self.board_tile_emb(bt) + static_pos + proj_out
+                used_metal_sq = True
+
+        if not used_metal_sq:
+            cs_bits = ((cs.unsqueeze(-1) >> self.bit_shifts) & 1).to(dtype)  # [N, 225, 2, 27]
+            cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0  # [N, 225, 2]
+            cs_bits_flat = cs_bits.reshape(n, BOARD_SQUARES, 54)
+            occupied = (bt > 0).to(dtype)
+            sq_feats = torch.cat(
                 [
-                    opp_play_cs,
-                    opp_fit_frac,
-                    opp_fit_norm,
-                    opp_hook_dead,
-                    opp_max_sc,
-                    my_fit_frac,
-                    my_has_fit,
-                    my_max_sc,
+                    bb.unsqueeze(-1),
+                    occupied.unsqueeze(-1),
+                    np_mask.unsqueeze(-1),
+                    anc,
+                    csc,
+                    cs_bits_flat,
+                    cs_pop,
                 ],
                 dim=-1,
-            )  # [N, 225, 66]
-            board_tok = board_tok + self.playable_cs_proj(pcs_feats)
+            )  # [N, 225, 63]
+            board_tok = self.board_tile_emb(bt) + static_pos + self.sq_feat_proj(sq_feats)
+            if self.playable_cs_proj is not None:
+                empty_sq = (bt == 0).to(dtype).view(n, BOARD_SQUARES, 1, 1)
+                cs_letters = cs_bits[:, :, :, 1:] * empty_sq  # [N, 225, 2, 26], zero on occupied sqs
+                cs_any = ((cs_pop > 0.0) & (bt == 0).unsqueeze(-1)).to(dtype)  # [N, 225, 2]
+                tile_sc_26 = self.tile_scores_norm[1:].to(dtype).view(1, 1, 1, 26)
+
+                opp_has_bl = (unseen_f[:, 0:1] > 0.5).to(dtype)
+                opp_let_av = (unseen_f[:, 1:] > 0.5).to(dtype)
+                opp_av_26 = torch.maximum(opp_let_av, opp_has_bl).view(n, 1, 1, 26)
+                opp_play_cs = (cs_letters * opp_av_26).reshape(n, BOARD_SQUARES, 52)
+
+                fit_weights = torch.stack([unseen_f[:, 1:], leave_f[:, 1:]], dim=-1)  # [N, 26, 2]
+                fit_both = torch.bmm(cs_letters.reshape(n, BOARD_SQUARES * 2, 26), fit_weights).view(
+                    n, BOARD_SQUARES, 2, 2
+                )
+                opp_fit_cnt = fit_both[..., 0] + cs_any * unseen_f[:, 0].view(n, 1, 1)
+                opp_fit_frac = opp_fit_cnt / unseen_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
+                opp_fit_norm = opp_fit_cnt / 20.0
+                opp_hook_dead = ((cs_any > 0.5) & (opp_fit_cnt <= 0.5)).to(dtype)
+                opp_max_sc = (cs_letters * (opp_let_av.view(n, 1, 1, 26) * tile_sc_26)).amax(dim=-1)
+
+                my_let_av = (leave_f[:, 1:] > 0.5).to(dtype)
+                my_fit_cnt = fit_both[..., 1] + cs_any * leave_f[:, 0].view(n, 1, 1)
+                my_fit_frac = my_fit_cnt / leave_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
+                my_has_fit = (my_fit_cnt > 0.5).to(dtype)
+                my_max_sc = (cs_letters * (my_let_av.view(n, 1, 1, 26) * tile_sc_26)).amax(dim=-1)
+
+                pcs_feats = torch.cat(
+                    [
+                        opp_play_cs,
+                        opp_fit_frac,
+                        opp_fit_norm,
+                        opp_hook_dead,
+                        opp_max_sc,
+                        my_fit_frac,
+                        my_has_fit,
+                        my_max_sc,
+                    ],
+                    dim=-1,
+                )  # [N, 225, 66]
+                board_tok = board_tok + self.playable_cs_proj(pcs_feats)
 
         opp_f: torch.Tensor | None = None
         if self.opp_rack_pcs_proj is not None and opp_rack is not None:
@@ -775,15 +868,19 @@ class AfterStateRerankerPolicy:
         # On MPS FP16, pre-casting the trunk to float16 (keeping FP32 output heads) avoids per-step
         # autocast overhead (~1.15x faster, <3e-4 parity vs CPU FP32), and enables hybrid GPU+ANE execution.
         self._ane_runners: list[Any] = []
+        self._ane_pool: Any | None = None
         mps_fp16_active = self.device.type == "mps" and self.use_amp and self.amp_dtype == torch.float16
         if mps_fp16_active:
             if use_ane:
+                from concurrent.futures import ThreadPoolExecutor
                 from zeroberry.models.ane import ANEAfterStateRunner, is_ane_available
 
                 if is_ane_available():
                     for m in (self.as_model, *self.extra_as_models):
                         runner = ANEAfterStateRunner(m)
                         self._ane_runners.append(runner if runner.ready else None)
+                    if any(r is not None for r in self._ane_runners):
+                        self._ane_pool = ThreadPoolExecutor(max_workers=1)
             for m in (self.as_model, *self.extra_as_models):
                 if m.cls_base.dtype != torch.float16:
                     m.half()
@@ -878,6 +975,14 @@ class AfterStateRerankerPolicy:
             v_csc: torch.Tensor,
             v_anc: torch.Tensor,
             v_np: torch.Tensor,
+            v_lv: torch.Tensor = lv_t,
+            v_un: torch.Tensor = un_t,
+            v_sc: torch.Tensor = sc_t,
+            v_mt: torch.Tensor = mt_t,
+            v_ms: torch.Tensor = ms_t,
+            v_tp: torch.Tensor = tp_t,
+            v_bg: torch.Tensor = bg_t,
+            v_ob: torch.Tensor | None = opp_belief_delta_t,
         ) -> tuple[torch.Tensor, torch.Tensor]:
             fwd = all_fwds[idx_m]
             mod = all_models[idx_m]
@@ -886,49 +991,106 @@ class AfterStateRerankerPolicy:
             runner = self._ane_runners[idx_m] if idx_m < len(self._ane_runners) else None
             n_cur = int(v_bt.shape[0])
 
-            if runner is not None and (not needs_or) and (not needs_ob) and n_cur >= 16:
-                import threading
-
+            if runner is not None and (not needs_or) and n_cur >= 16:
                 bs_ane = runner.bs
-                n_ane = (int(round(n_cur * 0.56)) // bs_ane) * bs_ane
-                n_ane = max(bs_ane, min(n_cur - 1, n_ane))
+                ane_frac = 0.59 if int(mod.config.d_model) <= 160 else 0.57
+                max_ane = ((n_cur - 1) // bs_ane) * bs_ane
+                n_ane = int(round(n_cur * ane_frac / bs_ane)) * bs_ane
+                n_ane = max(bs_ane, min(max_ane, n_ane))
                 if n_ane >= bs_ane and (n_cur - n_ane) >= 1:
-                    # 1. Embed ANE slice tokens on MPS (~1 ms) and copy FP16 buffers to unified memory
-                    x_tok, lv_f, np_m, lead_a, _ = mod.embed_tokens(
-                        v_bt[:n_ane], v_bb[:n_ane], v_cs[:n_ane], v_csc[:n_ane],
-                        v_anc[:n_ane], v_np[:n_ane], lv_t[:n_ane], un_t[:n_ane],
-                        sc_t[:n_ane], mt_t[:n_ane], ms_t[:n_ane], tp_t[:n_ane], bg_t[:n_ane],
-                    )
-                    lw_t = (lv_f / lv_f.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
-                    nw_t = (np_m / np_m.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
-                    tok_np = x_tok.detach().transpose(1, 2).unsqueeze(2).contiguous().to(torch.float16).cpu().numpy()
-                    lw_np = lw_t.detach().contiguous().to(torch.float16).cpu().numpy()
-                    nw_np = nw_t.detach().contiguous().to(torch.float16).cpu().numpy()
-                    lead_np = lead_a.detach().float().cpu().numpy() if runner.residual_spread else None
+                    def _prep_ane_slice(s_lo: int, s_hi: int) -> tuple[Any, np.ndarray | None]:
+                        n_sl = s_hi - s_lo
+                        ob_sl = v_ob[s_lo:s_hi] if (needs_ob and v_ob is not None) else None
+                        x_tok, lv_f, np_m, lead_a, _ = mod.embed_tokens(
+                            v_bt[s_lo:s_hi], v_bb[s_lo:s_hi], v_cs[s_lo:s_hi], v_csc[s_lo:s_hi],
+                            v_anc[s_lo:s_hi], v_np[s_lo:s_hi], v_lv[s_lo:s_hi], v_un[s_lo:s_hi],
+                            v_sc[s_lo:s_hi], v_mt[s_lo:s_hi], v_ms[s_lo:s_hi], v_tp[s_lo:s_hi], v_bg[s_lo:s_hi],
+                            opp_belief_delta=ob_sl,
+                        )
+                        lw_t = (lv_f / lv_f.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+                        tok_np = x_tok.detach().transpose(1, 2).unsqueeze(2).contiguous().to(torch.float16).cpu().numpy()
+                        lw_np = lw_t.detach().contiguous().to(torch.float16).cpu().numpy()
+                        lead_sl = lead_a.detach().float().cpu().numpy() if runner.residual_spread else None
+                        if getattr(runner, "sparse_q35", False):
+                            np_w, np_loc = np_m.topk(7, dim=-1)
+                            np_denom = np_m.sum(dim=-1, keepdim=True).clamp(min=1.0)
+                            np_w7_t = (np_w / np_denom).unsqueeze(-1)
+                            # Always select a valid board token in every slot (1.0) so FP16 LayerNorm
+                            # never sees an all-zero vector; unused slots have 0.0 weight in np_w7_t.
+                            np_sel_t = torch.zeros((n_sl, BOARD_SQUARES, 7), dtype=torch.float16, device=np_m.device)
+                            np_sel_t.scatter_(1, np_loc.unsqueeze(1), 1.0)
+                            np_sel_np = np_sel_t.detach().contiguous().cpu().numpy()
+                            np_w7_np = np_w7_t.detach().contiguous().to(torch.float16).cpu().numpy()
+                            return (
+                                lambda t=tok_np, l=lw_np, s=np_sel_np, w=np_w7_np: runner.predict_sparse_batches(t, l, s, w),
+                                lead_sl,
+                            )
+                        nw_t = (np_m / np_m.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+                        nw_np = nw_t.detach().contiguous().to(torch.float16).cpu().numpy()
+                        return (
+                            lambda t=tok_np, l=lw_np, w=nw_np: runner.predict_batches(t, l, w),
+                            lead_sl,
+                        )
 
+                    # 1. Pipeline ANE embed+launch: kick off first 32 items immediately so ANE runs
+                    #    while MPS embeds the remainder of the ANE slice (saves ~4-6 ms bubble!).
+                    ane_futs: list[Any] = []
+                    lead_parts: list[np.ndarray] = []
                     ane_box: list[Any] = []
                     ane_err: list[BaseException] = []
-
-                    def _ane_fn() -> None:
-                        try:
-                            ane_box.append(runner.predict_batches(tok_np, lw_np, nw_np))
-                        except BaseException as exc:
-                            ane_err.append(exc)
-
-                    th = threading.Thread(target=_ane_fn)
-                    th.start()
+                    th = None
+                    ane_ok = False
                     try:
+                        if self._ane_pool is not None and n_ane > 4 * bs_ane:
+                            n_ane1 = 4 * bs_ane
+                            call1, lead1 = _prep_ane_slice(0, n_ane1)
+                            ane_futs.append(self._ane_pool.submit(call1))
+                            if lead1 is not None:
+                                lead_parts.append(lead1)
+                            call2, lead2 = _prep_ane_slice(n_ane1, n_ane)
+                            ane_futs.append(self._ane_pool.submit(call2))
+                            if lead2 is not None:
+                                lead_parts.append(lead2)
+                        else:
+                            call_all, lead_all = _prep_ane_slice(0, n_ane)
+                            if lead_all is not None:
+                                lead_parts.append(lead_all)
+                            if self._ane_pool is not None:
+                                ane_futs.append(self._ane_pool.submit(call_all))
+                            else:
+                                ane_futs.append(call_all)
+
+                        if self._ane_pool is None:
+                            import threading
+
+                            def _ane_fn() -> None:
+                                try:
+                                    ane_box.append(ane_futs[0]())
+                                except BaseException as exc:
+                                    ane_err.append(exc)
+
+                            th = threading.Thread(target=_ane_fn)
+                            th.start()
                         # 2. Run MPS GPU slice concurrently (chunked at <=128 to avoid MPS >128 cliff)
                         mps_w_parts: list[torch.Tensor] = []
                         mps_s_parts: list[torch.Tensor] = []
                         for ms_s in range(n_ane, n_cur, 128):
                             ms_e = min(ms_s + 128, n_cur)
-                            w_m, s_m, _ = fwd(
-                                v_bt[ms_s:ms_e], v_bb[ms_s:ms_e], v_cs[ms_s:ms_e],
-                                v_csc[ms_s:ms_e], v_anc[ms_s:ms_e], v_np[ms_s:ms_e],
-                                lv_t[ms_s:ms_e], un_t[ms_s:ms_e], sc_t[ms_s:ms_e],
-                                mt_t[ms_s:ms_e], ms_t[ms_s:ms_e], tp_t[ms_s:ms_e], bg_t[ms_s:ms_e],
-                            )
+                            if needs_ob and v_ob is not None:
+                                w_m, s_m, _ = fwd(
+                                    v_bt[ms_s:ms_e], v_bb[ms_s:ms_e], v_cs[ms_s:ms_e],
+                                    v_csc[ms_s:ms_e], v_anc[ms_s:ms_e], v_np[ms_s:ms_e],
+                                    v_lv[ms_s:ms_e], v_un[ms_s:ms_e], v_sc[ms_s:ms_e],
+                                    v_mt[ms_s:ms_e], v_ms[ms_s:ms_e], v_tp[ms_s:ms_e], v_bg[ms_s:ms_e],
+                                    opp_belief_delta=v_ob[ms_s:ms_e],
+                                )
+                            else:
+                                w_m, s_m, _ = fwd(
+                                    v_bt[ms_s:ms_e], v_bb[ms_s:ms_e], v_cs[ms_s:ms_e],
+                                    v_csc[ms_s:ms_e], v_anc[ms_s:ms_e], v_np[ms_s:ms_e],
+                                    v_lv[ms_s:ms_e], v_un[ms_s:ms_e], v_sc[ms_s:ms_e],
+                                    v_mt[ms_s:ms_e], v_ms[ms_s:ms_e], v_tp[ms_s:ms_e], v_bg[ms_s:ms_e],
+                                )
                             mps_w_parts.append(w_m)
                             mps_s_parts.append(s_m)
                         w_mps = mps_w_parts[0] if len(mps_w_parts) == 1 else torch.cat(mps_w_parts, dim=0)
@@ -937,12 +1099,32 @@ class AfterStateRerankerPolicy:
                         sp_mps = s_mps.float()
                         if hasattr(torch.mps, "commit"):
                             torch.mps.commit()
+                        ane_ok = True
                     finally:
-                        th.join()
-                    if ane_err:
-                        raise ane_err[0]
-                    w_ane_np, sp_ane_np = ane_box[0]
-                    if lead_np is not None:
+                        if th is not None:
+                            th.join()
+                        if (not ane_ok) and self._ane_pool is not None:
+                            for fut in ane_futs:
+                                fut.cancel()
+                            for fut in ane_futs:
+                                if not fut.cancelled():
+                                    try:
+                                        fut.result()
+                                    except Exception:
+                                        pass
+                    if self._ane_pool is not None:
+                        if len(ane_futs) == 1:
+                            w_ane_np, sp_ane_np = ane_futs[0].result()
+                        else:
+                            res_list = [f.result() for f in ane_futs]
+                            w_ane_np = np.concatenate([r[0] for r in res_list], axis=0)
+                            sp_ane_np = np.concatenate([r[1] for r in res_list], axis=0)
+                    else:
+                        if ane_err:
+                            raise ane_err[0]
+                        w_ane_np, sp_ane_np = ane_box[0]
+                    if lead_parts:
+                        lead_np = lead_parts[0] if len(lead_parts) == 1 else np.concatenate(lead_parts, axis=0)
                         sp_ane_np = (lead_np / 100.0) + sp_ane_np
                     p_ane = torch.softmax(torch.from_numpy(w_ane_np).to(self.device).float(), dim=-1)
                     sp_ane = torch.from_numpy(sp_ane_np).to(self.device).float()
@@ -951,50 +1133,297 @@ class AfterStateRerankerPolicy:
             with torch.amp.autocast(
                 device_type=self.device.type, dtype=self.amp_dtype, enabled=self.use_amp
             ):
-                if needs_ob and opp_belief_delta_t is not None:
+                if needs_ob and v_ob is not None:
                     w_log, sp_norm, _ = fwd(
-                        v_bt, v_bb, v_cs, v_csc, v_anc, v_np, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                        v_bt, v_bb, v_cs, v_csc, v_anc, v_np, v_lv, v_un, v_sc, v_mt, v_ms, v_tp, v_bg,
                         opp_rack=(opp_rack_t if needs_or else None),
-                        opp_belief_delta=opp_belief_delta_t,
+                        opp_belief_delta=v_ob,
                     )
                 elif needs_or and opp_rack_t is not None:
                     w_log, sp_norm, _ = fwd(
-                        v_bt, v_bb, v_cs, v_csc, v_anc, v_np, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t,
+                        v_bt, v_bb, v_cs, v_csc, v_anc, v_np, v_lv, v_un, v_sc, v_mt, v_ms, v_tp, v_bg,
                         opp_rack_t,
                     )
                 else:
                     w_log, sp_norm, _ = fwd(
-                        v_bt, v_bb, v_cs, v_csc, v_anc, v_np, lv_t, un_t, sc_t, mt_t, ms_t, tp_t, bg_t
+                        v_bt, v_bb, v_cs, v_csc, v_anc, v_np, v_lv, v_un, v_sc, v_mt, v_ms, v_tp, v_bg
                     )
             return torch.softmax(w_log.float(), dim=-1), sp_norm.float()
+
+        def _run_ensemble_view(
+            v_bt: torch.Tensor,
+            v_bb: torch.Tensor,
+            v_cs: torch.Tensor,
+            v_csc: torch.Tensor,
+            v_anc: torch.Tensor,
+            v_np: torch.Tensor,
+            v_lv: torch.Tensor = lv_t,
+            v_un: torch.Tensor = un_t,
+            v_sc: torch.Tensor = sc_t,
+            v_mt: torch.Tensor = mt_t,
+            v_ms: torch.Tensor = ms_t,
+            v_tp: torch.Tensor = tp_t,
+            v_bg: torch.Tensor = bg_t,
+            v_ob: torch.Tensor | None = opp_belief_delta_t,
+        ) -> tuple[torch.Tensor, torch.Tensor] | None:
+            """Pipeline ANE and MPS across all models in `idxs` with a single barrier at the end."""
+            if len(idxs) <= 1 or self._ane_pool is None:
+                return None
+            n_cur = int(v_bt.shape[0])
+            runners_e = []
+            for idx_m in idxs:
+                mod = all_models[idx_m]
+                r = self._ane_runners[idx_m] if idx_m < len(self._ane_runners) else None
+                if r is None or bool(mod.config.use_opp_rack):
+                    return None
+                runners_e.append(r)
+            bs_ane = runners_e[0].bs
+            if any(r.bs != bs_ane for r in runners_e) or n_cur < bs_ane:
+                return None
+
+            n_models = len(idxs)
+            ane_frac = 0.59 if int(all_models[idxs[0]].config.d_model) <= 160 else 0.57
+            n_tot = n_models * n_cur
+            target_ane_tot = int(round(n_tot * ane_frac / bs_ane)) * bs_ane
+            max_per = (n_cur // bs_ane) * bs_ane
+            if max_per == 0:
+                return None
+            target_ane_tot = max(bs_ane, min(n_models * max_per, target_ane_tot))
+            # Leave at least 1 item on MPS across the ensemble when possible
+            if target_ane_tot >= n_tot and target_ane_tot >= bs_ane:
+                target_ane_tot -= bs_ane
+
+            # Distribute target_ane_tot evenly in multiples of bs_ane across models
+            tot_b = target_ane_tot // bs_ane
+            base_b, rem_b = divmod(tot_b, n_models)
+            n_ane_list = [min(max_per, (base_b + (1 if k < rem_b else 0)) * bs_ane) for k in range(n_models)]
+
+            def _prep_slice(idx_m: int, runner: Any, s_lo: int, s_hi: int) -> tuple[Any, np.ndarray | None]:
+                mod = all_models[idx_m]
+                n_sl = s_hi - s_lo
+                ob_sl = v_ob[s_lo:s_hi] if (bool(mod.config.use_opp_belief) and v_ob is not None) else None
+                x_tok, lv_f, np_m, lead_a, _ = mod.embed_tokens(
+                    v_bt[s_lo:s_hi], v_bb[s_lo:s_hi], v_cs[s_lo:s_hi], v_csc[s_lo:s_hi],
+                    v_anc[s_lo:s_hi], v_np[s_lo:s_hi], v_lv[s_lo:s_hi], v_un[s_lo:s_hi],
+                    v_sc[s_lo:s_hi], v_mt[s_lo:s_hi], v_ms[s_lo:s_hi], v_tp[s_lo:s_hi], v_bg[s_lo:s_hi],
+                    opp_belief_delta=ob_sl,
+                )
+                lw_t = (lv_f / lv_f.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+                tok_np = x_tok.detach().transpose(1, 2).unsqueeze(2).contiguous().to(torch.float16).cpu().numpy()
+                lw_np = lw_t.detach().contiguous().to(torch.float16).cpu().numpy()
+                lead_sl = lead_a.detach().float().cpu().numpy() if runner.residual_spread else None
+                if getattr(runner, "sparse_q35", False):
+                    np_w, np_loc = np_m.topk(7, dim=-1)
+                    np_denom = np_m.sum(dim=-1, keepdim=True).clamp(min=1.0)
+                    np_w7_t = (np_w / np_denom).unsqueeze(-1)
+                    np_sel_t = torch.zeros((n_sl, BOARD_SQUARES, 7), dtype=torch.float16, device=np_m.device)
+                    np_sel_t.scatter_(1, np_loc.unsqueeze(1), 1.0)
+                    np_sel_np = np_sel_t.detach().contiguous().cpu().numpy()
+                    np_w7_np = np_w7_t.detach().contiguous().to(torch.float16).cpu().numpy()
+                    return (
+                        lambda r=runner, t=tok_np, l=lw_np, s=np_sel_np, w=np_w7_np: r.predict_sparse_batches(t, l, s, w),
+                        lead_sl,
+                    )
+                nw_t = (np_m / np_m.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+                nw_np = nw_t.detach().contiguous().to(torch.float16).cpu().numpy()
+                return (
+                    lambda r=runner, t=tok_np, l=lw_np, w=nw_np: r.predict_batches(t, l, w),
+                    lead_sl,
+                )
+
+            # 1. Embed & submit all ANE slices (first 32 items of model 0 launch immediately!)
+            per_model_jobs: list[tuple[list[Any], list[np.ndarray]]] = []
+            per_model_mps: list[tuple[torch.Tensor, torch.Tensor] | None] = []
+            ens_ok = False
+            try:
+                for k, (idx_m, runner, n_ane_i) in enumerate(zip(idxs, runners_e, n_ane_list)):
+                    futs_i: list[Any] = []
+                    leads_i: list[np.ndarray] = []
+                    per_model_jobs.append((futs_i, leads_i))
+                    if n_ane_i > 0:
+                        if k == 0 and n_ane_i > 4 * bs_ane:
+                            n1 = 4 * bs_ane
+                            c1, l1 = _prep_slice(idx_m, runner, 0, n1)
+                            futs_i.append(self._ane_pool.submit(c1))
+                            if l1 is not None:
+                                leads_i.append(l1)
+                            c2, l2 = _prep_slice(idx_m, runner, n1, n_ane_i)
+                            futs_i.append(self._ane_pool.submit(c2))
+                            if l2 is not None:
+                                leads_i.append(l2)
+                        else:
+                            ca, la = _prep_slice(idx_m, runner, 0, n_ane_i)
+                            futs_i.append(self._ane_pool.submit(ca))
+                            if la is not None:
+                                leads_i.append(la)
+
+                # 2. Run MPS GPU slices for ALL ensemble models back-to-back while ANE drains its queue
+                for idx_m, n_ane_i in zip(idxs, n_ane_list):
+                    if n_ane_i >= n_cur:
+                        per_model_mps.append(None)
+                        continue
+                    fwd = all_fwds[idx_m]
+                    needs_ob = bool(all_models[idx_m].config.use_opp_belief)
+                    w_parts: list[torch.Tensor] = []
+                    s_parts: list[torch.Tensor] = []
+                    for ms_s in range(n_ane_i, n_cur, 128):
+                        ms_e = min(ms_s + 128, n_cur)
+                        if needs_ob and v_ob is not None:
+                            w_m, s_m, _ = fwd(
+                                v_bt[ms_s:ms_e], v_bb[ms_s:ms_e], v_cs[ms_s:ms_e],
+                                v_csc[ms_s:ms_e], v_anc[ms_s:ms_e], v_np[ms_s:ms_e],
+                                v_lv[ms_s:ms_e], v_un[ms_s:ms_e], v_sc[ms_s:ms_e],
+                                v_mt[ms_s:ms_e], v_ms[ms_s:ms_e], v_tp[ms_s:ms_e], v_bg[ms_s:ms_e],
+                                opp_belief_delta=v_ob[ms_s:ms_e],
+                            )
+                        else:
+                            w_m, s_m, _ = fwd(
+                                v_bt[ms_s:ms_e], v_bb[ms_s:ms_e], v_cs[ms_s:ms_e],
+                                v_csc[ms_s:ms_e], v_anc[ms_s:ms_e], v_np[ms_s:ms_e],
+                                v_lv[ms_s:ms_e], v_un[ms_s:ms_e], v_sc[ms_s:ms_e],
+                                v_mt[ms_s:ms_e], v_ms[ms_s:ms_e], v_tp[ms_s:ms_e], v_bg[ms_s:ms_e],
+                            )
+                        w_parts.append(w_m)
+                        s_parts.append(s_m)
+                    w_mps = w_parts[0] if len(w_parts) == 1 else torch.cat(w_parts, dim=0)
+                    s_mps = s_parts[0] if len(s_parts) == 1 else torch.cat(s_parts, dim=0)
+                    per_model_mps.append((torch.softmax(w_mps.float(), dim=-1), s_mps.float()))
+                    if hasattr(torch.mps, "commit"):
+                        torch.mps.commit()
+                ens_ok = True
+            finally:
+                if not ens_ok:
+                    for futs_i, _ in per_model_jobs:
+                        for fut in futs_i:
+                            fut.cancel()
+                    for futs_i, _ in per_model_jobs:
+                        for fut in futs_i:
+                            if not fut.cancelled():
+                                try:
+                                    fut.result()
+                                except Exception:
+                                    pass
+
+            # 3. Collect all ANE results ONCE and accumulate across ensemble
+            p_sum: torch.Tensor | None = None
+            s_sum: torch.Tensor | None = None
+            for (futs_i, leads_i), mps_pair in zip(per_model_jobs, per_model_mps):
+                if futs_i:
+                    if len(futs_i) == 1:
+                        w_np, sp_np = futs_i[0].result()
+                    else:
+                        rs = [f.result() for f in futs_i]
+                        w_np = np.concatenate([r[0] for r in rs], axis=0)
+                        sp_np = np.concatenate([r[1] for r in rs], axis=0)
+                    if leads_i:
+                        ld_np = leads_i[0] if len(leads_i) == 1 else np.concatenate(leads_i, axis=0)
+                        sp_np = (ld_np / 100.0) + sp_np
+                    p_ane = torch.softmax(torch.from_numpy(w_np).to(self.device).float(), dim=-1)
+                    sp_ane = torch.from_numpy(sp_np).to(self.device).float()
+                    if mps_pair is not None:
+                        pm = torch.cat([p_ane, mps_pair[0]], dim=0)
+                        sm = torch.cat([sp_ane, mps_pair[1]], dim=0)
+                    else:
+                        pm, sm = p_ane, sp_ane
+                else:
+                    assert mps_pair is not None
+                    pm, sm = mps_pair
+                p_sum = pm if p_sum is None else (p_sum + pm)
+                s_sum = sm if s_sum is None else (s_sum + sm)
+            assert p_sum is not None and s_sum is not None
+            return p_sum, s_sum
 
         probs_acc: torch.Tensor | None = None
         sp_acc: torch.Tensor | None = None
         n_views = 0
-        for idx_m in idxs:
-            p, s = _run_one_view(idx_m, bt_t, bb_t, cs_t, csc_t, anc_t, np_t)
-            probs_acc = p if probs_acc is None else (probs_acc + p)
-            sp_acc = s if sp_acc is None else (sp_acc + s)
-            n_views += 1
-            if use_tta:
-                perm = self._sq_perm
-                p_t, s_t = _run_one_view(
-                    idx_m,
-                    bt_t[:, perm],
-                    bb_t[:, perm],
-                    cs_t[:, perm].flip(-1),
-                    csc_t[:, perm].flip(-1),
-                    anc_t[:, perm].flip(-1),
-                    np_t[:, perm],
-                )
-                probs_acc = probs_acc + p_t
-                sp_acc = sp_acc + s_t
-                n_views += 1
+        n_in = int(bt_t.shape[0])
+        perm = self._sq_perm
+        can_fuse_tta = (
+            use_tta
+            and self._has_ane
+            and n_in <= 128
+            and (opp_rack_t is None)
+        )
+        if can_fuse_tta:
+            bt_2 = torch.cat([bt_t, bt_t[:, perm]], dim=0)
+            bb_2 = torch.cat([bb_t, bb_t[:, perm]], dim=0)
+            cs_2 = torch.cat([cs_t, cs_t[:, perm].flip(-1)], dim=0)
+            csc_2 = torch.cat([csc_t, csc_t[:, perm].flip(-1)], dim=0)
+            anc_2 = torch.cat([anc_t, anc_t[:, perm].flip(-1)], dim=0)
+            np_2 = torch.cat([np_t, np_t[:, perm]], dim=0)
+            lv_2 = torch.cat([lv_t, lv_t], dim=0)
+            un_2 = torch.cat([un_t, un_t], dim=0)
+            sc_2 = torch.cat([sc_t, sc_t], dim=0)
+            mt_2 = torch.cat([mt_t, mt_t], dim=0)
+            ms_2 = torch.cat([ms_t, ms_t], dim=0)
+            tp_2 = torch.cat([tp_t, tp_t], dim=0)
+            bg_2 = torch.cat([bg_t, bg_t], dim=0)
+            ob_2 = torch.cat([opp_belief_delta_t, opp_belief_delta_t], dim=0) if opp_belief_delta_t is not None else None
+            ens_res = _run_ensemble_view(
+                bt_2, bb_2, cs_2, csc_2, anc_2, np_2,
+                lv_2, un_2, sc_2, mt_2, ms_2, tp_2, bg_2, ob_2,
+            )
+            if ens_res is not None:
+                p2, s2 = ens_res
+                probs_acc = p2[:n_in] + p2[n_in:]
+                sp_acc = s2[:n_in] + s2[n_in:]
+                n_views += 2 * len(idxs)
+            else:
+                for idx_m in idxs:
+                    p2, s2 = _run_one_view(
+                        idx_m, bt_2, bb_2, cs_2, csc_2, anc_2, np_2,
+                        lv_2, un_2, sc_2, mt_2, ms_2, tp_2, bg_2, ob_2,
+                    )
+                    pm = p2[:n_in] + p2[n_in:]
+                    sm = s2[:n_in] + s2[n_in:]
+                    probs_acc = pm if probs_acc is None else (probs_acc + pm)
+                    sp_acc = sm if sp_acc is None else (sp_acc + sm)
+                    n_views += 2
+        else:
+            ens_res = _run_ensemble_view(bt_t, bb_t, cs_t, csc_t, anc_t, np_t)
+            if ens_res is not None:
+                probs_acc, sp_acc = ens_res
+                n_views += len(idxs)
+                if use_tta:
+                    ens_t = _run_ensemble_view(
+                        bt_t[:, perm],
+                        bb_t[:, perm],
+                        cs_t[:, perm].flip(-1),
+                        csc_t[:, perm].flip(-1),
+                        anc_t[:, perm].flip(-1),
+                        np_t[:, perm],
+                    )
+                    assert ens_t is not None
+                    probs_acc = probs_acc + ens_t[0]
+                    sp_acc = sp_acc + ens_t[1]
+                    n_views += len(idxs)
+            else:
+                for idx_m in idxs:
+                    p, s = _run_one_view(idx_m, bt_t, bb_t, cs_t, csc_t, anc_t, np_t)
+                    probs_acc = p if probs_acc is None else (probs_acc + p)
+                    sp_acc = s if sp_acc is None else (sp_acc + s)
+                    n_views += 1
+                    if use_tta:
+                        p_t, s_t = _run_one_view(
+                            idx_m,
+                            bt_t[:, perm],
+                            bb_t[:, perm],
+                            cs_t[:, perm].flip(-1),
+                            csc_t[:, perm].flip(-1),
+                            anc_t[:, perm].flip(-1),
+                            np_t[:, perm],
+                        )
+                        probs_acc = probs_acc + p_t
+                        sp_acc = sp_acc + s_t
+                        n_views += 1
         assert probs_acc is not None and sp_acc is not None
         inv = 1.0 / float(n_views)
         return probs_acc * inv, sp_acc * inv
 
     def close(self) -> None:
+        if getattr(self, "_ane_pool", None) is not None:
+            self._ane_pool.shutdown(wait=True)
+            self._ane_pool = None
         for r in getattr(self, "_ane_runners", ()):
             if r is not None:
                 r.close()

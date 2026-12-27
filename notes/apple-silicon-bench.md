@@ -1,6 +1,6 @@
-# Zeroberry (`v1.0` – `v1.2` & Rung 13) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
+# Zeroberry (`v1.0` – `v1.5` + Blood) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
 
-**Date:** 2026-12-17 *(updated 2026-12-20: Rung 8/`v1.1` MPS; 2026-12-21: hybrid ANE+MPS + pipelined `Q`; 2026-12-23: `v1.2`, Rung 13 `late_eg_retry`, and Gate G0 strip-mixer microbenchmark)*  
+**Date:** 2026-12-17 *(updated 2026-12-20: Rung 8/`v1.1` MPS; 2026-12-21: hybrid ANE+MPS + pipelined `Q`; 2026-12-23: `v1.2`, Rung 13 `late_eg_retry`, and Gate G0 strip-mixer; 2026-12-27: `v1.5` + MIT Blood ARM64 solver + fused Metal shaders + CoreML batch/sparse `Q=35` + ensemble pipelining)*  
 **Hardware:** Apple M4 Mac Mini (`$599` base model) — 10-core CPU (4P + 6E), 10-core GPU, 16-core Neural Engine, 16 GB unified memory  
 **Software:** macOS ARM64, Apple Clang 21 (`build/libmagpie_rl.dylib`, `build/libcoreml_ane.dylib`), Python 3.13.5, PyTorch 2.16.0 (MPS), CoreMLTools 9.0 (`MLProgram` FP16 on ANE), ONNX Runtime 1.32.0 (CoreML MLProgram + CPU), `MacondoZig v1.0.2` (native ARM64, `NWL23.kwg`, `NWL23.wmp`, `NWL23.klv2`)  
 **Raw JSONs:** `runs/m4-mini-bench/`
@@ -368,4 +368,68 @@ Command: `.venv/bin/python scripts/bench_strip_mixer_g0.py --device mps --out ru
   --macondo-bot bestbot-infer --macondo-threads 4 \
   --device mps --workers 1 --search-threads 10 --split val --pairs 4
 # Add --search-late-eg-retry for the Rung 13 late-game retry variant
+```
+
+---
+
+## 10. `Zeroberry v1.5` + MIT Blood Solver, Fused Metal Shaders, & CoreML Batch/Sparse ANE (2026-12-27)
+
+Synced to `59d6f43` (`v1.5` weights `int3/zeroberry@v1.5`, Rung 22–23 MIT Blood endgame/PEG solver compiled natively for macOS ARM64 with `--opt 3 --lto full`), profiled the untouched `v1.5` M4 waterfall across 4 full games (`VAL_SEED + 500..503`, `51` turns), and landed a second wave of precision-preserving Apple Silicon optimizations (zero quantization, zero search-budget cuts):
+
+### 10.1 Precision-Preserving M4 Optimizations
+
+1. **Fused Metal shaders via `torch.mps.compile_shader` (`zeroberry/models/metal_kernels.py`):**
+   - `coarse_q_score_8_32`: register-packed Metal kernel fusing `CoarseQHead.forward` (`n_lv=8, d_h=32`) directly from raw `uint8`/`int32` CSR arrays to FP32 scores — **`19.07 ms → 0.60 ms` (`31.8×` faster)** on `237k` moves, with tighter CPU FP32 parity (`max |Δ| = 4.80e-2` vs `7.05e-2` for PyTorch MPS FP16) because intermediate accumulation stays in FP32.
+   - `as_sq_pcs_feats` & `q_sq_feats`: fuse 27-bit cross-set bitmask unpacking (and `playable_cs` per-square features + single concatenated linear projection) into one contiguous `[N, 225, 62|63|129]` FP16 pass (**`2.3–3.1×` faster** `embed_tokens`).
+   - Replaced the 7-sync FineQ scatter loop in `_score_moves_chunk_with_h32` with a zero-sync, bit-deterministic `[T, 7, d_sq]` `index_copy_` implementation (**`3.8×` faster** FineQ on MPS) and added a CPU `np.argpartition` fast path to `select_coarse_topk`.
+2. **CoreML ANE batch dispatch, exact `Q=35` sparse readout, & fused QKV (`csrc/coreml_ane.m`, `zeroberry/models/ane.py`):**
+   - Switched `cmane_predict_*_batches` from sequential per-batch `predictionFromFeatures:` to `predictionsFromBatch:options:error:` (`MLArrayBatchProvider`), eliminating `~0.20 ms/batch` inter-batch ANE bubbles (**`+7.3%`** on `Q-4L192`, **`+10.9%`** on `AS-4L160`, **`+2.7%`** on `AS-10L256`).
+   - Exported exact `Q=35` sparse-readout final block (`_ANEAfterStateCoreSparse`, pure-ANE `[B, D, 225] @ [B, 225, 7]` gather) to CoreML (`+21%` pure ANE on `AS-4L160`, `+8%` on `AS-10L256`; unused slots always select a real board token with `0.0` weight in `np_w7` so FP16 LayerNorm never sees zero variance on pass/exchange moves).
+   - Fused QKV `Conv2d` for `d_model <= 160` (`+6.4%` on `AS-4L160`; kept separate Q/K/V for `d >= 192` where `3*d` spills ANE SRAM).
+3. **Zero-gap hybrid ANE+MPS pipelining (`policy.py`, `afterstate.py`, `belief.py`, `rack_infer.py`):**
+   - Enabled ANE pipelining under `CoarseQ` with upfront FIFO job queuing on a persistent `ThreadPoolExecutor(1)`, lazy CSR move H2D transfer (hiding H2D behind ANE), and `O(1)` contiguous CSR slicing for subset `live_envs` (eliminating `3.2 ms` NumPy boolean-mask copies). Combined `ZeroBerry-Q` (`B=256`) dropped **`104.6 → 61.3 ms` (`1.71×`)**.
+   - Added ensemble-wide ANE+MPS pipelining across all 3 `AS-10L` models + fused `2×N` TTA (`K=24 ens3+TTA`: **`151.3 → 97.5 ms`**, **`1.55×`**), enabled ANE for `use_opp_belief` models, and stopped padding inactive `live_envs` slots on MPS/CPU in `belief.py` / `rack_infer.py`.
+4. **Native ARM64 Blood endgame/PEG solver (`solvers/blood_endgame/build.sh`, `eval_vs_macondo.py`, `web_server.py`):**
+   - Built `libblood_endgame.so` natively for macOS ARM64 with `--opt 3 --lto full` (`~2%` LTO win, `5.7–6.0×` scaling across M4's 4P+6E cores; `2.0–2.8×` faster than MAGPIE on M4 at parity-matched Rung 23 budgets) and wired all Rung 23 Blood CLI flags through `eval_vs_macondo.py` and `web_server.py`.
+
+### 10.2 Native M4 Single-Stream Benchmarks (`v1.5`, `--workers 1`, `VAL_SEED=100_000`)
+
+| Mode (`VAL_SEED=100_000`, `pair_offset=0`) | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS | MPS Driver | Raw JSON |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`v1.5` Single-Pass Ensemble** *(Hybrid ANE+MPS + Metal)* | `48g` (`24p`) | **`102.7 ms`** *(was `159.2` `v1.2`)* | **`102.6 ms`** *(was `158.0`)* | **`106.0 ms`** | `1,078 MB` | `1,220 MB` | `v15_m4opt_singlepass_ens3_24p.json` |
+| **`v1.5` Full Search + Belief + Blood** (`10t`, `V4` budgets) | `8g` (`4p`, `97mv`) | **`2.88 s`** *(was `5.35 s` `v1.2`, `7.66 s` `v1.1`)* | **`1.70 s`** *(was `3.03 s` `v1.2`, `5.74 s` `v1.1`)* | **`8.89 s`** *(was `25.22 s` `v1.2`)* | `3,371 MB` | `1,344 MB` | `v15_m4opt_blood_vs_bestbot_t4_4p.json` |
+| *Same-run `MacondoZig v1.0.2 bestbot-infer` (`4t`, `trunc=0`)* | `8g` (`4p`, `97mv`) | *`3.44 s`* | *`2.81 s`* | *`5.37 s`* | *`834 MB`* | — | *(from `v15_m4opt_blood_vs_bestbot_t4_4p.json`)* |
+
+- **Mean + median milestone:** On the exact same base M4 Mac Mini, **`v1.5 + Blood` (`2.88 s` mean / `1.70 s` p50) is now faster than same-run 4-thread `bestbot-infer` (`3.44 s` mean / `2.81 s` p50)** by **`1.20×` mean / `1.65×` median** (and faster at the median than 8-thread `bestbot-infer`'s `1.97 s` 24g baseline), while cutting `v1.0` latency **`22.8×` mean / `51.3×` median** (`65.5 s / 87.3 s → 2.88 s / 1.70 s`).
+- **Single-pass milestone:** `v1.5` Single-Pass Ensemble (`102.7 ms` mean / `102.6 ms` p50) is **`1.55×` faster** than `v1.2` (`159.2 ms`) and **`2.30×` faster mean / `2.58×` faster median** than `macondo-tf` on CoreML (`236.4 ms / 265.0 ms`).
+
+### 10.3 Controlled 4-Game Waterfall (`VAL_SEED + 500..503`, 51/51 Identical Moves)
+
+Every run below executed the exact same 51 moves across 4 complete games (`--device mps --search-threads 10`):
+
+| Stage (`VAL_SEED + 500..503`, 51 identical moves) | Untouched `v1.5` (MAGPIE) | M4-Opt `v1.5` (MAGPIE) | **M4-Opt `v1.5` + Blood** | Speedup (vs Base) |
+|---|---:|---:|---:|---:|
+| **`ZeroBerry-Q` (root + inner)** | `74.97 s` | `53.50 s` | **`53.56 s`** | **`1.40×`** |
+| **`ZeroBerry-AS 10L` (all)** | `50.30 s` | `44.82 s` | **`44.85 s`** | **`1.12×`** *(root K=24: **`1.55×`**)* |
+| **`ZeroBerry-AS 4L160` rollout** | `30.86 s` | `24.68 s` | **`23.78 s`** | **`1.30×`** |
+| **`ZeroBerry-Belief v5 + NML2` + `CachedVLeaf`** | `4.72 s` | `3.67 s` | **`3.66 s`** | **`1.29×`** |
+| **CPU C MAGPIE movegen / fork / afterstate** | `3.97 s` | `3.99 s` | **`4.01 s`** | `0.99×` |
+| **CPU C exact endgame solver*** | `22.43 s` | `22.74 s` | **`12.11 s`** | **`1.85×`** |
+| **Total agent wall time (4g, 51 turns)** | **`175.46 s`** | **`143.05 s`** (`1.23×`) | **`135.06 s`** | **`1.30×` (`-23.0%`)** |
+| **Per-move mean / p50 / p95 / max** | `3.44 / 2.96 / 10.62 / 18.48 s` | `2.81 / 2.49 / 9.18 / 14.09 s` | **`2.65 / 2.49 / 7.30 / 12.39 s`** | **`1.46×` p95 / `1.49×` max** |
+
+*\*Stage timers exceed total wall time because C endgame solving overlaps concurrently with GPU/ANE rollouts on mixed `bag==0`/`bag>0` plies.*
+
+### 10.4 Exact `v1.5` + Blood Apple Silicon Command
+```bash
+./scripts/setup_magpie.sh && make all
+./solvers/blood_endgame/build.sh
+.venv/bin/python scripts/download_weights.py --revision v1.5
+.venv/bin/python scripts/eval_vs_macondo.py \
+  --weights-dir artifacts/weights/v1.5/nwl23 \
+  --eg-backend blood \
+  --blood-late-s1-budget 250 --blood-late-budget 2000 --blood-bag12-budget 8000 \
+  --blood-late-line-cache --blood-peg-bag12 --blood-peg-budget 2048 \
+  --macondo-bot bestbot-infer --macondo-threads 4 \
+  --device mps --workers 1 --search-threads 10 --split val --pairs 4
 ```

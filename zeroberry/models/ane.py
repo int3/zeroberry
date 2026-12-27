@@ -33,7 +33,7 @@ import torch.nn.functional as F
 _LIB_LOCK = threading.Lock()
 _LIB_HANDLE: ctypes.CDLL | None = None
 
-_CACHE_VERSION = "v1"
+_CACHE_VERSION = "v2"
 _DEFAULT_BS = 8
 _COMPUTE_UNIT_CPU_AND_NE = 2
 
@@ -78,6 +78,19 @@ def _get_ane_lib() -> ctypes.CDLL | None:
                 ctypes.c_void_p,
             ]
             lib.cmane_predict_as_batches.restype = ctypes.c_int
+            lib.cmane_predict_as_sparse_batches.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+            ]
+            lib.cmane_predict_as_sparse_batches.restype = ctypes.c_int
             lib.cmane_predict_q_trunk_batches.argtypes = [
                 ctypes.c_void_p,
                 ctypes.c_int,
@@ -93,7 +106,7 @@ def _get_ane_lib() -> ctypes.CDLL | None:
             ]
             lib.cmane_predict_q_trunk_batches.restype = ctypes.c_int
             _LIB_HANDLE = lib
-        except OSError:
+        except (OSError, AttributeError):
             return None
         return _LIB_HANDLE
 
@@ -106,7 +119,7 @@ def _hash_module_weights(mod: nn.Module, tag: str, export_cls: type[nn.Module]) 
     h = hashlib.sha256()
     h.update(f"{_CACHE_VERSION}:{tag}".encode("utf-8"))
     # Hash export-graph source so changes to ANE layout/ops invalidate stale .mlmodelc caches
-    for cls in (_LayerNormANE, _ANETransformerBlock, export_cls):
+    for cls in (_LayerNormANE, _ANETransformerBlock, _ANETransformerBlockSparse, export_cls):
         try:
             h.update(inspect.getsource(cls).encode("utf-8"))
         except OSError:
@@ -155,6 +168,64 @@ class _ANETransformerBlock(nn.Module):
         self.head_dim = int(blk.head_dim)
         self.scale = 1.0 / math.sqrt(self.head_dim)
         self.ln1 = _LayerNormANE(blk.ln1)
+        # Fused 3*d 1x1 conv stays in ANE SRAM and wins ~6% for small d_model<=160 (AS-4L160),
+        # while separate Q/K/V convs avoid SRAM spills for d_model>=192 (Q-4L192, AS-10L256).
+        self.fused_qkv = self.d_model <= 160
+        if self.fused_qkv:
+            self.qkv_proj: nn.Conv2d | None = _linear_to_conv1x1(blk.qkv)
+            self.q_proj: nn.Conv2d | None = None
+            self.k_proj: nn.Conv2d | None = None
+            self.v_proj: nn.Conv2d | None = None
+        else:
+            wq, wk, wv = blk.qkv.weight.detach().float().chunk(3, dim=0)
+            bq, bk, bv = blk.qkv.bias.detach().float().chunk(3, dim=0)
+            self.qkv_proj = None
+            self.q_proj = nn.Conv2d(self.d_model, self.d_model, 1)
+            self.k_proj = nn.Conv2d(self.d_model, self.d_model, 1)
+            self.v_proj = nn.Conv2d(self.d_model, self.d_model, 1)
+            with torch.no_grad():
+                self.q_proj.weight.copy_(wq.view(self.d_model, self.d_model, 1, 1))
+                self.q_proj.bias.copy_(bq)
+                self.k_proj.weight.copy_(wk.view(self.d_model, self.d_model, 1, 1))
+                self.k_proj.bias.copy_(bk)
+                self.v_proj.weight.copy_(wv.view(self.d_model, self.d_model, 1, 1))
+                self.v_proj.bias.copy_(bv)
+        self.out_proj = _linear_to_conv1x1(blk.proj)
+        self.ln2 = _LayerNormANE(blk.ln2)
+        self.fc1 = _linear_to_conv1x1(blk.fc1)
+        self.fc2 = _linear_to_conv1x1(blk.fc2)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.ln1(x)
+        if self.qkv_proj is not None:
+            q, k, v = self.qkv_proj(h).split(self.d_model, dim=1)
+        else:
+            assert self.q_proj is not None and self.k_proj is not None and self.v_proj is not None
+            q, k, v = self.q_proj(h), self.k_proj(h), self.v_proj(h)
+        outs = []
+        for qi, ki, vi in zip(
+            torch.split(q, self.head_dim, dim=1),
+            torch.split(k, self.head_dim, dim=1),
+            torch.split(v, self.head_dim, dim=1),
+        ):
+            w = torch.softmax(
+                torch.matmul(qi.squeeze(2).transpose(1, 2), ki.squeeze(2)) * self.scale, dim=-1
+            )
+            outs.append(torch.matmul(w, vi.squeeze(2).transpose(1, 2)).transpose(1, 2).unsqueeze(2))
+        x = x + self.out_proj(torch.cat(outs, dim=1))
+        x = x + self.fc2(F.gelu(self.fc1(self.ln2(x))))
+        return x
+
+
+class _ANETransformerBlockSparse(nn.Module):
+    """Exact Q=35 sparse-readout final Transformer block for ANE `[B, C, 1, S]` layout."""
+
+    def __init__(self, blk: nn.Module) -> None:
+        super().__init__()
+        self.d_model = int(blk.d_model)
+        self.head_dim = int(blk.head_dim)
+        self.scale = 1.0 / math.sqrt(self.head_dim)
+        self.ln1 = _LayerNormANE(blk.ln1)
         wq, wk, wv = blk.qkv.weight.detach().float().chunk(3, dim=0)
         bq, bk, bv = blk.qkv.bias.detach().float().chunk(3, dim=0)
         self.q_proj = nn.Conv2d(self.d_model, self.d_model, 1)
@@ -172,9 +243,12 @@ class _ANETransformerBlock(nn.Module):
         self.fc1 = _linear_to_conv1x1(blk.fc1)
         self.fc2 = _linear_to_conv1x1(blk.fc2)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        h = self.ln1(x)
-        q, k, v = self.q_proj(h), self.k_proj(h), self.v_proj(h)
+    def forward(self, x: torch.Tensor, x_q: torch.Tensor) -> torch.Tensor:
+        h_kv = self.ln1(x)
+        h_q = self.ln1(x_q)
+        q = self.q_proj(h_q)
+        k = self.k_proj(h_kv)
+        v = self.v_proj(h_kv)
         outs = []
         for qi, ki, vi in zip(
             torch.split(q, self.head_dim, dim=1),
@@ -185,9 +259,9 @@ class _ANETransformerBlock(nn.Module):
                 torch.matmul(qi.squeeze(2).transpose(1, 2), ki.squeeze(2)) * self.scale, dim=-1
             )
             outs.append(torch.matmul(w, vi.squeeze(2).transpose(1, 2)).transpose(1, 2).unsqueeze(2))
-        x = x + self.out_proj(torch.cat(outs, dim=1))
-        x = x + self.fc2(F.gelu(self.fc1(self.ln2(x))))
-        return x
+        x_q = x_q + self.out_proj(torch.cat(outs, dim=1))
+        x_q = x_q + self.fc2(F.gelu(self.fc1(self.ln2(x_q))))
+        return x_q
 
 
 class _ANEAfterStateCore(nn.Module):
@@ -215,6 +289,45 @@ class _ANEAfterStateCore(nn.Module):
         c_o = x[:, :, :, 0:1]
         lp = torch.matmul(x[:, :, 0, 226:253], leave_w).unsqueeze(2)
         np_p = torch.matmul(x[:, :, 0, 1:226], np_w).unsqueeze(2)
+        h = F.gelu(self.head_ln1(self.head_fc1(torch.cat([c_o, lp, np_p], dim=1))))
+        h = F.gelu(self.head_ln2(self.head_fc2(h)))
+        wdl = self.wdl_head(h).squeeze(3).squeeze(2)
+        sp_raw = self.spread_head(h).squeeze(3).squeeze(2).squeeze(1)
+        return wdl, sp_raw
+
+
+class _ANEAfterStateCoreSparse(nn.Module):
+    """Exact Q=35 sparse-readout ANE core: queries only CLS(1) + tiles(27) + newly_placed(<=7) on last block."""
+
+    def __init__(self, as_net: Any) -> None:
+        super().__init__()
+        self.blocks = nn.ModuleList([_ANETransformerBlock(b) for b in as_net.blocks[:-1]])
+        self.last_block = _ANETransformerBlockSparse(as_net.blocks[-1])
+        self.trunk_ln = _LayerNormANE(as_net.trunk_ln)
+        self.head_fc1 = _linear_to_conv1x1(as_net.head_fc1)
+        self.head_ln1 = _LayerNormANE(as_net.head_ln1)
+        self.head_fc2 = _linear_to_conv1x1(as_net.head_fc2)
+        self.head_ln2 = _LayerNormANE(as_net.head_ln2)
+        self.wdl_head = _linear_to_conv1x1(as_net.wdl_head)
+        self.spread_head = _linear_to_conv1x1(as_net.spread_head)
+
+    def forward(
+        self,
+        tokens: torch.Tensor,   # [B, D, 1, 253]
+        leave_w: torch.Tensor,  # [B, 27, 1]
+        np_sel: torch.Tensor,   # [B, 225, 7]
+        np_w7: torch.Tensor,    # [B, 7, 1]
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        x = tokens
+        for blk in self.blocks:
+            x = blk(x)
+        x_np = torch.matmul(x[:, :, 0, 1:226], np_sel).unsqueeze(2)
+        x_q = torch.cat([x[:, :, :, 0:1], x[:, :, :, 226:253], x_np], dim=3)
+        x_q = self.last_block(x, x_q)
+        x_q = self.trunk_ln(x_q)
+        c_o = x_q[:, :, :, 0:1]
+        lp = torch.matmul(x_q[:, :, 0, 1:28], leave_w).unsqueeze(2)
+        np_p = torch.matmul(x_q[:, :, 0, 28:35], np_w7).unsqueeze(2)
         h = F.gelu(self.head_ln1(self.head_fc1(torch.cat([c_o, lp, np_p], dim=1))))
         h = F.gelu(self.head_ln2(self.head_fc2(h)))
         wdl = self.wdl_head(h).squeeze(3).squeeze(2)
@@ -296,34 +409,54 @@ class ANEAfterStateRunner:
         self.bs = int(bs)
         self.d_model = int(as_net.config.d_model)
         self.residual_spread = bool(as_net.config.residual_spread)
+        self.sparse_q35 = False
         if self._lib is None or bool(as_net.config.use_opp_rack):
             return
 
+        self.sparse_q35 = len(as_net.blocks) >= 1
+        export_cls = _ANEAfterStateCoreSparse if self.sparse_q35 else _ANEAfterStateCore
+        tag_suffix = "q35" if self.sparse_q35 else "dense"
         key = _hash_module_weights(
-            as_net, f"as_{self.d_model}_{len(as_net.blocks)}L_bs{self.bs}", _ANEAfterStateCore
+            as_net, f"as_{self.d_model}_{len(as_net.blocks)}L_{tag_suffix}_bs{self.bs}", export_cls
         )
-        cache_path = _cache_dir() / f"as_{len(as_net.blocks)}L{self.d_model}_{key}_bs{self.bs}.mlmodelc"
+        cache_path = _cache_dir() / f"as_{len(as_net.blocks)}L{self.d_model}_{tag_suffix}_{key}_bs{self.bs}.mlmodelc"
 
         def _build_cache() -> bool:
             try:
                 import coremltools as ct
             except ImportError:
                 return False
-            core = _ANEAfterStateCore(as_net)
-            ex = (
-                torch.randn(self.bs, self.d_model, 1, 253),
-                torch.full((self.bs, 27, 1), 1.0 / 27.0),
-                torch.full((self.bs, 225, 1), 1.0 / 225.0),
-            )
+            if self.sparse_q35:
+                core: nn.Module = _ANEAfterStateCoreSparse(as_net)
+                ex: tuple[torch.Tensor, ...] = (
+                    torch.randn(self.bs, self.d_model, 1, 253),
+                    torch.full((self.bs, 27, 1), 1.0 / 27.0),
+                    torch.zeros(self.bs, 225, 7),
+                    torch.zeros(self.bs, 7, 1),
+                )
+                ct_in = [
+                    ct.TensorType(name="tokens", shape=(self.bs, self.d_model, 1, 253), dtype=np.float16),
+                    ct.TensorType(name="leave_w", shape=(self.bs, 27, 1), dtype=np.float16),
+                    ct.TensorType(name="np_sel", shape=(self.bs, 225, 7), dtype=np.float16),
+                    ct.TensorType(name="np_w7", shape=(self.bs, 7, 1), dtype=np.float16),
+                ]
+            else:
+                core = _ANEAfterStateCore(as_net)
+                ex = (
+                    torch.randn(self.bs, self.d_model, 1, 253),
+                    torch.full((self.bs, 27, 1), 1.0 / 27.0),
+                    torch.full((self.bs, 225, 1), 1.0 / 225.0),
+                )
+                ct_in = [
+                    ct.TensorType(name="tokens", shape=(self.bs, self.d_model, 1, 253), dtype=np.float16),
+                    ct.TensorType(name="leave_w", shape=(self.bs, 27, 1), dtype=np.float16),
+                    ct.TensorType(name="np_w", shape=(self.bs, 225, 1), dtype=np.float16),
+                ]
             return (
                 _compile_and_cache_mlmodelc(
                     core=core,
                     example_inputs=ex,
-                    ct_inputs=[
-                        ct.TensorType(name="tokens", shape=(self.bs, self.d_model, 1, 253), dtype=np.float16),
-                        ct.TensorType(name="leave_w", shape=(self.bs, 27, 1), dtype=np.float16),
-                        ct.TensorType(name="np_w", shape=(self.bs, 225, 1), dtype=np.float16),
-                    ],
+                    ct_inputs=ct_in,
                     ct_outputs=[
                         ct.TensorType(name="wdl", dtype=np.float32),
                         ct.TensorType(name="sp_raw", dtype=np.float32),
@@ -357,6 +490,8 @@ class ANEAfterStateRunner:
         leave_w_np: np.ndarray,  # [N, 27, 1] float16 C-contiguous
         np_w_np: np.ndarray,     # [N, 225, 1] float16 C-contiguous
     ) -> tuple[np.ndarray, np.ndarray]:
+        if self.sparse_q35:
+            raise ValueError("predict_batches called on sparse_q35 runner; use predict_sparse_batches")
         if tokens_np.ndim != 4 or tokens_np.shape[1:] != (self.d_model, 1, 253):
             raise ValueError(f"Expected tokens shape (N, {self.d_model}, 1, 253), got {tokens_np.shape}")
         n = int(tokens_np.shape[0])
@@ -386,6 +521,54 @@ class ANEAfterStateRunner:
             )
         if rc != 0:
             raise RuntimeError(f"cmane_predict_as_batches failed with rc={rc}")
+        return out_wdl, out_sp
+
+    def predict_sparse_batches(
+        self,
+        tokens_np: np.ndarray,   # [N, D, 1, 253] float16 C-contiguous, N % bs == 0
+        leave_w_np: np.ndarray,  # [N, 27, 1] float16 C-contiguous
+        np_sel_np: np.ndarray,   # [N, 225, 7] float16 C-contiguous
+        np_w7_np: np.ndarray,    # [N, 7, 1] float16 C-contiguous
+    ) -> tuple[np.ndarray, np.ndarray]:
+        if not self.sparse_q35:
+            raise ValueError("predict_sparse_batches called on dense runner; use predict_batches")
+        if tokens_np.ndim != 4 or tokens_np.shape[1:] != (self.d_model, 1, 253):
+            raise ValueError(f"Expected tokens shape (N, {self.d_model}, 1, 253), got {tokens_np.shape}")
+        n = int(tokens_np.shape[0])
+        if n <= 0 or (n % self.bs) != 0:
+            raise ValueError(f"Expected N > 0 divisible by bs={self.bs}, got N={n}")
+        if (
+            leave_w_np.shape != (n, 27, 1)
+            or np_sel_np.shape != (n, 225, 7)
+            or np_w7_np.shape != (n, 7, 1)
+        ):
+            raise ValueError(
+                f"Mismatched sparse shapes: leave_w={leave_w_np.shape}, np_sel={np_sel_np.shape}, np_w7={np_w7_np.shape}, N={n}"
+            )
+        tokens_np = np.ascontiguousarray(tokens_np, dtype=np.float16)
+        leave_w_np = np.ascontiguousarray(leave_w_np, dtype=np.float16)
+        np_sel_np = np.ascontiguousarray(np_sel_np, dtype=np.float16)
+        np_w7_np = np.ascontiguousarray(np_w7_np, dtype=np.float16)
+        nb = n // self.bs
+        out_wdl = np.empty((n, 3), dtype=np.float32)
+        out_sp = np.empty((n,), dtype=np.float32)
+        with self._lock:
+            if self._handle is None or self._lib is None:
+                raise RuntimeError("ANEAfterStateRunner is closed")
+            rc = self._lib.cmane_predict_as_sparse_batches(
+                self._handle,
+                nb,
+                self.bs,
+                self.d_model,
+                tokens_np.ctypes.data,
+                leave_w_np.ctypes.data,
+                np_sel_np.ctypes.data,
+                np_w7_np.ctypes.data,
+                out_wdl.ctypes.data,
+                out_sp.ctypes.data,
+            )
+        if rc != 0:
+            raise RuntimeError(f"cmane_predict_as_sparse_batches failed with rc={rc}")
         return out_wdl, out_sp
 
     def close(self) -> None:

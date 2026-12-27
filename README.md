@@ -7,7 +7,7 @@
 
 Zeroberry learns to play Scrabble-style crossword board games (`NWL23`) from scratch using **only the game rules and self-play** — zero KLV2 leave tables, zero static equity heuristics, and zero hand-crafted strategy features.
 
-On strictly held-out paired games, **Zeroberry** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural) and uncapped **`bestbot-infer`** (at both `infer=200` and `infer=1000`), while running full search at **`5.7 s` median / `7.7 s` mean** per move on a base Apple M4 Mac Mini.
+On strictly held-out paired games, **Zeroberry** beats **`Macondo v1.0.2`**'s **`macondo-tf`** (pure single-pass neural vs. neural) and uncapped **`bestbot-infer`** (at both `infer=200` and `infer=1000`), while running full search at **`1.7 s` median / `2.9 s` mean** per move on a base Apple M4 Mac Mini (faster than 4-thread `bestbot-infer` on the same machine).
 
 - **Web Demo & Game Analyzer:** [zeroberry.jezng.com](https://zeroberry.jezng.com/)
 - **Technical Report:** [zeroberry.jezng.com/reports/](https://zeroberry.jezng.com/reports/)
@@ -48,16 +48,16 @@ All matches use paired seeds (identical tile order, swapped seats) on strictly h
 
 ## Consumer Hardware Latency (Apple M4 Mac Mini, 16 GB)
 
-Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16-core Neural Engine, 16 GB unified memory), comparing Zeroberry (hybrid PyTorch MPS + CoreML ANE) against `Macondo v1.0.2` on the same machine:
+Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16-core Neural Engine, 16 GB unified memory), comparing Zeroberry `v1.5` (hybrid PyTorch MPS + CoreML ANE + fused Metal shaders + native ARM64 Blood endgame solver) against `Macondo v1.0.2` on the same machine:
 
 | Zeroberry Mode | Latency (mean / p50) | Same-Machine Comparison (mean / p50) |
 |---|---:|---|
 | **Single-Pass Compact** *(matches `macondo-tf`)* | **`52 ms / 51 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
-| **Single-Pass Ensemble** *(`v1.1`, beats `macondo-tf`)* | **`162 ms / 163 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
-| **Full Search + Belief** *(`v1.1`, beats `bestbot-infer`)* | **`7.7 s / 5.7 s`** | vs. `bestbot-infer`: `10.7 s / 9.7 s` *(1t)* · `2.7 s / 2.8 s` *(4t)* · `2.0 s / 2.0 s` *(8t)* |
-| **Full Search + Belief** *(`v1.0` baseline)* | `65.5 s / 87.3 s` | `8.5×` slower mean at comparable strength (`51.6%` WR) |
+| **Single-Pass Ensemble** *(`v1.5`, beats `macondo-tf`)* | **`103 ms / 103 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
+| **Full Search + Belief** *(`v1.5` + Blood, beats `bestbot-infer`)* | **`2.9 s / 1.7 s`** | vs. `bestbot-infer`: `10.7 s / 9.7 s` *(1t)* · `2.7–3.4 s / 2.8 s` *(4t)* · `2.0 s / 2.0 s` *(8t)* |
+| **Full Search + Belief** *(`v1.0` baseline)* | `65.5 s / 87.3 s` | `22.8×` slower mean / `51.3×` slower median at comparable strength |
 
-In single-pass neural play, Zeroberry `v1.1` beats `macondo-tf` while running `1.5×–1.6×` faster on CoreML, and the compact tier matches `macondo-tf` at `~51 ms`/move (`4.5×–5.2×` faster). See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full profiling breakdown, memory footprint, and FP32/CPU/MLX comparisons.
+In single-pass neural play, Zeroberry `v1.5` beats `macondo-tf` while running `2.3×–2.6×` faster on CoreML; in full search, Zeroberry `v1.5` + Blood runs faster at both mean and median than same-run 4-thread `bestbot-infer` (`2.9 s / 1.7 s` vs. `3.4 s / 2.8 s`). See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full stage-by-stage profiling breakdown, memory footprint, and FP32/CPU/MLX comparisons.
 
 ---
 

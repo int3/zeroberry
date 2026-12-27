@@ -12,6 +12,7 @@ cd "$SCRIPT_DIR"
 "$BLOOD" --db "$DB" test
 "$BLOOD" --db "$DB" build blood_endgame \
     --opt 3 \
+    --lto full \
     --emit cdylib \
     --emit-header "$OUT_DIR/blood_endgame.h" \
     -o "$OUT_DIR/libblood_endgame.so"

@@ -967,10 +967,14 @@ class ZeroPriorLogitBMAInferrer:
         obs_inf, csr_inf = self._infer_vec.fork_set_mover_rack_csr(
             prev_vec, src_idx, racks_pad, sort_by_equity=False, sort_moves=False
         )
-        # Score fixed full batch `_batch_cap` (`all_live=True`) so unused slots (0 CSR moves)
-        # avoid per-U cuDNN/Inductor shape recompilation (~380ms/turn!) with 0.000 math change.
+        # Score fixed full batch `_batch_cap` on CUDA so unused slots avoid cuDNN/Inductor shape
+        # recompilation (~380ms/turn!). On MPS/CPU, score only the U active slots (0.000 math change).
         # Keep `use_coarse_filter=False` explicitly so pruned moves are NEVER masked to -1e9 in spread mode.
-        live_envs = np.arange(self._batch_cap, dtype=np.int32)
+        live_envs = (
+            np.arange(self._batch_cap, dtype=np.int32)
+            if self.q_policy.device.type == "cuda"
+            else np.arange(U, dtype=np.int32)
+        )
         with torch.inference_mode():
             _, q_wp_t, q_sp_t, _, _, _ = self.q_policy._score_csr_tensors_with_probs(
                 obs_inf, csr_inf, live_envs, use_coarse_filter=False

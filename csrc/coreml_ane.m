@@ -112,50 +112,70 @@ int cmane_predict_as_batches(
     void (^noopDealloc)(void *) = ^(void *bytes) { (void)bytes; };
     NSError *err = nil;
 
+    NSMutableArray<id<MLFeatureProvider>> *feats = [NSMutableArray arrayWithCapacity:(NSUInteger)n_batches];
+    for (int bi = 0; bi < n_batches; bi++) {
+      MLMultiArray *tokArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(tokens_fp16 + (size_t)bi * tok_elems)
+                        shape:tokShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:tokStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      MLMultiArray *lwArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(leave_w_fp16 + (size_t)bi * lw_elems)
+                        shape:lwShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:lwStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      MLMultiArray *nwArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(np_w_fp16 + (size_t)bi * nw_elems)
+                        shape:nwShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:nwStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      if (!tokArr || !lwArr || !nwArr || err) {
+        fprintf(stderr, "[cmane] MLMultiArray init failed: %s\n",
+                err ? err.localizedDescription.UTF8String : "unknown");
+        return -2;
+      }
+
+      MLDictionaryFeatureProvider *feat = [[MLDictionaryFeatureProvider alloc]
+          initWithDictionary:@{
+            @"tokens" : [MLFeatureValue featureValueWithMultiArray:tokArr],
+            @"leave_w" : [MLFeatureValue featureValueWithMultiArray:lwArr],
+            @"np_w" : [MLFeatureValue featureValueWithMultiArray:nwArr],
+          }
+                       error:&err];
+      if (!feat || err) return -3;
+      [feats addObject:feat];
+    }
+
+    id<MLBatchProvider> batchOut = nil;
+    id<MLFeatureProvider> singleOut = nil;
+    if (n_batches == 1) {
+      singleOut = [h->model predictionFromFeatures:feats[0] error:&err];
+      if (!singleOut || err) {
+        fprintf(stderr, "[cmane] predictionFromFeatures failed: %s\n",
+                err ? err.localizedDescription.UTF8String : "unknown");
+        return -4;
+      }
+    } else {
+      MLArrayBatchProvider *bp = [[MLArrayBatchProvider alloc] initWithFeatureProviderArray:feats];
+      MLPredictionOptions *opts = [[MLPredictionOptions alloc] init];
+      batchOut = [h->model predictionsFromBatch:bp options:opts error:&err];
+      if (!batchOut || err || batchOut.count != n_batches) {
+        fprintf(stderr, "[cmane] predictionsFromBatch failed: %s\n",
+                err ? err.localizedDescription.UTF8String : "unknown");
+        return -4;
+      }
+    }
+
     for (int bi = 0; bi < n_batches; bi++) {
       @autoreleasepool {
-        MLMultiArray *tokArr = [[MLMultiArray alloc]
-            initWithDataPointer:(void *)(tokens_fp16 + (size_t)bi * tok_elems)
-                          shape:tokShape
-                       dataType:MLMultiArrayDataTypeFloat16
-                        strides:tokStrides
-                    deallocator:noopDealloc
-                          error:&err];
-        MLMultiArray *lwArr = [[MLMultiArray alloc]
-            initWithDataPointer:(void *)(leave_w_fp16 + (size_t)bi * lw_elems)
-                          shape:lwShape
-                       dataType:MLMultiArrayDataTypeFloat16
-                        strides:lwStrides
-                    deallocator:noopDealloc
-                          error:&err];
-        MLMultiArray *nwArr = [[MLMultiArray alloc]
-            initWithDataPointer:(void *)(np_w_fp16 + (size_t)bi * nw_elems)
-                          shape:nwShape
-                       dataType:MLMultiArrayDataTypeFloat16
-                        strides:nwStrides
-                    deallocator:noopDealloc
-                          error:&err];
-        if (!tokArr || !lwArr || !nwArr || err) {
-          fprintf(stderr, "[cmane] MLMultiArray init failed: %s\n",
-                  err ? err.localizedDescription.UTF8String : "unknown");
-          return -2;
-        }
-
-        MLDictionaryFeatureProvider *feat = [[MLDictionaryFeatureProvider alloc]
-            initWithDictionary:@{
-              @"tokens" : [MLFeatureValue featureValueWithMultiArray:tokArr],
-              @"leave_w" : [MLFeatureValue featureValueWithMultiArray:lwArr],
-              @"np_w" : [MLFeatureValue featureValueWithMultiArray:nwArr],
-            }
-                         error:&err];
-        if (!feat || err) return -3;
-
-        id<MLFeatureProvider> out = [h->model predictionFromFeatures:feat error:&err];
-        if (!out || err) {
-          fprintf(stderr, "[cmane] predictionFromFeatures failed: %s\n",
-                  err ? err.localizedDescription.UTF8String : "unknown");
-          return -4;
-        }
+        id<MLFeatureProvider> out = (n_batches == 1) ? singleOut : [batchOut featuresAtIndex:bi];
+        if (!out) return -4;
 
         MLMultiArray *wdlArr = [out featureValueForName:@"wdl"].multiArrayValue;
         MLMultiArray *spArr = [out featureValueForName:@"sp_raw"].multiArrayValue;
@@ -172,6 +192,172 @@ int cmane_predict_as_batches(
         float *dstSp = out_sp_fp32 + (size_t)bi * (size_t)bs;
 
         /* Copy outputs via getBytesWithHandler (safe for IOSurface-backed ANE outputs; respects strides) */
+        const NSInteger wdlS0 = wdlArr.strides[0].integerValue;
+        const NSInteger wdlS1 = wdlArr.strides[1].integerValue;
+        [wdlArr getBytesWithHandler:^(const void *bytes, NSInteger size) {
+          (void)size;
+          const float *srcWdl = (const float *)bytes;
+          if (wdlS0 == 3 && wdlS1 == 1) {
+            memcpy(dstWdl, srcWdl, (size_t)bs * 3 * sizeof(float));
+          } else {
+            for (int i = 0; i < bs; i++) {
+              dstWdl[i * 3 + 0] = srcWdl[i * wdlS0 + 0 * wdlS1];
+              dstWdl[i * 3 + 1] = srcWdl[i * wdlS0 + 1 * wdlS1];
+              dstWdl[i * 3 + 2] = srcWdl[i * wdlS0 + 2 * wdlS1];
+            }
+          }
+        }];
+        const NSInteger spS0 = spArr.strides[0].integerValue;
+        [spArr getBytesWithHandler:^(const void *bytes, NSInteger size) {
+          (void)size;
+          const float *srcSp = (const float *)bytes;
+          if (spS0 == 1) {
+            memcpy(dstSp, srcSp, (size_t)bs * sizeof(float));
+          } else {
+            for (int i = 0; i < bs; i++) {
+              dstSp[i] = srcSp[i * spS0];
+            }
+          }
+        }];
+      }
+    }
+  }
+  return 0;
+}
+
+/* Run `n_batches` consecutive fixed-size `bs` batches of sparse Q=35 ANEAfterStateCore on ANE.
+ *
+ * Input memory layouts (C-contiguous float16 stored as uint16_t):
+ *   tokens_fp16:  [n_batches, bs, d, 1, 253]
+ *   leave_w_fp16: [n_batches, bs, 27, 1]
+ *   np_sel_fp16:  [n_batches, bs, 225, 7]
+ *   np_w7_fp16:   [n_batches, bs, 7, 1]
+ * Output memory layouts (C-contiguous float32):
+ *   out_wdl_fp32: [n_batches, bs, 3]
+ *   out_sp_fp32:  [n_batches, bs]
+ */
+int cmane_predict_as_sparse_batches(
+    void *handle,
+    int n_batches,
+    int bs,
+    int d,
+    const uint16_t *tokens_fp16,
+    const uint16_t *leave_w_fp16,
+    const uint16_t *np_sel_fp16,
+    const uint16_t *np_w7_fp16,
+    float *out_wdl_fp32,
+    float *out_sp_fp32) {
+  if (!handle || n_batches <= 0 || bs <= 0 || d <= 0 || !tokens_fp16 || !leave_w_fp16 ||
+      !np_sel_fp16 || !np_w7_fp16 || !out_wdl_fp32 || !out_sp_fp32) {
+    return -1;
+  }
+  CMANEModel *h = (CMANEModel *)handle;
+
+  @autoreleasepool {
+    const size_t tok_elems = (size_t)bs * (size_t)d * 253;
+    const size_t lw_elems = (size_t)bs * 27;
+    const size_t nsel_elems = (size_t)bs * 225 * 7;
+    const size_t nw7_elems = (size_t)bs * 7;
+
+    NSArray<NSNumber *> *tokShape = @[@(bs), @(d), @1, @253];
+    NSArray<NSNumber *> *tokStrides = @[@(d * 253), @253, @253, @1];
+    NSArray<NSNumber *> *lwShape = @[@(bs), @27, @1];
+    NSArray<NSNumber *> *lwStrides = @[@27, @1, @1];
+    NSArray<NSNumber *> *nselShape = @[@(bs), @225, @7];
+    NSArray<NSNumber *> *nselStrides = @[@(225 * 7), @7, @1];
+    NSArray<NSNumber *> *nw7Shape = @[@(bs), @7, @1];
+    NSArray<NSNumber *> *nw7Strides = @[@7, @1, @1];
+
+    void (^noopDealloc)(void *) = ^(void *bytes) { (void)bytes; };
+    NSError *err = nil;
+
+    NSMutableArray<id<MLFeatureProvider>> *feats = [NSMutableArray arrayWithCapacity:(NSUInteger)n_batches];
+    for (int bi = 0; bi < n_batches; bi++) {
+      MLMultiArray *tokArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(tokens_fp16 + (size_t)bi * tok_elems)
+                        shape:tokShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:tokStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      MLMultiArray *lwArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(leave_w_fp16 + (size_t)bi * lw_elems)
+                        shape:lwShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:lwStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      MLMultiArray *nselArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(np_sel_fp16 + (size_t)bi * nsel_elems)
+                        shape:nselShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:nselStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      MLMultiArray *nw7Arr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(np_w7_fp16 + (size_t)bi * nw7_elems)
+                        shape:nw7Shape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:nw7Strides
+                  deallocator:noopDealloc
+                        error:&err];
+      if (!tokArr || !lwArr || !nselArr || !nw7Arr || err) {
+        fprintf(stderr, "[cmane] MLMultiArray init failed: %s\n",
+                err ? err.localizedDescription.UTF8String : "unknown");
+        return -2;
+      }
+
+      MLDictionaryFeatureProvider *feat = [[MLDictionaryFeatureProvider alloc]
+          initWithDictionary:@{
+            @"tokens" : [MLFeatureValue featureValueWithMultiArray:tokArr],
+            @"leave_w" : [MLFeatureValue featureValueWithMultiArray:lwArr],
+            @"np_sel" : [MLFeatureValue featureValueWithMultiArray:nselArr],
+            @"np_w7" : [MLFeatureValue featureValueWithMultiArray:nw7Arr],
+          }
+                       error:&err];
+      if (!feat || err) return -3;
+      [feats addObject:feat];
+    }
+
+    id<MLBatchProvider> batchOut = nil;
+    id<MLFeatureProvider> singleOut = nil;
+    if (n_batches == 1) {
+      singleOut = [h->model predictionFromFeatures:feats[0] error:&err];
+      if (!singleOut || err) {
+        fprintf(stderr, "[cmane] predictionFromFeatures failed: %s\n",
+                err ? err.localizedDescription.UTF8String : "unknown");
+        return -4;
+      }
+    } else {
+      MLArrayBatchProvider *bp = [[MLArrayBatchProvider alloc] initWithFeatureProviderArray:feats];
+      MLPredictionOptions *opts = [[MLPredictionOptions alloc] init];
+      batchOut = [h->model predictionsFromBatch:bp options:opts error:&err];
+      if (!batchOut || err || batchOut.count != n_batches) {
+        fprintf(stderr, "[cmane] predictionsFromBatch failed: %s\n",
+                err ? err.localizedDescription.UTF8String : "unknown");
+        return -4;
+      }
+    }
+
+    for (int bi = 0; bi < n_batches; bi++) {
+      @autoreleasepool {
+        id<MLFeatureProvider> out = (n_batches == 1) ? singleOut : [batchOut featuresAtIndex:bi];
+        if (!out) return -4;
+
+        MLMultiArray *wdlArr = [out featureValueForName:@"wdl"].multiArrayValue;
+        MLMultiArray *spArr = [out featureValueForName:@"sp_raw"].multiArrayValue;
+        if (!wdlArr || !spArr ||
+            wdlArr.dataType != MLMultiArrayDataTypeFloat32 ||
+            spArr.dataType != MLMultiArrayDataTypeFloat32 ||
+            wdlArr.shape.count != 2 || spArr.shape.count != 1 ||
+            wdlArr.shape[0].integerValue != bs || wdlArr.shape[1].integerValue != 3 ||
+            spArr.shape[0].integerValue != bs) {
+          return -5;
+        }
+
+        float *dstWdl = out_wdl_fp32 + (size_t)bi * (size_t)bs * 3;
+        float *dstSp = out_sp_fp32 + (size_t)bi * (size_t)bs;
+
         const NSInteger wdlS0 = wdlArr.strides[0].integerValue;
         const NSInteger wdlS1 = wdlArr.strides[1].integerValue;
         [wdlArr getBytesWithHandler:^(const void *bytes, NSInteger size) {
@@ -241,24 +427,40 @@ int cmane_predict_q_trunk_batches(
     void (^noopDealloc)(void *) = ^(void *bytes) { (void)bytes; };
     NSError *err = nil;
 
+    NSMutableArray<id<MLFeatureProvider>> *feats = [NSMutableArray arrayWithCapacity:(NSUInteger)n_batches];
+    for (int bi = 0; bi < n_batches; bi++) {
+      MLMultiArray *tokArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(tokens_fp16 + (size_t)bi * tok_elems)
+                        shape:tokShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:tokStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      if (!tokArr || err) return -2;
+
+      MLDictionaryFeatureProvider *feat = [[MLDictionaryFeatureProvider alloc]
+          initWithDictionary:@{@"tokens" : [MLFeatureValue featureValueWithMultiArray:tokArr]}
+                       error:&err];
+      if (!feat || err) return -3;
+      [feats addObject:feat];
+    }
+
+    id<MLBatchProvider> batchOut = nil;
+    id<MLFeatureProvider> singleOut = nil;
+    if (n_batches == 1) {
+      singleOut = [h->model predictionFromFeatures:feats[0] error:&err];
+      if (!singleOut || err) return -4;
+    } else {
+      MLArrayBatchProvider *bp = [[MLArrayBatchProvider alloc] initWithFeatureProviderArray:feats];
+      MLPredictionOptions *opts = [[MLPredictionOptions alloc] init];
+      batchOut = [h->model predictionsFromBatch:bp options:opts error:&err];
+      if (!batchOut || err || batchOut.count != n_batches) return -4;
+    }
+
     for (int bi = 0; bi < n_batches; bi++) {
       @autoreleasepool {
-        MLMultiArray *tokArr = [[MLMultiArray alloc]
-            initWithDataPointer:(void *)(tokens_fp16 + (size_t)bi * tok_elems)
-                          shape:tokShape
-                       dataType:MLMultiArrayDataTypeFloat16
-                        strides:tokStrides
-                    deallocator:noopDealloc
-                          error:&err];
-        if (!tokArr || err) return -2;
-
-        MLDictionaryFeatureProvider *feat = [[MLDictionaryFeatureProvider alloc]
-            initWithDictionary:@{@"tokens" : [MLFeatureValue featureValueWithMultiArray:tokArr]}
-                         error:&err];
-        if (!feat || err) return -3;
-
-        id<MLFeatureProvider> out = [h->model predictionFromFeatures:feat error:&err];
-        if (!out || err) return -4;
+        id<MLFeatureProvider> out = (n_batches == 1) ? singleOut : [batchOut featuresAtIndex:bi];
+        if (!out) return -4;
 
         MLMultiArray *clsArr = [out featureValueForName:@"cls_h"].multiArrayValue;
         MLMultiArray *sqArr = [out featureValueForName:@"sq_q"].multiArrayValue;
