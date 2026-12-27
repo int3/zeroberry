@@ -401,7 +401,7 @@ class BatchedEG0InnerEvaluator:
                         np.concatenate(t1_parts, axis=0),
                         np.concatenate(pr_parts, axis=0),
                         max_cell_budget=self.c_budget,
-                        tt_bits=13,
+                        tt_bits=14,
                         num_threads=self._num_threads,
                     )
                     wp_lo_all = bres["wp_lo"]

@@ -1020,7 +1020,7 @@ pub fn zb_blood_solve_peg_batch(
             let w1: u64 = world_offsets[f + 1]
             let nc: u64 = c1 - c0
             let nw: u64 = w1 - w0
-            let salt_s: u64 = f + 1
+            let salt_s: u64 = 1
             let salt: u64 = splitmix64(mut salt_s)
             out_results[f] = solve_peg_family_one(
                 kwg, mut ws,
@@ -1100,7 +1100,7 @@ pub fn zb_blood_solve_peg_batch(
                 let hi_loc: [f64; 64] = [1.0; 64]
                 let empty_lo: [u8; 1] = [0; 1]
                 let empty_hi: [u8; 1] = [0; 1]
-                let salt_s: u64 = f + 1
+                let salt_s: u64 = 1
                 let salt: u64 = splitmix64(mut salt_s)
                 let res: PegFamilyResult = solve_peg_family_one(
                     kwg, mut ws,
@@ -1248,7 +1248,7 @@ pub fn zb_blood_solve_peg_batch_cells(
             let co1: u64 = cell_offsets[f + 1]
             let nc: u64 = c1 - c0
             let nw: u64 = w1 - w0
-            let salt_s: u64 = f + 1
+            let salt_s: u64 = 1
             let salt: u64 = splitmix64(mut salt_s)
             out_results[f] = solve_peg_family_one(
                 kwg, mut ws,
@@ -1331,7 +1331,7 @@ pub fn zb_blood_solve_peg_batch_cells(
                     clo_v.push(0)
                     chi_v.push(2)
                 }
-                let salt_s: u64 = f + 1
+                let salt_s: u64 = 1
                 let salt: u64 = splitmix64(mut salt_s)
                 let res: PegFamilyResult = solve_peg_family_one(
                     kwg, mut ws,

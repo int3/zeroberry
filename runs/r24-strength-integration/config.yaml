@@ -1,0 +1,29 @@
+run_id: r24-strength-integration
+rung: 24
+parent_run: r23-blood-integration-val-256p-b250-b1000
+baseline: artifacts/weights/v1.5/nwl23 (eg_backend=magpie)
+challenger_spec: runs/r24-strength-integration/spec_r24_full.json
+challenger_deltas:
+  eg_backend: blood_late
+  blood_late_s1_budget: 250
+  blood_late_budget: 1000
+  blood_late_line_cache: true
+  search_r1: 512
+  search_r2: 768
+  search_r3: 768
+  search_eoc_stop_eps: 0.0001
+  inner_eg0_checkpoint: artifacts/checkpoints/r21_eg0_4l160_480k.pt
+  inner_eg0_mode: blood_eg0
+  inner_eg0_proposer: q_as4
+  inner_eg0_k: 12
+  inner_eg0_c_budget: 16
+  inner_eg0_s23_only: true
+  inner_eg0_max_bag: 7
+  bag2_honest_1tile: true
+  search_bag2_honest_opp_k: 8
+  search_bag2_honest_opp_budget: 2000
+evals:
+  gate0: runs/r24-strength-integration/gate0_ledger_and_midgame.json
+  gate1: runs/r24-strength-integration/gate1_bag314_bank.json
+  alleten_canary: runs/r24-strength-integration/alleten_ply22_batched_blood_eg0.json
+  gate3_val_h2h_512p: runs/r24-strength-integration/val_h2h_512p_r24_full_vs_v15.json

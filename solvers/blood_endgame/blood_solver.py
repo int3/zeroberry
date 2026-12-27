@@ -463,98 +463,6 @@ class BloodEndgameSolver:
             "sibling_refutations": int(r.sibling_refutations),
         }
 
-    def solve_peg_batch_cells(
-        self,
-        cand_offsets: np.ndarray,
-        world_offsets: np.ndarray,
-        cell_offsets: np.ndarray,
-        bag_sizes: np.ndarray,
-        cand_boards_tiles: np.ndarray,
-        cand_boards_is_blank: np.ndarray,
-        cand_leaves: np.ndarray,
-        cand_after_lead_us: np.ndarray,
-        cand_consec_zeros: np.ndarray,
-        unseen_roots: np.ndarray,
-        w_t0_all: np.ndarray,
-        w_t1_all: np.ndarray,
-        w_probs_all: np.ndarray,
-        *,
-        max_cell_budget: int = 16,
-        tt_bits: int = 13,
-        num_threads: int = 8,
-    ) -> dict[str, np.ndarray]:
-        co = np.ascontiguousarray(cand_offsets, dtype=np.uint64).reshape(-1)
-        wo = np.ascontiguousarray(world_offsets, dtype=np.uint64).reshape(-1)
-        ce = np.ascontiguousarray(cell_offsets, dtype=np.uint64).reshape(-1)
-        n_fams = int(co.size - 1)
-        if n_fams <= 0:
-            return {
-                "wp_lo": np.zeros(0, dtype=np.float64),
-                "wp_hi": np.zeros(0, dtype=np.float64),
-                "cell_lo": np.zeros(0, dtype=np.uint8),
-                "cell_hi": np.zeros(0, dtype=np.uint8),
-                "best_cand": np.zeros(0, dtype=np.int32),
-                "is_exact_argmax": np.zeros(0, dtype=np.bool_),
-                "exact_cells": np.zeros(0, dtype=np.uint32),
-                "total_cells": np.zeros(0, dtype=np.uint32),
-            }
-        tot_cands = int(co[-1])
-        tot_worlds = int(wo[-1])
-        tot_cells = int(ce[-1])
-        bg = np.ascontiguousarray(bag_sizes, dtype=np.uint8).reshape(n_fams)
-        bt = np.ascontiguousarray(cand_boards_tiles, dtype=np.uint8).reshape(tot_cands * 225)
-        bb = np.ascontiguousarray(cand_boards_is_blank, dtype=np.uint8).reshape(tot_cands * 225)
-        lv = np.ascontiguousarray(cand_leaves, dtype=np.uint8).reshape(tot_cands * 27)
-        ld = np.ascontiguousarray(cand_after_lead_us, dtype=np.int32).reshape(tot_cands)
-        cz = np.ascontiguousarray(cand_consec_zeros, dtype=np.uint8).reshape(tot_cands)
-        ur = np.ascontiguousarray(unseen_roots, dtype=np.uint8).reshape(n_fams * 27)
-        t0 = np.ascontiguousarray(w_t0_all, dtype=np.uint8).reshape(tot_worlds)
-        t1 = np.ascontiguousarray(w_t1_all, dtype=np.uint8).reshape(tot_worlds)
-        pr = np.ascontiguousarray(w_probs_all, dtype=np.float64).reshape(tot_worlds)
-        if (not np.all(np.isfinite(pr))) or np.any(pr < 0.0):
-            raise ValueError("w_probs_all must be finite and non-negative")
-
-        out_lo = np.zeros(tot_cands, dtype=np.float64)
-        out_hi = np.ones(tot_cands, dtype=np.float64)
-        out_clo = np.zeros(tot_cells, dtype=np.uint8)
-        out_chi = np.full(tot_cells, 2, dtype=np.uint8)
-        out_res = (BloodPegFamilyResult * n_fams)()
-        rc = int(
-            self._lib.zb_blood_solve_peg_batch_cells(
-                self.kwg.ctypes.data_as(_U32P), self.kwg.size,
-                co.ctypes.data_as(_U64P), co.size,
-                wo.ctypes.data_as(_U64P), wo.size,
-                ce.ctypes.data_as(_U64P), ce.size,
-                bg.ctypes.data_as(_U8P), bg.size,
-                bt.ctypes.data_as(_U8P), bt.size,
-                bb.ctypes.data_as(_U8P), bb.size,
-                lv.ctypes.data_as(_U8P), lv.size,
-                ld.ctypes.data_as(_I32P), ld.size,
-                cz.ctypes.data_as(_U8P), cz.size,
-                ur.ctypes.data_as(_U8P), ur.size,
-                t0.ctypes.data_as(_U8P), t0.size,
-                t1.ctypes.data_as(_U8P), t1.size,
-                pr.ctypes.data_as(_F64P), pr.size,
-                n_fams, int(max_cell_budget), int(tt_bits), int(num_threads),
-                out_lo.ctypes.data_as(_F64P), out_lo.size,
-                out_hi.ctypes.data_as(_F64P), out_hi.size,
-                out_clo.ctypes.data_as(_U8P), out_clo.size,
-                out_chi.ctypes.data_as(_U8P), out_chi.size,
-                out_res, n_fams,
-            )
-        )
-        self._check(rc, "zb_blood_solve_peg_batch_cells")
-        return {
-            "wp_lo": out_lo,
-            "wp_hi": out_hi,
-            "cell_lo": out_clo,
-            "cell_hi": out_chi,
-            "best_cand": np.array([int(out_res[i].best_cand) for i in range(n_fams)], dtype=np.int32),
-            "is_exact_argmax": np.array([bool(out_res[i].is_exact_argmax) for i in range(n_fams)], dtype=np.bool_),
-            "exact_cells": np.array([int(out_res[i].exact_cells) for i in range(n_fams)], dtype=np.uint32),
-            "total_cells": np.array([int(out_res[i].total_cells) for i in range(n_fams)], dtype=np.uint32),
-        }
-
     def solve_peg_family_mt(
         self,
         cand_boards_tiles: np.ndarray,
@@ -646,12 +554,14 @@ class BloodEndgameSolver:
         w_probs_all: np.ndarray,
         *,
         max_cell_budget: int = 16,
-        tt_bits: int = 13,
+        tt_bits: int = 14,
         num_threads: int = 8,
     ) -> dict[str, np.ndarray]:
         co = np.ascontiguousarray(cand_offsets, dtype=np.uint64).reshape(-1)
         wo = np.ascontiguousarray(world_offsets, dtype=np.uint64).reshape(-1)
         ce = np.ascontiguousarray(cell_offsets, dtype=np.uint64).reshape(-1)
+        if co.size == 0 or wo.size != co.size or ce.size != co.size:
+            raise ValueError("cand_offsets, world_offsets, cell_offsets must have identical non-empty lengths")
         n_fams = int(co.size - 1)
         if n_fams <= 0:
             return {

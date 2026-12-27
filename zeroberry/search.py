@@ -163,7 +163,7 @@ class SearchConfig:
     inner_eg0_k_opp: int = 8
     inner_eg0_c_budget: int = 500
     inner_eg0_s23_only: bool = False  # if True, only run inner EG0 on Stage 2/3 (allow_late_as=True), skipping discarded Stage 1 screen
-    inner_eg0_max_bag: int = 14  # only invoke inner EG0 on Late roots with 3 <= bag_ref <= inner_eg0_max_bag (e.g. 7 = exact 1-move reach to bag 1/2)
+    inner_eg0_max_bag: int = 14  # only invoke inner EG0 on Late roots with 3 <= bag_ref <= inner_eg0_max_bag (e.g. 7 = late-endgame bag 3..7 boundary)
     bag12_branch_and_bound: bool = True  # exact candidate-level B&B pruning in bag==1/2 (zero heuristics)
     infer_importance_weight: bool = False  # use unique un-resampled particles weighted by exact posterior + Kish ESS!
     stratified_belief_resample: bool = False  # unbiased stratified resampling (with shuffle) for unequal belief weights
@@ -410,6 +410,8 @@ class OnlineASSearchPolicy:
             raise ValueError(
                 f"eg_backend must be 'magpie', 'magpie_v2', 'blood_late', or 'blood', got {cfg.eg_backend!r}"
             )
+        if int(cfg.inner_eg0_max_bag) < 3:
+            raise ValueError(f"inner_eg0_max_bag must be >= 3, got {cfg.inner_eg0_max_bag!r}")
         self.ctx = ctx
         self.as_policy = as_policy
         self.leaf_as_policy = leaf_as_policy

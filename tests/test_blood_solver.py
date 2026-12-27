@@ -554,7 +554,8 @@ def test_blood_search_integration_and_determinism() -> None:
 
 @NEED_BLOOD
 def test_blood_peg_batch_cells_parity():
-    """Verify zb_blood_solve_peg_batch_cells 1T == 4T and exact cell-bound parity vs solve_peg_family_mt."""
+    """Verify zb_blood_solve_peg_batch_cells 1T == 4T, batch-order permutation invariance across >=8 families,
+    exact parity vs solve_peg_family, and synthetic _move_eg_cache key WDL soundness vs MAGPIE."""
     from zeroberry.env import AfterstatePool, VecGameEnv
 
     solver = BloodEndgameSolver(KWG_PATH, LIB_PATH)
@@ -563,7 +564,7 @@ def test_blood_peg_batch_cells_parity():
 
     pool = AfterstatePool(ctx, num_threads=2, initial_capacity=64)
     vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
-    fams_data = []
+    base_fams = []
     try:
         for info in (b1_fam, b2_fam):
             vec.load_cgp(info["cgp"], slot=0, turn_number=24)
@@ -596,7 +597,7 @@ def test_blood_peg_batch_cells_parity():
                 w_t1 = np.asarray(t1s, dtype=np.uint8)
                 w_pr = np.asarray(prs, dtype=np.float64)
             w_pr /= w_pr.sum()
-            fams_data.append({
+            base_fams.append({
                 "bg": bg,
                 "bt": as_v.board_tiles.reshape(cands.size, 225).astype(np.uint8),
                 "bb": as_v.board_is_blank.reshape(cands.size, 225).astype(np.uint8),
@@ -610,38 +611,104 @@ def test_blood_peg_batch_cells_parity():
         pool.close()
         vec.close()
 
-    co = np.array([0, fams_data[0]["ld"].size, fams_data[0]["ld"].size + fams_data[1]["ld"].size], dtype=np.uint64)
-    wo = np.array([0, fams_data[0]["pr"].size, fams_data[0]["pr"].size + fams_data[1]["pr"].size], dtype=np.uint64)
-    ce = np.array([
-        0,
-        fams_data[0]["ld"].size * fams_data[0]["pr"].size,
-        fams_data[0]["ld"].size * fams_data[0]["pr"].size + fams_data[1]["ld"].size * fams_data[1]["pr"].size,
-    ], dtype=np.uint64)
-    args = (
-        co, wo, ce,
-        np.array([f["bg"] for f in fams_data], dtype=np.uint8),
-        np.concatenate([f["bt"] for f in fams_data], axis=0),
-        np.concatenate([f["bb"] for f in fams_data], axis=0),
-        np.concatenate([f["lv"] for f in fams_data], axis=0),
-        np.concatenate([f["ld"] for f in fams_data], axis=0),
-        np.concatenate([f["cz"] for f in fams_data], axis=0),
-        np.stack([f["ur"] for f in fams_data], axis=0),
-        np.concatenate([f["t0"] for f in fams_data], axis=0),
-        np.concatenate([f["t1"] for f in fams_data], axis=0),
-        np.concatenate([f["pr"] for f in fams_data], axis=0),
-    )
-    r1 = solver.solve_peg_batch_cells(*args, max_cell_budget=64, tt_bits=13, num_threads=1)
-    r4 = solver.solve_peg_batch_cells(*args, max_cell_budget=64, tt_bits=13, num_threads=4)
+    # Build 8 families (varied lead shifts so PegWorkspace is reused across 4 threads!)
+    fams_data = []
+    for rep, shift in enumerate([0, -15, +15, -30]):
+        for bf in base_fams:
+            d = dict(bf)
+            d["ld"] = (bf["ld"] + shift).astype(np.int32)
+            fams_data.append(d)
+
+    def _pack(flist):
+        co = [0]; wo = [0]; ce = [0]
+        for f in flist:
+            nc = int(f["ld"].size); nw = int(f["pr"].size)
+            co.append(co[-1] + nc); wo.append(wo[-1] + nw); ce.append(ce[-1] + nc * nw)
+        return (
+            np.asarray(co, dtype=np.uint64), np.asarray(wo, dtype=np.uint64), np.asarray(ce, dtype=np.uint64),
+            np.array([f["bg"] for f in flist], dtype=np.uint8),
+            np.concatenate([f["bt"] for f in flist], axis=0),
+            np.concatenate([f["bb"] for f in flist], axis=0),
+            np.concatenate([f["lv"] for f in flist], axis=0),
+            np.concatenate([f["ld"] for f in flist], axis=0),
+            np.concatenate([f["cz"] for f in flist], axis=0),
+            np.stack([f["ur"] for f in flist], axis=0),
+            np.concatenate([f["t0"] for f in flist], axis=0),
+            np.concatenate([f["t1"] for f in flist], axis=0),
+            np.concatenate([f["pr"] for f in flist], axis=0),
+        )
+
+    args = _pack(fams_data)
+    r1 = solver.solve_peg_batch_cells(*args, max_cell_budget=64, tt_bits=14, num_threads=1)
+    r4 = solver.solve_peg_batch_cells(*args, max_cell_budget=64, tt_bits=14, num_threads=4)
     assert np.array_equal(r1["cell_lo"], r4["cell_lo"])
     assert np.array_equal(r1["cell_hi"], r4["cell_hi"])
     assert np.allclose(r1["wp_lo"], r4["wp_lo"], atol=1e-12)
     assert np.allclose(r1["wp_hi"], r4["wp_hi"], atol=1e-12)
     assert np.array_equal(r1["best_cand"], r4["best_cand"])
-    # Verify exact bound consistency: cell_lo <= cell_hi and marginalized wp_lo/wp_hi match cell_lo/cell_hi!
     assert np.all(r1["cell_lo"] <= r1["cell_hi"])
-    for fi, f in enumerate(fams_data):
+
+    # Verify exact batch-order permutation invariance (reverse order!) & exact parity vs solve_peg_family
+    perm = list(reversed(range(len(fams_data))))
+    args_p = _pack([fams_data[i] for i in perm])
+    rp = solver.solve_peg_batch_cells(*args_p, max_cell_budget=64, tt_bits=14, num_threads=4)
+    co, wo, ce = args[0], args[1], args[2]
+    cop, wop, cep = args_p[0], args_p[1], args_p[2]
+    for pi, fi in enumerate(perm):
+        f = fams_data[fi]
         nc = int(f["ld"].size); nw = int(f["pr"].size)
         clo = r1["cell_lo"][int(ce[fi]):int(ce[fi + 1])].reshape(nc, nw)
         chi = r1["cell_hi"][int(ce[fi]):int(ce[fi + 1])].reshape(nc, nw)
+        clop = rp["cell_lo"][int(cep[pi]):int(cep[pi + 1])].reshape(nc, nw)
+        chip = rp["cell_hi"][int(cep[pi]):int(cep[pi + 1])].reshape(nc, nw)
+        assert np.array_equal(clo, clop)
+        assert np.array_equal(chi, chip)
+        assert int(r1["best_cand"][fi]) == int(rp["best_cand"][pi])
         assert np.allclose((clo * 0.5) @ f["pr"], r1["wp_lo"][int(co[fi]):int(co[fi + 1])], atol=1e-11)
         assert np.allclose((chi * 0.5) @ f["pr"], r1["wp_hi"][int(co[fi]):int(co[fi + 1])], atol=1e-11)
+        # Parity vs single-family solve_peg_family
+        rs = solver.solve_peg_family(
+            f["bt"], f["bb"], f["lv"], f["ld"], f["cz"], f["ur"], f["t0"], f["t1"], f["pr"],
+            f["bg"], max_cell_budget=64, tt_bits=14,
+        )
+        assert np.allclose(rs["wp_lo"], r1["wp_lo"][int(co[fi]):int(co[fi + 1])], atol=1e-12)
+        assert np.allclose(rs["wp_hi"], r1["wp_hi"][int(co[fi]):int(co[fi + 1])], atol=1e-12)
+
+    # Verify empty cand_offsets rejected cleanly
+    with pytest.raises(ValueError):
+        solver.solve_peg_batch_cells(
+            np.zeros(0, dtype=np.uint64), np.zeros(0, dtype=np.uint64), np.zeros(0, dtype=np.uint64),
+            np.zeros(0, dtype=np.uint8), np.zeros(0, dtype=np.uint8), np.zeros(0, dtype=np.uint8),
+            np.zeros(0, dtype=np.uint8), np.zeros(0, dtype=np.int32), np.zeros(0, dtype=np.uint8),
+            np.zeros(0, dtype=np.uint8), np.zeros(0, dtype=np.uint8), np.zeros(0, dtype=np.uint8),
+            np.zeros(0, dtype=np.float64),
+        )
+
+    # Verify proven-cell WDL values match exact MAGPIE on a bag==0 CGP reconstructed from cell_lo == cell_hi
+    f0 = base_fams[0]
+    nc0, nw0 = int(f0["ld"].size), int(f0["pr"].size)
+    clo0 = r1["cell_lo"][int(ce[0]):int(ce[1])].reshape(nc0, nw0)
+    chi0 = r1["cell_hi"][int(ce[0]):int(ce[1])].reshape(nc0, nw0)
+    proven_pairs = list(zip(*np.nonzero(clo0 == chi0)))[:6]
+    if proven_pairs:
+        with VecGameEnv(ctx, batch_size=len(proven_pairs), num_threads=2, include_diagnostics=False) as v_chk:
+            leads_opp = []
+            expected_opp_wdl = []
+            for si, (ci, wi) in enumerate(proven_pairs):
+                t0_w = int(f0["t0"][wi])
+                opp_rk = f0["ur"].astype(np.int16).copy(); opp_rk[t0_w] -= 1
+                our_rk = f0["lv"][ci].astype(np.int16).copy(); our_rk[t0_w] += 1
+                ld_opp = -int(f0["ld"][ci])
+                sc_opp = 300 + max(0, ld_opp)
+                sc_our = 300 + max(0, -ld_opp)
+                cgp = f"{_board_to_cgp_str(f0['bt'][ci], f0['bb'][ci])} {_rack_str(opp_rk)}/{_rack_str(our_rk)} {sc_opp}/{sc_our} 0"
+                v_chk.load_cgp(cgp, slot=si)
+                leads_opp.append(ld_opp)
+                expected_opp_wdl.append(2 - int(clo0[ci, wi]))
+            v_chk.observe_and_gen_csr(sort_by_equity=False, sort_moves=False)
+            _, m_sp, _, m_st = v_chk.solve_endgame(first_win=True, movegen_budget=32000, return_stats=True)
+            for si in range(len(proven_pairs)):
+                if bool(m_st["is_exact"][si]):
+                    fin = leads_opp[si] + int(m_sp[si])
+                    m_wdl = 2 if fin > 0 else (1 if fin == 0 else 0)
+                    assert m_wdl == expected_opp_wdl[si]
