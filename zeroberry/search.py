@@ -105,6 +105,7 @@ class SearchConfig:
     blood_lib_path: str | None = None  # optional override for libblood_endgame.so
     blood_late_budget: int = 0  # Blood WDL movegen budget for Stage 2/3 late_eg_solve (0 = inherit late_eg_movegen_budget)
     blood_late_s1_budget: int = 0  # Blood WDL movegen budget for discarded Stage-1 screen (0 = inherit late_s1_eg_movegen_budget)
+    blood_bag12_budget: int = 0  # Blood WDL movegen budget for bag 1/2 playout loops (0 = inherit bag1/2_eg_movegen_budget)
     blood_late_line_cache: bool = True  # enable Blood SWAR line play-table cache when budget >= 500
     blood_tt_bits: int = 15  # per-worker Blood TT size (2^15 = 1 MiB, deterministic across thread counts)
     blood_peg_bag12: bool = False  # if True, use deterministic MIT Blood solve_peg_family_mt for bag 1/2 bag-emptying candidates
@@ -624,6 +625,7 @@ class OnlineASSearchPolicy:
                 blood_kwg_path=self.cfg.blood_kwg_path,
                 blood_lib_path=self.cfg.blood_lib_path,
                 blood_late_line_cache=bool(self.cfg.blood_late_line_cache),
+                blood_bag12_budget=int(self.cfg.blood_bag12_budget),
                 blood_tt_bits=int(self.cfg.blood_tt_bits),
                 blood_peg_bag12=bool(self.cfg.blood_peg_bag12),
                 blood_peg_budget=int(self.cfg.blood_peg_honest_opp_budget),
@@ -670,6 +672,7 @@ class OnlineASSearchPolicy:
             self._inner_solver.cfg.eg_backend = str(self.cfg.eg_backend)
             self._inner_solver.cfg.blood_peg_bag12 = bool(self.cfg.blood_peg_bag12)
             self._inner_solver.cfg.blood_peg_budget = int(self.cfg.blood_peg_honest_opp_budget)
+            self._inner_solver.cfg.blood_bag12_budget = int(self.cfg.blood_bag12_budget)
             self._inner_solver._blood_solver = self._blood_solver
             self._inner_solver._blood_peg_eg0 = self._blood_peg_eg0
         return self._inner_solver, self._inner_root_vec
@@ -2374,6 +2377,7 @@ class OnlineASSearchPolicy:
         bag_size: int,
         max_cell_budget: int,
         stats_bag: int,
+        has_non_emp: bool = False,
     ) -> np.ndarray:
         """Evaluate bag-emptying candidates via deterministic MIT Blood `solve_peg_family_mt`
         with optional frozen `ZeroBerryEG0Net` clipped strictly to `[cell_lo, cell_hi]` on alive unproven cells."""
@@ -2432,11 +2436,15 @@ class OnlineASSearchPolicy:
         wp_hi = res["wp_hi"] * w_sum
         max_lo = float(wp_lo.max())
         alive = wp_hi >= max_lo - 1e-12
-        if bool(res["is_exact_argmax"]):
+        bc = int(res["best_cand"])
+        if bool(res["is_exact_argmax"]) and ((not has_non_emp) or (wp_hi[bc] - wp_lo[bc] <= 1e-12)):
             wp_out = np.where(alive, 0.5 * (wp_lo + wp_hi), -1.0)
-            bc = int(res["best_cand"])
             wp_out[bc] = float(wp_lo[bc])
             return wp_out
+        # If certified among bag-emptying moves ONLY, still estimate best_cand accurately vs non-emptying moves!
+        if bool(res["is_exact_argmax"]):
+            alive = np.zeros_like(alive)
+            alive[bc] = True
 
         if self._blood_peg_eg0 is not None:
             from zeroberry.models.eg0 import delta_logits_to_mover_wp
@@ -2581,7 +2589,11 @@ class OnlineASSearchPolicy:
                     run_eg=True,
                     eg_soft_sec=self.cfg.bag1_eg_soft_sec,
                     eg_hard_sec=self.cfg.bag1_eg_hard_sec,
-                    eg_movegen_budget=self.cfg.bag1_eg_movegen_budget,
+                    eg_movegen_budget=(
+                        int(self.cfg.blood_bag12_budget)
+                        if (self.cfg.eg_backend == "blood" and int(self.cfg.blood_bag12_budget) > 0)
+                        else self.cfg.bag1_eg_movegen_budget
+                    ),
                     allow_late_as=True,
                     eff_leaf_mode="",
                     term_wp_fn=_term_wp,
@@ -2686,6 +2698,7 @@ class OnlineASSearchPolicy:
                     bag_size=1,
                     max_cell_budget=int(self.cfg.blood_peg_budget),
                     stats_bag=1,
+                    has_non_emp=(non_emp_i1.size > 0),
                 )
                 if non_emp_i1.size > 0:
                     bm_ne = np.repeat(non_emp_i1.astype(np.int32), U)
@@ -2987,7 +3000,11 @@ class OnlineASSearchPolicy:
                     run_eg=True,
                     eg_soft_sec=self.cfg.bag2_eg_soft_sec,
                     eg_hard_sec=self.cfg.bag2_eg_hard_sec,
-                    eg_movegen_budget=self.cfg.bag2_eg_movegen_budget,
+                    eg_movegen_budget=(
+                        int(self.cfg.blood_bag12_budget)
+                        if (self.cfg.eg_backend == "blood" and int(self.cfg.blood_bag12_budget) > 0)
+                        else self.cfg.bag2_eg_movegen_budget
+                    ),
                     allow_late_as=True,
                     eff_leaf_mode="",
                     term_wp_fn=_term_wp,
@@ -3094,12 +3111,15 @@ class OnlineASSearchPolicy:
                 bag_size=2,
                 max_cell_budget=int(self.cfg.blood_peg_budget),
                 stats_bag=2,
+                has_non_emp=(non_emp_idx_b2.size > 0),
             )
             best_emp_lb = float(exact_wp[emp_idx_b2].max())
-            # Evaluate non-emptying candidates (1-tile plays / PASS) with exact BnB against best_emp_lb!
+            # Evaluate non-emptying candidates (1-tile plays / PASS) with exact BnB pruning!
+            # Under bag2_honest_1tile, guard pruning strictly against verified best_emp_lb (never unverified neural 1-tile).
             if non_emp_idx_b2.size > 0 and best_emp_lb < float(ord_total_w) - 1e-9:
                 ord_cum_ne = np.concatenate(([0.0], np.cumsum(ord_p_arr)))
                 nw_ord = int(ord_t0_arr.size)
+                cur_ne_lb = best_emp_lb
                 for mi_np in non_emp_idx_b2:
                     mi = int(mi_np)
                     w_so_far = 0.0
@@ -3107,11 +3127,11 @@ class OnlineASSearchPolicy:
                     pruned_ne = False
                     c0 = 0
                     while c0 < nw_ord:
-                        if w_so_far + rem_w < best_emp_lb - 1e-9:
+                        if w_so_far + rem_w < cur_ne_lb - 1e-9:
                             pruned_ne = True
                             self.bag2_pruned_worlds += int(nw_ord - c0)
                             break
-                        target = float(ord_cum_ne[c0]) + max(0.0, (w_so_far + rem_w) - best_emp_lb) + 2e-9
+                        target = float(ord_cum_ne[c0]) + max(0.0, (w_so_far + rem_w) - cur_ne_lb) + 2e-9
                         end_j = min(nw_ord, max(c0 + 1, int(np.searchsorted(ord_cum_ne, target, side="right"))))
                         take = min(nw_ord - c0, max(end_j - c0, min(nw_ord - c0, max(8, int(self.cfg.num_threads) * 4))), S)
                         c1 = c0 + take
@@ -3121,6 +3141,8 @@ class OnlineASSearchPolicy:
                         c0 = c1
                         rem_w = float(ord_total_w - ord_cum_ne[c0])
                     exact_wp[mi] = -1.0 if pruned_ne else w_so_far
+                    if (not pruned_ne) and (not self.cfg.bag2_honest_1tile) and w_so_far > cur_ne_lb:
+                        cur_ne_lb = w_so_far
             prune_eps = 1e-9
         elif not self._exact_bnb_pruning or M <= 2:
             task_m: list[np.ndarray] = []
@@ -3443,7 +3465,11 @@ class OnlineASSearchPolicy:
                                     obs_cur=obs_ao, csr_cur=csr_ao, live_cur=live_ao, wp_chunk=wp_ex,
                                     root_mover=root_mover, bag_ref=1, run_eg=True,
                                     eg_soft_sec=self.cfg.bag2_eg_soft_sec, eg_hard_sec=self.cfg.bag2_eg_hard_sec,
-                                    eg_movegen_budget=self.cfg.bag2_eg_movegen_budget,
+                                    eg_movegen_budget=(
+                                        int(self.cfg.blood_bag12_budget)
+                                        if (self.cfg.eg_backend == "blood" and int(self.cfg.blood_bag12_budget) > 0)
+                                        else self.cfg.bag2_eg_movegen_budget
+                                    ),
                                     allow_late_as=True, eff_leaf_mode="", term_wp_fn=_term_wp, stats_bag=0,
                                     no_trunc_fw_override=self.cfg.bag12_eg_no_trunc_fw,
                                     retry_eg_override=self.cfg.bag12_eg_retry,

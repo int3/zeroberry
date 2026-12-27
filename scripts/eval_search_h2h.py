@@ -163,6 +163,7 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             blood_lib_path=spec.get("blood_lib_path"),
             blood_late_budget=int(spec.get("blood_late_budget", 0)),
             blood_late_s1_budget=int(spec.get("blood_late_s1_budget", 0)),
+            blood_bag12_budget=int(spec.get("blood_bag12_budget", 0)),
             blood_late_line_cache=bool(spec.get("blood_late_line_cache", True)),
             blood_tt_bits=int(spec.get("blood_tt_bits", 15)),
             blood_peg_bag12=bool(spec.get("blood_peg_bag12", False)),

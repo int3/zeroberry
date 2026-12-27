@@ -64,6 +64,7 @@ VARIANTS: dict[str, dict[str, Any]] = {
         "eg_backend": "blood",
         "blood_late_s1_budget": 250,
         "blood_late_budget": 1000,
+        "blood_bag12_budget": 8000,
         "blood_late_line_cache": True,
         "blood_peg_bag12": False,
         "bag2_honest_1tile": False,
@@ -72,6 +73,7 @@ VARIANTS: dict[str, dict[str, Any]] = {
         "eg_backend": "blood",
         "blood_late_s1_budget": 250,
         "blood_late_budget": 2000,
+        "blood_bag12_budget": 8000,
         "blood_late_line_cache": True,
         "blood_peg_bag12": False,
         "bag2_honest_1tile": False,
@@ -80,18 +82,20 @@ VARIANTS: dict[str, dict[str, Any]] = {
         "eg_backend": "blood",
         "blood_late_s1_budget": 250,
         "blood_late_budget": 2000,
+        "blood_bag12_budget": 8000,
         "blood_late_line_cache": True,
         "blood_peg_bag12": True,
-        "blood_peg_budget": 256,
+        "blood_peg_budget": 2048,
         "bag2_honest_1tile": False,
     },
     "V5_blood_full_honest": {
         "eg_backend": "blood",
         "blood_late_s1_budget": 250,
         "blood_late_budget": 2000,
+        "blood_bag12_budget": 8000,
         "blood_late_line_cache": True,
         "blood_peg_bag12": True,
-        "blood_peg_budget": 256,
+        "blood_peg_budget": 2048,
         "blood_peg_honest_opp_budget": 64,
         "bag2_honest_1tile": True,
     },
@@ -310,6 +314,11 @@ def _worker(
                         else:
                             kk_o = opp_rs_o
                         ht[opp].push(lp[opp], ls[opp], lsp[opp], kk_o)
+                    if gpu_id == 0:
+                        print(
+                            f"  [GPU 0] completed game sd={sd} (total searched turns={len(records)})",
+                            flush=True,
+                        )
 
             for pv in prev_vecs:
                 pv.close()
