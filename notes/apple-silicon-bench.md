@@ -229,7 +229,7 @@ make all                                               # builds libmagpie_rl.dyl
 .venv/bin/python scripts/download_weights.py --revision v1.1
 .venv/bin/python scripts/eval_vs_macondo.py \
   --weights-dir artifacts/weights/v1.1/nwl23 \
-  --macondo-bot bestbot-infer --macondo-threads 4 \
+  --macondo-bot bestbot-infer --macondo-threads 10 \
   --device mps --workers 1 --search-threads 10 --split val --pairs 4
 ```
 
@@ -365,7 +365,7 @@ Command: `.venv/bin/python scripts/bench_strip_mixer_g0.py --device mps --out ru
 .venv/bin/python scripts/download_weights.py --revision v1.2
 .venv/bin/python scripts/eval_vs_macondo.py \
   --weights-dir artifacts/weights/v1.2/nwl23 \
-  --macondo-bot bestbot-infer --macondo-threads 4 \
+  --macondo-bot bestbot-infer --macondo-threads 10 \
   --device mps --workers 1 --search-threads 10 --split val --pairs 4
 # Add --search-late-eg-retry for the Rung 13 late-game retry variant
 ```
@@ -397,10 +397,12 @@ Synced to `59d6f43` (`v1.5` weights `int3/zeroberry@v1.5`, Rung 22–23 MIT Bloo
 | Mode (`VAL_SEED=100_000`, `pair_offset=0`) | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS | MPS Driver | Raw JSON |
 |---|---:|---:|---:|---:|---:|---:|---|
 | **`v1.5` Single-Pass Ensemble** *(Hybrid ANE+MPS + Metal)* | `48g` (`24p`) | **`102.7 ms`** *(was `159.2` `v1.2`)* | **`102.6 ms`** *(was `158.0`)* | **`106.0 ms`** | `1,078 MB` | `1,220 MB` | `v15_m4opt_singlepass_ens3_24p.json` |
-| **`v1.5` Full Search + Belief + Blood** (`10t`, `V4` budgets) | `8g` (`4p`, `97mv`) | **`2.88 s`** *(was `5.35 s` `v1.2`, `7.66 s` `v1.1`)* | **`1.70 s`** *(was `3.03 s` `v1.2`, `5.74 s` `v1.1`)* | **`8.89 s`** *(was `25.22 s` `v1.2`)* | `3,371 MB` | `1,344 MB` | `v15_m4opt_blood_vs_bestbot_t4_4p.json` |
+| **`v1.5` Full Search + Belief + Blood** (`10t`, `V4` budgets, vs `bestbot-infer 10t`) | `8g` (`4p`, `97mv`) | **`2.88 s`** *(was `5.35 s` `v1.2`, `7.66 s` `v1.1`)* | **`1.71 s`** *(was `3.03 s` `v1.2`, `5.74 s` `v1.1`)* | **`8.95 s`** *(was `25.22 s` `v1.2`)* | `3,367 MB` | `1,344 MB` | `v15_m4opt_blood_vs_bestbot_t10_4p.json` |
+| *Same-run `MacondoZig v1.0.2 bestbot-infer` (`10t`, all cores, `trunc=0`)* | `8g` (`4p`, `97mv`) | *`2.17 s`* | *`1.76 s`* | *`3.27 s`* | *`1,236 MB`* | — | *(from `v15_m4opt_blood_vs_bestbot_t10_4p.json`)* |
 | *Same-run `MacondoZig v1.0.2 bestbot-infer` (`4t`, `trunc=0`)* | `8g` (`4p`, `97mv`) | *`3.44 s`* | *`2.81 s`* | *`5.37 s`* | *`834 MB`* | — | *(from `v15_m4opt_blood_vs_bestbot_t4_4p.json`)* |
+| *`MacondoZig v1.0.2 bestbot-infer` (`10t`, `trunc=0`, 24g vs single-pass)* | `24g` (`12p`, `285mv`) | *`2.77 s`†* | *`1.85 s`* | *`3.18 s`* | *`1,463 MB`* | — | `bestbot_infer_t10_12p.json` |
 
-- **Mean + median milestone:** On the exact same base M4 Mac Mini, **`v1.5 + Blood` (`2.88 s` mean / `1.70 s` p50) is now faster than same-run 4-thread `bestbot-infer` (`3.44 s` mean / `2.81 s` p50)** by **`1.20×` mean / `1.65×` median** (and faster at the median than 8-thread `bestbot-infer`'s `1.97 s` 24g baseline), while cutting `v1.0` latency **`22.8×` mean / `51.3×` median** (`65.5 s / 87.3 s → 2.88 s / 1.70 s`).
+- **All-cores (`10t` vs. `10t`) comparison:** Giving `bestbot-infer` all 10 M4 cores (`--macondo-threads 10`) speeds it up **`1.58×` mean / `1.60×` p50** over `4t` on the exact same 8 games (`3.44 / 2.81 s → 2.17 / 1.76 s`, identical game scores and mode counts), and trims `p50` / `p95` over `8t` (`1.97 / 3.51 s → 1.85 / 3.18 s` over 24g; †the 24g `10t` mean of `2.77 s` was pulled up by an uncapped endgame/PEG outlier on a diverged single-pass game trajectory). Against all-cores `10t` `bestbot-infer` on the exact same 8 games, **`v1.5 + Blood` (`2.88 s` mean / `1.71 s` p50) edges it out at the median (`1.71 s` vs. `1.76 s`) while trailing `1.32×` on mean (`2.88 s` vs. `2.17 s`) due to late-game `p95` tail turns (`8.95 s` vs. `3.27 s`)** — cutting `v1.0` latency **`22.8×` mean / `51.1×` median** (`65.5 s / 87.3 s → 2.88 s / 1.71 s`).
 - **Single-pass milestone:** `v1.5` Single-Pass Ensemble (`102.7 ms` mean / `102.6 ms` p50) is **`1.55×` faster** than `v1.2` (`159.2 ms`) and **`2.30×` faster mean / `2.58×` faster median** than `macondo-tf` on CoreML (`236.4 ms / 265.0 ms`).
 
 ### 10.3 Controlled 4-Game Waterfall (`VAL_SEED + 500..503`, 51/51 Identical Moves)
@@ -430,6 +432,6 @@ Every run below executed the exact same 51 moves across 4 complete games (`--dev
   --eg-backend blood \
   --blood-late-s1-budget 250 --blood-late-budget 2000 --blood-bag12-budget 8000 \
   --blood-late-line-cache --blood-peg-bag12 --blood-peg-budget 2048 \
-  --macondo-bot bestbot-infer --macondo-threads 4 \
+  --macondo-bot bestbot-infer --macondo-threads 10 \
   --device mps --workers 1 --search-threads 10 --split val --pairs 4
 ```
