@@ -550,3 +550,98 @@ def test_blood_search_integration_and_determinism() -> None:
             s1.close()
             s4.close()
             as_pol.close()
+
+
+@NEED_BLOOD
+def test_blood_peg_batch_cells_parity():
+    """Verify zb_blood_solve_peg_batch_cells 1T == 4T and exact cell-bound parity vs solve_peg_family_mt."""
+    from zeroberry.env import AfterstatePool, VecGameEnv
+
+    solver = BloodEndgameSolver(KWG_PATH, LIB_PATH)
+    ctx, _bag0, b1_fam, b2_fam = _harvest_fast_positions(n_bag0=4)
+    assert b1_fam is not None and b2_fam is not None
+
+    pool = AfterstatePool(ctx, num_threads=2, initial_capacity=64)
+    vec = VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False)
+    fams_data = []
+    try:
+        for info in (b1_fam, b2_fam):
+            vec.load_cgp(info["cgp"], slot=0, turn_number=24)
+            obs, csr = vec.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+            lo0 = int(csr.move_offsets[0])
+            cands = np.asarray(info["cands"], dtype=np.int32)
+            g_arr = lo0 + cands
+            as_v = pool.compute(
+                obs.board_tiles, obs.board_is_blank, np.zeros((cands.size,), dtype=np.int32),
+                csr.move_type[g_arr], csr.row[g_arr], csr.col[g_arr], csr.dir[g_arr],
+                csr.tiles_length[g_arr], csr.tiles[g_arr], csr.tile_is_blank[g_arr], copy_output=True,
+            )
+            unseen = obs.unseen_counts[0].astype(np.uint8)
+            bg = int(info["bag"])
+            if bg == 1:
+                w_t0 = np.flatnonzero(unseen > 0).astype(np.uint8)
+                w_t1 = np.zeros_like(w_t0)
+                w_pr = unseen[w_t0].astype(np.float64)
+            else:
+                ls = np.flatnonzero(unseen > 0)
+                t0s, t1s, prs = [], [], []
+                for i_a in range(ls.size):
+                    a = int(ls[i_a])
+                    if unseen[a] >= 2:
+                        t0s.append(a); t1s.append(a); prs.append(float(unseen[a] * (unseen[a] - 1) // 2))
+                    for i_b in range(i_a + 1, ls.size):
+                        b = int(ls[i_b])
+                        t0s.append(a); t1s.append(b); prs.append(float(unseen[a] * unseen[b]))
+                w_t0 = np.asarray(t0s, dtype=np.uint8)
+                w_t1 = np.asarray(t1s, dtype=np.uint8)
+                w_pr = np.asarray(prs, dtype=np.float64)
+            w_pr /= w_pr.sum()
+            fams_data.append({
+                "bg": bg,
+                "bt": as_v.board_tiles.reshape(cands.size, 225).astype(np.uint8),
+                "bb": as_v.board_is_blank.reshape(cands.size, 225).astype(np.uint8),
+                "lv": csr.leave_counts[g_arr].astype(np.uint8),
+                "ld": (int(obs.my_score[0]) - int(obs.opp_score[0]) + csr.score[g_arr].astype(np.int32)).astype(np.int32),
+                "cz": np.zeros((cands.size,), dtype=np.uint8),
+                "ur": unseen,
+                "t0": w_t0, "t1": w_t1, "pr": w_pr,
+            })
+    finally:
+        pool.close()
+        vec.close()
+
+    co = np.array([0, fams_data[0]["ld"].size, fams_data[0]["ld"].size + fams_data[1]["ld"].size], dtype=np.uint64)
+    wo = np.array([0, fams_data[0]["pr"].size, fams_data[0]["pr"].size + fams_data[1]["pr"].size], dtype=np.uint64)
+    ce = np.array([
+        0,
+        fams_data[0]["ld"].size * fams_data[0]["pr"].size,
+        fams_data[0]["ld"].size * fams_data[0]["pr"].size + fams_data[1]["ld"].size * fams_data[1]["pr"].size,
+    ], dtype=np.uint64)
+    args = (
+        co, wo, ce,
+        np.array([f["bg"] for f in fams_data], dtype=np.uint8),
+        np.concatenate([f["bt"] for f in fams_data], axis=0),
+        np.concatenate([f["bb"] for f in fams_data], axis=0),
+        np.concatenate([f["lv"] for f in fams_data], axis=0),
+        np.concatenate([f["ld"] for f in fams_data], axis=0),
+        np.concatenate([f["cz"] for f in fams_data], axis=0),
+        np.stack([f["ur"] for f in fams_data], axis=0),
+        np.concatenate([f["t0"] for f in fams_data], axis=0),
+        np.concatenate([f["t1"] for f in fams_data], axis=0),
+        np.concatenate([f["pr"] for f in fams_data], axis=0),
+    )
+    r1 = solver.solve_peg_batch_cells(*args, max_cell_budget=64, tt_bits=13, num_threads=1)
+    r4 = solver.solve_peg_batch_cells(*args, max_cell_budget=64, tt_bits=13, num_threads=4)
+    assert np.array_equal(r1["cell_lo"], r4["cell_lo"])
+    assert np.array_equal(r1["cell_hi"], r4["cell_hi"])
+    assert np.allclose(r1["wp_lo"], r4["wp_lo"], atol=1e-12)
+    assert np.allclose(r1["wp_hi"], r4["wp_hi"], atol=1e-12)
+    assert np.array_equal(r1["best_cand"], r4["best_cand"])
+    # Verify exact bound consistency: cell_lo <= cell_hi and marginalized wp_lo/wp_hi match cell_lo/cell_hi!
+    assert np.all(r1["cell_lo"] <= r1["cell_hi"])
+    for fi, f in enumerate(fams_data):
+        nc = int(f["ld"].size); nw = int(f["pr"].size)
+        clo = r1["cell_lo"][int(ce[fi]):int(ce[fi + 1])].reshape(nc, nw)
+        chi = r1["cell_hi"][int(ce[fi]):int(ce[fi + 1])].reshape(nc, nw)
+        assert np.allclose((clo * 0.5) @ f["pr"], r1["wp_lo"][int(co[fi]):int(co[fi + 1])], atol=1e-11)
+        assert np.allclose((chi * 0.5) @ f["pr"], r1["wp_hi"][int(co[fi]):int(co[fi + 1])], atol=1e-11)

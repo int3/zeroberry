@@ -1438,6 +1438,7 @@ class OnlineASSearchPolicy:
         bag_ref: int,
         allow_late_as: bool,
         eff_leaf_mode: str,
+        eg_cache_budget: int = 0,
     ) -> None:
         if not np.any(mask):
             return
@@ -1461,6 +1462,8 @@ class OnlineASSearchPolicy:
                     match_sig_fn=_match_move_sig_in_slot,
                     compute_b1_fn=_compute_bag1_probs,
                     compute_b2_fn=_compute_bag2_ordered_probs,
+                    eg_cache=self._move_eg_cache,
+                    eg_cache_budget=int(eg_cache_budget),
                 )
                 mask = mask & (~b12_m)
                 if not np.any(mask):
@@ -1975,6 +1978,18 @@ class OnlineASSearchPolicy:
                     bag_ref=bag_ref,
                     allow_late_as=allow_late_as,
                     eff_leaf_mode=eff_leaf_mode,
+                    eg_cache_budget=(
+                        int(eg_movegen_budget)
+                        if (
+                            self._move_eg_cache is not None
+                            and no_trunc_fw
+                            and eg_movegen_budget > 0
+                            and stats_bag == 0
+                            and any_trunc_chunk is None
+                            and ply0_trunc_move_chunk is None
+                        )
+                        else 0
+                    ),
                 )
 
             obs_cur, csr_cur = self._sim_vec.step_obs_gen_csr(

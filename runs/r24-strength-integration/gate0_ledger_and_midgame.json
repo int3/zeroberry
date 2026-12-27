@@ -1,0 +1,97 @@
+{
+  "wall_sec": 1281.5,
+  "part_a_pg": 64,
+  "ledger": {
+    "A0_blood_late": {
+      "mid": 4.438,
+      "late": 3.864,
+      "bag2": 0.546,
+      "bag1": 0.663,
+      "bag0": 0.242,
+      "total_s_pg": 9.754
+    },
+    "A1_honest_b2": {
+      "mid": 4.438,
+      "late": 3.864,
+      "bag2": 2.138,
+      "bag1": 0.663,
+      "bag0": 0.242,
+      "total_s_pg": 11.345
+    },
+    "A2_eg0_0ply_s23": {
+      "mid": 4.438,
+      "late": 6.623,
+      "bag2": 0.546,
+      "bag1": 0.663,
+      "bag0": 0.242,
+      "total_s_pg": 12.513
+    },
+    "A3_blood_eg0_s23": {
+      "mid": 4.438,
+      "late": 11.148,
+      "bag2": 0.546,
+      "bag1": 0.663,
+      "bag0": 0.242,
+      "total_s_pg": 17.038
+    }
+  },
+  "eg0_blood_stats": {
+    "calls": 955.0,
+    "total_slots": 53105.0,
+    "cache_hits": 6066.0,
+    "uniq_fams": 47039.0,
+    "b1_fams": 0.0,
+    "b2_fams": 0.0,
+    "blood_fams": 46170.0,
+    "blood_total_cells": 4047090.0,
+    "blood_exact_cells": 1298472.0,
+    "blood_chosen_proven": 0.0,
+    "blood_chosen_total": 0.0,
+    "total_ms": 479886.043,
+    "blood_ms": 362213.788,
+    "eg0_gpu_ms": 60659.218,
+    "pool_ms": 1202.779
+  },
+  "part_b_midgame": {
+    "n_turns": 1135,
+    "n_pg": 128,
+    "variants": {
+      "M1_reseed": {
+        "mean_ms": 510.4,
+        "s_pg": 4.526,
+        "extra_s_pg": 0.086,
+        "flips": 145,
+        "wins": 73,
+        "losses": 72,
+        "delta_bps_turn": 0.4,
+        "ci95_bps_turn": 1.1,
+        "delta_bps_pg": 3.54,
+        "ci95_bps_pg": 9.27
+      },
+      "M2_2x": {
+        "mean_ms": 793.7,
+        "s_pg": 7.038,
+        "extra_s_pg": 2.598,
+        "flips": 128,
+        "wins": 76,
+        "losses": 52,
+        "delta_bps_turn": 1.28,
+        "ci95_bps_turn": 0.96,
+        "delta_bps_pg": 11.31,
+        "ci95_bps_pg": 9.42
+      },
+      "M3_4x": {
+        "mean_ms": 1398.9,
+        "s_pg": 12.404,
+        "extra_s_pg": 7.964,
+        "flips": 123,
+        "wins": 84,
+        "losses": 39,
+        "delta_bps_turn": 2.02,
+        "ci95_bps_turn": 0.86,
+        "delta_bps_pg": 17.88,
+        "ci95_bps_pg": 8.05
+      }
+    }
+  }
+}

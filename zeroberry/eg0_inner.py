@@ -159,6 +159,8 @@ class BatchedEG0InnerEvaluator:
         match_sig_fn: Any,
         compute_b1_fn: Any,
         compute_b2_fn: Any,
+        eg_cache: dict | None = None,
+        eg_cache_budget: int = 0,
     ) -> None:
         """Fill `acts_cur[ei]` for all `b12_mask` slots strictly from public info sets."""
         idxs = np.flatnonzero(b12_mask)
@@ -315,6 +317,10 @@ class BatchedEG0InnerEvaluator:
         # Map (ui, loc) -> marginalized WP
         emp_wp_0ply: dict[tuple[int, int], float] = {}
         emp_cell_wp_0ply: dict[tuple[int, int], np.ndarray] = {}
+        emp_wp_final: dict[tuple[int, int], float] = {}
+        ref_cands_by_ui: dict[int, list[int]] = {}
+        # For mode=="blood_eg0", keep per-slot proven cell bounds for exact _move_eg_cache reuse!
+        blood_info_by_ui: dict[int, tuple[int, int, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
 
         if emp_envs:
             e_arr = np.asarray(emp_envs, dtype=np.int32)
@@ -335,127 +341,282 @@ class BatchedEG0InnerEvaluator:
             )
             leave_all = csr_cur.leave_counts[g_arr]
 
-            # Build flat expanded (cand, world) arrays across all unique slots
-            tot_cells = 0
-            for ui, (s0, s1) in enumerate(slot_emp_slice):
-                tot_cells += (s1 - s0) * int(slot_worlds[ui][2].size)
+            if self.mode == "blood_eg0" and self._blood_solver is not None:
+                # 3a. Run ONE batched multi-threaded Blood PEG call across ALL eligible unique slots FIRST!
+                b_uis: list[int] = []
+                cand_offs = [0]
+                world_offs = [0]
+                cell_offs = [0]
+                bg_list: list[int] = []
+                bt_parts: list[np.ndarray] = []
+                bb_parts: list[np.ndarray] = []
+                lv_parts: list[np.ndarray] = []
+                ld_parts: list[np.ndarray] = []
+                ur_parts: list[np.ndarray] = []
+                t0_parts: list[np.ndarray] = []
+                t1_parts: list[np.ndarray] = []
+                pr_parts: list[np.ndarray] = []
 
-            bt_c = np.empty((tot_cells, BOARD_SQUARES), dtype=np.uint8)
-            bb_c = np.empty((tot_cells, BOARD_SQUARES), dtype=np.uint8)
-            cs_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.int32)
-            csc_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.int16)
-            anc_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.uint8)
-            mr_c = np.empty((tot_cells, ALPHABET_SIZE), dtype=np.uint8)
-            or_c = np.empty((tot_cells, ALPHABET_SIZE), dtype=np.uint8)
-            turn_c = np.empty((tot_cells,), dtype=np.int16)
-            lead_opp_c = np.empty((tot_cells,), dtype=np.int32)
+                for ui, ei in enumerate(uniq_slots):
+                    s0, s1 = slot_emp_slice[ui]
+                    nc_u = s1 - s0
+                    if nc_u == 0:
+                        continue
+                    n_non_emp = sum(1 for _, _, is_e in cand_lists[ui] if not is_e)
+                    if nc_u == 1 and n_non_emp == 0:
+                        emp_wp_final[(ui, emp_meta[s0][2])] = 1.0
+                        continue
+                    w_t0, w_t1, w_probs = slot_worlds[ui]
+                    nw_u = int(w_probs.size)
+                    if nc_u > 64 or nw_u == 0 or nw_u > 64:
+                        continue
+                    b_uis.append(ui)
+                    cand_offs.append(cand_offs[-1] + nc_u)
+                    world_offs.append(world_offs[-1] + nw_u)
+                    cell_offs.append(cell_offs[-1] + nc_u * nw_u)
+                    bg_list.append(int(obs_cur.bag_size[ei]))
+                    bt_parts.append(as_v.board_tiles[s0:s1].reshape(nc_u, BOARD_SQUARES))
+                    bb_parts.append(as_v.board_is_blank[s0:s1].reshape(nc_u, BOARD_SQUARES))
+                    lv_parts.append(leave_all[s0:s1])
+                    ld_parts.append(np.array([emp_meta[ci][3] for ci in range(s0, s1)], dtype=np.int32))
+                    ur_parts.append(obs_cur.unseen_counts[ei])
+                    t0_parts.append(w_t0)
+                    t1_parts.append(w_t1)
+                    pr_parts.append(w_probs)
 
-            cell_slices: list[tuple[int, int, int, int]] = []  # (ui, loc, c0, c1)
-            pos = 0
-            for ui, ei in enumerate(uniq_slots):
-                s0, s1 = slot_emp_slice[ui]
-                if s0 == s1:
-                    continue
-                bg = int(obs_cur.bag_size[ei])
-                w_t0, w_t1, w_probs = slot_worlds[ui]
-                w_n = int(w_probs.size)
-                drawn_c = np.zeros((w_n, ALPHABET_SIZE), dtype=np.int16)
-                for wi in range(w_n):
-                    drawn_c[wi, int(w_t0[wi])] += 1
-                    if bg == 2:
-                        drawn_c[wi, int(w_t1[wi])] += 1
-                unseen_u = obs_cur.unseen_counts[ei].astype(np.int16)
-                mover_w = (unseen_u[None, :] - drawn_c).astype(np.uint8)  # [W, 27]
-                t_next = int(obs_cur.turn_number[ei]) + 1
+                if b_uis:
+                    tot_c = cand_offs[-1]
+                    bres = self._blood_solver.solve_peg_batch_cells(
+                        np.asarray(cand_offs, dtype=np.uint64),
+                        np.asarray(world_offs, dtype=np.uint64),
+                        np.asarray(cell_offs, dtype=np.uint64),
+                        np.asarray(bg_list, dtype=np.uint8),
+                        np.concatenate(bt_parts, axis=0),
+                        np.concatenate(bb_parts, axis=0),
+                        np.concatenate(lv_parts, axis=0),
+                        np.concatenate(ld_parts, axis=0),
+                        np.zeros((tot_c,), dtype=np.uint8),
+                        np.stack(ur_parts, axis=0),
+                        np.concatenate(t0_parts, axis=0),
+                        np.concatenate(t1_parts, axis=0),
+                        np.concatenate(pr_parts, axis=0),
+                        max_cell_budget=self.c_budget,
+                        tt_bits=13,
+                        num_threads=self._num_threads,
+                    )
+                    wp_lo_all = bres["wp_lo"]
+                    wp_hi_all = bres["wp_hi"]
+                    clo_all = bres["cell_lo"]
+                    chi_all = bres["cell_hi"]
+                    for fi, ui in enumerate(b_uis):
+                        c0, c1 = cand_offs[fi], cand_offs[fi + 1]
+                        co0, co1 = cell_offs[fi], cell_offs[fi + 1]
+                        s0, s1 = slot_emp_slice[ui]
+                        nc_u = s1 - s0
+                        nw_u = int(slot_worlds[ui][2].size)
+                        wlo = wp_lo_all[c0:c1]
+                        whi = wp_hi_all[c0:c1]
+                        alive = whi >= float(wlo.max()) - 1e-12
+                        clo_2d = clo_all[co0:co1].reshape(nc_u, nw_u)
+                        chi_2d = chi_all[co0:co1].reshape(nc_u, nw_u)
+                        # Initialize cell_wp with exact proven values on proven cells (clo == chi)
+                        cell_wp = clo_2d.astype(np.float64) * 0.5
+                        blood_info_by_ui[ui] = (s0, s1, clo_2d, chi_2d, alive, cell_wp)
 
-                for ci in range(s0, s1):
-                    _ui, _ei, loc, al_us = emp_meta[ci]
-                    c0, c1 = pos, pos + w_n
-                    bt_c[c0:c1] = as_v.board_tiles[ci].reshape(1, BOARD_SQUARES)
-                    bb_c[c0:c1] = as_v.board_is_blank[ci].reshape(1, BOARD_SQUARES)
-                    cs_c[c0:c1] = as_v.cross_sets[ci].reshape(1, BOARD_SQUARES, 2).astype(np.int32)
-                    csc_c[c0:c1] = as_v.cross_scores[ci].reshape(1, BOARD_SQUARES, 2)
-                    anc_c[c0:c1] = as_v.anchors[ci].reshape(1, BOARD_SQUARES, 2)
-                    mr_c[c0:c1] = mover_w
-                    or_c[c0:c1] = (leave_all[ci].astype(np.int16)[None, :] + drawn_c).astype(np.uint8)
-                    turn_c[c0:c1] = t_next
-                    lead_opp_c[c0:c1] = -al_us
-                    cell_slices.append((ui, loc, c0, c1))
-                    pos = c1
+                # 3b. Run ONE batched EG0 GPU forward pass ONLY on alive unproven cells (+ rare >64 fallback slots)!
+                unp_ci_list: list[np.ndarray] = []
+                unp_wi_list: list[np.ndarray] = []
+                unp_mr_list: list[np.ndarray] = []
+                unp_or_list: list[np.ndarray] = []
+                unp_tn_list: list[np.ndarray] = []
+                unp_ld_list: list[np.ndarray] = []
+                unp_meta: list[tuple[int, int, np.ndarray, np.ndarray, int, int]] = []  # (ui, is_blood, j_arr, w_arr, off0, off1)
+                tot_u = 0
 
-            # ONE batched GPU forward pass for ALL 0-ply cells across all unique slots!
-            wp_us_all = np.empty((tot_cells,), dtype=np.float32)
-            consec_z = torch.zeros((min(1024, max(1, tot_cells)),), device=self.device, dtype=torch.int16)
-            amp_dev = self.device.type if self.device.type in ("cuda", "cpu") else "cpu"
-            for off in range(0, tot_cells, 1024):
-                hi_o = min(tot_cells, off + 1024)
-                nb = hi_o - off
-                with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
-                    logits = self.model(
-                        board_tiles=torch.from_numpy(bt_c[off:hi_o]).to(self.device),
-                        board_is_blank=torch.from_numpy(bb_c[off:hi_o]).to(self.device),
-                        cross_sets=torch.from_numpy(cs_c[off:hi_o]).to(self.device),
-                        cross_scores=torch.from_numpy(csc_c[off:hi_o]).to(self.device),
-                        anchors=torch.from_numpy(anc_c[off:hi_o]).to(self.device),
-                        mover_rack=torch.from_numpy(mr_c[off:hi_o]).to(self.device),
-                        opp_rack=torch.from_numpy(or_c[off:hi_o]).to(self.device),
-                        consec=consec_z[:nb],
-                        turn=torch.from_numpy(turn_c[off:hi_o]).to(self.device),
-                    ).float()
-                wp_opp = delta_logits_to_mover_wp(
-                    logits, torch.from_numpy(lead_opp_c[off:hi_o]).to(self.device)
-                )
-                wp_us_all[off:hi_o] = (1.0 - wp_opp).cpu().numpy()
-
-            for ui, loc, c0, c1 in cell_slices:
-                w_probs = slot_worlds[ui][2]
-                cwp = wp_us_all[c0:c1].astype(np.float64)
-                emp_cell_wp_0ply[(ui, loc)] = cwp
-                emp_wp_0ply[(ui, loc)] = float(cwp @ w_probs)
-
-        # 4. Optional refinement on bag-emptying contenders per unique slot
-        emp_wp_final = dict(emp_wp_0ply)
-        ref_cands_by_ui: dict[int, list[int]] = {}
-        if self.mode == "blood_eg0" and emp_envs and self._blood_solver is not None:
-            for ui, ei in enumerate(uniq_slots):
-                s0, s1 = slot_emp_slice[ui]
-                nc_u = s1 - s0
-                if nc_u == 0:
-                    continue
-                n_non_emp = sum(1 for _, _, is_e in cand_lists[ui] if not is_e)
-                if nc_u == 1 and n_non_emp == 0:
-                    continue
-                if nc_u > 64:
-                    continue
-                bg = int(obs_cur.bag_size[ei])
-                w_t0, w_t1, w_probs = slot_worlds[ui]
-                if int(w_probs.size) > 64:
-                    continue
-                bt_u = as_v.board_tiles[s0:s1].reshape(nc_u, BOARD_SQUARES).astype(np.uint8)
-                bb_u = as_v.board_is_blank[s0:s1].reshape(nc_u, BOARD_SQUARES).astype(np.uint8)
-                lv_u = leave_all[s0:s1].astype(np.uint8)
-                ld_u = np.array([emp_meta[ci][3] for ci in range(s0, s1)], dtype=np.int32)
-                cz_u = np.zeros((nc_u,), dtype=np.uint8)
-                unseen_u = obs_cur.unseen_counts[ei].astype(np.uint8)
-                res = self._blood_solver.solve_peg_family_mt(
-                    bt_u, bb_u, lv_u, ld_u, cz_u, unseen_u,
-                    w_t0, w_t1, w_probs, bg,
-                    max_cell_budget=self.c_budget,
-                    tt_bits=14,
-                    num_threads=self._num_threads,
-                )
-                clo = res["cell_lo"].astype(np.float64) * 0.5
-                chi = res["cell_hi"].astype(np.float64) * 0.5
-                max_lo = float(res["wp_lo"].max())
-                alive = res["wp_hi"] >= max_lo - 1e-12
-                for j, ci in enumerate(range(s0, s1)):
-                    loc = emp_meta[ci][2]
-                    if not alive[j]:
-                        emp_wp_final[(ui, loc)] = -1.0
+                for ui, ei in enumerate(uniq_slots):
+                    s0, s1 = slot_emp_slice[ui]
+                    nc_u = s1 - s0
+                    if nc_u == 0:
+                        continue
+                    n_non_emp = sum(1 for _, _, is_e in cand_lists[ui] if not is_e)
+                    if nc_u == 1 and n_non_emp == 0:
+                        continue
+                    bg = int(obs_cur.bag_size[ei])
+                    w_t0, w_t1, w_probs = slot_worlds[ui]
+                    nw_u = int(w_probs.size)
+                    if nw_u == 0:
+                        continue
+                    if ui in blood_info_by_ui:
+                        _, _, clo_2d, chi_2d, alive, _ = blood_info_by_ui[ui]
+                        unp_mask = alive[:, None] & (clo_2d < chi_2d)
+                        j_arr, w_arr = np.nonzero(unp_mask)
+                        is_bl = 1
                     else:
-                        cwp_clip = np.clip(emp_cell_wp_0ply[(ui, loc)], clo[j], chi[j])
-                        emp_wp_final[(ui, loc)] = float(cwp_clip @ w_probs)
-        elif self.mode in ("1ply", "c_fast_hybrid") and emp_envs:
+                        j_arr = np.repeat(np.arange(nc_u, dtype=np.intp), nw_u)
+                        w_arr = np.tile(np.arange(nw_u, dtype=np.intp), nc_u)
+                        is_bl = 0
+                    nu = int(j_arr.size)
+                    if nu == 0:
+                        continue
+                    drawn_c = np.zeros((nw_u, ALPHABET_SIZE), dtype=np.int16)
+                    for wi in range(nw_u):
+                        drawn_c[wi, int(w_t0[wi])] += 1
+                        if bg == 2:
+                            drawn_c[wi, int(w_t1[wi])] += 1
+                    unseen_u = obs_cur.unseen_counts[ei].astype(np.int16)
+                    mover_w = (unseen_u[None, :] - drawn_c).astype(np.uint8)
+                    ci_arr = s0 + j_arr
+                    unp_ci_list.append(ci_arr)
+                    unp_wi_list.append(w_arr)
+                    unp_mr_list.append(mover_w[w_arr])
+                    unp_or_list.append((leave_all[ci_arr].astype(np.int16) + drawn_c[w_arr]).astype(np.uint8))
+                    unp_tn_list.append(np.full((nu,), int(obs_cur.turn_number[ei]) + 1, dtype=np.int16))
+                    ld_u = np.array([emp_meta[s0 + int(j)][3] for j in range(nc_u)], dtype=np.int32)
+                    unp_ld_list.append(-ld_u[j_arr])
+                    unp_meta.append((ui, is_bl, j_arr, w_arr, tot_u, tot_u + nu))
+                    tot_u += nu
+
+                if tot_u > 0:
+                    all_ci = np.concatenate(unp_ci_list)
+                    bt_u = as_v.board_tiles[all_ci].reshape(tot_u, BOARD_SQUARES)
+                    bb_u = as_v.board_is_blank[all_ci].reshape(tot_u, BOARD_SQUARES)
+                    cs_u = as_v.cross_sets[all_ci].reshape(tot_u, BOARD_SQUARES, 2).astype(np.int32)
+                    csc_u = as_v.cross_scores[all_ci].reshape(tot_u, BOARD_SQUARES, 2)
+                    anc_u = as_v.anchors[all_ci].reshape(tot_u, BOARD_SQUARES, 2)
+                    mr_u = np.concatenate(unp_mr_list, axis=0)
+                    or_u = np.concatenate(unp_or_list, axis=0)
+                    tn_u = np.concatenate(unp_tn_list, axis=0)
+                    ld_u = np.concatenate(unp_ld_list, axis=0)
+
+                    wp_us_u = np.empty((tot_u,), dtype=np.float32)
+                    consec_z = torch.zeros((min(1024, max(1, tot_u)),), device=self.device, dtype=torch.int16)
+                    amp_dev = self.device.type if self.device.type in ("cuda", "cpu") else "cpu"
+                    for off in range(0, tot_u, 1024):
+                        hi_o = min(tot_u, off + 1024)
+                        nb = hi_o - off
+                        with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
+                            logits = self.model(
+                                board_tiles=torch.from_numpy(bt_u[off:hi_o]).to(self.device),
+                                board_is_blank=torch.from_numpy(bb_u[off:hi_o]).to(self.device),
+                                cross_sets=torch.from_numpy(cs_u[off:hi_o]).to(self.device),
+                                cross_scores=torch.from_numpy(csc_u[off:hi_o]).to(self.device),
+                                anchors=torch.from_numpy(anc_u[off:hi_o]).to(self.device),
+                                mover_rack=torch.from_numpy(mr_u[off:hi_o]).to(self.device),
+                                opp_rack=torch.from_numpy(or_u[off:hi_o]).to(self.device),
+                                consec=consec_z[:nb],
+                                turn=torch.from_numpy(tn_u[off:hi_o]).to(self.device),
+                            ).float()
+                        wp_opp = delta_logits_to_mover_wp(
+                            logits, torch.from_numpy(ld_u[off:hi_o]).to(self.device)
+                        )
+                        wp_us_u[off:hi_o] = (1.0 - wp_opp).cpu().numpy()
+
+                    for ui, is_bl, j_arr, w_arr, off0, off1 in unp_meta:
+                        vals = wp_us_u[off0:off1].astype(np.float64)
+                        if is_bl:
+                            _, _, clo_2d, chi_2d, _, cell_wp = blood_info_by_ui[ui]
+                            cell_wp[j_arr, w_arr] = np.clip(
+                                vals,
+                                clo_2d[j_arr, w_arr].astype(np.float64) * 0.5,
+                                chi_2d[j_arr, w_arr].astype(np.float64) * 0.5,
+                            )
+                        else:
+                            s0, s1 = slot_emp_slice[ui]
+                            w_probs = slot_worlds[ui][2]
+                            nw_u = int(w_probs.size)
+                            mat = vals.reshape(s1 - s0, nw_u)
+                            for j, ci in enumerate(range(s0, s1)):
+                                emp_wp_final[(ui, emp_meta[ci][2])] = float(mat[j] @ w_probs)
+
+                for ui, (s0, s1, _clo, _chi, alive, cell_wp) in blood_info_by_ui.items():
+                    w_probs = slot_worlds[ui][2]
+                    marg = cell_wp @ w_probs
+                    for j, ci in enumerate(range(s0, s1)):
+                        loc = emp_meta[ci][2]
+                        emp_wp_final[(ui, loc)] = float(marg[j]) if alive[j] else -1.0
+            else:
+                # Build flat expanded (cand, world) arrays across all unique slots (0ply / 1ply / c_fast_hybrid)
+                tot_cells = 0
+                for ui, (s0, s1) in enumerate(slot_emp_slice):
+                    tot_cells += (s1 - s0) * int(slot_worlds[ui][2].size)
+
+                bt_c = np.empty((tot_cells, BOARD_SQUARES), dtype=np.uint8)
+                bb_c = np.empty((tot_cells, BOARD_SQUARES), dtype=np.uint8)
+                cs_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.int32)
+                csc_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.int16)
+                anc_c = np.empty((tot_cells, BOARD_SQUARES, 2), dtype=np.uint8)
+                mr_c = np.empty((tot_cells, ALPHABET_SIZE), dtype=np.uint8)
+                or_c = np.empty((tot_cells, ALPHABET_SIZE), dtype=np.uint8)
+                turn_c = np.empty((tot_cells,), dtype=np.int16)
+                lead_opp_c = np.empty((tot_cells,), dtype=np.int32)
+
+                cell_slices: list[tuple[int, int, int, int]] = []  # (ui, loc, c0, c1)
+                pos = 0
+                for ui, ei in enumerate(uniq_slots):
+                    s0, s1 = slot_emp_slice[ui]
+                    if s0 == s1:
+                        continue
+                    bg = int(obs_cur.bag_size[ei])
+                    w_t0, w_t1, w_probs = slot_worlds[ui]
+                    w_n = int(w_probs.size)
+                    drawn_c = np.zeros((w_n, ALPHABET_SIZE), dtype=np.int16)
+                    for wi in range(w_n):
+                        drawn_c[wi, int(w_t0[wi])] += 1
+                        if bg == 2:
+                            drawn_c[wi, int(w_t1[wi])] += 1
+                    unseen_u = obs_cur.unseen_counts[ei].astype(np.int16)
+                    mover_w = (unseen_u[None, :] - drawn_c).astype(np.uint8)  # [W, 27]
+                    t_next = int(obs_cur.turn_number[ei]) + 1
+
+                    for ci in range(s0, s1):
+                        _ui, _ei, loc, al_us = emp_meta[ci]
+                        c0, c1 = pos, pos + w_n
+                        bt_c[c0:c1] = as_v.board_tiles[ci].reshape(1, BOARD_SQUARES)
+                        bb_c[c0:c1] = as_v.board_is_blank[ci].reshape(1, BOARD_SQUARES)
+                        cs_c[c0:c1] = as_v.cross_sets[ci].reshape(1, BOARD_SQUARES, 2).astype(np.int32)
+                        csc_c[c0:c1] = as_v.cross_scores[ci].reshape(1, BOARD_SQUARES, 2)
+                        anc_c[c0:c1] = as_v.anchors[ci].reshape(1, BOARD_SQUARES, 2)
+                        mr_c[c0:c1] = mover_w
+                        or_c[c0:c1] = (leave_all[ci].astype(np.int16)[None, :] + drawn_c).astype(np.uint8)
+                        turn_c[c0:c1] = t_next
+                        lead_opp_c[c0:c1] = -al_us
+                        cell_slices.append((ui, loc, c0, c1))
+                        pos = c1
+
+                # ONE batched GPU forward pass for ALL 0-ply cells across all unique slots!
+                wp_us_all = np.empty((tot_cells,), dtype=np.float32)
+                consec_z = torch.zeros((min(1024, max(1, tot_cells)),), device=self.device, dtype=torch.int16)
+                amp_dev = self.device.type if self.device.type in ("cuda", "cpu") else "cpu"
+                for off in range(0, tot_cells, 1024):
+                    hi_o = min(tot_cells, off + 1024)
+                    nb = hi_o - off
+                    with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
+                        logits = self.model(
+                            board_tiles=torch.from_numpy(bt_c[off:hi_o]).to(self.device),
+                            board_is_blank=torch.from_numpy(bb_c[off:hi_o]).to(self.device),
+                            cross_sets=torch.from_numpy(cs_c[off:hi_o]).to(self.device),
+                            cross_scores=torch.from_numpy(csc_c[off:hi_o]).to(self.device),
+                            anchors=torch.from_numpy(anc_c[off:hi_o]).to(self.device),
+                            mover_rack=torch.from_numpy(mr_c[off:hi_o]).to(self.device),
+                            opp_rack=torch.from_numpy(or_c[off:hi_o]).to(self.device),
+                            consec=consec_z[:nb],
+                            turn=torch.from_numpy(turn_c[off:hi_o]).to(self.device),
+                        ).float()
+                    wp_opp = delta_logits_to_mover_wp(
+                        logits, torch.from_numpy(lead_opp_c[off:hi_o]).to(self.device)
+                    )
+                    wp_us_all[off:hi_o] = (1.0 - wp_opp).cpu().numpy()
+
+                for ui, loc, c0, c1 in cell_slices:
+                    w_probs = slot_worlds[ui][2]
+                    cwp = wp_us_all[c0:c1].astype(np.float64)
+                    emp_cell_wp_0ply[(ui, loc)] = cwp
+                    emp_wp_0ply[(ui, loc)] = float(cwp @ w_probs)
+
+                emp_wp_final = dict(emp_wp_0ply)
+
+        # 4. Optional refinement on bag-emptying contenders per unique slot (1ply / c_fast_hybrid)
+        if self.mode in ("1ply", "c_fast_hybrid") and emp_envs:
             # Collect all refinement (ui, ei, loc, al_us, wi, w_t0, w_t1, bg, turn_next) tasks across ALL unique slots!
             ref_tasks: list[tuple[int, int, int, int, int, int, int, int, int]] = []
             for ui, ei in enumerate(uniq_slots):
@@ -665,6 +826,51 @@ class BatchedEG0InnerEvaluator:
                 cache[ckey] = sig
                 for dup_ei in key_to_slots[ckey]:
                     acts_cur[dup_ei] = match_sig_fn(csr_cur, dup_ei, sig)
+                # Populate proven bag==0 endgame WDL cells for the chosen emptying move into _move_eg_cache!
+                if eg_cache is not None and eg_cache_budget > 0 and ui in blood_info_by_ui:
+                    s0_b, s1_b, clo_2d, chi_2d, _alive, _cwp = blood_info_by_ui[ui]
+                    chosen_j = -1
+                    for j_c, ci_c in enumerate(range(s0_b, s1_b)):
+                        if emp_meta[ci_c][2] == best_loc:
+                            chosen_j = j_c
+                            break
+                    if chosen_j >= 0:
+                        ci_ch = s0_b + chosen_j
+                        proven_ws = np.flatnonzero(clo_2d[chosen_j] == chi_2d[chosen_j])
+                        if proven_ws.size > 0:
+                            bg_b = int(obs_cur.bag_size[ei])
+                            w_t0_b, w_t1_b, _ = slot_worlds[ui]
+                            bt_bytes = as_v.board_tiles[ci_ch].tobytes()
+                            bb_bytes = as_v.board_is_blank[ci_ch].tobytes()
+                            lv_ch = leave_all[ci_ch].astype(np.int16)
+                            unseen_b = obs_cur.unseen_counts[ei].astype(np.int16)
+                            lead_opp = -int(emp_meta[ci_ch][3])
+                            opp_id = 1 - int(obs_cur.player_on_turn[ei])
+                            bud_i = int(eg_cache_budget)
+                            for wi_np in proven_ws:
+                                wi = int(wi_np)
+                                t0_w = int(w_t0_b[wi])
+                                opp_rk = unseen_b.copy()
+                                opp_rk[t0_w] -= 1
+                                our_rk = lv_ch.copy()
+                                our_rk[t0_w] += 1
+                                if bg_b == 2:
+                                    t1_w = int(w_t1_b[wi])
+                                    opp_rk[t1_w] -= 1
+                                    our_rk[t1_w] += 1
+                                opp_wdl = 2 - int(clo_2d[chosen_j, wi])
+                                c_sp = (1 - lead_opp) if opp_wdl == 2 else ((-lead_opp) if opp_wdl == 1 else (-1 - lead_opp))
+                                ekey = (
+                                    bt_bytes,
+                                    bb_bytes,
+                                    opp_rk.astype(np.uint8).tobytes(),
+                                    our_rk.astype(np.uint8).tobytes(),
+                                    lead_opp,
+                                    opp_id,
+                                    0,
+                                    bud_i,
+                                )
+                                eg_cache[ekey] = (True, int(c_sp), 15)
             else:
                 for dup_ei in key_to_slots[ckey]:
                     acts_cur[dup_ei] = 0

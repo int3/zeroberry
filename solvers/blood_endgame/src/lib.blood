@@ -844,6 +844,8 @@ pub fn zb_blood_solve_peg_family(
     let ws: PegWorkspace = PegWorkspace.new(tt_bits)
     let salt_s: u64 = 1
     let salt: u64 = splitmix64(mut salt_s)
+    let empty_lo: [u8; 1] = [0; 1]
+    let empty_hi: [u8; 1] = [0; 1]
     out_res[0] = solve_peg_family_one(
         kwg, mut ws,
         cand_boards_tiles, cand_boards_is_blank, cand_leaves,
@@ -851,6 +853,7 @@ pub fn zb_blood_solve_peg_family(
         unseen_root, w_t0, w_t1, w_probs,
         bag_size, n_cands, n_worlds, max_cell_budget, salt,
         mut out_wp_lo, mut out_wp_hi,
+        mut empty_lo[0 .. 0], mut empty_hi[0 .. 0],
     )
     0
 }
@@ -1008,6 +1011,8 @@ pub fn zb_blood_solve_peg_batch(
 
     if eff_threads <= 1 {
         let ws: PegWorkspace = PegWorkspace.new(tt_bits)
+        let empty_lo: [u8; 1] = [0; 1]
+        let empty_hi: [u8; 1] = [0; 1]
         for f in 0u64..n_fams {
             let c0: u64 = cand_offsets[f]
             let c1: u64 = cand_offsets[f + 1]
@@ -1031,6 +1036,8 @@ pub fn zb_blood_solve_peg_batch(
                 bag_sizes[f], nc, nw, max_cell_budget, salt,
                 mut out_wp_lo[c0 .. c1],
                 mut out_wp_hi[c0 .. c1],
+                mut empty_lo[0 .. 0],
+                mut empty_hi[0 .. 0],
             )
         }
         return 0
@@ -1091,6 +1098,8 @@ pub fn zb_blood_solve_peg_batch(
                 let nw: u64 = w1 - w0
                 let lo_loc: [f64; 64] = [0.0; 64]
                 let hi_loc: [f64; 64] = [1.0; 64]
+                let empty_lo: [u8; 1] = [0; 1]
+                let empty_hi: [u8; 1] = [0; 1]
                 let salt_s: u64 = f + 1
                 let salt: u64 = splitmix64(mut salt_s)
                 let res: PegFamilyResult = solve_peg_family_one(
@@ -1107,6 +1116,8 @@ pub fn zb_blood_solve_peg_batch(
                     bag_sizes[f], nc, nw, max_cell_budget, salt,
                     mut lo_loc[0 .. nc],
                     mut hi_loc[0 .. nc],
+                    mut empty_lo[0 .. 0],
+                    mut empty_hi[0 .. 0],
                 )
                 local.push((f, res, lo_loc, hi_loc, nc))
             }
@@ -1123,6 +1134,243 @@ pub fn zb_blood_solve_peg_batch(
             for ci in 0u64..nc {
                 out_wp_lo[c0 + ci] = lo_loc[ci]
                 out_wp_hi[c0 + ci] = hi_loc[ci]
+            }
+        }
+    }
+    0
+}
+
+// Phase 2/3 C-ABI: Multi-threaded batch of `n_fams` PEG families WITH exact per-cell OUR-perspective
+// bounds `{0, 1, 2}` exported in CSR cell order (`cell_offsets[f] .. cell_offsets[f+1]` of length M_f * W_f).
+// Each worker reuses ONE `PegWorkspace` across all families (zero per-family TT allocation!).
+@export("zb_blood_solve_peg_batch_cells")
+pub fn zb_blood_solve_peg_batch_cells(
+    kwg: [u32],
+    cand_offsets: [u64],
+    world_offsets: [u64],
+    cell_offsets: [u64],
+    bag_sizes: [u8],
+    cand_boards_tiles: [u8],
+    cand_boards_is_blank: [u8],
+    cand_leaves: [u8],
+    cand_after_lead_us: [i32],
+    cand_consec_zeros: [u8],
+    unseen_roots: [u8],
+    w_t0_all: [u8],
+    w_t1_all: [u8],
+    w_probs_all: [f64],
+    n_fams: u64,
+    max_cell_budget: u64,
+    tt_bits: u8,
+    num_threads: u32,
+    mut out_wp_lo: [f64],
+    mut out_wp_hi: [f64],
+    mut out_cell_lo: [u8],
+    mut out_cell_hi: [u8],
+    mut out_results: [PegFamilyResult],
+) -> i32 {
+    if kwg.len() < 2
+        || cand_offsets.len() <= n_fams
+        || world_offsets.len() <= n_fams
+        || cell_offsets.len() <= n_fams
+        || bag_sizes.len() < n_fams
+        || unseen_roots.len() < n_fams * 27
+        || out_results.len() < n_fams
+    {
+        return -1
+    }
+    if n_fams == 0 {
+        return 0
+    }
+    let tot_cands: u64 = cand_offsets[n_fams]
+    let tot_worlds: u64 = world_offsets[n_fams]
+    let tot_cells: u64 = cell_offsets[n_fams]
+    if cand_offsets[0] != 0
+        || world_offsets[0] != 0
+        || cell_offsets[0] != 0
+        || cand_boards_tiles.len() < tot_cands * 225
+        || cand_boards_is_blank.len() < tot_cands * 225
+        || cand_leaves.len() < tot_cands * 27
+        || cand_after_lead_us.len() < tot_cands
+        || cand_consec_zeros.len() < tot_cands
+        || w_t0_all.len() < tot_worlds
+        || w_t1_all.len() < tot_worlds
+        || w_probs_all.len() < tot_worlds
+        || out_wp_lo.len() < tot_cands
+        || out_wp_hi.len() < tot_cands
+        || out_cell_lo.len() < tot_cells
+        || out_cell_hi.len() < tot_cells
+    {
+        return -1
+    }
+    for f in 0u64..n_fams {
+        let c0: u64 = cand_offsets[f]
+        let c1: u64 = cand_offsets[f + 1]
+        let w0: u64 = world_offsets[f]
+        let w1: u64 = world_offsets[f + 1]
+        let co0: u64 = cell_offsets[f]
+        let co1: u64 = cell_offsets[f + 1]
+        if c1 <= c0 || w1 <= w0 {
+            return -1
+        }
+        let nc: u64 = c1 - c0
+        let nw: u64 = w1 - w0
+        if co1 < co0 || (co1 - co0) != nc * nw {
+            return -1
+        }
+        if !validate_peg_family_inputs(
+            cand_boards_tiles[c0 * 225 .. c1 * 225],
+            cand_leaves[c0 * 27 .. c1 * 27],
+            unseen_roots[f * 27 .. (f + 1) * 27],
+            w_t0_all[w0 .. w1],
+            w_t1_all[w0 .. w1],
+            bag_sizes[f],
+            nc,
+            nw,
+        ) {
+            return -1
+        }
+    }
+
+    let eff_threads: u64 = if num_threads == 0 { 1 } else { num_threads.to_u64() }
+    if eff_threads > n_fams {
+        eff_threads = n_fams
+    }
+
+    if eff_threads <= 1 {
+        let ws: PegWorkspace = PegWorkspace.new(tt_bits)
+        for f in 0u64..n_fams {
+            let c0: u64 = cand_offsets[f]
+            let c1: u64 = cand_offsets[f + 1]
+            let w0: u64 = world_offsets[f]
+            let w1: u64 = world_offsets[f + 1]
+            let co0: u64 = cell_offsets[f]
+            let co1: u64 = cell_offsets[f + 1]
+            let nc: u64 = c1 - c0
+            let nw: u64 = w1 - w0
+            let salt_s: u64 = f + 1
+            let salt: u64 = splitmix64(mut salt_s)
+            out_results[f] = solve_peg_family_one(
+                kwg, mut ws,
+                cand_boards_tiles[c0 * 225 .. c1 * 225],
+                cand_boards_is_blank[c0 * 225 .. c1 * 225],
+                cand_leaves[c0 * 27 .. c1 * 27],
+                cand_after_lead_us[c0 .. c1],
+                cand_consec_zeros[c0 .. c1],
+                unseen_roots[f * 27 .. (f + 1) * 27],
+                w_t0_all[w0 .. w1],
+                w_t1_all[w0 .. w1],
+                w_probs_all[w0 .. w1],
+                bag_sizes[f], nc, nw, max_cell_budget, salt,
+                mut out_wp_lo[c0 .. c1],
+                mut out_wp_hi[c0 .. c1],
+                mut out_cell_lo[co0 .. co1],
+                mut out_cell_hi[co0 .. co1],
+            )
+        }
+        return 0
+    }
+
+    // Longest-first public-metadata work-stealing across families
+    let fam_order: Vec<u64> = Vec.with_capacity<u64>(n_fams)
+    let fam_prio: Vec<u64> = Vec.with_capacity<u64>(n_fams)
+    for f in 0u64..n_fams {
+        fam_order.push(f)
+        let c0: u64 = cand_offsets[f]
+        let c1: u64 = cand_offsets[f + 1]
+        let nw: u64 = world_offsets[f + 1] - world_offsets[f]
+        let max_blk: u64 = unseen_roots[f * 27].to_u64()
+        for ci in c0..c1 {
+            let lb: u64 = cand_leaves[ci * 27].to_u64()
+            if lb > max_blk {
+                max_blk = lb
+            }
+        }
+        fam_prio.push((max_blk << 16) + nw * (c1 - c0))
+    }
+    let si: u64 = 1
+    while si < n_fams {
+        let cur_f: u64 = fam_order[si]
+        let cur_p: u64 = fam_prio[si]
+        let sj: u64 = si
+        while sj > 0 && fam_prio[sj - 1] < cur_p {
+            fam_order[sj] = fam_order[sj - 1]
+            fam_prio[sj] = fam_prio[sj - 1]
+            sj -= 1
+        }
+        fam_order[sj] = cur_f
+        fam_prio[sj] = cur_p
+        si += 1
+    }
+
+    let next_pos: Atomic<u64> = Atomic.new(0u64)
+    let buckets: Vec<Vec<(u64, PegFamilyResult, [f64; 64], [f64; 64], Vec<u8>, Vec<u8>, u64)>> = provide { std.tasks.PoolTasks } {
+        std.tasks.run_workers(eff_threads) { _wid =>
+            let ws: PegWorkspace = PegWorkspace.new(tt_bits)
+            let local: Vec<(u64, PegFamilyResult, [f64; 64], [f64; 64], Vec<u8>, Vec<u8>, u64)> = []
+            while true {
+                let pos: u64 = next_pos.fetch_add(1, std.sync.Ordering.Relaxed)
+                if pos >= n_fams {
+                    break
+                }
+                let f: u64 = fam_order[pos]
+                let c0: u64 = cand_offsets[f]
+                let c1: u64 = cand_offsets[f + 1]
+                let w0: u64 = world_offsets[f]
+                let w1: u64 = world_offsets[f + 1]
+                let nc: u64 = c1 - c0
+                let nw: u64 = w1 - w0
+                let ncells: u64 = nc * nw
+                let lo_loc: [f64; 64] = [0.0; 64]
+                let hi_loc: [f64; 64] = [1.0; 64]
+                let clo_v: Vec<u8> = []
+                let chi_v: Vec<u8> = []
+                clo_v.reserve(ncells)
+                chi_v.reserve(ncells)
+                for _ in 0u64..ncells {
+                    clo_v.push(0)
+                    chi_v.push(2)
+                }
+                let salt_s: u64 = f + 1
+                let salt: u64 = splitmix64(mut salt_s)
+                let res: PegFamilyResult = solve_peg_family_one(
+                    kwg, mut ws,
+                    cand_boards_tiles[c0 * 225 .. c1 * 225],
+                    cand_boards_is_blank[c0 * 225 .. c1 * 225],
+                    cand_leaves[c0 * 27 .. c1 * 27],
+                    cand_after_lead_us[c0 .. c1],
+                    cand_consec_zeros[c0 .. c1],
+                    unseen_roots[f * 27 .. (f + 1) * 27],
+                    w_t0_all[w0 .. w1],
+                    w_t1_all[w0 .. w1],
+                    w_probs_all[w0 .. w1],
+                    bag_sizes[f], nc, nw, max_cell_budget, salt,
+                    mut lo_loc[0 .. nc],
+                    mut hi_loc[0 .. nc],
+                    mut clo_v.view_of_mut(),
+                    mut chi_v.view_of_mut(),
+                )
+                local.push((f, res, lo_loc, hi_loc, move clo_v, move chi_v, nc))
+            }
+            move local
+        }
+    }
+
+    for b in 0u64..buckets.len() {
+        let blen: u64 = buckets[b].len()
+        for k in 0u64..blen {
+            let (f, res, lo_loc, hi_loc, clo_v, chi_v, nc) = buckets[b][k]
+            out_results[f] = res
+            let c0: u64 = cand_offsets[f]
+            for ci in 0u64..nc {
+                out_wp_lo[c0 + ci] = lo_loc[ci]
+                out_wp_hi[c0 + ci] = hi_loc[ci]
+            }
+            let co0: u64 = cell_offsets[f]
+            let ncells: u64 = clo_v.len()
+            for ci in 0u64..ncells {
+                out_cell_lo[co0 + ci] = clo_v[ci]
+                out_cell_hi[co0 + ci] = chi_v[ci]
             }
         }
     }

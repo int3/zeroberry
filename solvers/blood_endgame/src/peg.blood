@@ -936,6 +936,8 @@ pub fn solve_peg_family_one(
     family_salt: u64,
     mut out_wp_lo: [f64],
     mut out_wp_hi: [f64],
+    mut out_cell_lo: [u8],
+    mut out_cell_hi: [u8],
 ) -> PegFamilyResult {
     if n_cands == 0 || n_worlds == 0 || n_cands > PEG_MAX_CANDS || n_worlds > PEG_MAX_WORLDS {
         return PegFamilyResult.zero()
@@ -1314,13 +1316,20 @@ pub fn solve_peg_family_one(
     }
 
     // Recompute exact marginalized bounds from cell_opp_lo/hi cleanly (eliminates any fp drift!)
+    let write_cells: bool = out_cell_lo.len() >= n_cands * n_worlds && out_cell_hi.len() >= n_cands * n_worlds
     for ci in 0u64..n_cands {
         let l_sum: f64 = 0.0
         let u_sum: f64 = 0.0
         for w in 0u64..n_worlds {
             let c_idx: u64 = ci * 64 + w
-            l_sum += probs[w] * (2 - cell_opp_hi[c_idx].to_i32()).to_f64() * 0.5
-            u_sum += probs[w] * (2 - cell_opp_lo[c_idx].to_i32()).to_f64() * 0.5
+            let our_lo: u8 = 2 - cell_opp_hi[c_idx]
+            let our_hi: u8 = 2 - cell_opp_lo[c_idx]
+            if write_cells {
+                out_cell_lo[ci * n_worlds + w] = our_lo
+                out_cell_hi[ci * n_worlds + w] = our_hi
+            }
+            l_sum += probs[w] * our_lo.to_f64() * 0.5
+            u_sum += probs[w] * our_hi.to_f64() * 0.5
         }
         cand_L[ci] = l_sum
         cand_U[ci] = u_sum
