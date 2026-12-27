@@ -403,5 +403,117 @@ def test_blood_phase1_and_phase2_parity():
     )
     assert peg64["wp_lo"][0] <= peg64["wp_hi"][0] + 1e-9
 
+    # 6. Verify deterministic within-family parallel PEG (`1T == 4T`) & exact per-cell bounds
+    mt1 = solver.solve_peg_family_mt(
+        np.stack(c_bt), np.stack(c_bb), np.stack(c_lv),
+        np.array(c_ld, dtype=np.int32), np.array(c_cz, dtype=np.uint8),
+        unseen, w_t0, w_t1, w_probs, bag, max_cell_budget=64, tt_bits=14, num_threads=1,
+    )
+    mt4 = solver.solve_peg_family_mt(
+        np.stack(c_bt), np.stack(c_bb), np.stack(c_lv),
+        np.array(c_ld, dtype=np.int32), np.array(c_cz, dtype=np.uint8),
+        unseen, w_t0, w_t1, w_probs, bag, max_cell_budget=64, tt_bits=14, num_threads=4,
+    )
+    assert mt1["best_cand"] == mt4["best_cand"]
+    assert mt1["is_exact_argmax"] == mt4["is_exact_argmax"]
+    assert mt1["exact_cells"] == mt4["exact_cells"]
+    assert mt1["pruned_cells"] == mt4["pruned_cells"]
+    assert mt1["total_movegens"] == mt4["total_movegens"]
+    assert mt1["total_nodes"] == mt4["total_nodes"]
+    assert np.array_equal(mt1["cell_lo"], mt4["cell_lo"])
+    assert np.array_equal(mt1["cell_hi"], mt4["cell_hi"])
+    assert np.all(mt1["cell_lo"] <= mt1["cell_hi"])
+    assert np.all(mt1["cell_hi"] <= 2)
+    assert np.allclose(mt1["wp_lo"], mt4["wp_lo"], atol=0.0, rtol=0.0)
+    assert np.allclose(mt1["wp_hi"], mt4["wp_hi"], atol=0.0, rtol=0.0)
+    # Per-cell bounds must marginalize identically to candidate wp_lo / wp_hi
+    marg_lo = (mt1["cell_lo"].astype(np.float64) * 0.5) @ w_probs
+    marg_hi = (mt1["cell_hi"].astype(np.float64) * 0.5) @ w_probs
+    assert np.allclose(marg_lo, mt1["wp_lo"], atol=1e-12)
+    assert np.allclose(marg_hi, mt1["wp_hi"], atol=1e-12)
+    # Must remain consistent with Phase 1 bounds
+    for ci in range(len(c_ld)):
+        assert mt1["wp_lo"][ci] <= p1_his[ci] + 1e-9
+        assert p1_los[ci] <= mt1["wp_hi"][ci] + 1e-9
+
     vec1.close()
     ctx.close()
+
+
+def test_blood_search_integration_and_determinism() -> None:
+    """Verify eg_backend='blood', 'magpie_v2', and blood_peg_bag12 (+ bag2_honest_1tile)
+    inside OnlineASSearchPolicy, including 1T == 4T determinism."""
+    import torch
+    from zeroberry.env import GameContext, VecGameEnv
+    from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
+    from zeroberry.models.policy import NeuralQPolicy
+    from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet
+    from zeroberry.search import OnlineASSearchPolicy, SearchConfig, _obs_slot_to_public_cgp
+
+    torch.manual_seed(77)
+    with GameContext() as ctx:
+        q_net = ZeroBerryQNet(ModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_q_hidden=32)).eval()
+        q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False)
+        as_net = ZeroBerryASNet(AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_head_hidden=32)).eval()
+        as_pol = AfterStateRerankerPolicy(
+            ctx=ctx, proposal_policy=q_pol, as_model=as_net, top_k=12,
+            device="cpu", use_bf16=False, rank_mode="wp", tta_transpose=False, num_threads=1,
+        )
+        # Invalid eg_backend rejected cleanly
+        with pytest.raises(ValueError, match="eg_backend"):
+            OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol, cfg=SearchConfig(eg_backend="invalid"))
+
+        # Harvest one bag==1 and one bag==2 position deterministically
+        cgps: dict[int, str] = {}
+        with VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as v:
+            for sd in range(200, 240):
+                v.reset_paired(sd, 0)
+                obs, csr = v.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                for _ in range(60):
+                    if int(obs.game_over[0]) != 0:
+                        break
+                    bg = int(obs.bag_size[0])
+                    if bg in (1, 2) and bg not in cgps:
+                        cgps[bg] = _obs_slot_to_public_cgp(obs, 0)
+                    if len(cgps) == 2:
+                        break
+                    lo, hi = int(csr.move_offsets[0]), int(csr.move_offsets[1])
+                    act = int(np.argmax(csr.score[lo:hi])) if hi > lo else 0
+                    obs, csr = v.step_obs_gen_csr(np.array([act], dtype=np.int32), sort_moves=False, sort_by_equity=False)
+                if len(cgps) == 2:
+                    break
+        assert 1 in cgps and 2 in cgps
+
+        cfg1 = SearchConfig(
+            eg_backend="blood", blood_late_budget=64, blood_late_s1_budget=32,
+            blood_peg_bag12=True, blood_peg_budget=64, blood_peg_honest_opp_budget=32,
+            use_exact_bag1=True, bag1_m=6, use_exact_bag2=True, bag2_m=6, eg_margin=0,
+            bag2_honest_1tile=True, bag2_honest_opp_k=4, bag12_no_decided_skip=True,
+            late_eg_solve=True, late_eg_no_trunc_fw=True, late_eg_retry=True,
+            num_threads=1, seed=123,
+        )
+        cfg4 = SearchConfig(
+            eg_backend="blood", blood_late_budget=64, blood_late_s1_budget=32,
+            blood_peg_bag12=True, blood_peg_budget=64, blood_peg_honest_opp_budget=32,
+            use_exact_bag1=True, bag1_m=6, use_exact_bag2=True, bag2_m=6, eg_margin=0,
+            bag2_honest_1tile=True, bag2_honest_opp_k=4, bag12_no_decided_skip=True,
+            late_eg_solve=True, late_eg_no_trunc_fw=True, late_eg_retry=True,
+            num_threads=4, seed=123,
+        )
+        s1 = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol, rollout_as_policy=as_pol, cfg=cfg1)
+        s4 = OnlineASSearchPolicy(ctx=ctx, as_policy=as_pol, rollout_as_policy=as_pol, cfg=cfg4)
+        try:
+            with VecGameEnv(ctx, batch_size=1, num_threads=1, include_diagnostics=False) as v:
+                for bg in (1, 2):
+                    v.load_cgp(cgps[bg], slot=0, turn_number=24)
+                    obs, csr = v.observe_and_gen_csr(sort_moves=False, sort_by_equity=False)
+                    d1: dict = {}
+                    d4: dict = {}
+                    m1 = s1.choose_move(v, obs, csr, det_seed=999, out_details=d1)
+                    m4 = s4.choose_move(v, obs, csr, det_seed=999, out_details=d4)
+                    assert m1 == m4
+                    assert np.allclose(d1["exact_bag_out"]["exact_wp"], d4["exact_bag_out"]["exact_wp"], atol=1e-12)
+        finally:
+            s1.close()
+            s4.close()
+            as_pol.close()

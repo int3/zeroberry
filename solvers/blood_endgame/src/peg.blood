@@ -1376,3 +1376,743 @@ pub fn solve_peg_family_one(
         sibling_refutations: sibling_ref_hits,
     }
 }
+
+// =========================================================================
+// 5. Deterministic Within-Family Parallel PEG Solver (`1T == 8T == 16T`)
+// =========================================================================
+
+@derive(Copy)
+priv struct CellWaveOut {
+    task_i: u64
+    new_lo: u8
+    new_hi: u8
+    hit_ref: u8
+    _pad: u8
+    cut_k: i32
+    mg: u64
+    nodes: u64
+}
+
+priv fn eval_one_cell(
+    kwg: [u32],
+    mut searcher: WdlSearcher,
+    mut last_ci: u64,
+    mut board: [u8; 225],
+    ci: u64,
+    w: u64,
+    task_i: u64,
+    cand_boards: [u8],
+    cand_leaf_arr: [[u8; 27]; 64],
+    cand_bh: [u64; 64],
+    cand_after_lead_us: [i32],
+    cand_consec_zeros: [u8],
+    cand_sm_start: [u64; 64],
+    cand_sm_len: [u64; 64],
+    cand_sm_valid: [bool; 64],
+    shared_pool: [SharedMove],
+    opp_racks: [[u8; 27]; 64],
+    opp_cnts: [i32; 64],
+    opp_pts_arr: [i32; 64],
+    w_t0: [u8],
+    w_t1: [u8],
+    bag_size: u8,
+    o_lo: u8,
+    o_hi: u8,
+    delta_bud: u64,
+    tier_ref: [u32; 4],
+    tier_nr: u64,
+    family_salt: u64,
+) -> CellWaveOut {
+    if last_ci != ci {
+        let b_off: u64 = ci * 225
+        for sq in 0u64..225u64 {
+            board[sq] = cand_boards[b_off + sq]
+        }
+        searcher.pending_len = 0
+        searcher.cs_synced_len = 0
+        searcher.sync_sp = 0
+        cs_init(kwg, board, mut searcher.cs, false)
+        last_ci = ci
+    }
+    // Strict per-cell TT & killer isolation -> 100% bit-exact 1T == 8T == 16T determinism!
+    searcher.tt_gen += 1
+    if searcher.tt_gen == 0 {
+        let tt_len: u64 = searcher.tt.len()
+        for i in 0u64..tt_len {
+            searcher.tt[i].gen = 0
+        }
+        searcher.tt_gen = 1
+    }
+    clear_killers(mut searcher)
+
+    let lead_us: i32 = cand_after_lead_us[ci]
+    let theta_opp_win: i32 = lead_us + 1
+    let theta_opp_draw: i32 = lead_us
+    let consec: u8 = cand_consec_zeros[ci]
+
+    let our_rk: [u8; 27] = cand_leaf_arr[ci]
+    our_rk[w_t0[w].to_u64()] += 1
+    if bag_size == 2 {
+        our_rk[w_t1[w].to_u64()] += 1
+    }
+    let our_cnt: i32 = rack_count(our_rk)
+    let our_pts: i32 = rack_points(our_rk)
+    let opp_rk: [u8; 27] = opp_racks[w]
+    let opp_cnt: i32 = opp_cnts[w]
+    let opp_pts: i32 = opp_pts_arr[w]
+
+    searcher.nodes = 0
+    searcher.movegens = 0
+    searcher.movegen_budget = delta_bud
+    searcher.pending_len = 0
+    searcher.cs_synced_len = 0
+    searcher.sync_sp = 0
+
+    let new_lo: u8 = o_lo
+    let new_hi: u8 = o_hi
+    let hit_ref_cnt: u8 = 0
+    let best_cut_k: i32 = -1
+
+    if cand_sm_valid[ci] {
+        let w_bit: u64 = 1u64 << w
+        let sm_st: u64 = cand_sm_start[ci]
+        let sm_ln: u64 = cand_sm_len[ci]
+
+        if new_hi == 2 && new_lo < 2 {
+            let (b1, hit_r, cut_k) = prove_ge_peg_ply0(
+                kwg, mut searcher, mut board, mut opp_rk, mut our_rk,
+                opp_cnt, our_cnt, opp_pts, our_pts, consec, cand_bh[ci],
+                theta_opp_win, w_bit, shared_pool, sm_st, sm_ln,
+                tier_ref, tier_nr,
+            )
+            if hit_r { hit_ref_cnt += 1 }
+            if cut_k >= 0 { best_cut_k = cut_k.to_i32() }
+            let d_lo: i32 = b1.lo.to_i32()
+            let d_hi: i32 = b1.hi.to_i32()
+            if d_lo >= theta_opp_win {
+                new_lo = 2
+                new_hi = 2
+            } else {
+                if d_lo >= theta_opp_draw && new_lo < 1 {
+                    new_lo = 1
+                }
+                if d_hi < theta_opp_draw {
+                    new_lo = 0
+                    new_hi = 0
+                } else if d_hi < theta_opp_win && new_hi > 1 {
+                    new_hi = 1
+                }
+            }
+        }
+
+        if new_hi == 1 && new_lo == 0 && (delta_bud == 0 || searcher.movegens < delta_bud) {
+            let (b2, hit_r2, cut_k2) = prove_ge_peg_ply0(
+                kwg, mut searcher, mut board, mut opp_rk, mut our_rk,
+                opp_cnt, our_cnt, opp_pts, our_pts, consec, cand_bh[ci],
+                theta_opp_draw, w_bit, shared_pool, sm_st, sm_ln,
+                tier_ref, tier_nr,
+            )
+            if hit_r2 { hit_ref_cnt += 1 }
+            if cut_k2 >= 0 { best_cut_k = cut_k2.to_i32() }
+            let d_lo: i32 = b2.lo.to_i32()
+            let d_hi: i32 = b2.hi.to_i32()
+            if d_lo >= theta_opp_draw {
+                new_lo = 1
+                new_hi = 1
+            } else if d_hi < theta_opp_draw {
+                new_lo = 0
+                new_hi = 0
+            }
+        }
+    } else {
+        let r_fb: WdlResult = classify_wdl_pos(
+            kwg, mut searcher, mut board, mut opp_rk, mut our_rk,
+            consec, -lead_us, delta_bud, family_salt, false,
+        )
+        if r_fb.wdl_lo > new_lo { new_lo = r_fb.wdl_lo }
+        if r_fb.wdl_hi < new_hi { new_hi = r_fb.wdl_hi }
+    }
+
+    CellWaveOut {
+        task_i: task_i,
+        new_lo: new_lo,
+        new_hi: new_hi,
+        hit_ref: hit_ref_cnt,
+        _pad: 0,
+        cut_k: best_cut_k,
+        mg: searcher.movegens,
+        nodes: searcher.nodes,
+    }
+}
+
+priv fn gen_one_cand_superset(
+    kwg: [u32],
+    ci: u64,
+    cand_boards: [u8],
+    cand_consec_zeros: [u8],
+    has_count: [[u64; 8]; 27],
+    n_worlds: u64,
+    per_cand_cap: u64,
+) -> (u64, Vec<SharedMove>, bool) {
+    let out_v: Vec<SharedMove> = []
+    if cand_consec_zeros[ci] >= 6 {
+        return (ci, out_v, true)
+    }
+    let board: [u8; 225] = [0; 225]
+    let b_off: u64 = ci * 225
+    for i in 0u64..225u64 {
+        board[i] = cand_boards[b_off + i]
+    }
+    let cs: CrossSetState = CrossSetState.new()
+    cs_init(kwg, board, mut cs, false)
+    let buf: Vec<SharedMove> = []
+    buf.reserve(per_cand_cap)
+    for _ in 0u64..per_cand_cap {
+        buf.push(SharedMove.empty())
+    }
+    let (sm_cnt, trunc) = generate_superset_moves(
+        kwg, board, cs, has_count, n_worlds,
+        mut buf.view_of_mut(), 0,
+    )
+    if trunc {
+        return (ci, out_v, true)
+    }
+    sort_shared_moves_desc(mut buf.view_of_mut(), 0, sm_cnt)
+    out_v.reserve(sm_cnt)
+    for k in 0u64..sm_cnt {
+        out_v.push(buf[k])
+    }
+    (ci, out_v, false)
+}
+
+priv fn run_cell_wave(
+    kwg: [u32],
+    tasks: [(u64, u64)],
+    cand_boards: [u8],
+    cand_leaf_arr: [[u8; 27]; 64],
+    cand_bh: [u64; 64],
+    cand_after_lead_us: [i32],
+    cand_consec_zeros: [u8],
+    cand_sm_start: [u64; 64],
+    cand_sm_len: [u64; 64],
+    cand_sm_valid: [bool; 64],
+    shared_pool: [SharedMove],
+    opp_racks: [[u8; 27]; 64],
+    opp_cnts: [i32; 64],
+    opp_pts_arr: [i32; 64],
+    w_t0: [u8],
+    w_t1: [u8],
+    bag_size: u8,
+    cell_opp_lo: [u8; 4096],
+    cell_opp_hi: [u8; 4096],
+    cell_spent: [u64; 4096],
+    tier_refuters: [[u32; 4]; 64],
+    tier_n_ref: [u64; 64],
+    tier_bud: u64,
+    tier_tt_bits: u8,
+    family_salt: u64,
+    eff_threads: u64,
+) -> Vec<CellWaveOut> needs { std.tasks.Tasks } {
+    let n_tasks: u64 = tasks.len()
+    let ordered: Vec<CellWaveOut> = []
+    ordered.reserve(n_tasks)
+    for ti in 0u64..n_tasks {
+        ordered.push(CellWaveOut {
+            task_i: ti,
+            new_lo: 0,
+            new_hi: 2,
+            hit_ref: 0,
+            _pad: 0,
+            cut_k: -1,
+            mg: 0,
+            nodes: 0,
+        })
+    }
+    if n_tasks == 0 {
+        return ordered
+    }
+    let w_threads: u64 = if eff_threads > n_tasks { n_tasks } else { eff_threads }
+
+    if w_threads <= 1 {
+        let searcher: WdlSearcher = WdlSearcher.new(tier_tt_bits, false)
+        let last_ci: u64 = 999
+        let board: [u8; 225] = [0; 225]
+        for ti in 0u64..n_tasks {
+            let (ci, w) = tasks[ti]
+            let c_idx: u64 = ci * 64 + w
+            let delta_bud: u64 = if tier_bud == 0 { 0 } else { tier_bud - cell_spent[c_idx] }
+            ordered[ti] = eval_one_cell(
+                kwg, mut searcher, mut last_ci, mut board, ci, w, ti,
+                cand_boards, cand_leaf_arr, cand_bh, cand_after_lead_us, cand_consec_zeros,
+                cand_sm_start, cand_sm_len, cand_sm_valid, shared_pool,
+                opp_racks, opp_cnts, opp_pts_arr, w_t0, w_t1, bag_size,
+                cell_opp_lo[c_idx], cell_opp_hi[c_idx], delta_bud,
+                tier_refuters[ci], tier_n_ref[ci], family_salt,
+            )
+        }
+        return ordered
+    }
+
+    let next_idx: Atomic<u64> = Atomic.new(0u64)
+    let buckets: Vec<Vec<CellWaveOut>> = std.tasks.run_workers(w_threads) { _wid =>
+        let searcher: WdlSearcher = WdlSearcher.new(tier_tt_bits, false)
+        let last_ci: u64 = 999
+        let board: [u8; 225] = [0; 225]
+        let local_out: Vec<CellWaveOut> = []
+        while true {
+            let ti: u64 = next_idx.fetch_add(1, std.sync.Ordering.Relaxed)
+            if ti >= n_tasks {
+                break
+            }
+            let (ci, w) = tasks[ti]
+            let c_idx: u64 = ci * 64 + w
+            let delta_bud: u64 = if tier_bud == 0 { 0 } else { tier_bud - cell_spent[c_idx] }
+            local_out.push(eval_one_cell(
+                kwg, mut searcher, mut last_ci, mut board, ci, w, ti,
+                cand_boards, cand_leaf_arr, cand_bh, cand_after_lead_us, cand_consec_zeros,
+                cand_sm_start, cand_sm_len, cand_sm_valid, shared_pool,
+                opp_racks, opp_cnts, opp_pts_arr, w_t0, w_t1, bag_size,
+                cell_opp_lo[c_idx], cell_opp_hi[c_idx], delta_bud,
+                tier_refuters[ci], tier_n_ref[ci], family_salt,
+            ))
+        }
+        move local_out
+    }
+    for b in 0u64..buckets.len() {
+        let blen: u64 = buckets[b].len()
+        for k in 0u64..blen {
+            let item: CellWaveOut = buckets[b][k]
+            ordered[item.task_i] = item
+        }
+    }
+    ordered
+}
+
+pub fn solve_peg_family_mt(
+    kwg: [u32],
+    cand_boards_tiles: [u8],
+    cand_boards_is_blank: [u8],
+    cand_leaves: [u8],
+    cand_after_lead_us: [i32],
+    cand_consec_zeros: [u8],
+    unseen_root: [u8],
+    w_t0: [u8],
+    w_t1: [u8],
+    w_probs: [f64],
+    bag_size: u8,
+    n_cands: u64,
+    n_worlds: u64,
+    max_cell_budget: u64,
+    tt_bits: u8,
+    family_salt: u64,
+    num_threads: u32,
+    mut out_wp_lo: [f64],
+    mut out_wp_hi: [f64],
+    mut out_cell_lo: [u8],
+    mut out_cell_hi: [u8],
+) -> PegFamilyResult needs { std.tasks.Tasks } {
+    if n_cands == 0 || n_worlds == 0 || n_cands > PEG_MAX_CANDS || n_worlds > PEG_MAX_WORLDS {
+        return PegFamilyResult.zero()
+    }
+    let eff_threads: u64 = if num_threads == 0 { 1 } else { num_threads.to_u64() }
+
+    let probs: [f64; 64] = [0.0; 64]
+    let prob_sum: f64 = 0.0
+    for w in 0u64..n_worlds {
+        probs[w] = w_probs[w]
+        prob_sum += w_probs[w]
+    }
+
+    let opp_racks: [[u8; 27]; 64] = [[0; 27]; 64]
+    let opp_cnts: [i32; 64] = [0; 64]
+    let opp_pts_arr: [i32; 64] = [0; 64]
+    for w in 0u64..n_worlds {
+        for t in 0u64..27u64 {
+            opp_racks[w][t] = unseen_root[t]
+        }
+        let t0: u64 = w_t0[w].to_u64()
+        if t0 < 27 && opp_racks[w][t0] > 0 {
+            opp_racks[w][t0] -= 1
+        }
+        if bag_size == 2 {
+            let t1: u64 = w_t1[w].to_u64()
+            if t1 < 27 && opp_racks[w][t1] > 0 {
+                opp_racks[w][t1] -= 1
+            }
+        }
+        opp_cnts[w] = rack_count(opp_racks[w])
+        opp_pts_arr[w] = rack_points(opp_racks[w])
+    }
+    let has_count: [[u64; 8]; 27] = build_world_has_count(opp_racks, n_worlds)
+
+    let zt: ZobristTable = ZobristTable.new()
+    let cand_boards: Vec<u8> = []
+    cand_boards.reserve(n_cands * 225)
+    for _ in 0u64..(n_cands * 225) {
+        cand_boards.push(0)
+    }
+    let cand_leaf_arr: [[u8; 27]; 64] = [[0; 27]; 64]
+    let cand_bh: [u64; 64] = [0; 64]
+    for ci in 0u64..n_cands {
+        let b_off: u64 = ci * 225
+        let board_tmp: [u8; 225] = [0; 225]
+        for i in 0u64..225u64 {
+            let t: u8 = cand_boards_tiles[b_off + i]
+            let code: u8 = if t != 0 && cand_boards_is_blank[b_off + i] != 0 { BLANK_BIT | t } else { t }
+            cand_boards[b_off + i] = code
+            board_tmp[i] = code
+        }
+        cand_bh[ci] = zt.hash_board(board_tmp, family_salt)
+        let l_off: u64 = ci * 27
+        for t in 0u64..27u64 {
+            cand_leaf_arr[ci][t] = cand_leaves[l_off + t]
+        }
+    }
+
+    // Step 1: Parallel superset movegen across all n_cands candidates (each cand has cap 8192)
+    let per_cand_cap: u64 = 8192
+    let cand_vecs: Vec<Vec<SharedMove>> = []
+    let cand_trunc: [bool; 64] = [false; 64]
+    for _ in 0u64..n_cands {
+        cand_vecs.push([])
+    }
+    if eff_threads <= 1 || n_cands <= 1 {
+        for ci in 0u64..n_cands {
+            let (idx, mv_v, tr) = gen_one_cand_superset(
+                kwg, ci, cand_boards.view_of(), cand_consec_zeros, has_count, n_worlds, per_cand_cap,
+            )
+            cand_vecs[idx] = mv_v
+            cand_trunc[idx] = tr
+        }
+    } else {
+        let g_threads: u64 = if eff_threads > n_cands { n_cands } else { eff_threads }
+        let next_c: Atomic<u64> = Atomic.new(0u64)
+        let g_buckets: Vec<Vec<(u64, Vec<SharedMove>, bool)>> = std.tasks.run_workers(g_threads) { _wid =>
+            let loc: Vec<(u64, Vec<SharedMove>, bool)> = []
+            while true {
+                let ci: u64 = next_c.fetch_add(1, std.sync.Ordering.Relaxed)
+                if ci >= n_cands {
+                    break
+                }
+                loc.push(gen_one_cand_superset(
+                    kwg, ci, cand_boards.view_of(), cand_consec_zeros, has_count, n_worlds, per_cand_cap,
+                ))
+            }
+            move loc
+        }
+        for b in 0u64..g_buckets.len() {
+            let bl: u64 = g_buckets[b].len()
+            for k in 0u64..bl {
+                let (idx, mv_v, tr) = g_buckets[b][k]
+                let ml: u64 = mv_v.len()
+                cand_vecs[idx].reserve(ml)
+                for m_i in 0u64..ml {
+                    cand_vecs[idx].push(mv_v[m_i])
+                }
+                cand_trunc[idx] = tr
+            }
+        }
+    }
+
+    // Flatten into immutable shared_pool & run 0-movegen going-out sweep deterministically
+    let tot_sm: u64 = 0
+    for ci in 0u64..n_cands {
+        if !cand_trunc[ci] {
+            tot_sm += cand_vecs[ci].len()
+        }
+    }
+    let shared_pool: Vec<SharedMove> = []
+    shared_pool.reserve(tot_sm)
+    let cand_sm_start: [u64; 64] = [0; 64]
+    let cand_sm_len: [u64; 64] = [0; 64]
+    let cand_sm_valid: [bool; 64] = [false; 64]
+    let superset_passes: u64 = 0
+    let fallback_cands: u32 = 0
+
+    let cell_opp_lo: [u8; 4096] = [0; 4096]
+    let cell_opp_hi: [u8; 4096] = [2; 4096]
+    let cell_spent: [u64; 4096] = [0; 4096]
+    let refuters: [[u32; 4]; 64] = [[0; 4]; 64]
+    let n_ref: [u64; 64] = [0; 64]
+
+    for ci in 0u64..n_cands {
+        if cand_consec_zeros[ci] >= 6 {
+            cand_sm_valid[ci] = false
+            continue
+        }
+        superset_passes += 1
+        if cand_trunc[ci] {
+            cand_sm_valid[ci] = false
+            fallback_cands += 1
+            continue
+        }
+        let st: u64 = shared_pool.len()
+        let ln: u64 = cand_vecs[ci].len()
+        for k in 0u64..ln {
+            shared_pool.push(cand_vecs[ci][k])
+        }
+        cand_sm_start[ci] = st
+        cand_sm_len[ci] = ln
+        cand_sm_valid[ci] = true
+
+        let lead_us: i32 = cand_after_lead_us[ci]
+        let theta_opp_win: i32 = lead_us + 1
+        let theta_opp_draw: i32 = lead_us
+        for k in 0u64..ln {
+            let sm: SharedMove = shared_pool[st + k]
+            if sm.m.move_type != MOVE_PLAY {
+                continue
+            }
+            let tp: i32 = sm.m.tiles_played.to_i32()
+            let lw: u64 = sm.legal_worlds
+            for w in 0u64..n_worlds {
+                if ((lw >> w) & 1) == 0 || tp != opp_cnts[w] {
+                    continue
+                }
+                let c_idx: u64 = ci * 64 + w
+                if cell_opp_lo[c_idx] == cell_opp_hi[c_idx] {
+                    continue
+                }
+                let our_pts: i32 = rack_points(cand_leaf_arr[ci])
+                    + TILE_SCORES[w_t0[w].to_u64()]
+                    + (if bag_size == 2 { TILE_SCORES[w_t1[w].to_u64()] } else { 0 })
+                let v_go: i32 = sm.m.score + 2 * our_pts
+                let old_lo: u8 = cell_opp_lo[c_idx]
+                let new_lo: u8 = old_lo
+                if v_go >= theta_opp_win {
+                    new_lo = 2
+                } else if v_go >= theta_opp_draw && new_lo < 1 {
+                    new_lo = 1
+                }
+                if new_lo > old_lo {
+                    cell_opp_lo[c_idx] = new_lo
+                    if new_lo == 2 {
+                        cell_opp_hi[c_idx] = 2
+                        push_refuter(mut refuters, mut n_ref, ci, k.to_u32())
+                    }
+                }
+            }
+        }
+    }
+
+    // Step 2: Synchronized progressive tiers with deterministic within-family parallelism
+    let tiers: [u64; 5] = [16, 64, 256, 1024, max_cell_budget]
+    let n_tiers: u64 = 5
+    let eps: f64 = 1.0e-12
+    let tot_mg: u64 = 0
+    let tot_nodes: u64 = 0
+    let sibling_ref_hits: u64 = 0
+    let cand_L: [f64; 64] = [0.0; 64]
+    let cand_U: [f64; 64] = [prob_sum; 64]
+
+    for ti in 0u64..n_tiers {
+        let tier_bud: u64 = tiers[ti]
+        if max_cell_budget > 0 && tier_bud > max_cell_budget {
+            tier_bud = max_cell_budget
+        }
+        if ti > 0 && max_cell_budget > 0 && tiers[ti - 1] >= max_cell_budget {
+            break
+        }
+
+        // Size per-worker TT cleanly to tier budget (deterministic across thread counts!)
+        let tier_tt_bits: u8 = if tier_bud > 0 && tier_bud <= 16 {
+            if tt_bits < 12 { tt_bits } else { 12 }
+        } else if tier_bud > 0 && tier_bud <= 64 {
+            if tt_bits < 13 { tt_bits } else { 13 }
+        } else if tier_bud > 0 && tier_bud <= 256 {
+            if tt_bits < 14 { tt_bits } else { 14 }
+        } else {
+            tt_bits
+        }
+
+        // Recompute exact bounds & leader before tier
+        let best_idx: u64 = 0
+        let best_L: f64 = -1.0
+        for ci in 0u64..n_cands {
+            let l_sum: f64 = 0.0
+            let u_sum: f64 = 0.0
+            for w in 0u64..n_worlds {
+                let c_idx: u64 = ci * 64 + w
+                l_sum += probs[w] * (2 - cell_opp_hi[c_idx].to_i32()).to_f64() * 0.5
+                u_sum += probs[w] * (2 - cell_opp_lo[c_idx].to_i32()).to_f64() * 0.5
+            }
+            cand_L[ci] = l_sum
+            cand_U[ci] = u_sum
+            if ci == 0 || l_sum > best_L + eps || (l_sum >= best_L - eps && u_sum > cand_U[best_idx] + eps) {
+                best_L = l_sum
+                best_idx = ci
+            }
+        }
+        let all_killed: bool = for ci in 0u64..n_cands {
+            if ci != best_idx && cand_U[ci] > best_L + eps {
+                break false
+            }
+        } else {
+            true
+        }
+        if all_killed {
+            break
+        }
+
+        // For deep tiers (>= 256), tighten the incumbent leader FIRST so dead challengers prune before launch!
+        let n_subwaves: u64 = if tier_bud == 0 || tier_bud >= 256 { 2 } else { 1 }
+        for sw in 0u64..n_subwaves {
+            if sw == 1 {
+                // Recompute best_L after leader subwave
+                let l_b: f64 = 0.0
+                let u_b: f64 = 0.0
+                for w in 0u64..n_worlds {
+                    let c_idx: u64 = best_idx * 64 + w
+                    l_b += probs[w] * (2 - cell_opp_hi[c_idx].to_i32()).to_f64() * 0.5
+                    u_b += probs[w] * (2 - cell_opp_lo[c_idx].to_i32()).to_f64() * 0.5
+                }
+                cand_L[best_idx] = l_b
+                cand_U[best_idx] = u_b
+                best_L = l_b
+                for ci in 0u64..n_cands {
+                    if cand_L[ci] > best_L + eps {
+                        best_L = cand_L[ci]
+                        best_idx = ci
+                    }
+                }
+            }
+
+            let tasks: Vec<(u64, u64)> = []
+            for ci in 0u64..n_cands {
+                if n_subwaves == 2 {
+                    if sw == 0 && ci != best_idx {
+                        continue
+                    }
+                    if sw == 1 && ci == best_idx {
+                        continue
+                    }
+                }
+                if ci != best_idx && cand_U[ci] <= best_L + eps {
+                    continue
+                }
+                for w in 0u64..n_worlds {
+                    let c_idx: u64 = ci * 64 + w
+                    if cell_opp_lo[c_idx] == cell_opp_hi[c_idx] {
+                        continue
+                    }
+                    if tier_bud > 0 && cell_spent[c_idx] >= tier_bud {
+                        continue
+                    }
+                    tasks.push((ci, w))
+                }
+            }
+            if tasks.len() == 0 {
+                continue
+            }
+
+            let wave_out: Vec<CellWaveOut> = run_cell_wave(
+                kwg,
+                tasks.view_of(),
+                cand_boards.view_of(),
+                cand_leaf_arr,
+                cand_bh,
+                cand_after_lead_us,
+                cand_consec_zeros,
+                cand_sm_start,
+                cand_sm_len,
+                cand_sm_valid,
+                shared_pool.view_of(),
+                opp_racks,
+                opp_cnts,
+                opp_pts_arr,
+                w_t0,
+                w_t1,
+                bag_size,
+                cell_opp_lo,
+                cell_opp_hi,
+                cell_spent,
+                refuters,
+                n_ref,
+                tier_bud,
+                tier_tt_bits,
+                family_salt,
+                eff_threads,
+            )
+
+            // Merge deterministically in exact task_i order!
+            for idx in 0u64..tasks.len() {
+                let (ci, w) = tasks[idx]
+                let c_idx: u64 = ci * 64 + w
+                let r: CellWaveOut = wave_out[idx]
+                if r.new_lo > cell_opp_lo[c_idx] { cell_opp_lo[c_idx] = r.new_lo }
+                if r.new_hi < cell_opp_hi[c_idx] { cell_opp_hi[c_idx] = r.new_hi }
+                cell_spent[c_idx] += r.mg
+                tot_mg += r.mg
+                tot_nodes += r.nodes
+                sibling_ref_hits += r.hit_ref.to_u64()
+                if r.cut_k >= 0 {
+                    push_refuter(mut refuters, mut n_ref, ci, r.cut_k.to_u32())
+                }
+            }
+        }
+    }
+
+    // Final exact recomputation + per-cell OUR-perspective bounds {0, 1, 2}
+    for ci in 0u64..n_cands {
+        let l_sum: f64 = 0.0
+        let u_sum: f64 = 0.0
+        for w in 0u64..n_worlds {
+            let c_idx: u64 = ci * 64 + w
+            let our_lo: u8 = 2 - cell_opp_hi[c_idx]
+            let our_hi: u8 = 2 - cell_opp_lo[c_idx]
+            out_cell_lo[ci * n_worlds + w] = our_lo
+            out_cell_hi[ci * n_worlds + w] = our_hi
+            l_sum += probs[w] * our_lo.to_f64() * 0.5
+            u_sum += probs[w] * our_hi.to_f64() * 0.5
+        }
+        cand_L[ci] = l_sum
+        cand_U[ci] = u_sum
+        out_wp_lo[ci] = l_sum
+        out_wp_hi[ci] = u_sum
+    }
+
+    let best_c: u64 = 0
+    let best_mid: f64 = 0.5 * (cand_L[0] + cand_U[0])
+    for ci in 1u64..n_cands {
+        let mid: f64 = 0.5 * (cand_L[ci] + cand_U[ci])
+        if mid > best_mid + eps || (mid >= best_mid - eps && cand_L[ci] > cand_L[best_c] + eps) {
+            best_mid = mid
+            best_c = ci
+        }
+    }
+    let exact_arg: bool = for ci in 0u64..n_cands {
+        if ci != best_c && cand_U[ci] > cand_L[best_c] + eps {
+            break false
+        }
+    } else {
+        true
+    }
+    let ex_cells: u32 = 0
+    let pr_cells: u32 = 0
+    for ci in 0u64..n_cands {
+        for w in 0u64..n_worlds {
+            let c_idx: u64 = ci * 64 + w
+            if cell_opp_lo[c_idx] == cell_opp_hi[c_idx] {
+                ex_cells += 1
+            } else if cell_spent[c_idx] == 0 {
+                pr_cells += 1
+            }
+        }
+    }
+
+    PegFamilyResult {
+        best_cand: best_c.to_i32(),
+        is_exact_argmax: if exact_arg { 1 } else { 0 },
+        _pad0: 0,
+        _pad1: 0,
+        _pad2: 0,
+        exact_cells: ex_cells,
+        total_cells: (n_cands * n_worlds).to_u32(),
+        pruned_cells: pr_cells,
+        fallback_cands: fallback_cands,
+        total_movegens: tot_mg,
+        total_nodes: tot_nodes,
+        superset_passes: superset_passes,
+        sibling_refutations: sibling_ref_hits,
+    }
+}

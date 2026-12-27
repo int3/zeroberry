@@ -855,6 +855,73 @@ pub fn zb_blood_solve_peg_family(
     0
 }
 
+// Phase 3 C-ABI: Deterministic within-family parallel PEG solver (`1T == 8T == 16T`)
+// returning exact per-cell OUR-perspective bounds `out_cell_lo/hi` in `{0, 1, 2}`.
+@export("zb_blood_solve_peg_family_mt")
+pub fn zb_blood_solve_peg_family_mt(
+    kwg: [u32],
+    cand_boards_tiles: [u8],
+    cand_boards_is_blank: [u8],
+    cand_leaves: [u8],
+    cand_after_lead_us: [i32],
+    cand_consec_zeros: [u8],
+    unseen_root: [u8],
+    w_t0: [u8],
+    w_t1: [u8],
+    w_probs: [f64],
+    bag_size: u8,
+    n_cands: u64,
+    n_worlds: u64,
+    max_cell_budget: u64,
+    tt_bits: u8,
+    num_threads: u32,
+    mut out_wp_lo: [f64],
+    mut out_wp_hi: [f64],
+    mut out_cell_lo: [u8],
+    mut out_cell_hi: [u8],
+    mut out_res: [PegFamilyResult],
+) -> i32 {
+    if kwg.len() < 2
+        || (bag_size != 1 && bag_size != 2)
+        || n_cands == 0
+        || n_worlds == 0
+        || n_cands > PEG_MAX_CANDS
+        || n_worlds > PEG_MAX_WORLDS
+        || cand_boards_tiles.len() < n_cands * 225
+        || cand_boards_is_blank.len() < n_cands * 225
+        || cand_leaves.len() < n_cands * 27
+        || cand_after_lead_us.len() < n_cands
+        || cand_consec_zeros.len() < n_cands
+        || unseen_root.len() < 27
+        || w_t0.len() < n_worlds
+        || w_t1.len() < n_worlds
+        || w_probs.len() < n_worlds
+        || out_wp_lo.len() < n_cands
+        || out_wp_hi.len() < n_cands
+        || out_cell_lo.len() < n_cands * n_worlds
+        || out_cell_hi.len() < n_cands * n_worlds
+        || out_res.len() < 1
+        || !validate_peg_family_inputs(
+            cand_boards_tiles, cand_leaves, unseen_root, w_t0, w_t1, bag_size, n_cands, n_worlds,
+        )
+    {
+        return -1
+    }
+    let salt_s: u64 = 1
+    let salt: u64 = splitmix64(mut salt_s)
+    out_res[0] = provide { std.tasks.PoolTasks } {
+        solve_peg_family_mt(
+            kwg,
+            cand_boards_tiles, cand_boards_is_blank, cand_leaves,
+            cand_after_lead_us, cand_consec_zeros,
+            unseen_root, w_t0, w_t1, w_probs,
+            bag_size, n_cands, n_worlds, max_cell_budget, tt_bits, salt, num_threads,
+            mut out_wp_lo, mut out_wp_hi, mut out_cell_lo, mut out_cell_hi,
+        )
+    }
+    0
+}
+
 // Phase 2 C-ABI: Multi-threaded batch of `n_fams` PEG families (each worker reuses ONE PegWorkspace!).
 // Flat CSR packing:
 //   cand_offsets[f .. f+1] indexes candidates of family f (count = M_f <= 64).

@@ -100,6 +100,17 @@ class SearchConfig:
     late_s1_eoc: bool = False  # if True, top-M2 budgeted EOC racing in Late 3..14 Stage 1
     late_s1_eoc_chunk_worlds: int = 16  # worlds per look for Late 3..14 Stage 1 racing
     use_endgame_solver: bool = True
+    eg_backend: str = "magpie"  # "magpie" (default v1.5), "magpie_v2" (fast C wrapper), or "blood" (MIT Blood Phase 1 WDL)
+    blood_kwg_path: str | None = None  # optional override for NWL23.kwg path (default: third_party/MAGPIE/data/lexica/NWL23.kwg)
+    blood_lib_path: str | None = None  # optional override for libblood_endgame.so
+    blood_late_budget: int = 0  # Blood WDL movegen budget for Stage 2/3 late_eg_solve (0 = inherit late_eg_movegen_budget)
+    blood_late_s1_budget: int = 0  # Blood WDL movegen budget for discarded Stage-1 screen (0 = inherit late_s1_eg_movegen_budget)
+    blood_late_line_cache: bool = True  # enable Blood SWAR line play-table cache when budget >= 500
+    blood_tt_bits: int = 15  # per-worker Blood TT size (2^15 = 1 MiB, deterministic across thread counts)
+    blood_peg_bag12: bool = False  # if True, use deterministic MIT Blood solve_peg_family_mt for bag 1/2 bag-emptying candidates
+    blood_peg_budget: int = 256  # per-cell Blood movegen budget for root bag 1/2 PEG
+    blood_peg_honest_opp_budget: int = 64  # per-cell Blood movegen budget for bag2_honest_1tile opponent bag==1 info-set solves
+    blood_peg_eg0_checkpoint: str | None = None  # optional frozen ZeroBerryEG0Net (mode='delta') clipped to Blood [cell_lo, cell_hi] on alive unproven cells
     eg_plies: int = 0
     eg_soft_sec: float = 0.05
     eg_hard_sec: float = 0.15
@@ -343,6 +354,8 @@ class OnlineASSearchPolicy:
         cached_vleaf: Any | None = None,
         rollout_as_policy: AfterStateRerankerPolicy | None = None,
         eg0_inner: Any | None = None,
+        blood_solver: Any | None = None,
+        blood_peg_eg0: Any | None = None,
     ) -> None:
         valid_modes = (
             "q_ply2",
@@ -388,11 +401,49 @@ class OnlineASSearchPolicy:
             raise ValueError(
                 f"inner_exact_bag12_proposer must be 'q' or 'as', got {cfg.inner_exact_bag12_proposer!r}"
             )
+        if cfg.eg_backend not in ("magpie", "magpie_v2", "blood"):
+            raise ValueError(
+                f"eg_backend must be 'magpie', 'magpie_v2', or 'blood', got {cfg.eg_backend!r}"
+            )
         self.ctx = ctx
         self.as_policy = as_policy
         self.leaf_as_policy = leaf_as_policy
         self.rollout_as_policy = rollout_as_policy
         self.cached_vleaf = cached_vleaf
+        self._blood_solver: Any | None = None
+        if blood_solver is not None:
+            self._blood_solver = blood_solver
+        elif cfg.eg_backend == "blood" or cfg.blood_peg_bag12:
+            import importlib.util as _ilu
+            from pathlib import Path as _Path
+
+            repo_root = _Path(__file__).resolve().parent.parent
+            bs_path = repo_root / "solvers/blood_endgame/blood_solver.py"
+            spec_bs = _ilu.spec_from_file_location("zeroberry_blood_solver", str(bs_path))
+            if spec_bs is None or spec_bs.loader is None:
+                raise ImportError(f"Could not load Blood solver wrapper from {bs_path}")
+            mod_bs = _ilu.module_from_spec(spec_bs)
+            spec_bs.loader.exec_module(mod_bs)
+            kwg_p = (
+                _Path(cfg.blood_kwg_path)
+                if cfg.blood_kwg_path
+                else (repo_root / "third_party/MAGPIE/data/lexica/NWL23.kwg")
+            )
+            self._blood_solver = mod_bs.BloodEndgameSolver(kwg_p, lib_path=cfg.blood_lib_path)
+        self._blood_peg_eg0: Any | None = None
+        if blood_peg_eg0 is not None:
+            self._blood_peg_eg0 = blood_peg_eg0
+        elif cfg.blood_peg_bag12 and cfg.blood_peg_eg0_checkpoint:
+            from zeroberry.models.eg0 import EG0ModelConfig, ZeroBerryEG0Net
+
+            ck_eg = torch.load(cfg.blood_peg_eg0_checkpoint, map_location="cpu", weights_only=False)
+            eg_cfg = EG0ModelConfig.from_dict(ck_eg["model_config"])
+            if eg_cfg.mode != "delta":
+                raise ValueError(f"blood_peg_eg0_checkpoint requires mode='delta', got {eg_cfg.mode!r}")
+            m_eg = ZeroBerryEG0Net(eg_cfg).to(as_policy.device)
+            m_eg.load_state_dict(ck_eg["model_state_dict"], strict=True)
+            m_eg.eval()
+            self._blood_peg_eg0 = m_eg
         self._owns_eg0_inner = False
         if eg0_inner is not None:
             self.eg0_inner = eg0_inner
@@ -569,6 +620,15 @@ class OnlineASSearchPolicy:
                 use_leaf_for_rollout_policy=bool(self.cfg.use_leaf_for_rollout_policy),
                 late_use_root_q=bool(self.cfg.late_use_root_q),
                 use_endgame_solver=True,
+                eg_backend=str(self.cfg.eg_backend),
+                blood_kwg_path=self.cfg.blood_kwg_path,
+                blood_lib_path=self.cfg.blood_lib_path,
+                blood_late_line_cache=bool(self.cfg.blood_late_line_cache),
+                blood_tt_bits=int(self.cfg.blood_tt_bits),
+                blood_peg_bag12=bool(self.cfg.blood_peg_bag12),
+                blood_peg_budget=int(self.cfg.blood_peg_honest_opp_budget),
+                blood_peg_honest_opp_budget=int(self.cfg.blood_peg_honest_opp_budget),
+                blood_peg_eg0_checkpoint=self.cfg.blood_peg_eg0_checkpoint,
                 late_eg_solve=True,
                 late_eg_max_bag=int(self.cfg.late_eg_max_bag),
                 late_eg_movegen_budget=b,
@@ -596,6 +656,8 @@ class OnlineASSearchPolicy:
                 cfg=inner_cfg,
                 leaf_as_policy=self.leaf_as_policy,
                 rollout_as_policy=self.rollout_as_policy,
+                blood_solver=self._blood_solver,
+                blood_peg_eg0=self._blood_peg_eg0,
             )
             self._inner_root_vec = VecGameEnv(
                 self.ctx, batch_size=1, num_threads=1, include_diagnostics=False
@@ -605,6 +667,11 @@ class OnlineASSearchPolicy:
             self._inner_solver.cfg.bag1_eg_movegen_budget = b
             self._inner_solver.cfg.bag2_eg_movegen_budget = b
             self._inner_solver.cfg.late_eg_movegen_budget = b
+            self._inner_solver.cfg.eg_backend = str(self.cfg.eg_backend)
+            self._inner_solver.cfg.blood_peg_bag12 = bool(self.cfg.blood_peg_bag12)
+            self._inner_solver.cfg.blood_peg_budget = int(self.cfg.blood_peg_honest_opp_budget)
+            self._inner_solver._blood_solver = self._blood_solver
+            self._inner_solver._blood_peg_eg0 = self._blood_peg_eg0
         return self._inner_solver, self._inner_root_vec
 
     def _solve_public_b12_move_sig(
@@ -668,6 +735,7 @@ class OnlineASSearchPolicy:
                 c_loc,
                 c_wp,
                 c_sp,
+                csr=csr_i,
                 all_legal=(m_lim >= n_leg),
                 cand0_first=False,
             )
@@ -917,6 +985,22 @@ class OnlineASSearchPolicy:
                             or eff_leaf_mode in ("late_terminal", "late_terminal_q")
                         )
                     )
+                    if self.cfg.eg_backend == "blood":
+                        eff_eg_bud = (
+                            int(eg_budget_override)
+                            if eg_budget_override is not None
+                            else (
+                                int(self.cfg.blood_late_budget)
+                                if int(self.cfg.blood_late_budget) > 0
+                                else self.cfg.late_eg_movegen_budget
+                            )
+                        )
+                    else:
+                        eff_eg_bud = (
+                            int(eg_budget_override)
+                            if eg_budget_override is not None
+                            else self.cfg.late_eg_movegen_budget
+                        )
                     self._run_late_playout_loop(
                         obs_cur=obs1,
                         csr_cur=csr1,
@@ -927,11 +1011,7 @@ class OnlineASSearchPolicy:
                         run_eg=run_eg_here,
                         eg_soft_sec=self.cfg.late_eg_soft_sec,
                         eg_hard_sec=self.cfg.late_eg_hard_sec,
-                        eg_movegen_budget=(
-                            int(eg_budget_override)
-                            if eg_budget_override is not None
-                            else self.cfg.late_eg_movegen_budget
-                        ),
+                        eg_movegen_budget=eff_eg_bud,
                         allow_late_as=allow_late_as,
                         eff_leaf_mode=eff_leaf_mode,
                         term_wp_fn=_terminal_wp_for_mask,
@@ -1443,8 +1523,8 @@ class OnlineASSearchPolicy:
             q_acts = late_q(obs_cur, csr_cur, mask, use_coarse_filter=True)
             acts_cur[mask] = q_acts[mask]
 
-    @staticmethod
     def _solve_eg(
+        self,
         vec: VecGameEnv,
         *,
         env_mask: np.ndarray | None = None,
@@ -1453,9 +1533,78 @@ class OnlineASSearchPolicy:
         hard_sec: float = 0.15,
         movegen_budget: int = 0,
         first_win: bool = False,
+        need_move_idx: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
         """Dispatch `solve_endgame` with deterministic `MovegenBudget` (when >0) or legacy timers."""
         b = int(movegen_budget)
+        if b > 0 and first_win and (not need_move_idx) and self.cfg.eg_backend == "blood" and self._blood_solver is not None:
+            bsz = int(vec.batch_size)
+            best_idx = np.full((bsz,), -1, dtype=np.int32)
+            spread_delta = np.zeros((bsz,), dtype=np.int32)
+            depth = np.zeros((bsz,), dtype=np.int32)
+            is_exact = np.zeros((bsz,), dtype=np.bool_)
+            mg_spent = np.zeros((bsz,), dtype=np.uint64)
+            nodes_s = np.zeros((bsz,), dtype=np.uint64)
+            eff_plies = np.full((bsz,), int(plies), dtype=np.int32)
+
+            obs_v = vec._obs_pool.view(squeeze=False)
+            if env_mask is None:
+                cand_slots = np.arange(bsz, dtype=np.int32)
+            else:
+                cand_slots = np.flatnonzero(np.asarray(env_mask) != 0).astype(np.int32)
+            act_slots = cand_slots[
+                (obs_v.bag_size[cand_slots] == 0) & (obs_v.game_over[cand_slots] == 0)
+            ]
+            if act_slots.size > 0:
+                opp_r = vec.get_opp_racks()
+                bt = obs_v.board_tiles[act_slots].reshape(act_slots.size, 225)
+                bb = obs_v.board_is_blank[act_slots].reshape(act_slots.size, 225)
+                mr = obs_v.my_rack[act_slots]
+                orr = opp_r[act_slots]
+                cz = obs_v.consecutive_scoreless[act_slots].astype(np.uint8)
+                leads = (obs_v.my_score[act_slots] - obs_v.opp_score[act_slots]).astype(np.int32)
+                use_lc = bool(self.cfg.blood_late_line_cache and b >= 500)
+                res = self._blood_solver.classify_wdl_batch(
+                    bt, bb, mr, orr, cz, leads,
+                    movegen_budget=b,
+                    tt_bits=int(self.cfg.blood_tt_bits),
+                    use_line_cache=use_lc,
+                    num_threads=max(1, int(self.cfg.num_threads)),
+                )
+                ex_arr = res["is_exact_wdl"]
+                wdl_arr = res["wdl_lo"]
+                mg_arr = res["movegens"]
+                nd_arr = res["nodes"]
+                for k in range(int(act_slots.size)):
+                    ei = int(act_slots[k])
+                    mg_spent[ei] = mg_arr[k]
+                    nodes_s[ei] = nd_arr[k]
+                    if bool(ex_arr[k]):
+                        ld = int(leads[k])
+                        w = int(wdl_arr[k])
+                        best_idx[ei] = 0
+                        spread_delta[ei] = (1 - ld) if w == 2 else ((-ld) if w == 1 else (-1 - ld))
+                        depth[ei] = 15
+                        is_exact[ei] = True
+            stats = {
+                "eff_plies": eff_plies,
+                "is_exact": is_exact,
+                "movegens_spent": mg_spent,
+                "nodes_searched": nodes_s,
+                "completed_full": is_exact.copy(),
+            }
+            return best_idx, spread_delta, depth, stats
+        if b > 0 and first_win and self.cfg.eg_backend == "magpie_v2":
+            return vec.solve_endgame(
+                env_mask=env_mask,
+                plies=plies,
+                movegen_budget=b,
+                first_win=True,
+                first_win_fallback_moves=-1,
+                skip_word_pruning=True,
+                small_tt=True,
+                return_stats=True,
+            )
         if b > 0:
             return vec.solve_endgame(
                 env_mask=env_mask,
@@ -2213,6 +2362,139 @@ class OnlineASSearchPolicy:
         }
         return best_m, meta_out
 
+    def _solve_blood_peg_emptying(
+        self,
+        obs: ObsView,
+        csr: CSRMovesView,
+        cand_locals: np.ndarray,
+        emp_idx: np.ndarray,
+        w_t0: np.ndarray,
+        w_t1: np.ndarray,
+        w_probs: np.ndarray,
+        bag_size: int,
+        max_cell_budget: int,
+        stats_bag: int,
+    ) -> np.ndarray:
+        """Evaluate bag-emptying candidates via deterministic MIT Blood `solve_peg_family_mt`
+        with optional frozen `ZeroBerryEG0Net` clipped strictly to `[cell_lo, cell_hi]` on alive unproven cells."""
+        assert self._blood_solver is not None
+        nc = int(emp_idx.size)
+        nw = int(w_probs.size)
+        lo0 = int(csr.move_offsets[0])
+        loc_arr = cand_locals[emp_idx].astype(np.int32)
+        g_arr = lo0 + loc_arr
+        env_arr = np.zeros((nc,), dtype=np.int32)
+        as_v = self.as_policy._pool.compute(
+            obs.board_tiles,
+            obs.board_is_blank,
+            env_arr,
+            csr.move_type[g_arr],
+            csr.row[g_arr],
+            csr.col[g_arr],
+            csr.dir[g_arr],
+            csr.tiles_length[g_arr],
+            csr.tiles[g_arr],
+            csr.tile_is_blank[g_arr],
+            copy_output=True,
+        )
+        bt = as_v.board_tiles.reshape(nc, 225).astype(np.uint8)
+        bb = as_v.board_is_blank.reshape(nc, 225).astype(np.uint8)
+        leaves = csr.leave_counts[g_arr].astype(np.uint8)
+        cur_lead = int(obs.my_score[0]) - int(obs.opp_score[0])
+        after_lead_us = (cur_lead + csr.score[g_arr].astype(np.int32)).astype(np.int32)
+        consec = np.where(
+            csr.move_type[g_arr] == 2,
+            int(obs.consecutive_scoreless[0]) + 1,
+            0,
+        ).astype(np.uint8)
+        unseen = obs.unseen_counts[0].astype(np.uint8)
+        w_probs_f64 = np.asarray(w_probs, dtype=np.float64)
+        w_sum = float(w_probs_f64.sum())
+        w_norm = w_probs_f64 / max(1e-12, w_sum)
+
+        res = self._blood_solver.solve_peg_family_mt(
+            bt, bb, leaves, after_lead_us, consec,
+            unseen, w_t0, w_t1, w_norm, int(bag_size),
+            max_cell_budget=int(max_cell_budget),
+            tt_bits=max(15, int(self.cfg.blood_tt_bits)),
+            num_threads=max(1, int(self.cfg.num_threads)),
+        )
+        if stats_bag == 1:
+            self.bag1_exact_worlds += int(res["exact_cells"])
+            self.bag1_pruned_worlds += int(res["pruned_cells"])
+            self.bag1_bnb_total_worlds += int(res["total_cells"])
+        elif stats_bag == 2:
+            self.bag2_exact_worlds += int(res["exact_cells"])
+            self.bag2_pruned_worlds += int(res["pruned_cells"])
+            self.bag2_bnb_total_worlds += int(res["total_cells"])
+
+        wp_lo = res["wp_lo"] * w_sum
+        wp_hi = res["wp_hi"] * w_sum
+        max_lo = float(wp_lo.max())
+        alive = wp_hi >= max_lo - 1e-12
+        if bool(res["is_exact_argmax"]):
+            wp_out = np.where(alive, 0.5 * (wp_lo + wp_hi), -1.0)
+            bc = int(res["best_cand"])
+            wp_out[bc] = float(wp_lo[bc])
+            return wp_out
+
+        if self._blood_peg_eg0 is not None:
+            from zeroberry.models.eg0 import delta_logits_to_mover_wp
+
+            clo = res["cell_lo"].astype(np.float64) * 0.5  # [nc, nw]
+            chi = res["cell_hi"].astype(np.float64) * 0.5  # [nc, nw]
+            cell_wp = clo.copy()
+            unp_mask = alive[:, None] & (res["cell_lo"] < res["cell_hi"])
+            unp_c, unp_w = np.nonzero(unp_mask)
+            n_u = int(unp_c.size)
+            if n_u > 0:
+                drawn = np.zeros((nw, 27), dtype=np.int16)
+                for wi in range(nw):
+                    drawn[wi, int(w_t0[wi])] += 1
+                    if bag_size == 2:
+                        drawn[wi, int(w_t1[wi])] += 1
+                opp_w = (unseen.astype(np.int16)[None, :] - drawn).astype(np.uint8)
+                cs_all = as_v.cross_sets.reshape(nc, 225, 2).astype(np.int32)
+                csc_all = as_v.cross_scores.reshape(nc, 225, 2).astype(np.int16)
+                anc_all = as_v.anchors.reshape(nc, 225, 2).astype(np.uint8)
+
+                bt_u = bt[unp_c]
+                bb_u = bb[unp_c]
+                cs_u = cs_all[unp_c]
+                csc_u = csc_all[unp_c]
+                anc_u = anc_all[unp_c]
+                mr_u = opp_w[unp_w]
+                orr_u = (leaves[unp_c].astype(np.int16) + drawn[unp_w]).astype(np.uint8)
+                cz_u = consec[unp_c].astype(np.int16)
+                turn_u = np.full((n_u,), int(obs.turn_number[0]) + 1, dtype=np.int16)
+                lead_opp_u = (-after_lead_us[unp_c]).astype(np.int32)
+
+                dev = self.as_policy.device
+                amp_dev = dev.type if dev.type in ("cuda", "cpu") else "cpu"
+                wp_u = np.empty((n_u,), dtype=np.float32)
+                with torch.inference_mode():
+                    for off in range(0, n_u, 1024):
+                        hi = min(n_u, off + 1024)
+                        with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
+                            lg = self._blood_peg_eg0(
+                                board_tiles=torch.from_numpy(bt_u[off:hi]).to(dev),
+                                board_is_blank=torch.from_numpy(bb_u[off:hi]).to(dev),
+                                cross_sets=torch.from_numpy(cs_u[off:hi]).to(dev),
+                                cross_scores=torch.from_numpy(csc_u[off:hi]).to(dev),
+                                anchors=torch.from_numpy(anc_u[off:hi]).to(dev),
+                                mover_rack=torch.from_numpy(mr_u[off:hi]).to(dev),
+                                opp_rack=torch.from_numpy(orr_u[off:hi]).to(dev),
+                                consec=torch.from_numpy(cz_u[off:hi]).to(dev),
+                                turn=torch.from_numpy(turn_u[off:hi]).to(dev),
+                            ).float()
+                        wp_opp = delta_logits_to_mover_wp(lg, torch.from_numpy(lead_opp_u[off:hi]).to(dev))
+                        wp_u[off:hi] = (1.0 - wp_opp).cpu().numpy()
+                cell_wp[unp_c, unp_w] = np.clip(wp_u.astype(np.float64), clo[unp_c, unp_w], chi[unp_c, unp_w])
+            wp_out = np.where(alive, cell_wp @ w_probs_f64, -1.0)
+            return wp_out
+
+        return np.where(alive, 0.5 * (wp_lo + wp_hi), -1.0)
+
     def _solve_bag1_exact(
         self,
         parent_vec: VecGameEnv,
@@ -2221,6 +2503,7 @@ class OnlineASSearchPolicy:
         cand_locals: np.ndarray,
         prior_wp: np.ndarray,
         prior_sp: np.ndarray,
+        csr: CSRMovesView | None = None,
         opp_posterior: RackPosterior | None = None,
         cancel_event: threading.Event | None = None,
         progress_cb: Callable[[str, str, int, int], None] | None = None,
@@ -2378,6 +2661,48 @@ class OnlineASSearchPolicy:
             return int(cand_locals[best_m])
 
         total_w = float(u_probs.sum())
+        if (
+            self.cfg.blood_peg_bag12
+            and self._blood_solver is not None
+            and csr is not None
+            and U <= 64
+        ):
+            lo0_b1 = int(csr.move_offsets[0])
+            is_emp_b1 = np.array(
+                [
+                    (int(csr.move_type[lo0_b1 + int(cand_locals[mi])]) == 0)
+                    and (int(csr.tiles_played[lo0_b1 + int(cand_locals[mi])]) >= 1)
+                    for mi in range(M)
+                ],
+                dtype=bool,
+            )
+            emp_i1 = np.flatnonzero(is_emp_b1)
+            non_emp_i1 = np.flatnonzero(~is_emp_b1)
+            if 1 <= emp_i1.size <= 64:
+                exact_wp = np.full((M,), -1.0, dtype=np.float64)
+                exact_wp[emp_i1] = self._solve_blood_peg_emptying(
+                    obs, csr, cand_locals, emp_i1,
+                    u_letters, np.zeros_like(u_letters), u_probs,
+                    bag_size=1,
+                    max_cell_budget=int(self.cfg.blood_peg_budget),
+                    stats_bag=1,
+                )
+                if non_emp_i1.size > 0:
+                    bm_ne = np.repeat(non_emp_i1.astype(np.int32), U)
+                    bu_ne = np.tile(np.arange(U, dtype=np.int32), int(non_emp_i1.size))
+                    w_ne = np.zeros((M,), dtype=np.float64)
+                    for st_ne in range(0, bm_ne.size, S):
+                        en_ne = min(st_ne + S, bm_ne.size)
+                        wp_ne = _eval_batch(bm_ne[st_ne:en_ne], bu_ne[st_ne:en_ne])
+                        np.add.at(w_ne, bm_ne[st_ne:en_ne], u_probs[bu_ne[st_ne:en_ne]] * wp_ne)
+                    exact_wp[non_emp_i1] = w_ne[non_emp_i1]
+                if out_exact_wp is not None:
+                    out_exact_wp["cand_locals"] = cand_locals.copy()
+                    out_exact_wp["exact_wp"] = exact_wp.copy()
+                    out_exact_wp["worlds"] = int(U)
+                best_m = int(np.lexsort((-prior_sp, -prior_wp, -np.round(exact_wp, 12)))[0])
+                return int(cand_locals[best_m])
+
         win_so_far = np.zeros((M,), dtype=np.float64)
         rem_weight = np.full((M,), total_w, dtype=np.float64)
         cursor = np.zeros((M,), dtype=np.int32)
@@ -2754,7 +3079,50 @@ class OnlineASSearchPolicy:
         best_done_wp = -1.0
         prune_eps = 1e-9
 
-        if not self._exact_bnb_pruning or M <= 2:
+        emp_idx_b2 = np.flatnonzero(is_empty_bag)
+        non_emp_idx_b2 = np.flatnonzero(~is_empty_bag)
+        if (
+            self.cfg.blood_peg_bag12
+            and self._blood_solver is not None
+            and 1 <= emp_idx_b2.size <= 64
+            and 1 <= unord_t0_arr.size <= 64
+        ):
+            exact_wp = np.full((M,), -1.0, dtype=np.float64)
+            exact_wp[emp_idx_b2] = self._solve_blood_peg_emptying(
+                obs, csr, cand_locals, emp_idx_b2,
+                unord_t0_arr, unord_t1_arr, unord_p_arr,
+                bag_size=2,
+                max_cell_budget=int(self.cfg.blood_peg_budget),
+                stats_bag=2,
+            )
+            best_emp_lb = float(exact_wp[emp_idx_b2].max())
+            # Evaluate non-emptying candidates (1-tile plays / PASS) with exact BnB against best_emp_lb!
+            if non_emp_idx_b2.size > 0 and best_emp_lb < float(ord_total_w) - 1e-9:
+                ord_cum_ne = np.concatenate(([0.0], np.cumsum(ord_p_arr)))
+                nw_ord = int(ord_t0_arr.size)
+                for mi_np in non_emp_idx_b2:
+                    mi = int(mi_np)
+                    w_so_far = 0.0
+                    rem_w = float(ord_total_w)
+                    pruned_ne = False
+                    c0 = 0
+                    while c0 < nw_ord:
+                        if w_so_far + rem_w < best_emp_lb - 1e-9:
+                            pruned_ne = True
+                            self.bag2_pruned_worlds += int(nw_ord - c0)
+                            break
+                        target = float(ord_cum_ne[c0]) + max(0.0, (w_so_far + rem_w) - best_emp_lb) + 2e-9
+                        end_j = min(nw_ord, max(c0 + 1, int(np.searchsorted(ord_cum_ne, target, side="right"))))
+                        take = min(nw_ord - c0, max(end_j - c0, min(nw_ord - c0, max(8, int(self.cfg.num_threads) * 4))), S)
+                        c1 = c0 + take
+                        bm_ne = np.full((take,), mi, dtype=np.int32)
+                        wp_ne = _eval_batch(bm_ne, ord_t0_arr[c0:c1], ord_t1_arr[c0:c1])
+                        w_so_far += float(np.dot(ord_p_arr[c0:c1], wp_ne))
+                        c0 = c1
+                        rem_w = float(ord_total_w - ord_cum_ne[c0])
+                    exact_wp[mi] = -1.0 if pruned_ne else w_so_far
+            prune_eps = 1e-9
+        elif not self._exact_bnb_pruning or M <= 2:
             task_m: list[np.ndarray] = []
             task_t0: list[np.ndarray] = []
             task_t1: list[np.ndarray] = []
@@ -3503,6 +3871,7 @@ class OnlineASSearchPolicy:
                     hard_sec=self.cfg.eg_hard_sec,
                     movegen_budget=self.cfg.eg_movegen_budget,
                     first_win=True,
+                    need_move_idx=True,
                 )
                 fw_exact = bool(fw_st["is_exact"][0])
                 fw_not_loss = (lead_now + int(fw_sp[0])) >= 0
@@ -3680,6 +4049,7 @@ class OnlineASSearchPolicy:
             chosen = self._solve_bag1_exact(
                 parent_vec, obs, int(obs.player_on_turn[0]),
                 c_loc[keep_b1], c_wp[keep_b1], c_sp[keep_b1],
+                csr=csr,
                 opp_posterior=eff_opp_post,
                 cancel_event=cancel_event,
                 progress_cb=progress_cb,
@@ -3929,11 +4299,14 @@ class OnlineASSearchPolicy:
         # Only apply cheaper Stage-1 EG screening overrides / Stage-1 EOC when Stage 2 WILL run AND Stage-1 worlds are DISCARDED!
         s1_is_discarded_screen = is_late_root and s1_will_run_s2 and (use_peg_v2_late or (not s1_allow_late_as))
         s1_retry_ov = self.cfg.late_s1_eg_retry if s1_is_discarded_screen else None
-        s1_bud_ov = (
-            int(self.cfg.late_s1_eg_movegen_budget)
-            if (s1_is_discarded_screen and int(self.cfg.late_s1_eg_movegen_budget) > 0)
-            else None
-        )
+        if self.cfg.eg_backend == "blood" and s1_is_discarded_screen and int(self.cfg.blood_late_s1_budget) > 0:
+            s1_bud_ov: int | None = int(self.cfg.blood_late_s1_budget)
+        else:
+            s1_bud_ov = (
+                int(self.cfg.late_s1_eg_movegen_budget)
+                if (s1_is_discarded_screen and int(self.cfg.late_s1_eg_movegen_budget) > 0)
+                else None
+            )
         t_s21 = time.perf_counter()
         if (
             s1_is_discarded_screen

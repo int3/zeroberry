@@ -154,6 +154,26 @@ class BloodEndgameSolver:
         ]
         lib.zb_blood_solve_peg_family.restype = ctypes.c_int32
 
+        lib.zb_blood_solve_peg_family_mt.argtypes = [
+            _U32P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            _I32P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            _F64P, ctypes.c_size_t,
+            ctypes.c_uint8, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_uint8, ctypes.c_uint32,
+            _F64P, ctypes.c_size_t,
+            _F64P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            _U8P, ctypes.c_size_t,
+            ctypes.POINTER(BloodPegFamilyResult), ctypes.c_size_t,
+        ]
+        lib.zb_blood_solve_peg_family_mt.restype = ctypes.c_int32
+
         lib.zb_blood_solve_peg_batch.argtypes = [
             _U32P, ctypes.c_size_t,
             _U64P, ctypes.c_size_t,
@@ -407,6 +427,78 @@ class BloodEndgameSolver:
             "is_exact_argmax": bool(r.is_exact_argmax),
             "wp_lo": out_lo,
             "wp_hi": out_hi,
+            "exact_cells": int(r.exact_cells),
+            "total_cells": int(r.total_cells),
+            "pruned_cells": int(r.pruned_cells),
+            "fallback_cands": int(r.fallback_cands),
+            "total_movegens": int(r.total_movegens),
+            "total_nodes": int(r.total_nodes),
+            "superset_passes": int(r.superset_passes),
+            "sibling_refutations": int(r.sibling_refutations),
+        }
+
+    def solve_peg_family_mt(
+        self,
+        cand_boards_tiles: np.ndarray,
+        cand_boards_is_blank: np.ndarray,
+        cand_leaves: np.ndarray,
+        cand_after_lead_us: np.ndarray,
+        cand_consec_zeros: np.ndarray,
+        unseen_root: np.ndarray,
+        w_t0: np.ndarray,
+        w_t1: np.ndarray,
+        w_probs: np.ndarray,
+        bag_size: int,
+        *,
+        max_cell_budget: int = 256,
+        tt_bits: int = 16,
+        num_threads: int = 1,
+    ) -> dict:
+        nc = int(np.asarray(cand_after_lead_us).size)
+        nw = int(np.asarray(w_probs).size)
+        bt = np.ascontiguousarray(cand_boards_tiles, dtype=np.uint8).reshape(nc * 225)
+        bb = np.ascontiguousarray(cand_boards_is_blank, dtype=np.uint8).reshape(nc * 225)
+        lv = np.ascontiguousarray(cand_leaves, dtype=np.uint8).reshape(nc * 27)
+        ld = np.ascontiguousarray(cand_after_lead_us, dtype=np.int32).reshape(nc)
+        cz = np.ascontiguousarray(cand_consec_zeros, dtype=np.uint8).reshape(nc)
+        ur = np.ascontiguousarray(unseen_root, dtype=np.uint8).reshape(27)
+        t0 = np.ascontiguousarray(w_t0, dtype=np.uint8).reshape(nw)
+        t1 = np.ascontiguousarray(w_t1, dtype=np.uint8).reshape(nw)
+        pr = np.ascontiguousarray(w_probs, dtype=np.float64).reshape(nw)
+        out_lo = np.zeros(nc, dtype=np.float64)
+        out_hi = np.ones(nc, dtype=np.float64)
+        out_cell_lo = np.zeros(nc * nw, dtype=np.uint8)
+        out_cell_hi = np.full(nc * nw, 2, dtype=np.uint8)
+        out_res = (BloodPegFamilyResult * 1)()
+        rc = int(
+            self._lib.zb_blood_solve_peg_family_mt(
+                self.kwg.ctypes.data_as(_U32P), self.kwg.size,
+                bt.ctypes.data_as(_U8P), bt.size,
+                bb.ctypes.data_as(_U8P), bb.size,
+                lv.ctypes.data_as(_U8P), lv.size,
+                ld.ctypes.data_as(_I32P), ld.size,
+                cz.ctypes.data_as(_U8P), cz.size,
+                ur.ctypes.data_as(_U8P), 27,
+                t0.ctypes.data_as(_U8P), nw,
+                t1.ctypes.data_as(_U8P), nw,
+                pr.ctypes.data_as(_F64P), nw,
+                int(bag_size), nc, nw, int(max_cell_budget), int(tt_bits), int(num_threads),
+                out_lo.ctypes.data_as(_F64P), nc,
+                out_hi.ctypes.data_as(_F64P), nc,
+                out_cell_lo.ctypes.data_as(_U8P), nc * nw,
+                out_cell_hi.ctypes.data_as(_U8P), nc * nw,
+                out_res, 1,
+            )
+        )
+        self._check(rc, "zb_blood_solve_peg_family_mt")
+        r = out_res[0]
+        return {
+            "best_cand": int(r.best_cand),
+            "is_exact_argmax": bool(r.is_exact_argmax),
+            "wp_lo": out_lo,
+            "wp_hi": out_hi,
+            "cell_lo": out_cell_lo.reshape(nc, nw),
+            "cell_hi": out_cell_hi.reshape(nc, nw),
             "exact_cells": int(r.exact_cells),
             "total_cells": int(r.total_cells),
             "pruned_cells": int(r.pruned_cells),
