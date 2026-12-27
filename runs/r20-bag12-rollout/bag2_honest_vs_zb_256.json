@@ -1,0 +1,181 @@
+{
+  "elapsed_sec": 768.3,
+  "n_roots": 256,
+  "rechecks": 139,
+  "n_flips": 16,
+  "flip_rate_pct": 6.25,
+  "flips_won_by_honest": 9,
+  "flips_lost_by_honest": 1,
+  "flips_tied": 6,
+  "wp_gain_per_bag2_turn_pct": 0.19,
+  "wp_gain_ci95_pct": 0.159,
+  "z_score": 2.35,
+  "bps_per_pg_at_0159": 3.02,
+  "bps_per_pg_ci95": 2.52,
+  "ms_off": 9984.5,
+  "ms_on": 18434.8,
+  "delta_ms_per_turn": 8450.2,
+  "amortized_delta_ms_per_pg": 1343.6,
+  "flips": [
+    {
+      "rid": 3,
+      "off_siu": "13F.(E)W",
+      "off_tp": 1,
+      "on_siu": "K10.AW(A)",
+      "on_tp": 2,
+      "wp_off": 0.0,
+      "wp_on": 0.0833,
+      "diff_wp": 0.0833
+    },
+    {
+      "rid": 15,
+      "off_siu": "I6.V(END)",
+      "off_tp": 1,
+      "on_siu": "B10.OF",
+      "on_tp": 2,
+      "wp_off": 0.0,
+      "wp_on": 0.0,
+      "diff_wp": 0.0
+    },
+    {
+      "rid": 55,
+      "off_siu": "E4.J(OE)",
+      "off_tp": 1,
+      "on_siu": "1H.(D)JIN",
+      "on_tp": 3,
+      "wp_off": 0.8472,
+      "wp_on": 0.9167,
+      "diff_wp": 0.0694
+    },
+    {
+      "rid": 62,
+      "off_siu": "10N.(U)M",
+      "off_tp": 1,
+      "on_siu": "15H.MoDERAT(O)",
+      "on_tp": 7,
+      "wp_off": 0.9306,
+      "wp_on": 0.9444,
+      "diff_wp": 0.0139
+    },
+    {
+      "rid": 63,
+      "off_siu": "M8.(O)K",
+      "off_tp": 1,
+      "on_siu": "14H.TrAIKED",
+      "on_tp": 7,
+      "wp_off": 0.4861,
+      "wp_on": 0.5833,
+      "diff_wp": 0.0972
+    },
+    {
+      "rid": 74,
+      "off_siu": "1N.I(N)",
+      "off_tp": 1,
+      "on_siu": "5I.I(F)S",
+      "on_tp": 2,
+      "wp_off": 0.0,
+      "wp_on": 0.0278,
+      "diff_wp": 0.0278
+    },
+    {
+      "rid": 76,
+      "off_siu": "13N.F(E)",
+      "off_tp": 1,
+      "on_siu": "L4.(D)EVI",
+      "on_tp": 3,
+      "wp_off": 0.3403,
+      "wp_on": 0.375,
+      "diff_wp": 0.0347
+    },
+    {
+      "rid": 89,
+      "off_siu": "11J.R(AMIE)",
+      "off_tp": 1,
+      "on_siu": "13B.QI(S)",
+      "on_tp": 2,
+      "wp_off": 0.0,
+      "wp_on": 0.0,
+      "diff_wp": 0.0
+    },
+    {
+      "rid": 95,
+      "off_siu": "K3.(EW)E",
+      "off_tp": 1,
+      "on_siu": "L7.C(A)VITIES",
+      "on_tp": 7,
+      "wp_off": 0.0,
+      "wp_on": 0.0,
+      "diff_wp": 0.0
+    },
+    {
+      "rid": 108,
+      "off_siu": "pass",
+      "off_tp": 0,
+      "on_siu": "2B.ReSTRO(V)E",
+      "on_tp": 7,
+      "wp_off": 0.625,
+      "wp_on": 0.7361,
+      "diff_wp": 0.1111
+    },
+    {
+      "rid": 127,
+      "off_siu": "8B.T(AG)",
+      "off_tp": 1,
+      "on_siu": "4C.(Y)A",
+      "on_tp": 1,
+      "wp_off": 0.0,
+      "wp_on": 0.0,
+      "diff_wp": 0.0
+    },
+    {
+      "rid": 162,
+      "off_siu": "H14.M(A)",
+      "off_tp": 1,
+      "on_siu": "J10.M(A)C",
+      "on_tp": 2,
+      "wp_off": 0.0,
+      "wp_on": 0.0694,
+      "diff_wp": 0.0694
+    },
+    {
+      "rid": 168,
+      "off_siu": "F3.W(O)",
+      "off_tp": 1,
+      "on_siu": "D3.W(E)",
+      "on_tp": 1,
+      "wp_off": 0.0,
+      "wp_on": 0.0,
+      "diff_wp": 0.0
+    },
+    {
+      "rid": 171,
+      "off_siu": "10H.A(A)",
+      "off_tp": 1,
+      "on_siu": "12H.(YE)A",
+      "on_tp": 1,
+      "wp_off": 0.0,
+      "wp_on": 0.0,
+      "diff_wp": 0.0
+    },
+    {
+      "rid": 196,
+      "off_siu": "15G.Q(I)",
+      "off_tp": 1,
+      "on_siu": "G6.H(UH)",
+      "on_tp": 1,
+      "wp_off": 0.625,
+      "wp_on": 0.5764,
+      "diff_wp": -0.0486
+    },
+    {
+      "rid": 248,
+      "off_siu": "2H.(I)N",
+      "off_tp": 1,
+      "on_siu": "2J.INLY",
+      "on_tp": 4,
+      "wp_off": 0.9167,
+      "wp_on": 0.9444,
+      "diff_wp": 0.0278
+    }
+  ]
+}
