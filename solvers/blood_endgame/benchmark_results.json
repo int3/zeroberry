@@ -1,0 +1,415 @@
+{
+  "env": {
+    "platform": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39",
+    "cpus": 224,
+    "blood_version": "blood 0.0.24 (store vintage #e480e909)",
+    "clang_version": "Ubuntu clang version 18.1.3 (1ubuntu1)"
+  },
+  "movegen_bench": {
+    "blood_opt3_v3": {
+      "median_ms": 2018.61,
+      "us_per_call": 504.65,
+      "movegens_per_sec": 1981.6,
+      "total_moves": 2448520,
+      "runs_ms": [
+        2019.9,
+        2016.96,
+        2018.61
+      ]
+    },
+    "blood_opt3_lto_native": {
+      "median_ms": 2003.82,
+      "us_per_call": 500.95,
+      "movegens_per_sec": 1996.2,
+      "total_moves": 2448520,
+      "runs_ms": [
+        2006.81,
+        2003.82,
+        2003.56
+      ]
+    },
+    "ref_c11_O3_v3": {
+      "median_ms": 1996.0,
+      "us_per_call": 499.0,
+      "movegens_per_sec": 2004.0,
+      "total_moves": 2448520,
+      "runs_ms": [
+        1996.09,
+        1996.0,
+        1995.53
+      ]
+    },
+    "ref_c11_O3_v3_ftrapv": {
+      "median_ms": 1968.51,
+      "us_per_call": 492.13,
+      "movegens_per_sec": 2032.0,
+      "total_moves": 2448520,
+      "runs_ms": [
+        1968.51,
+        1969.33,
+        1968.03
+      ]
+    },
+    "ref_c11_O3_native": {
+      "median_ms": 1977.32,
+      "us_per_call": 494.33,
+      "movegens_per_sec": 2022.9,
+      "total_moves": 2448520,
+      "runs_ms": [
+        1978.47,
+        1977.32,
+        1977.21
+      ]
+    },
+    "magpie_1t_observe_and_gen_csr": {
+      "median_ms": 1042.38,
+      "us_per_call": 260.59,
+      "movegens_per_sec": 3837.4,
+      "total_moves": 2448520,
+      "runs_ms": [
+        1100.13,
+        1042.38,
+        1041.29
+      ]
+    }
+  },
+  "solver_suite_183": {
+    "magpie_1t_stock": {
+      "median_ms": 140.7,
+      "runs_ms": [
+        147.07,
+        140.7,
+        140.67
+      ],
+      "nodes": 24860,
+      "movegens": 4558,
+      "nodes_per_sec": 176691.8,
+      "movegens_per_sec": 32395.9,
+      "us_per_movegen": 30.87,
+      "exact": 183,
+      "parity_matches": 183,
+      "n_pos": 183
+    },
+    "blood_v3_direct_tt": {
+      "median_ms": 1959.93,
+      "runs_ms": [
+        1959.93,
+        1960.82,
+        1958.58
+      ],
+      "nodes": 402926,
+      "movegens": 64252,
+      "nodes_per_sec": 205582.1,
+      "movegens_per_sec": 32782.8,
+      "us_per_movegen": 30.5,
+      "exact": 183,
+      "parity_matches": 183,
+      "n_pos": 183
+    },
+    "blood_native_lto_direct_tt": {
+      "median_ms": 2516.3,
+      "runs_ms": [
+        2516.3,
+        2516.98,
+        2516.1
+      ],
+      "nodes": 402926,
+      "movegens": 64252,
+      "nodes_per_sec": 160126.3,
+      "movegens_per_sec": 25534.3,
+      "us_per_movegen": 39.16,
+      "exact": 183,
+      "parity_matches": 183,
+      "n_pos": 183
+    },
+    "ref_c11_v3_direct_tt": {
+      "median_ms": 1939.63,
+      "runs_ms": [
+        1937.09,
+        1941.74,
+        1939.63
+      ],
+      "nodes": 402926,
+      "movegens": 64252,
+      "nodes_per_sec": 207733.5,
+      "movegens_per_sec": 33125.9,
+      "us_per_movegen": 30.19,
+      "exact": 183,
+      "parity_matches": 183,
+      "n_pos": 183
+    },
+    "ref_c11_v3_ftrapv_direct_tt": {
+      "median_ms": 1913.2,
+      "runs_ms": [
+        1913.77,
+        1913.2,
+        1911.71
+      ],
+      "nodes": 402926,
+      "movegens": 64252,
+      "nodes_per_sec": 210602.9,
+      "movegens_per_sec": 33583.5,
+      "us_per_movegen": 29.78,
+      "exact": 183,
+      "parity_matches": 183,
+      "n_pos": 183
+    },
+    "ref_c11_native_direct_tt": {
+      "median_ms": 2113.37,
+      "runs_ms": [
+        2113.02,
+        2114.27,
+        2113.37
+      ],
+      "nodes": 402926,
+      "movegens": 64252,
+      "nodes_per_sec": 190655.8,
+      "movegens_per_sec": 30402.7,
+      "us_per_movegen": 32.89,
+      "exact": 183,
+      "parity_matches": 183,
+      "n_pos": 183
+    }
+  },
+  "solver_suite_182_ablation": {
+    "magpie_1t_stock": {
+      "median_ms": 139.19,
+      "runs_ms": [
+        144.12,
+        139.19,
+        138.85
+      ],
+      "nodes": 24662,
+      "movegens": 4449,
+      "nodes_per_sec": 177177.0,
+      "movegens_per_sec": 31962.6,
+      "us_per_movegen": 31.29,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "blood_v3_direct_tt": {
+      "median_ms": 645.82,
+      "runs_ms": [
+        646.71,
+        645.82,
+        644.95
+      ],
+      "nodes": 56721,
+      "movegens": 20170,
+      "nodes_per_sec": 87828.1,
+      "movegens_per_sec": 31231.7,
+      "us_per_movegen": 32.02,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "blood_native_lto_direct_tt": {
+      "median_ms": 791.36,
+      "runs_ms": [
+        791.36,
+        792.05,
+        790.88
+      ],
+      "nodes": 56721,
+      "movegens": 20170,
+      "nodes_per_sec": 71675.2,
+      "movegens_per_sec": 25487.7,
+      "us_per_movegen": 39.23,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "ref_c11_v3_direct_tt": {
+      "median_ms": 636.97,
+      "runs_ms": [
+        636.97,
+        637.53,
+        636.47
+      ],
+      "nodes": 56721,
+      "movegens": 20170,
+      "nodes_per_sec": 89047.5,
+      "movegens_per_sec": 31665.3,
+      "us_per_movegen": 31.58,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "ref_c11_v3_ftrapv_direct_tt": {
+      "median_ms": 626.2,
+      "runs_ms": [
+        626.2,
+        626.09,
+        626.78
+      ],
+      "nodes": 56721,
+      "movegens": 20170,
+      "nodes_per_sec": 90580.4,
+      "movegens_per_sec": 32210.4,
+      "us_per_movegen": 31.05,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "ref_c11_native_direct_tt": {
+      "median_ms": 684.36,
+      "runs_ms": [
+        684.6,
+        684.21,
+        684.36
+      ],
+      "nodes": 56721,
+      "movegens": 20170,
+      "nodes_per_sec": 82881.7,
+      "movegens_per_sec": 29472.8,
+      "us_per_movegen": 33.93,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "blood_v3_direct_nott": {
+      "median_ms": 1209.19,
+      "runs_ms": [
+        1208.49,
+        1209.71,
+        1209.19
+      ],
+      "nodes": 130379,
+      "movegens": 44936,
+      "nodes_per_sec": 107823.1,
+      "movegens_per_sec": 37162.0,
+      "us_per_movegen": 26.91,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "ref_c11_v3_direct_nott": {
+      "median_ms": 1214.08,
+      "runs_ms": [
+        1217.2,
+        1214.08,
+        1213.73
+      ],
+      "nodes": 130379,
+      "movegens": 44936,
+      "nodes_per_sec": 107389.4,
+      "movegens_per_sec": 37012.5,
+      "us_per_movegen": 27.02,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "blood_v3_iter_tt": {
+      "median_ms": 1186.13,
+      "runs_ms": [
+        1188.24,
+        1186.13,
+        1185.01
+      ],
+      "nodes": 161939,
+      "movegens": 37249,
+      "nodes_per_sec": 136527.2,
+      "movegens_per_sec": 31403.8,
+      "us_per_movegen": 31.84,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    },
+    "ref_c11_v3_iter_tt": {
+      "median_ms": 1169.57,
+      "runs_ms": [
+        1169.57,
+        1168.88,
+        1170.22
+      ],
+      "nodes": 161939,
+      "movegens": 37249,
+      "nodes_per_sec": 138460.1,
+      "movegens_per_sec": 31848.4,
+      "us_per_movegen": 31.4,
+      "exact": 182,
+      "parity_matches": 182,
+      "n_pos": 182
+    }
+  },
+  "scaling_bench": {
+    "n_pos": 256,
+    "unique_medium_positions": 45,
+    "per_position_mg_range": [
+      150,
+      929
+    ],
+    "scaling": {
+      "1": {
+        "threads": 1,
+        "median_ms": 2617.71,
+        "speedup": 1.0,
+        "efficiency_pct": 100.0,
+        "movegens_per_sec": 32761.0,
+        "nodes": 239880,
+        "movegens": 85759
+      },
+      "2": {
+        "threads": 2,
+        "median_ms": 1314.82,
+        "speedup": 1.99,
+        "efficiency_pct": 99.5,
+        "movegens_per_sec": 65224.8,
+        "nodes": 239880,
+        "movegens": 85759
+      },
+      "4": {
+        "threads": 4,
+        "median_ms": 661.96,
+        "speedup": 3.95,
+        "efficiency_pct": 98.9,
+        "movegens_per_sec": 129554.0,
+        "nodes": 239880,
+        "movegens": 85759
+      },
+      "8": {
+        "threads": 8,
+        "median_ms": 332.56,
+        "speedup": 7.87,
+        "efficiency_pct": 98.4,
+        "movegens_per_sec": 257874.3,
+        "nodes": 239880,
+        "movegens": 85759
+      },
+      "16": {
+        "threads": 16,
+        "median_ms": 168.37,
+        "speedup": 15.55,
+        "efficiency_pct": 97.2,
+        "movegens_per_sec": 509348.1,
+        "nodes": 239880,
+        "movegens": 85759
+      },
+      "32": {
+        "threads": 32,
+        "median_ms": 97.94,
+        "speedup": 26.73,
+        "efficiency_pct": 83.5,
+        "movegens_per_sec": 875609.3,
+        "nodes": 239880,
+        "movegens": 85759
+      },
+      "64": {
+        "threads": 64,
+        "median_ms": 112.42,
+        "speedup": 23.29,
+        "efficiency_pct": 36.4,
+        "movegens_per_sec": 762847.5,
+        "nodes": 239880,
+        "movegens": 85759
+      },
+      "native_lto_1T_vs_64T": {
+        "ms_1T": 3312.47,
+        "ms_64T": 128.75,
+        "speedup": 25.73,
+        "mg_per_sec_64T": 666081.2
+      }
+    }
+  }
+}

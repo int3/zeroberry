@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Deterministic SplitMix64 Zobrist tables for Scrabble bag == 0 states.
+// Board state: 225 squares x 53 codes (0=empty, 1..26=A..Z, 27..52=blank a..z).
+// Rack state: 27 tile types x 8 possible counts (0..7) for my_rack and opp_rack.
+// Consecutive scoreless turns: 0..=6 (7 slots).
+
+pub const Z_BOARD_STRIDE: u64 = 53
+pub const Z_RACK_STRIDE: u64 = 8
+
+@overflow(wrap)
+pub fn splitmix64(mut state: u64) -> u64 {
+    state += 0x9E3779B97F4A7C15
+    let z: u64 = state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}
+
+pub struct ZobristTable {
+    pub board: Vec<u64>
+    pub my_rack: Vec<u64>
+    pub opp_rack: Vec<u64>
+    pub consec: [u64; 8]
+}
+
+@inline
+pub fn zobrist_cell_code(cell: u8) -> u64 {
+    if cell == 0 {
+        0
+    } else if (cell & BLANK_BIT) != 0 {
+        26 + (cell & TILE_MASK).to_u64()
+    } else {
+        (cell & TILE_MASK).to_u64()
+    }
+}
+
+@overflow(wrap)
+pub fn ZobristTable.new() -> ZobristTable {
+    let seed: u64 = 0x5A45524F42455259 // "ZEROBERY"
+    let b_len: u64 = BOARD_CELLS * Z_BOARD_STRIDE
+    let board: Vec<u64> = Vec.with_capacity<u64>(b_len)
+    for i in 0u64..b_len {
+        let code: u64 = i % Z_BOARD_STRIDE
+        if code == 0 {
+            board.push(0)
+        } else {
+            board.push(splitmix64(mut seed))
+        }
+    }
+    let r_len: u64 = ALPHABET_SIZE * Z_RACK_STRIDE
+    let my_rack: Vec<u64> = Vec.with_capacity<u64>(r_len)
+    for i in 0u64..r_len {
+        let cnt: u64 = i % Z_RACK_STRIDE
+        if cnt == 0 {
+            my_rack.push(0)
+        } else {
+            my_rack.push(splitmix64(mut seed))
+        }
+    }
+    let opp_rack: Vec<u64> = Vec.with_capacity<u64>(r_len)
+    for i in 0u64..r_len {
+        let cnt: u64 = i % Z_RACK_STRIDE
+        if cnt == 0 {
+            opp_rack.push(0)
+        } else {
+            opp_rack.push(splitmix64(mut seed))
+        }
+    }
+    let consec: [u64; 8] = [0; 8]
+    for i in 0u64..8u64 {
+        consec[i] = splitmix64(mut seed)
+    }
+    ZobristTable {
+        board: move board,
+        my_rack: move my_rack,
+        opp_rack: move opp_rack,
+        consec: consec,
+    }
+}
+
+@inline
+@overflow(wrap)
+pub fn ZobristTable.hash_board(zt: ZobristTable, board: [u8; 225], salt: u64) -> u64 {
+    let h: u64 = salt
+    for sq in 0u64..BOARD_CELLS {
+        let cell: u8 = board[sq]
+        if cell != 0 {
+            h ^= zt.board[sq * Z_BOARD_STRIDE + zobrist_cell_code(cell)]
+        }
+    }
+    h
+}
+
+@inline
+@overflow(wrap)
+pub fn ZobristTable.hash_racks_and_consec(
+    zt: ZobristTable,
+    my_rack: [u8; 27],
+    opp_rack: [u8; 27],
+    consec_zeros: u8,
+) -> u64 {
+    let h: u64 = zt.consec[(consec_zeros & 7).to_u64()]
+    for t in 0u64..ALPHABET_SIZE {
+        let mc: u64 = my_rack[t].to_u64()
+        if mc != 0 {
+            h ^= zt.my_rack[t * Z_RACK_STRIDE + (mc & 7)]
+        }
+        let oc: u64 = opp_rack[t].to_u64()
+        if oc != 0 {
+            h ^= zt.opp_rack[t * Z_RACK_STRIDE + (oc & 7)]
+        }
+    }
+    h
+}

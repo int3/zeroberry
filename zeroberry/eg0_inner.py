@@ -81,7 +81,7 @@ class BatchedEG0InnerEvaluator:
     ) -> None:
         if mode not in ("0ply", "1ply", "c_fast_hybrid"):
             raise ValueError(f"Unsupported EG0 inner mode: {mode!r}")
-        if proposer not in ("q", "as4", "as"):
+        if proposer not in ("q", "as4", "as", "q_as4"):
             raise ValueError(f"Unsupported EG0 inner proposer: {proposer!r}")
         self.ctx = ctx
         self.device = torch.device(device)
@@ -192,6 +192,53 @@ class BatchedEG0InnerEvaluator:
                 wq_u = wq_np[int(offs[ui]) : int(offs[ui + 1])]
                 ord_u = np.argsort(-wq_u, kind="stable")[: self.k_short]
                 cand_lists.append([(int(x), float(wq_u[int(x)]), bool(is_emp[int(x)])) for x in ord_u])
+        elif self.proposer == "q_as4":
+            # Union of Q11 top-(k/2) and AS4 (over all legal moves) top-(k/2): combines Q11's general
+            # bag 3..14 strength with AS4's spatial/blocking recall (e.g., 8K.(YE)TI)!
+            _, wq_all, _, _, _, _ = q_policy._score_csr_tensors_with_probs(
+                obs_cur, csr_cur, u_arr, use_coarse_filter=False
+            )
+            wq_np = wq_all.cpu().numpy()
+            counts = csr_cur.move_offsets[u_arr + 1] - csr_cur.move_offsets[u_arr]
+            offs = np.zeros((n_u + 1,), dtype=np.int64)
+            np.cumsum(counts, out=offs[1:])
+
+            pol = rollout_as_policy if rollout_as_policy is not None else root_as_policy
+            assert pol is not None
+            mask_u = np.zeros((obs_cur.board_tiles.shape[0],), dtype=np.bool_)
+            mask_u[u_arr] = True
+            as_e, as_l, as_wp, _, as_nc = pol.score_top_k(
+                obs_cur, csr_cur, mask_u, top_k=512, fast_single=True, use_coarse_filter=False
+            )
+            row_by_env = {int(e): ri for ri, e in enumerate(as_e)}
+            k_half = max(1, (self.k_short + 1) // 2)
+            for ui, ei in enumerate(uniq_slots):
+                lo, hi = int(csr_cur.move_offsets[ei]), int(csr_cur.move_offsets[ei + 1])
+                n_leg = hi - lo
+                if n_leg <= 1:
+                    cand_lists.append([(0, 0.5, False)] if n_leg == 1 else [])
+                    continue
+                bg = int(obs_cur.bag_size[ei])
+                mt = csr_cur.move_type[lo:hi]
+                tp = csr_cur.tiles_played[lo:hi]
+                is_emp = (mt == 0) & (tp >= bg)
+                wq_u = wq_np[int(offs[ui]) : int(offs[ui + 1])]
+                ord_q = [int(x) for x in np.argsort(-wq_u, kind="stable")[:k_half]]
+                ri = row_by_env[ei]
+                nc = int(as_nc[ri])
+                as_wp_map = {int(as_l[ri, j]): float(as_wp[ri, j]) for j in range(nc)}
+                ord_a = [int(as_l[ri, j]) for j in range(min(nc, k_half))]
+                merged: list[int] = []
+                seen_m: set[int] = set()
+                for x in ord_q + ord_a:
+                    if x not in seen_m:
+                        seen_m.add(x)
+                        merged.append(x)
+                        if len(merged) >= self.k_short:
+                            break
+                cand_lists.append(
+                    [(x, as_wp_map.get(x, float(wq_u[x])), bool(is_emp[x])) for x in merged]
+                )
         else:
             pol = rollout_as_policy if (self.proposer == "as4" and rollout_as_policy is not None) else root_as_policy
             assert pol is not None

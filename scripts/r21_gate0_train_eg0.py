@@ -330,6 +330,8 @@ def main() -> int:
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--lr", type=float, default=0.0)
     ap.add_argument("--ema-decay", type=float, default=0.995)
+    ap.add_argument("--train-frac", type=float, default=0.0, help="Optional override for train fraction (0=arm default)")
+    ap.add_argument("--out-name", default="", help="Optional checkpoint filename stem (default: arm name)")
     ap.add_argument("--seed", type=int, default=21001)
     args = ap.parse_args()
 
@@ -345,7 +347,8 @@ def main() -> int:
     sq_perm = get_transpose_sq_perm(device)
     rel = load_release_defaults(args.weights_dir, preset="search")
 
-    train_frac = 0.5 if args.arm == "eg0_as4_delta_half" else 1.0
+    train_frac = float(args.train_frac) if args.train_frac > 0.0 else (0.5 if args.arm == "eg0_as4_delta_half" else 1.0)
+    run_tag = args.out_name if args.out_name else args.arm
     tr_idx, dv_idx = _make_split(data["game_seed"], train_frac=train_frac, dev_frac=0.10)
 
     is_blind = args.arm == "blind_as4_wdl"
@@ -403,10 +406,10 @@ def main() -> int:
     sched = torch.optim.lr_scheduler.LambdaLR(opt, _lr_mult)
     out_dir = ROOT_DIR / args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
-    ckpt_path = out_dir / f"{args.arm}.pt"
-    log_path = out_dir / f"{args.arm}.metrics.jsonl"
+    ckpt_path = out_dir / f"{run_tag}.pt"
+    log_path = out_dir / f"{run_tag}.metrics.jsonl"
 
-    print(f"[{args.arm}] train={len(tr_idx):,} dev={len(dv_idx):,} epochs={args.epochs} bs={args.batch_size} lr={lr:.1e} dev={device}", flush=True)
+    print(f"[{run_tag}] train={len(tr_idx):,} dev={len(dv_idx):,} epochs={args.epochs} bs={args.batch_size} lr={lr:.1e} dev={device}", flush=True)
 
     @torch.inference_mode()
     def _eval_dev(eval_model: nn.Module) -> dict[str, float]:
@@ -418,11 +421,15 @@ def main() -> int:
         tot_n = 0
         tot_b12_bce = 0.0
         tot_b12_n = 0
+        tot_p1_bce = 0.0
+        tot_p1_n = 0
         pb_dv = data["parent_bag"][dv_idx]
+        p1_dv = data["ply_in_eg"][dv_idx]
         for off in range(0, len(dv_idx), 512):
             sub = dv_idx[off : off + 512]
             nb = len(sub)
             is_b12 = torch.from_numpy((pb_dv[off : off + 512] > 0)).to(device)
+            is_p1 = torch.from_numpy((p1_dv[off : off + 512] >= 1)).to(device)
             if is_blind:
                 inp, tgt_cls, wp_tgt = _prep_blind_batch(data, sub, device, None, False)
                 with torch.amp.autocast("cuda", dtype=torch.bfloat16):
@@ -455,10 +462,14 @@ def main() -> int:
             if is_b12.any():
                 tot_b12_bce += float(bce_v[is_b12].sum().item())
                 tot_b12_n += int(is_b12.sum().item())
+            if is_p1.any():
+                tot_p1_bce += float(bce_v[is_p1].sum().item())
+                tot_p1_n += int(is_p1.sum().item())
         return {
             "dev_loss": tot_loss / max(1, tot_n),
             "dev_wp_bce": tot_wp_bce / max(1, tot_n),
             "dev_b12_wp_bce": tot_b12_bce / max(1, tot_b12_n),
+            "dev_p1_wp_bce": tot_p1_bce / max(1, tot_p1_n),
             "dev_wp_acc": tot_wp_acc / max(1, tot_n),
             "dev_delta_mae": tot_mae / max(1, tot_n),
         }
@@ -531,13 +542,13 @@ def main() -> int:
             if ep % 5 == 0 or ep == 1 or ep == args.epochs or is_best:
                 mark = "*" if is_best else " "
                 print(
-                    f"[{args.arm}] ep={ep:02d}{mark} tr={tr_loss:.4f} dv={md['dev_loss']:.4f} "
-                    f"wp_bce={md['dev_wp_bce']:.4f} b12_bce={md['dev_b12_wp_bce']:.4f} "
+                    f"[{run_tag}] ep={ep:02d}{mark} tr={tr_loss:.4f} dv={md['dev_loss']:.4f} "
+                    f"wp_bce={md['dev_wp_bce']:.4f} p0={md['dev_b12_wp_bce']:.4f} p1={md['dev_p1_wp_bce']:.4f} "
                     f"acc={100*md['dev_wp_acc']:.2f}% mae={md['dev_delta_mae']:.2f} ({time.perf_counter()-t0:.0f}s)",
                     flush=True,
                 )
 
-    print(f"[{args.arm}] DONE in {time.perf_counter()-t0:.1f}s! Best ep={best_ep} dev_loss={best_metric:.4f} -> {ckpt_path}", flush=True)
+    print(f"[{run_tag}] DONE in {time.perf_counter()-t0:.1f}s! Best ep={best_ep} dev_loss={best_metric:.4f} -> {ckpt_path}", flush=True)
     return 0
 
 

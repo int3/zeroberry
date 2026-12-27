@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+@export("zb_blood_gen_moves")
+pub fn zb_blood_gen_moves(
+    kwg: [u32],
+    board_tiles: [u8],
+    board_is_blank: [u8],
+    rack_in: [u8],
+    mut out_moves: [Move],
+) -> u64 {
+    if kwg.len() < 2 || board_tiles.len() < 225 || board_is_blank.len() < 225 || rack_in.len() < 27 {
+        return 0
+    }
+    let board: [u8; 225] = [0; 225]
+    for i in 0u64..225u64 {
+        let t: u8 = board_tiles[i]
+        if t != 0 && board_is_blank[i] != 0 {
+            board[i] = BLANK_BIT | t
+        } else {
+            board[i] = t
+        }
+    }
+    let rack: [u8; 27] = [0; 27]
+    for i in 0u64..27u64 {
+        rack[i] = rack_in[i]
+    }
+    generate_moves(kwg, board, rack, mut out_moves, 0)
+}
+
+@export("zb_blood_bench_movegen_batch")
+pub fn zb_blood_bench_movegen_batch(
+    kwg: [u32],
+    boards_tiles: [u8],
+    boards_is_blank: [u8],
+    racks: [u8],
+    n_pos: u64,
+    reps: u64,
+) -> u64 {
+    if kwg.len() < 2 || n_pos == 0 || reps == 0 {
+        return 0
+    }
+    if boards_tiles.len() < n_pos * 225 || boards_is_blank.len() < n_pos * 225 || racks.len() < n_pos * 27 {
+        return 0
+    }
+    let arena: Vec<Move> = Vec.filled<Move>(16384, Move.empty())
+    let total_moves: u64 = 0
+    for _rep in 0u64..reps {
+        for p in 0u64..n_pos {
+            let b_off: u64 = p * 225
+            let r_off: u64 = p * 27
+            let board: [u8; 225] = [0; 225]
+            for i in 0u64..225u64 {
+                let t: u8 = boards_tiles[b_off + i]
+                if t != 0 && boards_is_blank[b_off + i] != 0 {
+                    board[i] = BLANK_BIT | t
+                } else {
+                    board[i] = t
+                }
+            }
+            let rack: [u8; 27] = [0; 27]
+            for i in 0u64..27u64 {
+                rack[i] = racks[r_off + i]
+            }
+            total_moves += generate_moves(kwg, board, rack, mut arena.view_of_mut(), 0)
+        }
+    }
+    total_moves
+}
+
+@export("zb_blood_solve_one")
+pub fn zb_blood_solve_one(
+    kwg: [u32],
+    board_tiles: [u8],
+    board_is_blank: [u8],
+    my_rack_in: [u8],
+    opp_rack_in: [u8],
+    consec_zeros: u8,
+    max_plies: i32,
+    use_tt: u8,
+    tt_bits: u8,
+    iterative: u8,
+    mut out_result: [SolveResult],
+) -> i32 {
+    if kwg.len() < 2
+        || board_tiles.len() < 225
+        || board_is_blank.len() < 225
+        || my_rack_in.len() < 27
+        || opp_rack_in.len() < 27
+        || out_result.len() < 1
+    {
+        return -1
+    }
+    let board: [u8; 225] = [0; 225]
+    for i in 0u64..225u64 {
+        let t: u8 = board_tiles[i]
+        if t != 0 && board_is_blank[i] != 0 {
+            board[i] = BLANK_BIT | t
+        } else {
+            board[i] = t
+        }
+    }
+    let my_rack: [u8; 27] = [0; 27]
+    let opp_rack: [u8; 27] = [0; 27]
+    for i in 0u64..27u64 {
+        my_rack[i] = my_rack_in[i]
+        opp_rack[i] = opp_rack_in[i]
+    }
+    let zt: ZobristTable = ZobristTable.new()
+    let searcher: Searcher = Searcher.new(use_tt != 0, tt_bits)
+    let salt_seed: u64 = 1
+    let salt: u64 = splitmix64(mut salt_seed)
+    out_result[0] = solve_position(
+        kwg,
+        zt,
+        mut searcher,
+        mut board,
+        mut my_rack,
+        mut opp_rack,
+        consec_zeros,
+        max_plies,
+        iterative != 0,
+        salt,
+    )
+    0
+}
+
+@export("zb_blood_solve_batch")
+pub fn zb_blood_solve_batch(
+    kwg: [u32],
+    boards_tiles: [u8],
+    boards_is_blank: [u8],
+    my_racks: [u8],
+    opp_racks: [u8],
+    consec_zeros: [u8],
+    n_pos: u64,
+    max_plies: i32,
+    use_tt: u8,
+    tt_bits: u8,
+    iterative: u8,
+    num_threads: u32,
+    mut out_results: [SolveResult],
+) -> i32 {
+    if kwg.len() < 2 || out_results.len() < n_pos {
+        return -1
+    }
+    if n_pos == 0 {
+        return 0
+    }
+    if boards_tiles.len() < n_pos * 225
+        || boards_is_blank.len() < n_pos * 225
+        || my_racks.len() < n_pos * 27
+        || opp_racks.len() < n_pos * 27
+        || consec_zeros.len() < n_pos
+    {
+        return -1
+    }
+
+    let zt: ZobristTable = ZobristTable.new()
+    let use_tt_b: bool = use_tt != 0
+    let iter_b: bool = iterative != 0
+    let eff_threads: u64 = if num_threads == 0 { 1 } else { num_threads.to_u64() }
+    if eff_threads > n_pos {
+        eff_threads = n_pos
+    }
+
+    if eff_threads <= 1 {
+        let searcher: Searcher = Searcher.new(use_tt_b, tt_bits)
+        for p in 0u64..n_pos {
+            let b_off: u64 = p * 225
+            let r_off: u64 = p * 27
+            let board: [u8; 225] = [0; 225]
+            for i in 0u64..225u64 {
+                let t: u8 = boards_tiles[b_off + i]
+                if t != 0 && boards_is_blank[b_off + i] != 0 {
+                    board[i] = BLANK_BIT | t
+                } else {
+                    board[i] = t
+                }
+            }
+            let my_rack: [u8; 27] = [0; 27]
+            let opp_rack: [u8; 27] = [0; 27]
+            for i in 0u64..27u64 {
+                my_rack[i] = my_racks[r_off + i]
+                opp_rack[i] = opp_racks[r_off + i]
+            }
+            let salt_s: u64 = p + 1
+            let salt: u64 = splitmix64(mut salt_s)
+            out_results[p] = solve_position(
+                kwg,
+                zt,
+                mut searcher,
+                mut board,
+                mut my_rack,
+                mut opp_rack,
+                consec_zeros[p],
+                max_plies,
+                iter_b,
+                salt,
+            )
+        }
+        return 0
+    }
+
+    // Multi-threaded batch execution using std.tasks.PoolTasks + dynamic atomic work-stealing.
+    // Each worker allocates ONE Searcher (arena + TT) and reuses it across stolen positions.
+    let next_idx: Atomic<u64> = Atomic.new(0u64)
+    let buckets: Vec<Vec<(u64, SolveResult)>> = provide { std.tasks.PoolTasks } {
+        std.tasks.run_workers(eff_threads) { _worker_id =>
+            let searcher: Searcher = Searcher.new(use_tt_b, tt_bits)
+            let local_out: Vec<(u64, SolveResult)> = []
+            while true {
+                let p: u64 = next_idx.fetch_add(1, std.sync.Ordering.Relaxed)
+                if p >= n_pos {
+                    break
+                }
+                let b_off: u64 = p * 225
+                let r_off: u64 = p * 27
+                let board: [u8; 225] = [0; 225]
+                for i in 0u64..225u64 {
+                    let t: u8 = boards_tiles[b_off + i]
+                    if t != 0 && boards_is_blank[b_off + i] != 0 {
+                        board[i] = BLANK_BIT | t
+                    } else {
+                        board[i] = t
+                    }
+                }
+                let my_rack: [u8; 27] = [0; 27]
+                let opp_rack: [u8; 27] = [0; 27]
+                for i in 0u64..27u64 {
+                    my_rack[i] = my_racks[r_off + i]
+                    opp_rack[i] = opp_racks[r_off + i]
+                }
+                let salt_s: u64 = p + 1
+                let salt: u64 = splitmix64(mut salt_s)
+                let res: SolveResult = solve_position(
+                    kwg,
+                    zt,
+                    mut searcher,
+                    mut board,
+                    mut my_rack,
+                    mut opp_rack,
+                    consec_zeros[p],
+                    max_plies,
+                    iter_b,
+                    salt,
+                )
+                local_out.push((p, res))
+            }
+            move local_out
+        }
+    }
+
+    for b in 0u64..buckets.len() {
+        let bucket_len: u64 = buckets[b].len()
+        for k in 0u64..bucket_len {
+            let (idx, res) = buckets[b][k]
+            out_results[idx] = res
+        }
+    }
+    0
+}
+
+test "board constants symmetry" {
+    assert TILE_SCORES[1] == 1
+    assert TILE_SCORES[17] == 10
+    assert TILE_SCORES[26] == 10
+    assert WORD_MULT[0] == 3
+    assert WORD_MULT[7 * 15 + 7] == 2
+    assert LETTER_MULT[1 * 15 + 5] == 3
+    for r in 0u64..15u64 {
+        for c in 0u64..15u64 {
+            assert WORD_MULT[r * 15 + c] == WORD_MULT[c * 15 + r]
+            assert LETTER_MULT[r * 15 + c] == LETTER_MULT[c * 15 + r]
+            assert WORD_MULT[r * 15 + c] == WORD_MULT[(14 - r) * 15 + c]
+            assert LETTER_MULT[r * 15 + c] == LETTER_MULT[(14 - r) * 15 + c]
+        }
+    }
+}
+
+test "zobrist determinism" {
+    let z1: ZobristTable = ZobristTable.new()
+    let z2: ZobristTable = ZobristTable.new()
+    assert z1.board[0] == 0
+    assert z1.board[1] != 0
+    assert z1.board[1] == z2.board[1]
+    assert z1.consec[0] == z2.consec[0]
+}

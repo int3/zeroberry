@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Public .kwg binary format (little-endian u32 nodes):
+//   bits  0..21: arc_index (0 = no children)
+//   bit      22: is_end    (1 = last sibling in this node list)
+//   bit      23: accepts   (1 = word terminates on this edge)
+//   bits 24..31: tile      (0 = GADDAG separator, 1..26 = A..Z)
+//   node[0].arc_index = DAWG root
+//   node[1].arc_index = GADDAG root
+
+@inline
+pub fn kwg_tile(w: u32) -> u8 {
+    (w >> 24).to_u8()
+}
+
+@inline
+pub fn kwg_accepts(w: u32) -> bool {
+    ((w >> 23) & 1) != 0
+}
+
+@inline
+pub fn kwg_is_end(w: u32) -> bool {
+    ((w >> 22) & 1) != 0
+}
+
+@inline
+pub fn kwg_arc(w: u32) -> u32 {
+    w & 0x3FFFFF
+}
+
+@inline
+pub fn kwg_dawg_root(kwg: [u32]) -> u32 {
+    kwg_arc(kwg[0])
+}
+
+@inline
+pub fn kwg_gaddag_root(kwg: [u32]) -> u32 {
+    kwg_arc(kwg[1])
+}
+
+// Find sibling node matching `tile` starting at `start_idx` (> 0).
+// Returns the raw u32 node word if found, or 0 if not found.
+// Note: a valid matched node with tile >= 1 always has w != 0; for tile == 0
+// (GADDAG separator), separator always has arc_index > 0 or is_end == 1 so w != 0.
+@inline
+@overflow(wrap)
+pub fn kwg_find_word(kwg: [u32], start_idx: u32, tile: u8) -> u32 {
+    if start_idx == 0 {
+        return 0
+    }
+    let idx: u64 = start_idx.to_u64()
+    let n: u64 = kwg.len()
+    while idx < n {
+        let w: u32 = kwg[idx]
+        if kwg_tile(w) == tile {
+            return w
+        }
+        if kwg_is_end(w) {
+            return 0
+        }
+        idx += 1
+    }
+    0
+}

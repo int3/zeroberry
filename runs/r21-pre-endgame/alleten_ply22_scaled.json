@@ -1,0 +1,106 @@
+{
+  "eg4_480k_1ply_q_as4_12": {
+    "pick_siu": "B6.ALLEE",
+    "elapsed_sec": 16.18,
+    "top5": [
+      {
+        "siu": "B6.ALLEE",
+        "wp_pct": 81.96
+      },
+      {
+        "siu": "A1.(V)ELATE",
+        "wp_pct": 79.69
+      },
+      {
+        "siu": "ex.ELLNT",
+        "wp_pct": 77.61
+      },
+      {
+        "siu": "ex.AEELLNT",
+        "wp_pct": 76.82
+      },
+      {
+        "siu": "B6.ANELE",
+        "wp_pct": 76.57
+      }
+    ]
+  },
+  "eg4_480k_1ply_as10_12": {
+    "pick_siu": "B6.ALLEE",
+    "elapsed_sec": 28.62,
+    "top5": [
+      {
+        "siu": "B6.ALLEE",
+        "wp_pct": 78.12
+      },
+      {
+        "siu": "ex.LLNT",
+        "wp_pct": 76.99
+      },
+      {
+        "siu": "ex.AEELLNT",
+        "wp_pct": 76.82
+      },
+      {
+        "siu": "ex.ELLNT",
+        "wp_pct": 76.79
+      },
+      {
+        "siu": "B6.ANELE",
+        "wp_pct": 76.16
+      }
+    ]
+  },
+  "eg10_480k_1ply_q_as4_12": {
+    "pick_siu": "B6.ALLEE",
+    "elapsed_sec": 32.39,
+    "top5": [
+      {
+        "siu": "B6.ALLEE",
+        "wp_pct": 86.32
+      },
+      {
+        "siu": "ex.AEELLNT",
+        "wp_pct": 79.84
+      },
+      {
+        "siu": "ex.ELLNT",
+        "wp_pct": 76.9
+      },
+      {
+        "siu": "A1.(V)ELATE",
+        "wp_pct": 76.56
+      },
+      {
+        "siu": "ex.AELLNT",
+        "wp_pct": 76.12
+      }
+    ]
+  },
+  "eg10_480k_1ply_as10_12": {
+    "pick_siu": "ex.ELLNT",
+    "elapsed_sec": 48.22,
+    "top5": [
+      {
+        "siu": "ex.AEELLNT",
+        "wp_pct": 76.82
+      },
+      {
+        "siu": "B6.ANELE",
+        "wp_pct": 76.28
+      },
+      {
+        "siu": "ex.LLNT",
+        "wp_pct": 75.94
+      },
+      {
+        "siu": "ex.ELLNT",
+        "wp_pct": 75.38
+      },
+      {
+        "siu": "B6.ALLEE",
+        "wp_pct": 75.12
+      }
+    ]
+  }
+}

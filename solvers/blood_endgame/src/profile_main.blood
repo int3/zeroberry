@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Small test wrapper asserting zero heap allocations inside generate_moves and solve_position
+// once Searcher and ZobristTable are pre-allocated.
+@budget(max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn zero_alloc_solve_step(
+    kwg: [u32],
+    zt: ZobristTable,
+    mut s: Searcher,
+    mut board: [u8; 225],
+    mut my_rack: [u8; 27],
+    mut opp_rack: [u8; 27],
+) -> SolveResult {
+    solve_position(kwg, zt, mut s, mut board, mut my_rack, mut opp_rack, 0, 16, false, 42)
+}
+
+// Tiny synthetic KWG containing words "AA" (1,1), "AB" (1,2), "BA" (2,1) in both DAWG & GADDAG
+// for self-contained zero-alloc budget verification in `blood test`.
+priv fn mk_kwg_node(tile: u32, acc: u32, end_b: u32, arc: u32) -> u32 {
+    (tile << 24) | (acc << 23) | (end_b << 22) | arc
+}
+
+priv fn make_tiny_kwg() -> Vec<u32> {
+    // Node layout:
+    //   0: DAWG root -> 2
+    //   1: GADDAG root -> 7
+    // DAWG:
+    //   2: A (1), acc=0, end=0, arc=4
+    //   3: B (2), acc=0, end=1, arc=6
+    //   4: A (1), acc=1, end=0, arc=0  ("AA")
+    //   5: B (2), acc=1, end=1, arc=0  ("AB")
+    //   6: A (1), acc=1, end=1, arc=0  ("BA")
+    // GADDAG (AA: A-A, A-0-A; AB: B-A, A-0-B; BA: A-B, B-0-A):
+    //   7: A (1), acc=0, end=0, arc=9
+    //   8: B (2), acc=0, end=1, arc=14
+    //   9: SEP(0), acc=0, end=0, arc=12
+    //  10: A (1), acc=1, end=0, arc=0  ("AA" going left)
+    //  11: B (2), acc=1, end=1, arc=0  ("BA" going left)
+    //  12: A (1), acc=1, end=0, arc=0  ("A0A")
+    //  13: B (2), acc=1, end=1, arc=0  ("A0B")
+    //  14: SEP(0), acc=0, end=0, arc=16
+    //  15: A (1), acc=1, end=1, arc=0  ("AB" going left)
+    //  16: A (1), acc=1, end=1, arc=0  ("B0A")
+    let v: Vec<u32> = [
+        mk_kwg_node(0, 0, 1, 2),
+        mk_kwg_node(0, 0, 1, 7),
+        mk_kwg_node(1, 0, 0, 4),
+        mk_kwg_node(2, 0, 1, 6),
+        mk_kwg_node(1, 1, 0, 0),
+        mk_kwg_node(2, 1, 1, 0),
+        mk_kwg_node(1, 1, 1, 0),
+        mk_kwg_node(1, 0, 0, 9),
+        mk_kwg_node(2, 0, 1, 14),
+        mk_kwg_node(0, 0, 0, 12),
+        mk_kwg_node(1, 1, 0, 0),
+        mk_kwg_node(2, 1, 1, 0),
+        mk_kwg_node(1, 1, 0, 0),
+        mk_kwg_node(2, 1, 1, 0),
+        mk_kwg_node(0, 0, 0, 16),
+        mk_kwg_node(1, 1, 1, 0),
+        mk_kwg_node(1, 1, 1, 0),
+    ]
+    move v
+}
+
+test "zero heap allocations inside search hot loop" {
+    let kwg: Vec<u32> = make_tiny_kwg()
+    let zt: ZobristTable = ZobristTable.new()
+    let s: Searcher = Searcher.new(true, 12)
+    let board: [u8; 225] = [0; 225]
+    board[7 * 15 + 7] = 1 // 'A' at center
+    let my_rack: [u8; 27] = [0; 27]
+    let opp_rack: [u8; 27] = [0; 27]
+    my_rack[1] = 1
+    my_rack[2] = 1
+    opp_rack[1] = 1
+    opp_rack[2] = 1
+
+    let allocs_before: u64 = std.perf.heap_allocs()
+    let copies_before: u64 = std.perf.buffer_copies()
+    let res: SolveResult = zero_alloc_solve_step(kwg.view_of(), zt, mut s, mut board, mut my_rack, mut opp_rack)
+    let allocs_after: u64 = std.perf.heap_allocs()
+    let copies_after: u64 = std.perf.buffer_copies()
+
+    assert res.is_exact == 1
+    assert res.movegens >= 1
+    assert allocs_after == allocs_before
+    assert copies_after == copies_before
+}
+
+// Standalone entry for `blood profile --alloc --heap-live` on real NWL23.kwg.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let raw: Vec<u8> = std.sys.Fs.read("../../third_party/MAGPIE/data/lexica/NWL23.kwg")?
+        let n_nodes: u64 = raw.len() / 4
+        let kwg: Vec<u32> = Vec.with_capacity<u32>(n_nodes)
+        for i in 0u64..n_nodes {
+            let b: u64 = i * 4
+            let w: u32 = raw[b].to_u32()
+                | (raw[b + 1].to_u32() << 8)
+                | (raw[b + 2].to_u32() << 16)
+                | (raw[b + 3].to_u32() << 24)
+            kwg.push(w)
+        }
+        let zt: ZobristTable = ZobristTable.new()
+        let s: Searcher = Searcher.new(true, 18)
+
+        // Small realistic board around center: "CAT" horizontally at row 7, cols 6..8
+        let board: [u8; 225] = [0; 225]
+        board[7 * 15 + 6] = 3  // C
+        board[7 * 15 + 7] = 1  // A
+        board[7 * 15 + 8] = 20 // T
+        board[6 * 15 + 7] = 19 // S above A ("SA"?) - use "AT": put 'O' at (6,7) -> OA not valid; put 'A' at (6,7) -> AA valid!
+        board[6 * 15 + 7] = 1
+
+        let my_rack: [u8; 27] = [0; 27]
+        let opp_rack: [u8; 27] = [0; 27]
+        my_rack[5] = 1  // E
+        my_rack[18] = 1 // R
+        my_rack[19] = 1 // S
+        opp_rack[1] = 1 // A
+        opp_rack[20] = 1 // T
+
+        let a0: u64 = std.perf.heap_allocs()
+        let c0: u64 = std.perf.buffer_copies()
+        let t0: u64 = std.perf.now_ns()
+        let res: SolveResult = solve_position(kwg.view_of(), zt, mut s, mut board, mut my_rack, mut opp_rack, 0, 64, false, 1)
+        let dt_ns: u64 = std.perf.now_ns() - t0
+        let a1: u64 = std.perf.heap_allocs()
+        let c1: u64 = std.perf.buffer_copies()
+        let msg: str = "profile_main: spread=${res.spread_delta} exact=${res.is_exact} nodes=${res.nodes} mg=${res.movegens} dt_us=${dt_ns / 1000} hot_allocs=${a1 - a0} hot_copies=${c1 - c0}\n"
+        std.sys.Stdio.write_out(msg)?
+    }
+}

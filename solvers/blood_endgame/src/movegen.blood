@@ -1,0 +1,707 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Cross-set and cross-score arrays for both orientations:
+//   dir 0 (H): perpendicular word runs vertically (up/down along column c)
+//   dir 1 (V): perpendicular word runs horizontally (left/right along row r)
+// cscores[sq] == -1 means no perpendicular adjacent tiles exist at `sq`.
+// cscores[sq] >=  0 means perpendicular adjacent tiles exist and sum to cscores[sq].
+
+@overflow(wrap)
+pub fn compute_cross_sets(
+    kwg: [u32],
+    board: [u8; 225],
+    mut csets_h: [u32; 225],
+    mut cscores_h: [i32; 225],
+    mut csets_v: [u32; 225],
+    mut cscores_v: [i32; 225],
+) {
+    let dawg_root: u32 = kwg_dawg_root(kwg)
+    let kwg_len: u64 = kwg.len()
+
+    // 1. Horizontal-play cross-sets (perpendicular words are vertical, along col c).
+    for r in 0u64..15u64 {
+        for c in 0u64..15u64 {
+            let sq: u64 = r * 15 + c
+            if board[sq] != 0 {
+                csets_h[sq] = 0
+                cscores_h[sq] = -1
+                continue
+            }
+            let has_up: bool = r > 0 && board[sq - 15] != 0
+            let has_dn: bool = r < 14 && board[sq + 15] != 0
+            if !has_up && !has_dn {
+                csets_h[sq] = ALL_LETTERS_MASK
+                cscores_h[sq] = -1
+                continue
+            }
+            let top: u64 = r
+            while top > 0 && board[(top - 1) * 15 + c] != 0 {
+                top -= 1
+            }
+            let bot: u64 = r
+            while bot < 14 && board[(bot + 1) * 15 + c] != 0 {
+                bot += 1
+            }
+            let cscore: i32 = 0
+            let node: u32 = dawg_root
+            let ok: bool = true
+            let k: u64 = top
+            while k < r {
+                let cell: u8 = board[k * 15 + c]
+                cscore += cell_score(cell)
+                let w: u32 = kwg_find_word(kwg, node, cell & TILE_MASK)
+                if w == 0 {
+                    ok = false
+                    break
+                }
+                node = kwg_arc(w)
+                if node == 0 {
+                    ok = false
+                    break
+                }
+                k += 1
+            }
+            let k2: u64 = r + 1
+            while k2 <= bot {
+                cscore += cell_score(board[k2 * 15 + c])
+                k2 += 1
+            }
+            cscores_h[sq] = cscore
+            if !ok {
+                csets_h[sq] = 0
+                continue
+            }
+            let mask: u32 = 0
+            let idx: u64 = node.to_u64()
+            while idx < kwg_len {
+                let w: u32 = kwg[idx]
+                let t: u8 = kwg_tile(w)
+                if t >= 1 && t <= 26 {
+                    if r == bot {
+                        if kwg_accepts(w) {
+                            mask |= 1u32 << t.to_u32()
+                        }
+                    } else {
+                        let snode: u32 = kwg_arc(w)
+                        if snode != 0 {
+                            let s_ok: bool = true
+                            let s_acc: bool = false
+                            let m: u64 = r + 1
+                            while m <= bot {
+                                let sw: u32 = kwg_find_word(kwg, snode, board[m * 15 + c] & TILE_MASK)
+                                if sw == 0 {
+                                    s_ok = false
+                                    break
+                                }
+                                if m == bot {
+                                    s_acc = kwg_accepts(sw)
+                                } else {
+                                    snode = kwg_arc(sw)
+                                    if snode == 0 {
+                                        s_ok = false
+                                        break
+                                    }
+                                }
+                                m += 1
+                            }
+                            if s_ok && s_acc {
+                                mask |= 1u32 << t.to_u32()
+                            }
+                        }
+                    }
+                }
+                if kwg_is_end(w) {
+                    break
+                }
+                idx += 1
+            }
+            csets_h[sq] = mask
+        }
+    }
+
+    // 2. Vertical-play cross-sets (perpendicular words are horizontal, along row r).
+    for r in 0u64..15u64 {
+        let row_base: u64 = r * 15
+        for c in 0u64..15u64 {
+            let sq: u64 = row_base + c
+            if board[sq] != 0 {
+                csets_v[sq] = 0
+                cscores_v[sq] = -1
+                continue
+            }
+            let has_lt: bool = c > 0 && board[sq - 1] != 0
+            let has_rt: bool = c < 14 && board[sq + 1] != 0
+            if !has_lt && !has_rt {
+                csets_v[sq] = ALL_LETTERS_MASK
+                cscores_v[sq] = -1
+                continue
+            }
+            let lt: u64 = c
+            while lt > 0 && board[row_base + lt - 1] != 0 {
+                lt -= 1
+            }
+            let rt: u64 = c
+            while rt < 14 && board[row_base + rt + 1] != 0 {
+                rt += 1
+            }
+            let cscore: i32 = 0
+            let node: u32 = dawg_root
+            let ok: bool = true
+            let k: u64 = lt
+            while k < c {
+                let cell: u8 = board[row_base + k]
+                cscore += cell_score(cell)
+                let w: u32 = kwg_find_word(kwg, node, cell & TILE_MASK)
+                if w == 0 {
+                    ok = false
+                    break
+                }
+                node = kwg_arc(w)
+                if node == 0 {
+                    ok = false
+                    break
+                }
+                k += 1
+            }
+            let k2: u64 = c + 1
+            while k2 <= rt {
+                cscore += cell_score(board[row_base + k2])
+                k2 += 1
+            }
+            cscores_v[sq] = cscore
+            if !ok {
+                csets_v[sq] = 0
+                continue
+            }
+            let mask: u32 = 0
+            let idx: u64 = node.to_u64()
+            while idx < kwg_len {
+                let w: u32 = kwg[idx]
+                let t: u8 = kwg_tile(w)
+                if t >= 1 && t <= 26 {
+                    if c == rt {
+                        if kwg_accepts(w) {
+                            mask |= 1u32 << t.to_u32()
+                        }
+                    } else {
+                        let snode: u32 = kwg_arc(w)
+                        if snode != 0 {
+                            let s_ok: bool = true
+                            let s_acc: bool = false
+                            let m: u64 = c + 1
+                            while m <= rt {
+                                let sw: u32 = kwg_find_word(kwg, snode, board[row_base + m] & TILE_MASK)
+                                if sw == 0 {
+                                    s_ok = false
+                                    break
+                                }
+                                if m == rt {
+                                    s_acc = kwg_accepts(sw)
+                                } else {
+                                    snode = kwg_arc(sw)
+                                    if snode == 0 {
+                                        s_ok = false
+                                        break
+                                    }
+                                }
+                                m += 1
+                            }
+                            if s_ok && s_acc {
+                                mask |= 1u32 << t.to_u32()
+                            }
+                        }
+                    }
+                }
+                if kwg_is_end(w) {
+                    break
+                }
+                idx += 1
+            }
+            csets_v[sq] = mask
+        }
+    }
+}
+
+priv struct LineCtx {
+    line: u8
+    dir: u8
+    tiles: [u8; 15]
+    csets: [u32; 15]
+    cscores: [i32; 15]
+    lm: [i32; 15]
+    wm: [i32; 15]
+    placed: [u8; 15]
+    rack: [u8; 27]
+    rack_left: i32
+    count: u64
+    base: u64
+    cap: u64
+}
+
+@inline
+@overflow(wrap)
+priv fn emit_move(
+    mut ctx: LineCtx,
+    mut out: [Move],
+    left_col: i32,
+    right_col: i32,
+    score: i32,
+    played: i32,
+) {
+    let slot: u64 = ctx.base + ctx.count
+    if slot >= ctx.cap {
+        return
+    }
+    let len: u8 = (right_col - left_col + 1).to_u8()
+    let m_row: u8 = if ctx.dir == 0 { ctx.line } else { left_col.to_u8() }
+    let m_col: u8 = if ctx.dir == 0 { left_col.to_u8() } else { ctx.line }
+    let t_arr: [u8; 15] = [0; 15]
+    let k: i32 = 0
+    let ln: i32 = right_col - left_col + 1
+    while k < ln {
+        t_arr[k.to_u64()] = ctx.placed[(left_col + k).to_u64()]
+        k += 1
+    }
+    out[slot] = Move {
+        score: score,
+        move_type: MOVE_PLAY,
+        row: m_row,
+        col: m_col,
+        dir: ctx.dir,
+        tiles_length: len,
+        tiles_played: played.to_u8(),
+        tiles: t_arr,
+    }
+    ctx.count += 1
+}
+
+@overflow(wrap)
+priv fn go_right(
+    kwg: [u32],
+    mut ctx: LineCtx,
+    mut out: [Move],
+    pos: i32,
+    anchor: i32,
+    node_arc: u32,
+    left_col: i32,
+    m_sum: i32,
+    m_mult: i32,
+    c_total: i32,
+    played: i32,
+) {
+    let p: u64 = pos.to_u64()
+    let cell: u8 = ctx.tiles[p]
+    if cell != 0 {
+        let t: u8 = cell & TILE_MASK
+        let w: u32 = kwg_find_word(kwg, node_arc, t)
+        if w == 0 {
+            return
+        }
+        let new_sum: i32 = m_sum + cell_score(cell)
+        let right_free: bool = pos == 14 || ctx.tiles[p + 1] == 0
+        if kwg_accepts(w) && right_free {
+            if !(ctx.dir == 1 && played == 1 && ctx.cscores[anchor.to_u64()] >= 0) {
+                let bonus: i32 = if played == 7 { BINGO_BONUS } else { 0 }
+                emit_move(mut ctx, mut out, left_col, pos, new_sum * m_mult + c_total + bonus, played)
+            }
+        }
+        let next_arc: u32 = kwg_arc(w)
+        if pos < 14 && next_arc != 0 {
+            go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, new_sum, m_mult, c_total, played)
+        }
+        return
+    }
+
+    if ctx.rack_left == 0 {
+        return
+    }
+    let cset: u32 = ctx.csets[p]
+    if cset == 0 {
+        return
+    }
+    let has_blank: bool = ctx.rack[0] > 0
+    let lm: i32 = ctx.lm[p]
+    let wm: i32 = ctx.wm[p]
+    let cs: i32 = ctx.cscores[p]
+    let right_free: bool = pos == 14 || ctx.tiles[p + 1] == 0
+    let new_mult: i32 = m_mult * wm
+    let new_played: i32 = played + 1
+    let bonus: i32 = if new_played == 7 { BINGO_BONUS } else { 0 }
+    let kwg_len: u64 = kwg.len()
+
+    let idx: u64 = node_arc.to_u64()
+    while idx < kwg_len {
+        let w: u32 = kwg[idx]
+        let t: u8 = kwg_tile(w)
+        if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
+            let tu: u64 = t.to_u64()
+            let acc: bool = kwg_accepts(w)
+            let next_arc: u32 = kwg_arc(w)
+            if ctx.rack[tu] > 0 {
+                let val: i32 = TILE_SCORES[tu]
+                let vlm: i32 = val * lm
+                let new_sum: i32 = m_sum + vlm
+                let new_ctot: i32 = if cs >= 0 { c_total + (cs + vlm) * wm } else { c_total }
+                ctx.placed[p] = t
+                if acc && right_free {
+                    emit_move(mut ctx, mut out, left_col, pos, new_sum * new_mult + new_ctot + bonus, new_played)
+                }
+                if pos < 14 && next_arc != 0 {
+                    ctx.rack[tu] -= 1
+                    ctx.rack_left -= 1
+                    go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, new_sum, new_mult, new_ctot, new_played)
+                    ctx.rack_left += 1
+                    ctx.rack[tu] += 1
+                }
+                ctx.placed[p] = 0
+            }
+            if has_blank {
+                let new_ctot: i32 = if cs >= 0 { c_total + cs * wm } else { c_total }
+                ctx.placed[p] = BLANK_BIT | t
+                if acc && right_free {
+                    emit_move(mut ctx, mut out, left_col, pos, m_sum * new_mult + new_ctot + bonus, new_played)
+                }
+                if pos < 14 && next_arc != 0 {
+                    ctx.rack[0] -= 1
+                    ctx.rack_left -= 1
+                    go_right(kwg, mut ctx, mut out, pos + 1, anchor, next_arc, left_col, m_sum, new_mult, new_ctot, new_played)
+                    ctx.rack_left += 1
+                    ctx.rack[0] += 1
+                }
+                ctx.placed[p] = 0
+            }
+        }
+        if kwg_is_end(w) {
+            break
+        }
+        idx += 1
+    }
+}
+
+@overflow(wrap)
+priv fn go_left(
+    kwg: [u32],
+    mut ctx: LineCtx,
+    mut out: [Move],
+    pos: i32,
+    anchor: i32,
+    prev_anchor: i32,
+    node_arc: u32,
+    accepts: bool,
+    left_col: i32,
+    m_sum: i32,
+    m_mult: i32,
+    c_total: i32,
+    played: i32,
+) {
+    // Case A: square to the left is occupied -> must play through it.
+    if pos >= 0 && ctx.tiles[pos.to_u64()] != 0 {
+        if node_arc == 0 {
+            return
+        }
+        let cell: u8 = ctx.tiles[pos.to_u64()]
+        let w: u32 = kwg_find_word(kwg, node_arc, cell & TILE_MASK)
+        if w == 0 {
+            return
+        }
+        go_left(
+            kwg,
+            mut ctx,
+            mut out,
+            pos - 1,
+            anchor,
+            prev_anchor,
+            kwg_arc(w),
+            kwg_accepts(w),
+            pos,
+            m_sum + cell_score(cell),
+            m_mult,
+            c_total,
+            played,
+        )
+        return
+    }
+
+    // Case B: left of left_col is empty (or board edge).
+    // B1: Accept word ending at anchor (if square right of anchor is empty/edge).
+    if accepts && (anchor == 14 || ctx.tiles[(anchor + 1).to_u64()] == 0) {
+        if !(ctx.dir == 1 && played == 1 && ctx.cscores[anchor.to_u64()] >= 0) {
+            let bonus: i32 = if played == 7 { BINGO_BONUS } else { 0 }
+            emit_move(mut ctx, mut out, left_col, anchor, m_sum * m_mult + c_total + bonus, played)
+        }
+    }
+
+    if node_arc == 0 {
+        return
+    }
+
+    // B2: Cross separator (tile == 0) and extend right from anchor + 1.
+    if anchor < 14 {
+        let sep_w: u32 = kwg_find_word(kwg, node_arc, 0)
+        if sep_w != 0 {
+            let sep_arc: u32 = kwg_arc(sep_w)
+            if sep_arc != 0 {
+                go_right(kwg, mut ctx, mut out, anchor + 1, anchor, sep_arc, left_col, m_sum, m_mult, c_total, played)
+            }
+        }
+    }
+
+    // B3: Extend further left by placing a tile at pos (only if pos > prev_anchor).
+    if pos > prev_anchor && ctx.rack_left > 0 {
+        let p: u64 = pos.to_u64()
+        let cset: u32 = ctx.csets[p]
+        if cset == 0 {
+            return
+        }
+        let has_blank: bool = ctx.rack[0] > 0
+        let lm: i32 = ctx.lm[p]
+        let wm: i32 = ctx.wm[p]
+        let cs: i32 = ctx.cscores[p]
+        let new_mult: i32 = m_mult * wm
+        let new_played: i32 = played + 1
+        let kwg_len: u64 = kwg.len()
+
+        let idx: u64 = node_arc.to_u64()
+        while idx < kwg_len {
+            let w: u32 = kwg[idx]
+            let t: u8 = kwg_tile(w)
+            if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
+                let tu: u64 = t.to_u64()
+                let acc: bool = kwg_accepts(w)
+                let next_arc: u32 = kwg_arc(w)
+                if ctx.rack[tu] > 0 {
+                    let val: i32 = TILE_SCORES[tu]
+                    let vlm: i32 = val * lm
+                    let new_ctot: i32 = if cs >= 0 { c_total + (cs + vlm) * wm } else { c_total }
+                    ctx.placed[p] = t
+                    ctx.rack[tu] -= 1
+                    ctx.rack_left -= 1
+                    go_left(
+                        kwg,
+                        mut ctx,
+                        mut out,
+                        pos - 1,
+                        anchor,
+                        prev_anchor,
+                        next_arc,
+                        acc,
+                        pos,
+                        m_sum + vlm,
+                        new_mult,
+                        new_ctot,
+                        new_played,
+                    )
+                    ctx.rack_left += 1
+                    ctx.rack[tu] += 1
+                    ctx.placed[p] = 0
+                }
+                if has_blank {
+                    let new_ctot: i32 = if cs >= 0 { c_total + cs * wm } else { c_total }
+                    ctx.placed[p] = BLANK_BIT | t
+                    ctx.rack[0] -= 1
+                    ctx.rack_left -= 1
+                    go_left(
+                        kwg,
+                        mut ctx,
+                        mut out,
+                        pos - 1,
+                        anchor,
+                        prev_anchor,
+                        next_arc,
+                        acc,
+                        pos,
+                        m_sum,
+                        new_mult,
+                        new_ctot,
+                        new_played,
+                    )
+                    ctx.rack_left += 1
+                    ctx.rack[0] += 1
+                    ctx.placed[p] = 0
+                }
+            }
+            if kwg_is_end(w) {
+                break
+            }
+            idx += 1
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn generate_line(
+    kwg: [u32],
+    mut ctx: LineCtx,
+    mut out: [Move],
+    board_empty: bool,
+) {
+    let gaddag_root: u32 = kwg_gaddag_root(kwg)
+    let kwg_len: u64 = kwg.len()
+    let prev_anchor: i32 = -1
+
+    for a_u in 0u64..15u64 {
+        let a: i32 = a_u.to_i32()
+        if ctx.tiles[a_u] != 0 {
+            continue
+        }
+        let is_anchor: bool = if board_empty {
+            ctx.dir == 0 && ctx.line == 7 && a_u == 7
+        } else {
+            ctx.cscores[a_u] >= 0
+                || (a_u > 0 && ctx.tiles[a_u - 1] != 0)
+                || (a_u < 14 && ctx.tiles[a_u + 1] != 0)
+        }
+        if !is_anchor {
+            continue
+        }
+        let cset: u32 = ctx.csets[a_u]
+        if cset != 0 && ctx.rack_left > 0 {
+            let has_blank: bool = ctx.rack[0] > 0
+            let lm: i32 = ctx.lm[a_u]
+            let wm: i32 = ctx.wm[a_u]
+            let cs: i32 = ctx.cscores[a_u]
+            let idx: u64 = gaddag_root.to_u64()
+            while idx < kwg_len {
+                let w: u32 = kwg[idx]
+                let t: u8 = kwg_tile(w)
+                if t >= 1 && ((cset >> t.to_u32()) & 1) != 0 {
+                    let tu: u64 = t.to_u64()
+                    let acc: bool = kwg_accepts(w)
+                    let next_arc: u32 = kwg_arc(w)
+                    if ctx.rack[tu] > 0 {
+                        let val: i32 = TILE_SCORES[tu]
+                        let vlm: i32 = val * lm
+                        let c_add: i32 = if cs >= 0 { (cs + vlm) * wm } else { 0 }
+                        ctx.placed[a_u] = t
+                        ctx.rack[tu] -= 1
+                        ctx.rack_left -= 1
+                        go_left(
+                            kwg,
+                            mut ctx,
+                            mut out,
+                            a - 1,
+                            a,
+                            prev_anchor,
+                            next_arc,
+                            acc,
+                            a,
+                            vlm,
+                            wm,
+                            c_add,
+                            1,
+                        )
+                        ctx.rack_left += 1
+                        ctx.rack[tu] += 1
+                        ctx.placed[a_u] = 0
+                    }
+                    if has_blank {
+                        let c_add: i32 = if cs >= 0 { cs * wm } else { 0 }
+                        ctx.placed[a_u] = BLANK_BIT | t
+                        ctx.rack[0] -= 1
+                        ctx.rack_left -= 1
+                        go_left(
+                            kwg,
+                            mut ctx,
+                            mut out,
+                            a - 1,
+                            a,
+                            prev_anchor,
+                            next_arc,
+                            acc,
+                            a,
+                            0,
+                            wm,
+                            c_add,
+                            1,
+                        )
+                        ctx.rack_left += 1
+                        ctx.rack[0] += 1
+                        ctx.placed[a_u] = 0
+                    }
+                }
+                if kwg_is_end(w) {
+                    break
+                }
+                idx += 1
+            }
+        }
+        prev_anchor = a
+    }
+}
+
+// Generate all legal bag == 0 moves (all tile plays + Pass) into out[out_start..].
+// Returns total number of moves written.
+@overflow(wrap)
+pub fn generate_moves(
+    kwg: [u32],
+    board: [u8; 225],
+    rack: [u8; 27],
+    mut out: [Move],
+    out_start: u64,
+) -> u64 {
+    let csets_h: [u32; 225] = [0; 225]
+    let cscores_h: [i32; 225] = [-1; 225]
+    let csets_v: [u32; 225] = [0; 225]
+    let cscores_v: [i32; 225] = [-1; 225]
+    compute_cross_sets(kwg, board, mut csets_h, mut cscores_h, mut csets_v, mut cscores_v)
+
+    let board_empty: bool = board[7 * 15 + 7] == 0
+    let ctx = LineCtx {
+        line: 0,
+        dir: 0,
+        tiles: [0; 15],
+        csets: [0; 15],
+        cscores: [-1; 15],
+        lm: [1; 15],
+        wm: [1; 15],
+        placed: [0; 15],
+        rack: rack,
+        rack_left: rack_count(rack),
+        count: 0,
+        base: out_start,
+        cap: out.len(),
+    }
+
+    // Horizontal lines (rows 0..15)
+    ctx.dir = 0
+    for r in 0u64..15u64 {
+        ctx.line = r.to_u8()
+        let base_sq: u64 = r * 15
+        for c in 0u64..15u64 {
+            let sq: u64 = base_sq + c
+            ctx.tiles[c] = board[sq]
+            ctx.csets[c] = csets_h[sq]
+            ctx.cscores[c] = cscores_h[sq]
+            ctx.lm[c] = LETTER_MULT[sq]
+            ctx.wm[c] = WORD_MULT[sq]
+        }
+        generate_line(kwg, mut ctx, mut out, board_empty)
+    }
+
+    // Vertical lines (cols 0..15)
+    if !board_empty {
+        ctx.dir = 1
+        for c in 0u64..15u64 {
+            ctx.line = c.to_u8()
+            for r in 0u64..15u64 {
+                let sq: u64 = r * 15 + c
+                ctx.tiles[r] = board[sq]
+                ctx.csets[r] = csets_v[sq]
+                ctx.cscores[r] = cscores_v[sq]
+                ctx.lm[r] = LETTER_MULT[sq]
+                ctx.wm[r] = WORD_MULT[sq]
+            }
+            generate_line(kwg, mut ctx, mut out, false)
+        }
+    }
+
+    // Append Pass move (always legal in Scrabble bag == 0).
+    let slot: u64 = ctx.base + ctx.count
+    if slot < ctx.cap {
+        out[slot] = Move.pass()
+        ctx.count += 1
+    }
+
+    ctx.count
+}

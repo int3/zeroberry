@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+pub const BOARD_DIM: u64 = 15
+pub const BOARD_CELLS: u64 = 225
+pub const ALPHABET_SIZE: u64 = 27
+pub const ALL_LETTERS_MASK: u32 = 0x07FFFFFE
+pub const BLANK_BIT: u8 = 0x80
+pub const TILE_MASK: u8 = 0x7F
+pub const MOVE_PLAY: u8 = 0
+pub const MOVE_PASS: u8 = 2
+pub const BINGO_BONUS: i32 = 50
+
+// English Scrabble tile point values: index 0 = blank (0), 1..=26 = A..Z.
+pub const TILE_SCORES: [i32; 27] = [
+    0,
+    1, 3, 3, 2, 1, 4, 2, 4, 1, 8, 5, 1, 3,
+    1, 1, 3, 10, 1, 1, 1, 1, 4, 4, 8, 4, 10,
+]
+
+// Standard 15x15 Scrabble letter multipliers (1, 2=DL, 3=TL).
+pub const LETTER_MULT: [i32; 225] = [
+    1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1,
+    1, 1, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1,
+    2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1,
+    1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 1, 1,
+    1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1,
+    1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 1, 1,
+    1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 3, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2,
+    1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 3, 1, 1, 1, 3, 1, 1, 1, 1, 1,
+    1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1,
+]
+
+// Standard 15x15 Scrabble word multipliers (1, 2=DW, 3=TW).
+pub const WORD_MULT: [i32; 225] = [
+    3, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 3,
+    1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1,
+    1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1,
+    1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1,
+    1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    3, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 3,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1,
+    1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1,
+    1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1,
+    1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1,
+    3, 1, 1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 3,
+]
+
+// Compact 24-byte C-ABI move representation.
+// tiles[k]: 0 = play-through, 1..=26 = regular tile A..Z, 0x80|letter = blank.
+@repr(C) @derive(Copy)
+pub struct Move {
+    pub score: i32
+    pub move_type: u8
+    pub row: u8
+    pub col: u8
+    pub dir: u8
+    pub tiles_length: u8
+    pub tiles_played: u8
+    pub tiles: [u8; 15]
+}
+
+@inline
+pub fn Move.empty() -> Move {
+    Move {
+        score: 0,
+        move_type: MOVE_PASS,
+        row: 0,
+        col: 0,
+        dir: 0,
+        tiles_length: 0,
+        tiles_played: 0,
+        tiles: [0; 15],
+    }
+}
+
+@inline
+pub fn Move.pass() -> Move {
+    Move.empty()
+}
+
+@inline
+pub fn cell_score(cell: u8) -> i32 {
+    if (cell & BLANK_BIT) != 0 {
+        0
+    } else {
+        TILE_SCORES[(cell & TILE_MASK).to_u64()]
+    }
+}
+
+@inline
+pub fn rack_points(rack: [u8; 27]) -> i32 {
+    let total: i32 = 0
+    for t in 1u64..27u64 {
+        let cnt = rack[t].to_i32()
+        if cnt != 0 {
+            total += cnt * TILE_SCORES[t]
+        }
+    }
+    total
+}
+
+@inline
+pub fn rack_count(rack: [u8; 27]) -> i32 {
+    let total: i32 = 0
+    for t in 0u64..27u64 {
+        total += rack[t].to_i32()
+    }
+    total
+}
+
+@inline
+pub fn rack_letter_mask(rack: [u8; 27]) -> u32 {
+    let mask: u32 = 0
+    for t in 1u64..27u64 {
+        if rack[t] > 0 {
+            mask |= 1u32 << t.to_u32()
+        }
+    }
+    mask
+}
