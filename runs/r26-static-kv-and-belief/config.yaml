@@ -1,0 +1,26 @@
+run_id: r26-static-kv-and-belief
+rung: 26
+parent_run: r24-strength-integration
+base_release: artifacts/weights/v1.6/nwl23
+hardware: 8xH100-80GB
+track_a:
+  feature: Static-All-KV (ZeroBerryASNet, opt-in default=None)
+  gate0_script: scripts/r26_track_a_gate0_autopsy.py
+  gate0_seed_offset: 460000
+  gate1_script: scripts/r26_track_a_gate1_bank.py
+  gate1_seed_offset: 470000
+  gate1_pairs: 128
+  gate2_script: scripts/eval_search_h2h.py
+  gate2_seed_offset: 480000
+  gate2_pairs: 256
+  decision: keep_opt_in_default_none_no_v161
+track_b:
+  firewalled_to: frozen_v16_dense
+  b0_human_dev_script: scripts/r26_track_b0_human_dev.py
+  b0_human_sealed_excluded: 69
+  b1_macondo_script: scripts/r26_track_b1_macondo_ceiling.py
+  b1_opponent: MacondoZig bestbot-infer (inferbudget=200, uncapped Stop99)
+  b1_seed_offset: 495000
+  b1_pairs: 128
+  b1_split: 64p_tune_64p_confirm
+  decision: run_r27_gate0_gap_mse_before_belief_vs_value_pivot

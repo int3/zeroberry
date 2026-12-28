@@ -61,6 +61,10 @@ class SearchConfig:
     stage1_leaf_mode: str = ""  # if set (e.g. "as_ply2_k1"), use for Stage 2a screening and leaf_mode for Stage 2b
     stage3_leaf_mode: str = ""  # if set (e.g. "as_full_ply6"), use for Stage 2c final shootout
     leaf_fast_single: bool = False  # if True (and leaf_as_policy is None), evaluate inner leaves with 1 model, no TTA
+    leaf_static_kv_cutoff: int | None = None  # optional Static-All-KV cutoff (e.g. 6) for midgame fast_single AS leaves (None = exact sparse_last_block)
+    s0_static_kv_cutoff: int | None = None  # optional Static-All-KV cutoff for Stage-0 root ENS3+TTA when bag >= leaf_static_kv_min_bag
+    leaf_static_kv_mode: str = "streamed"  # "streamed" | "fused"
+    leaf_static_kv_min_bag: int = 15  # apply static_kv_cutoff only when root bag_size >= min_bag (keeps bag<=14 100% dense!)
     use_leaf_for_rollout_policy: bool = False  # if True and leaf_as_policy is set, also use it for inner rollout policy picks
     late_use_root_q: bool = False  # keep root Q for late-game (bag <= late_bag_thresh) PEG rollouts even when use_leaf_for_rollout_policy=True
     leaf_min_bag: int = 0  # only use leaf_as_policy (and its fast Q) when root bag_size >= leaf_min_bag (e.g. 8 keeps bag<=7 100% full-precision)
@@ -829,6 +833,15 @@ class OnlineASSearchPolicy:
             bag_size <= self.cfg.late_bag_thresh or eff_leaf_mode in ("late_terminal", "late_terminal_q")
         )
         use_leaf_here = (self.leaf_as_policy is not None) and (bag_size >= int(self.cfg.leaf_min_bag))
+        eff_leaf_skv_cut = (
+            int(self.cfg.leaf_static_kv_cutoff)
+            if (
+                self.cfg.leaf_static_kv_cutoff is not None
+                and bag_size >= int(self.cfg.leaf_static_kv_min_bag)
+            )
+            else None
+        )
+        eff_leaf_skv_mode = str(self.cfg.leaf_static_kv_mode)
         use_rollout_as_here = (
             self.rollout_as_policy is not None
             and bag_size >= int(self.cfg.rollout_as_min_bag)
@@ -1112,8 +1125,17 @@ class OnlineASSearchPolicy:
                                         if is_disjoint_ro
                                         else (2 if len(self.as_policy.extra_as_models) >= 2 else 0)
                                     )
+                                    eff_skv_l4 = (
+                                        eff_leaf_skv_cut
+                                        if (
+                                            eff_leaf_skv_cut is not None
+                                            and int(obs_c.bag_size[live_c].min()) >= int(self.cfg.leaf_static_kv_min_bag)
+                                        )
+                                        else None
+                                    )
                                     l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
-                                        obs_c, csr_c, live_c, acts4, fast_single=True, model_idx=lf_idx
+                                        obs_c, csr_c, live_c, acts4, fast_single=True, model_idx=lf_idx,
+                                        static_kv_cutoff=eff_skv_l4, static_kv_mode=eff_leaf_skv_mode,
                                     )
                                 else:
                                     excl = (
@@ -1218,8 +1240,17 @@ class OnlineASSearchPolicy:
                                         if is_disjoint_ro
                                         else (2 if len(self.as_policy.extra_as_models) >= 2 else 0)
                                     )
+                                    eff_skv_l2s = (
+                                        eff_leaf_skv_cut
+                                        if (
+                                            eff_leaf_skv_cut is not None
+                                            and int(obs2.bag_size[live2].min()) >= int(self.cfg.leaf_static_kv_min_bag)
+                                        )
+                                        else None
+                                    )
                                     l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
-                                        obs2, csr2, live2, acts2, fast_single=True, model_idx=lf_idx
+                                        obs2, csr2, live2, acts2, fast_single=True, model_idx=lf_idx,
+                                        static_kv_cutoff=eff_skv_l2s, static_kv_mode=eff_leaf_skv_mode,
                                     )
                                 else:
                                     ro_models = [rollout_as_here.as_model, *rollout_as_here.extra_as_models]
@@ -1354,9 +1385,18 @@ class OnlineASSearchPolicy:
                                         fast_single=bool(self.cfg.leaf_fast_single),
                                     )
                                 else:
+                                    eff_skv_l2k = (
+                                        eff_leaf_skv_cut
+                                        if (
+                                            eff_leaf_skv_cut is not None
+                                            and int(obs2.bag_size[live2].min()) >= int(self.cfg.leaf_static_kv_min_bag)
+                                        )
+                                        else None
+                                    )
                                     l2_envs, l2_wdl, l2_sp = self.as_policy.score_selected_moves(
                                         obs2, csr2, live2, q_acts2,
                                         fast_single=bool(self.cfg.leaf_fast_single),
+                                        static_kv_cutoff=eff_skv_l2k, static_kv_mode=eff_leaf_skv_mode,
                                     )
                                 if use_spread:
                                     wp_chunk[l2_envs] = l2_sp.astype(np.float64) / 100.0
@@ -4105,6 +4145,14 @@ class OnlineASSearchPolicy:
             s1_chunk_cb = _s1_cb
 
         t_s1_root = time.perf_counter()
+        eff_s0_skv_cut = (
+            int(self.cfg.s0_static_kv_cutoff)
+            if (
+                self.cfg.s0_static_kv_cutoff is not None
+                and bag_sz >= int(self.cfg.leaf_static_kv_min_bag)
+            )
+            else None
+        )
         _, cand_local_2d, cand_wp_2d, cand_sp_2d, num_cands = self.as_policy.score_top_k(
             obs,
             csr,
@@ -4115,6 +4163,8 @@ class OnlineASSearchPolicy:
             force_include_local=force_inc,
             include_per_tp_k=eff_per_tp_k,
             chunk_cb=s1_chunk_cb,
+            static_kv_cutoff=eff_s0_skv_cut,
+            static_kv_mode=str(self.cfg.leaf_static_kv_mode),
         )
         s1_root_ms = (time.perf_counter() - t_s1_root) * 1000.0
         if cancel_event is not None and cancel_event.is_set():

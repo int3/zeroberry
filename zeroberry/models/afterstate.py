@@ -170,12 +170,66 @@ class ZeroBerryASNet(nn.Module):
         self._eval_pos_cache: torch.Tensor | None = None
         self._eval_sq_pcs_w_cache: torch.Tensor | None = None
         self._eval_t_scores_f32: torch.Tensor | None = None
+        self.static_kv_cutoff: int | None = None
+        self.static_kv_mode: str = "streamed"
+        self.register_buffer("_folded_kv_w", None, persistent=False)
+        self.register_buffer("_folded_kv_b", None, persistent=False)
+        self._folded_kv_cutoff: int | None = None
         self._init_weights()
 
     def invalidate_eval_caches(self) -> None:
         self._eval_pos_cache = None
         self._eval_sq_pcs_w_cache = None
         self._eval_t_scores_f32 = None
+        if getattr(self, "_folded_kv_cutoff", None) is not None:
+            self._folded_kv_w = None
+            self._folded_kv_b = None
+            self._folded_kv_cutoff = None
+
+    def _build_folded_kv_buffers(self, cutoff: int) -> None:
+        """Fold each tail block's LayerNorm1 (gamma, beta) into W_kv in FP32 before casting."""
+        d = self.config.d_model
+        tail_blocks = self.blocks[cutoff:]
+        ref = tail_blocks[0].qkv.weight
+        ws: list[torch.Tensor] = []
+        bs: list[torch.Tensor] = []
+        for blk in tail_blocks:
+            gamma = blk.ln1.weight.detach().float()
+            beta = blk.ln1.bias.detach().float()
+            w_kv = blk.qkv.weight.detach().float()[d:]
+            b_kv = (
+                blk.qkv.bias.detach().float()[d:]
+                if blk.qkv.bias is not None
+                else torch.zeros(2 * d, device=w_kv.device, dtype=torch.float32)
+            )
+            w_fold = w_kv * gamma.unsqueeze(0)
+            b_fold = b_kv + (w_kv @ beta)
+            # Constant key bias cancels identically in softmax; zeroing preserves bf16/fp16 logit resolution.
+            b_fold = b_fold.clone()
+            b_fold[:d] = 0.0
+            ws.append(w_fold)
+            bs.append(b_fold)
+        self._folded_kv_w = torch.cat(ws, dim=0).contiguous().to(device=ref.device, dtype=ref.dtype)
+        self._folded_kv_b = torch.cat(bs, dim=0).contiguous().to(device=ref.device, dtype=ref.dtype)
+        self._folded_kv_cutoff = int(cutoff)
+
+    def set_static_kv(self, cutoff: int | None, mode: str = "streamed") -> None:
+        """Enable/disable opt-in Static-All-KV readout for eval (`cutoff=None` restores exact sparse_last_block)."""
+        if mode not in ("streamed", "fused", "live_active"):
+            raise ValueError(f"Unsupported static_kv_mode {mode!r}; expected 'streamed', 'fused', or 'live_active'")
+        if cutoff is not None:
+            c = int(cutoff)
+            if c < 1 or c >= len(self.blocks):
+                raise ValueError(f"static_kv_cutoff must be in [1, {len(self.blocks) - 1}], got {c}")
+            self.static_kv_cutoff = c
+        else:
+            self.static_kv_cutoff = None
+        self.static_kv_mode = mode
+        self._folded_kv_w = None
+        self._folded_kv_b = None
+        self._folded_kv_cutoff = None
+        if self.static_kv_cutoff is not None and mode == "fused":
+            self._build_folded_kv_buffers(self.static_kv_cutoff)
 
     def train(self, mode: bool = True) -> ZeroBerryASNet:
         self.invalidate_eval_caches()
@@ -525,6 +579,8 @@ class ZeroBerryASNet(nn.Module):
         opp_rack: torch.Tensor | None = None,  # [N, 27] uint8/float (ONLY when use_opp_rack=True)
         opp_belief_delta: torch.Tensor | None = None,  # [N, 27] float32 (ONLY when use_opp_belief=True)
         sparse_last_block: bool | None = None,
+        static_kv_cutoff: int | None = None,
+        static_kv_mode: str | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Return `(wdl_logits [N, 3], spread_pred [N] (norm /100), opp_reply_pred [N] (norm /50) or None)`."""
         x, leave_f, np_mask, lead_after, opp_f = self.embed_tokens(
@@ -544,75 +600,184 @@ class ZeroBerryASNet(nn.Module):
             opp_rack=opp_rack,
             opp_belief_delta=opp_belief_delta,
         )
-        for blk in self.blocks[:-1]:
-            x = blk(x)
-
-        use_sparse_last = (
-            ((not self.training) if sparse_last_block is None else bool(sparse_last_block))
-            and (len(self.blocks) > 0)
+        eff_static_cut = self.static_kv_cutoff if static_kv_cutoff is None else (None if int(static_kv_cutoff) <= 0 else int(static_kv_cutoff))
+        eff_static_mode = self.static_kv_mode if static_kv_mode is None else str(static_kv_mode)
+        use_static_kv = (
+            (eff_static_cut is not None)
+            and (not self.training)
+            and (sparse_last_block is not False)
+            and (1 <= int(eff_static_cut) < len(self.blocks))
         )
-        # In Scrabble (csrc/magpie_rl.c), newly_placed has <= 7 non-zero squares per move.
-        # On CPU (no GPU sync cost), fall back to dense if a synthetic test passes > 7.
+        if use_static_kv and eff_static_mode not in ("streamed", "fused", "live_active"):
+            raise ValueError(
+                f"Unsupported static_kv_mode {eff_static_mode!r}; expected 'streamed', 'fused', or 'live_active'"
+            )
         if (
-            use_sparse_last
+            use_static_kv
             and (not torch.compiler.is_compiling())
             and (x.device.type == "cpu")
             and int((np_mask > 0).sum(dim=-1).max().item()) > 7
         ):
-            use_sparse_last = False
+            use_static_kv = False
 
-        if use_sparse_last:
-            # Exact sparse-readout final block (FP32 exact up to rounding): forward() only reads
-            # CLS (1) + tile tokens (27) + newly placed squares (<=7 in Scrabble) = 35 of 253 tokens.
-            # Keys/Values still span all 253 tokens; Q, O, and FFN run only on those 35 tokens.
-            blk = self.blocks[-1]
-            n, s_len, d = x.shape
+        if use_static_kv:
+            assert eff_static_cut is not None
+            cut = int(eff_static_cut)
+            for blk in self.blocks[:cut]:
+                x = blk(x)
+            x_cut = x  # [N, 253, d] immutable K/V memory across tail blocks
+            n, s_len, d = x_cut.shape
             np_w, np_loc = np_mask.topk(7, dim=-1)  # [N, 7]
             np_idx = (1 + np_loc).unsqueeze(-1).expand(n, 7, d)
-
-            h_kv = blk.ln1(x)
-            x_q = torch.cat([x[:, :1, :], x[:, 1 + BOARD_SQUARES :, :], x.gather(1, np_idx)], dim=1)       # [N, 35, d]
-            h_q = torch.cat([h_kv[:, :1, :], h_kv[:, 1 + BOARD_SQUARES :, :], h_kv.gather(1, np_idx)], dim=1)
             q_len = 1 + ALPHABET_SIZE + 7  # 35
-            w_q = blk.qkv.weight[:d]
-            w_kv = blk.qkv.weight[d:]
-            b_q = blk.qkv.bias[:d] if blk.qkv.bias is not None else None
-            b_kv = blk.qkv.bias[d:] if blk.qkv.bias is not None else None
-            q = F.linear(h_q, w_q, b_q).view(n, q_len, blk.n_heads, blk.head_dim).transpose(1, 2)
-            kv = F.linear(h_kv, w_kv, b_kv).view(n, s_len, 2, blk.n_heads, blk.head_dim)
-            k, v = kv.unbind(dim=2)
-            attn = F.scaled_dot_product_attention(
-                q, k.transpose(1, 2), v.transpose(1, 2), dropout_p=0.0
-            )
-            attn = attn.transpose(1, 2).contiguous().view(n, q_len, d)
-            x_q = x_q + blk.proj(attn)
-            x_q = x_q + blk.fc2(F.gelu(blk.fc1(blk.ln2(x_q))))
-            x_q = self.trunk_ln(x_q)
+            x_q = torch.cat([x_cut[:, :1, :], x_cut[:, 1 + BOARD_SQUARES :, :], x_cut.gather(1, np_idx)], dim=1)
 
+            tail_blocks = self.blocks[cut:]
+            n_tail = len(tail_blocks)
+            if eff_static_mode == "fused":
+                if (
+                    self._folded_kv_w is None
+                    or self._folded_kv_b is None
+                    or self._folded_kv_cutoff != cut
+                    or self._folded_kv_w.device != x_cut.device
+                    or self._folded_kv_w.dtype != x_cut.dtype
+                ):
+                    self._build_folded_kv_buffers(cut)
+                assert self._folded_kv_w is not None and self._folded_kv_b is not None
+                tail_eps = float(tail_blocks[0].ln1.eps)
+                x_norm = F.layer_norm(x_cut, (d,), weight=None, bias=None, eps=tail_eps)
+                nh = tail_blocks[0].n_heads
+                hd = tail_blocks[0].head_dim
+                kv_all = F.linear(x_norm, self._folded_kv_w, self._folded_kv_b).view(n, s_len, n_tail, 2, nh, hd)
+                for ti, blk in enumerate(tail_blocks):
+                    h_q = blk.ln1(x_q)
+                    w_q = blk.qkv.weight[:d]
+                    b_q = blk.qkv.bias[:d] if blk.qkv.bias is not None else None
+                    q = F.linear(h_q, w_q, b_q).view(n, q_len, blk.n_heads, blk.head_dim).transpose(1, 2)
+                    k = kv_all[:, :, ti, 0].transpose(1, 2)
+                    v = kv_all[:, :, ti, 1].transpose(1, 2)
+                    attn = F.scaled_dot_product_attention(q, k, v, dropout_p=0.0)
+                    attn = attn.transpose(1, 2).contiguous().view(n, q_len, d)
+                    x_q = x_q + blk.proj(attn)
+                    x_q = x_q + blk.fc2(F.gelu(blk.fc1(blk.ln2(x_q))))
+            elif eff_static_mode == "live_active":
+                # Diagnostic mode: refresh K/V for the 35 active tokens at each tail layer while freezing untouched 218 squares.
+                np_active_m = (np_w > 0).unsqueeze(-1)  # [N, 7, 1]
+                for blk in tail_blocks:
+                    x_ctx = x_cut.clone()
+                    x_ctx[:, :1, :] = x_q[:, :1, :]
+                    x_ctx[:, 1 + BOARD_SQUARES :, :] = x_q[:, 1 : 1 + ALPHABET_SIZE, :]
+                    old_np = x_ctx.gather(1, np_idx)
+                    upd_np = torch.where(np_active_m, x_q[:, 1 + ALPHABET_SIZE :, :], old_np)
+                    x_ctx.scatter_(1, np_idx, upd_np)
+                    h_kv = blk.ln1(x_ctx)
+                    h_q = blk.ln1(x_q)
+                    w_q = blk.qkv.weight[:d]
+                    w_kv = blk.qkv.weight[d:]
+                    b_q = blk.qkv.bias[:d] if blk.qkv.bias is not None else None
+                    b_kv = blk.qkv.bias[d:] if blk.qkv.bias is not None else None
+                    q = F.linear(h_q, w_q, b_q).view(n, q_len, blk.n_heads, blk.head_dim).transpose(1, 2)
+                    kv = F.linear(h_kv, w_kv, b_kv).view(n, s_len, 2, blk.n_heads, blk.head_dim)
+                    k, v = kv.unbind(dim=2)
+                    attn = F.scaled_dot_product_attention(q, k.transpose(1, 2), v.transpose(1, 2), dropout_p=0.0)
+                    attn = attn.transpose(1, 2).contiguous().view(n, q_len, d)
+                    x_q = x_q + blk.proj(attn)
+                    x_q = x_q + blk.fc2(F.gelu(blk.fc1(blk.ln2(x_q))))
+            else:
+                # Streamed per-layer static K/V (zero stacked KV buffer; identical to sparse_last_block at cut == n_layers - 1)
+                for blk in tail_blocks:
+                    h_kv = blk.ln1(x_cut)
+                    h_q = blk.ln1(x_q)
+                    w_q = blk.qkv.weight[:d]
+                    w_kv = blk.qkv.weight[d:]
+                    b_q = blk.qkv.bias[:d] if blk.qkv.bias is not None else None
+                    b_kv = blk.qkv.bias[d:] if blk.qkv.bias is not None else None
+                    q = F.linear(h_q, w_q, b_q).view(n, q_len, blk.n_heads, blk.head_dim).transpose(1, 2)
+                    kv = F.linear(h_kv, w_kv, b_kv).view(n, s_len, 2, blk.n_heads, blk.head_dim)
+                    k, v = kv.unbind(dim=2)
+                    attn = F.scaled_dot_product_attention(q, k.transpose(1, 2), v.transpose(1, 2), dropout_p=0.0)
+                    attn = attn.transpose(1, 2).contiguous().view(n, q_len, d)
+                    x_q = x_q + blk.proj(attn)
+                    x_q = x_q + blk.fc2(F.gelu(blk.fc1(blk.ln2(x_q))))
+
+            x_q = self.trunk_ln(x_q)
             cls_out = x_q[:, 0, :]
             tile_out = x_q[:, 1 : 1 + ALPHABET_SIZE, :]
             np_out = x_q[:, 1 + ALPHABET_SIZE :, :]
-
             leave_denom = leave_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
             leave_pool = torch.bmm(leave_f.unsqueeze(1), tile_out).squeeze(1) / leave_denom
             np_denom = np_mask.sum(dim=-1, keepdim=True).clamp(min=1.0)
             np_pool = (np_w.unsqueeze(-1) * np_out).sum(dim=1) / np_denom
         else:
-            if len(self.blocks) > 0:
-                x = self.blocks[-1](x)
-            x = self.trunk_ln(x)
+            for blk in self.blocks[:-1]:
+                x = blk(x)
 
-            cls_out = x[:, 0, :]                                # [N, d]
-            sq_out = x[:, 1 : 1 + BOARD_SQUARES, :]             # [N, 225, d]
-            tile_out = x[:, 1 + BOARD_SQUARES :, :]             # [N, 27, d]
+            use_sparse_last = (
+                ((not self.training) if sparse_last_block is None else bool(sparse_last_block))
+                and (len(self.blocks) > 0)
+            )
+            # In Scrabble (csrc/magpie_rl.c), newly_placed has <= 7 non-zero squares per move.
+            # On CPU (no GPU sync cost), fall back to dense if a synthetic test passes > 7.
+            if (
+                use_sparse_last
+                and (not torch.compiler.is_compiling())
+                and (x.device.type == "cpu")
+                and int((np_mask > 0).sum(dim=-1).max().item()) > 7
+            ):
+                use_sparse_last = False
 
-            # Leave-weighted contextual tile pooling
-            leave_denom = leave_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
-            leave_pool = torch.bmm(leave_f.unsqueeze(1), tile_out).squeeze(1) / leave_denom  # [N, d]
+            if use_sparse_last:
+                # Exact sparse-readout final block (FP32 exact up to rounding): forward() only reads
+                # CLS (1) + tile tokens (27) + newly placed squares (<=7 in Scrabble) = 35 of 253 tokens.
+                # Keys/Values still span all 253 tokens; Q, O, and FFN run only on those 35 tokens.
+                blk = self.blocks[-1]
+                n, s_len, d = x.shape
+                np_w, np_loc = np_mask.topk(7, dim=-1)  # [N, 7]
+                np_idx = (1 + np_loc).unsqueeze(-1).expand(n, 7, d)
 
-            # Newly-placed squares mean pooling (0 for exchange/pass)
-            np_denom = np_mask.sum(dim=-1, keepdim=True).clamp(min=1.0)
-            np_pool = torch.bmm(np_mask.unsqueeze(1), sq_out).squeeze(1) / np_denom  # [N, d]
+                h_kv = blk.ln1(x)
+                x_q = torch.cat([x[:, :1, :], x[:, 1 + BOARD_SQUARES :, :], x.gather(1, np_idx)], dim=1)       # [N, 35, d]
+                h_q = torch.cat([h_kv[:, :1, :], h_kv[:, 1 + BOARD_SQUARES :, :], h_kv.gather(1, np_idx)], dim=1)
+                q_len = 1 + ALPHABET_SIZE + 7  # 35
+                w_q = blk.qkv.weight[:d]
+                w_kv = blk.qkv.weight[d:]
+                b_q = blk.qkv.bias[:d] if blk.qkv.bias is not None else None
+                b_kv = blk.qkv.bias[d:] if blk.qkv.bias is not None else None
+                q = F.linear(h_q, w_q, b_q).view(n, q_len, blk.n_heads, blk.head_dim).transpose(1, 2)
+                kv = F.linear(h_kv, w_kv, b_kv).view(n, s_len, 2, blk.n_heads, blk.head_dim)
+                k, v = kv.unbind(dim=2)
+                attn = F.scaled_dot_product_attention(
+                    q, k.transpose(1, 2), v.transpose(1, 2), dropout_p=0.0
+                )
+                attn = attn.transpose(1, 2).contiguous().view(n, q_len, d)
+                x_q = x_q + blk.proj(attn)
+                x_q = x_q + blk.fc2(F.gelu(blk.fc1(blk.ln2(x_q))))
+                x_q = self.trunk_ln(x_q)
+
+                cls_out = x_q[:, 0, :]
+                tile_out = x_q[:, 1 : 1 + ALPHABET_SIZE, :]
+                np_out = x_q[:, 1 + ALPHABET_SIZE :, :]
+
+                leave_denom = leave_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
+                leave_pool = torch.bmm(leave_f.unsqueeze(1), tile_out).squeeze(1) / leave_denom
+                np_denom = np_mask.sum(dim=-1, keepdim=True).clamp(min=1.0)
+                np_pool = (np_w.unsqueeze(-1) * np_out).sum(dim=1) / np_denom
+            else:
+                if len(self.blocks) > 0:
+                    x = self.blocks[-1](x)
+                x = self.trunk_ln(x)
+
+                cls_out = x[:, 0, :]                                # [N, d]
+                sq_out = x[:, 1 : 1 + BOARD_SQUARES, :]             # [N, 225, d]
+                tile_out = x[:, 1 + BOARD_SQUARES :, :]             # [N, 27, d]
+
+                # Leave-weighted contextual tile pooling
+                leave_denom = leave_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
+                leave_pool = torch.bmm(leave_f.unsqueeze(1), tile_out).squeeze(1) / leave_denom  # [N, d]
+
+                # Newly-placed squares mean pooling (0 for exchange/pass)
+                np_denom = np_mask.sum(dim=-1, keepdim=True).clamp(min=1.0)
+                np_pool = torch.bmm(np_mask.unsqueeze(1), sq_out).squeeze(1) / np_denom  # [N, d]
 
         h = torch.cat([cls_out, leave_pool, np_pool], dim=-1)
         h_fc1 = self.head_fc1(h)
@@ -912,6 +1077,8 @@ class AfterStateRerankerPolicy:
             # Avoid cuDNN 9.x per-batch-size FMHA JIT stalls (~350ms per unseen B on H100) while using faster FlashAttention2
             if hasattr(torch.backends.cuda, "enable_cudnn_sdp"):
                 torch.backends.cuda.enable_cudnn_sdp(False)
+        self._compile_as = bool(compile_as)
+        self._static_kv_fwds: dict[tuple[int, int, str], Any] = {}
         if compile_as and self.device.type == "cuda":
             torch._dynamo.config.cache_size_limit = max(64, int(torch._dynamo.config.cache_size_limit))
             self._as_forward = _wrap_cuda_batch_bucket(torch.compile(self.as_model, dynamic=True))
@@ -921,6 +1088,36 @@ class AfterStateRerankerPolicy:
         else:
             self._as_forward = self.as_model
             self._extra_as_forwards = list(self.extra_as_models)
+
+    def _get_static_kv_fwd(self, idx_m: int, cutoff: int, mode: str) -> Any:
+        key = (int(idx_m), int(cutoff), str(mode))
+        fwd = self._static_kv_fwds.get(key)
+        if fwd is not None:
+            return fwd
+        base_m = self.as_model if idx_m == 0 else self.extra_as_models[idx_m - 1]
+        if mode == "fused":
+            base_m._build_folded_kv_buffers(int(cutoff))
+
+        class _StaticKVView(nn.Module):
+            def __init__(self, m: ZeroBerryASNet, c: int, md: str) -> None:
+                super().__init__()
+                self.m = m
+                self.c = c
+                self.md = md
+
+            def forward(self, *args: Any, **kwargs: Any) -> Any:
+                return self.m(*args, static_kv_cutoff=self.c, static_kv_mode=self.md, **kwargs)
+
+        # Do NOT call view.eval() here: it invokes base_m.train(False) -> invalidate_eval_caches(),
+        # which would immediately wipe the folded K/V buffers pre-built above!
+        view = _StaticKVView(base_m, int(cutoff), str(mode))
+        view.training = False
+        if self._compile_as and self.device.type == "cuda":
+            fwd = _wrap_cuda_batch_bucket(torch.compile(view, dynamic=True))
+        else:
+            fwd = view
+        self._static_kv_fwds[key] = fwd
+        return fwd
 
     def _eval_as_batch(
         self,
@@ -943,6 +1140,8 @@ class AfterStateRerankerPolicy:
         exclude_model_idx: int | None = None,
         opp_rack_t: torch.Tensor | None = None,
         opp_belief_delta_t: torch.Tensor | None = None,
+        static_kv_cutoff: int | None = None,
+        static_kv_mode: str = "streamed",
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Run primary + optional ensemble AS models (and optional TTA transpose), returning `(probs, sp_norm)`.
 
@@ -984,11 +1183,17 @@ class AfterStateRerankerPolicy:
             v_bg: torch.Tensor = bg_t,
             v_ob: torch.Tensor | None = opp_belief_delta_t,
         ) -> tuple[torch.Tensor, torch.Tensor]:
-            fwd = all_fwds[idx_m]
             mod = all_models[idx_m]
+            if (
+                static_kv_cutoff is not None
+                and 1 <= int(static_kv_cutoff) < len(mod.blocks)
+            ):
+                fwd = self._get_static_kv_fwd(idx_m, int(static_kv_cutoff), str(static_kv_mode))
+            else:
+                fwd = all_fwds[idx_m]
             needs_or = bool(mod.config.use_opp_rack)
             needs_ob = bool(mod.config.use_opp_belief)
-            runner = self._ane_runners[idx_m] if idx_m < len(self._ane_runners) else None
+            runner = None if static_kv_cutoff is not None else (self._ane_runners[idx_m] if idx_m < len(self._ane_runners) else None)
             n_cur = int(v_bt.shape[0])
 
             if runner is not None and (not needs_or) and n_cur >= 16:
@@ -1167,7 +1372,7 @@ class AfterStateRerankerPolicy:
             v_ob: torch.Tensor | None = opp_belief_delta_t,
         ) -> tuple[torch.Tensor, torch.Tensor] | None:
             """Pipeline ANE and MPS across all models in `idxs` with a single barrier at the end."""
-            if len(idxs) <= 1 or self._ane_pool is None:
+            if len(idxs) <= 1 or self._ane_pool is None or static_kv_cutoff is not None:
                 return None
             n_cur = int(v_bt.shape[0])
             runners_e = []
@@ -1529,6 +1734,8 @@ class AfterStateRerankerPolicy:
         chunk_cb: Any | None = None,
         use_coarse_filter: bool = False,
         opp_belief_delta: np.ndarray | None = None,
+        static_kv_cutoff: int | None = None,
+        static_kv_mode: str = "streamed",
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
 
@@ -1757,6 +1964,8 @@ class AfterStateRerankerPolicy:
                 fast_single=fast_single,
                 model_idx=model_idx,
                 opp_belief_delta_t=ob_t,
+                static_kv_cutoff=static_kv_cutoff,
+                static_kv_mode=static_kv_mode,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
@@ -1802,6 +2011,8 @@ class AfterStateRerankerPolicy:
         exclude_model_idx: int | None = None,
         opp_racks: np.ndarray | None = None,
         opp_belief_delta: np.ndarray | None = None,
+        static_kv_cutoff: int | None = None,
+        static_kv_mode: str = "streamed",
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Score one already-selected local move per live env with `ZeroBerryASNet`.
 
@@ -1901,6 +2112,8 @@ class AfterStateRerankerPolicy:
                 exclude_model_idx=exclude_model_idx,
                 opp_rack_t=or_t,
                 opp_belief_delta_t=ob_t,
+                static_kv_cutoff=static_kv_cutoff,
+                static_kv_mode=static_kv_mode,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()
@@ -1917,6 +2130,8 @@ class AfterStateRerankerPolicy:
         fast_single: bool = False,
         model_idx: int | None = None,
         opp_belief_delta: np.ndarray | None = None,
+        static_kv_cutoff: int | None = None,
+        static_kv_mode: str = "streamed",
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Select best move among proposal's top-K using `ZeroBerryASNet`."""
         b_all = len(live_mask)
@@ -2073,6 +2288,8 @@ class AfterStateRerankerPolicy:
                 fast_single=fast_single,
                 model_idx=model_idx,
                 opp_belief_delta_t=ob_t,
+                static_kv_cutoff=static_kv_cutoff,
+                static_kv_mode=static_kv_mode,
             )
             wdl_probs_all[s:e] = probs.cpu().numpy()
             sp_pts_all[s:e] = (sp_f * 100.0).cpu().numpy()

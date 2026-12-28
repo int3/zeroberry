@@ -1,0 +1,277 @@
+{
+  "wall_sec": 57.1,
+  "n_dev_gcgs_input": 75,
+  "n_sealed_excluded": 69,
+  "strata": {
+    "all": {
+      "n_games": 70,
+      "n_turns": 917,
+      "delta_unclip_qsp_minus_nml2_jk": 0.168,
+      "delta_unclip_qsp_minus_nml2_ci95": [
+        0.1162,
+        0.2218
+      ],
+      "v15_nml2": {
+        "jk_bits": 0.7434,
+        "jk_ci95": [
+          0.6298,
+          0.857
+        ],
+        "cvar5_bits": -0.692,
+        "min_bits": -0.831
+      },
+      "bma_unclip_qsp": {
+        "jk_bits": 0.9114,
+        "jk_ci95": [
+          0.7757,
+          1.057
+        ],
+        "cvar5_bits": -3.3266,
+        "min_bits": -5.8349
+      },
+      "bma_unclip_qwp": {
+        "jk_bits": 0.8516,
+        "jk_ci95": [
+          0.6879,
+          1.0205
+        ],
+        "cvar5_bits": -4.0613,
+        "min_bits": -6.6872
+      },
+      "v13_def_qwp": {
+        "jk_bits": 0.8785,
+        "jk_ci95": [
+          0.7433,
+          1.013
+        ],
+        "cvar5_bits": -1.6588,
+        "min_bits": -1.901
+      }
+    },
+    "bag_1_14": {
+      "n_games": 60,
+      "n_turns": 190,
+      "delta_unclip_qsp_minus_nml2_jk": 0.0419,
+      "delta_unclip_qsp_minus_nml2_ci95": [
+        -0.1083,
+        0.1783
+      ],
+      "v15_nml2": {
+        "jk_bits": 0.44,
+        "jk_ci95": [
+          0.2424,
+          0.6509
+        ],
+        "cvar5_bits": -0.7016,
+        "min_bits": -0.831
+      },
+      "bma_unclip_qsp": {
+        "jk_bits": 0.4819,
+        "jk_ci95": [
+          0.1859,
+          0.7826
+        ],
+        "cvar5_bits": -3.5419,
+        "min_bits": -5.0767
+      },
+      "bma_unclip_qwp": {
+        "jk_bits": 0.278,
+        "jk_ci95": [
+          -0.1054,
+          0.6722
+        ],
+        "cvar5_bits": -4.786,
+        "min_bits": -6.6872
+      },
+      "v13_def_qwp": {
+        "jk_bits": 0.4555,
+        "jk_ci95": [
+          0.1817,
+          0.7491
+        ],
+        "cvar5_bits": -1.7739,
+        "min_bits": -1.901
+      }
+    },
+    "mid_ge15": {
+      "n_games": 70,
+      "n_turns": 727,
+      "delta_unclip_qsp_minus_nml2_jk": 0.201,
+      "delta_unclip_qsp_minus_nml2_ci95": [
+        0.142,
+        0.2597
+      ],
+      "v15_nml2": {
+        "jk_bits": 0.8226,
+        "jk_ci95": [
+          0.7036,
+          0.9458
+        ],
+        "cvar5_bits": -0.6877,
+        "min_bits": -0.7828
+      },
+      "bma_unclip_qsp": {
+        "jk_bits": 1.0236,
+        "jk_ci95": [
+          0.8743,
+          1.1774
+        ],
+        "cvar5_bits": -3.2201,
+        "min_bits": -5.8349
+      },
+      "bma_unclip_qwp": {
+        "jk_bits": 1.0015,
+        "jk_ci95": [
+          0.8347,
+          1.1745
+        ],
+        "cvar5_bits": -3.7216,
+        "min_bits": -5.9664
+      },
+      "v13_def_qwp": {
+        "jk_bits": 0.9891,
+        "jk_ci95": [
+          0.8536,
+          1.1283
+        ],
+        "cvar5_bits": -1.5944,
+        "min_bits": -1.8871
+      }
+    },
+    "bag_15_28": {
+      "n_games": 58,
+      "n_turns": 146,
+      "delta_unclip_qsp_minus_nml2_jk": 0.1029,
+      "delta_unclip_qsp_minus_nml2_ci95": [
+        -0.0707,
+        0.2487
+      ],
+      "v15_nml2": {
+        "jk_bits": 0.6793,
+        "jk_ci95": [
+          0.4368,
+          0.9594
+        ],
+        "cvar5_bits": -0.6629,
+        "min_bits": -0.7828
+      },
+      "bma_unclip_qsp": {
+        "jk_bits": 0.7822,
+        "jk_ci95": [
+          0.41,
+          1.1496
+        ],
+        "cvar5_bits": -3.3071,
+        "min_bits": -5.3111
+      },
+      "bma_unclip_qwp": {
+        "jk_bits": 0.7162,
+        "jk_ci95": [
+          0.2757,
+          1.1537
+        ],
+        "cvar5_bits": -4.2706,
+        "min_bits": -5.9638
+      },
+      "v13_def_qwp": {
+        "jk_bits": 0.8123,
+        "jk_ci95": [
+          0.4871,
+          1.1463
+        ],
+        "cvar5_bits": -1.7045,
+        "min_bits": -1.881
+      }
+    },
+    "bag_29_49": {
+      "n_games": 64,
+      "n_turns": 226,
+      "delta_unclip_qsp_minus_nml2_jk": 0.2215,
+      "delta_unclip_qsp_minus_nml2_ci95": [
+        0.1029,
+        0.3233
+      ],
+      "v15_nml2": {
+        "jk_bits": 0.8135,
+        "jk_ci95": [
+          0.6213,
+          1.0071
+        ],
+        "cvar5_bits": -0.7225,
+        "min_bits": -0.7824
+      },
+      "bma_unclip_qsp": {
+        "jk_bits": 1.035,
+        "jk_ci95": [
+          0.7686,
+          1.2889
+        ],
+        "cvar5_bits": -2.9565,
+        "min_bits": -4.544
+      },
+      "bma_unclip_qwp": {
+        "jk_bits": 0.9899,
+        "jk_ci95": [
+          0.6884,
+          1.2742
+        ],
+        "cvar5_bits": -3.5396,
+        "min_bits": -5.6234
+      },
+      "v13_def_qwp": {
+        "jk_bits": 0.9781,
+        "jk_ci95": [
+          0.7634,
+          1.1937
+        ],
+        "cvar5_bits": -1.5486,
+        "min_bits": -1.8595
+      }
+    },
+    "bag_50_plus": {
+      "n_games": 66,
+      "n_turns": 355,
+      "delta_unclip_qsp_minus_nml2_jk": 0.2282,
+      "delta_unclip_qsp_minus_nml2_ci95": [
+        0.146,
+        0.3025
+      ],
+      "v15_nml2": {
+        "jk_bits": 0.8874,
+        "jk_ci95": [
+          0.7378,
+          1.0388
+        ],
+        "cvar5_bits": -0.6688,
+        "min_bits": -0.7821
+      },
+      "bma_unclip_qsp": {
+        "jk_bits": 1.1157,
+        "jk_ci95": [
+          0.9237,
+          1.3054
+        ],
+        "cvar5_bits": -3.2286,
+        "min_bits": -5.8349
+      },
+      "bma_unclip_qwp": {
+        "jk_bits": 1.1263,
+        "jk_ci95": [
+          0.9311,
+          1.3249
+        ],
+        "cvar5_bits": -3.3725,
+        "min_bits": -5.9664
+      },
+      "v13_def_qwp": {
+        "jk_bits": 1.0689,
+        "jk_ci95": [
+          0.9134,
+          1.2257
+        ],
+        "cvar5_bits": -1.5092,
+        "min_bits": -1.8871
+      }
+    }
+  }
+}

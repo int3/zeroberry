@@ -668,6 +668,18 @@ class LocalZeroberryEngine:
             stage1_leaf_mode=str(self.spec.get("search_stage1_leaf_mode", "cached_vleaf" if self.cached_vleaf else "as_ply2_k1")),
             stage3_leaf_mode=str(self.spec.get("search_stage3_leaf_mode", "as_sym_de_ply2")),
             leaf_fast_single=bool(self.spec.get("search_leaf_fast_single", True)),
+            leaf_static_kv_cutoff=(
+                None
+                if self.spec.get("search_leaf_static_kv_cutoff") is None
+                else int(self.spec["search_leaf_static_kv_cutoff"])
+            ),
+            s0_static_kv_cutoff=(
+                None
+                if self.spec.get("search_s0_static_kv_cutoff") is None
+                else int(self.spec["search_s0_static_kv_cutoff"])
+            ),
+            leaf_static_kv_mode=str(self.spec.get("search_leaf_static_kv_mode", "streamed")),
+            leaf_static_kv_min_bag=int(self.spec.get("search_leaf_static_kv_min_bag", 15)),
             rollout_as_min_bag=int(self.spec.get("search_rollout_as_min_bag", 3)),
             opp_as_k=int(self.spec.get("search_opp_as_k", 4)),
             late_bag_thresh=int(self.spec.get("search_late_bag", 14)),

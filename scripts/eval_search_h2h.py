@@ -122,6 +122,14 @@ def _build_side(ctx: GameContext, spec: dict[str, Any], device: str, gpu_id: int
             stage1_leaf_mode=str(spec.get("search_stage1_leaf_mode", "as_ply2_k1")),
             stage3_leaf_mode=str(spec.get("search_stage3_leaf_mode", "")),
             leaf_fast_single=bool(spec.get("search_leaf_fast_single", False)),
+            leaf_static_kv_cutoff=(
+                None if spec.get("search_leaf_static_kv_cutoff") is None else int(spec["search_leaf_static_kv_cutoff"])
+            ),
+            s0_static_kv_cutoff=(
+                None if spec.get("search_s0_static_kv_cutoff") is None else int(spec["search_s0_static_kv_cutoff"])
+            ),
+            leaf_static_kv_mode=str(spec.get("search_leaf_static_kv_mode", "streamed")),
+            leaf_static_kv_min_bag=int(spec.get("search_leaf_static_kv_min_bag", 15)),
             use_leaf_for_rollout_policy=bool(spec.get("search_use_leaf_rollout", False)),
             late_use_root_q=bool(spec.get("search_late_use_root_q", False)),
             leaf_min_bag=int(spec.get("search_leaf_min_bag", 0)),

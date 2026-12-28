@@ -496,3 +496,95 @@ def test_afterstate_opp_belief_zero_init_parity_and_delta_conservation():
         assert torch.allclose(w_none, w_zero, atol=1e-6)
         assert torch.allclose(s_none, s_zero, atol=1e-6)
         assert not torch.allclose(w_none, w_nz, atol=1e-5)
+
+
+def test_afterstate_static_kv_parity_and_invariants() -> None:
+    """Gate 0 unit parity for Static-All-KV:
+    1. L = n_layers - 1 matches sparse_last_block and dense in both streamed and fused modes (FP32).
+    2. Fused == streamed at intermediate cutoff L = 2 in FP32.
+    3. forward_with_tokens (CachedVLeaf contract) is unaffected by set_static_kv.
+    4. Exchanges/passes (all-zero newly_placed) match cleanly.
+    """
+    torch.manual_seed(77)
+    cfg = AfterstateModelConfig(d_model=64, n_heads=4, n_layers=4, d_ff=128, d_head_hidden=64)
+    m = ZeroBerryASNet(cfg).eval()
+
+    B = 6
+    bt = torch.randint(0, 27, (B, 225), dtype=torch.uint8)
+    bb = torch.zeros((B, 225), dtype=torch.uint8)
+    cs = torch.randint(0, 1 << 20, (B, 225, 2), dtype=torch.int32)
+    csc = torch.randint(0, 30, (B, 225, 2), dtype=torch.int16)
+    anc = torch.randint(0, 2, (B, 225, 2), dtype=torch.uint8)
+    np_m = torch.zeros((B, 225), dtype=torch.uint8)
+    np_m[0, [112, 113, 114]] = 1  # 3-tile placement
+    np_m[1, [10, 25, 40, 55, 70, 85, 100]] = 1  # 7-tile bingo
+    np_m[2, [112]] = 1  # 1-tile placement
+    # rows 3, 4, 5: exchange / pass (all-zero newly_placed!)
+    lv = torch.zeros((B, 27), dtype=torch.uint8); lv[:, 1] = 2; lv[:, 5] = 3
+    un = torch.full((B, 27), 2, dtype=torch.uint8)
+    sc = torch.tensor([[120, 115, 30, 7, 0, 8]] * B, dtype=torch.int16)
+    mt = torch.tensor([0, 0, 0, 1, 1, 2], dtype=torch.uint8)
+    ms = torch.tensor([24, 78, 12, 0, 0, 0], dtype=torch.int16)
+    tp = torch.tensor([3, 7, 1, 4, 2, 0], dtype=torch.uint8)
+    bg = torch.tensor([0, 1, 0, 0, 0, 0], dtype=torch.uint8)
+    args = (bt, bb, cs, csc, anc, np_m, lv, un, sc, mt, ms, tp, bg)
+
+    with torch.no_grad():
+        wd, sd, od = m(*args, sparse_last_block=False)
+        ws, ss, os_ = m(*args, sparse_last_block=True)
+        toks_before = m.forward_with_tokens(*args)
+
+        # 1. L = n_layers - 1 (3) must equal sparse_last_block & dense in streamed AND fused!
+        m.set_static_kv(3, mode="streamed")
+        w3s, s3s, o3s = m(*args)
+        m.set_static_kv(3, mode="fused")
+        w3f, s3f, o3f = m(*args)
+        assert torch.allclose(w3s, ws, atol=1e-5) and torch.allclose(s3s, ss, atol=1e-5)
+        assert torch.allclose(w3f, ws, atol=1e-5) and torch.allclose(s3f, ss, atol=1e-5)
+        assert torch.allclose(w3s, wd, atol=1e-5)
+
+        # 2. Intermediate L = 2: fused == streamed in FP32
+        m.set_static_kv(2, mode="streamed")
+        w2s, s2s, _ = m(*args)
+        m.set_static_kv(2, mode="fused")
+        w2f, s2f, _ = m(*args)
+        assert torch.allclose(w2s, w2f, atol=1e-5) and torch.allclose(s2s, s2f, atol=1e-5)
+
+        # 3. live_active mode runs cleanly and matches sparse_last at L=3
+        m.set_static_kv(3, mode="live_active")
+        w3l, s3l, _ = m(*args)
+        assert torch.allclose(w3l, ws, atol=1e-5) and torch.allclose(s3l, ss, atol=1e-5)
+
+        # 4. forward_with_tokens untouched
+        m.set_static_kv(2, mode="fused")
+        toks_after = m.forward_with_tokens(*args)
+        assert isinstance(toks_before, dict) and toks_before.keys() == toks_after.keys()
+        for k in toks_before:
+            a_t, b_t = toks_before[k], toks_after[k]
+            if isinstance(a_t, torch.Tensor):
+                assert torch.equal(a_t, b_t)
+
+        # 5. Force-off sentinel (0) overrides instance static_kv_cutoff
+        m.set_static_kv(2, mode="streamed")
+        w0, s0, _ = m(*args, static_kv_cutoff=0)
+        assert torch.equal(w0, ws) and torch.equal(s0, ss)
+
+        # 6. Invalid mode raises ValueError
+        try:
+            m(*args, static_kv_cutoff=2, static_kv_mode="fuse")
+            assert False, "Expected ValueError for invalid static_kv_mode"
+        except ValueError:
+            pass
+
+        # 7. Fused buffer pre-build survives _get_static_kv_fwd view creation (no .eval() cache wipe)
+        m.set_static_kv(None)
+        m.invalidate_eval_caches()
+        m._build_folded_kv_buffers(2)
+        assert m._folded_kv_w is not None and m._folded_kv_cutoff == 2
+        w_f_pre, s_f_pre, _ = m(*args, static_kv_cutoff=2, static_kv_mode="fused")
+        assert torch.allclose(w_f_pre, w2f, atol=1e-5) and torch.allclose(s_f_pre, s2f, atol=1e-5)
+
+        # 8. Resetting static_kv to None restores exact sparse_last_block
+        m.set_static_kv(None)
+        wr, sr, _ = m(*args)
+        assert torch.equal(wr, ws) and torch.equal(sr, ss)

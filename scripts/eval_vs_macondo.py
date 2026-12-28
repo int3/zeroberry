@@ -326,6 +326,14 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 stage1_leaf_mode=str(cfg["search_stage1_leaf_mode"]),
                 stage3_leaf_mode=str(cfg["search_stage3_leaf_mode"]),
                 leaf_fast_single=bool(cfg.get("search_leaf_fast_single", False)),
+                leaf_static_kv_cutoff=(
+                    None if cfg.get("search_leaf_static_kv_cutoff") is None else int(cfg["search_leaf_static_kv_cutoff"])
+                ),
+                s0_static_kv_cutoff=(
+                    None if cfg.get("search_s0_static_kv_cutoff") is None else int(cfg["search_s0_static_kv_cutoff"])
+                ),
+                leaf_static_kv_mode=str(cfg.get("search_leaf_static_kv_mode", "streamed")),
+                leaf_static_kv_min_bag=int(cfg.get("search_leaf_static_kv_min_bag", 15)),
                 use_leaf_for_rollout_policy=bool(cfg.get("search_use_leaf_rollout", False)),
                 late_use_root_q=bool(cfg.get("search_late_use_root_q", False)),
                 leaf_min_bag=int(cfg.get("search_leaf_min_bag", 0)),
