@@ -1,0 +1,44 @@
+run_id: r27-midgame-attribution-and-ceiling
+rung: 27
+gen: 12
+git_sha: 81865de
+parent_run: r26-static-kv-and-belief
+frozen_model: artifacts/weights/v1.6/nwl23
+firewall:
+  test_seed_42_games: 0
+  sealed_human_games: 0
+gates:
+  r27_0_belief_action_gap:
+    script: scripts/r27_gate0_belief_action_gap.py
+    report: runs/r27-gate0-belief-action-gap/r27_gate0_report.json
+    val_offset: 510000
+    pairs: 64
+    roots: 826
+    particles: 2048
+  r27_1_macondo_loss_attribution:
+    script: scripts/r27_gate1_macondo_loss_attribution.py
+    report: runs/r27-gate1-macondo-loss-attribution/r27_gate1_report.json
+    val_offset: 520000
+    pairs: 96
+    turns: 4833
+    disagreements: 1372
+  r27_2_teacher_decomp:
+    script: scripts/r27_gate2_teacher_decomp.py
+    report: runs/r27-gate2-teacher-decomp/r27_gate2_report.json
+    val_offset: 520000
+    pairs: 96
+    dis_roots: 833
+    unsel_roots: 1000
+    k_dis: 256
+    k_unsel: 128
+  r27_3_rack_regret_ladder:
+    script: scripts/r27_gate3_rack_regret_ladder.py
+    report: runs/r27-gate3-rack-regret-ladder/r27_gate3_report.json
+    val_offset: 520000
+    pairs: 96
+    dis_roots: 833
+    unsel_mv0_roots: 1708
+    k_ge_1_roots: 1305
+    r_sel: 128
+    k_judge_as4: 256
+    k_judge_hasty: 512

@@ -1,0 +1,15 @@
+# Rung 27 — Belief-to-Action Gap, Full-Game Macondo Attribution, Teacher Decomp & Midgame Ceiling
+
+- **Hypothesis:** After R26 confirmed `>=150 bps/pg` exact-leave headroom but zero decision gain from unclipping `NML2`, pinpoint where `v1.6` loses vs uncapped `MacondoZig bestbot-infer`, whether terminal-CRN (`UNIF_RK`) or `preserve_opp_leave=True` marginal-prior Gen-13 training unlocks real midgame strength, and whether midgame public belief has remaining zero-prior headroom.
+- **Method:** Four staged firewalled gates on `8×H100` (`0` `TEST`, `0/69` sealed human):
+  - `R27.0` (`64p`, `826` roots, `N=2048` nested blocks + exact post-draw rack bits);
+  - `R27.1` (`96p=192g` full games `bag 86->0` vs `bestbot-infer`, `4,833` turns, `1,372` disagreements, 9 checkpoints);
+  - `R27.2` (`833` disagreements `K=256` telescoping teacher decomp + horizon ladder + Macondo `infer=0` + `1,000` unselected roots `K=128` + trunk probe);
+  - `R27.3` (`833` disagreements paired `EXACT-UNIF` ply ledger `K=256` + `1,708` unselected `mv=0` roots regret ladder `R_sel=128`, disjoint `K_j=256/512`).
+- **Results:**
+  - **`R27.0`:** `66%` of kept-leave bits lost on redraw (`NML2 1.124b->0.383b = 2.2% H_rack`; `BMA 1.564b->0.523b = 3.1%`); `N2048` `+2.4±17.5` over uniform; `P2048` improves advantage MSE (`+145±100, +2.83σ`) but regresses regret (`+11.45±10.33, +2.17σ`) from lower ESS (`760` vs `1,219`) → retain `v1.5 NML2`.
+  - **`R27.1`:** Realized `WR = 52.60%±4.20%`, `AS4+B` net `+146.5±212.7 bps/pg`; `v1.6` dominates `bag 3..14` (`+285.3 bps/pg`: `3..7 +244.9`, `8..14 +40.4`), ties `bag 0` (`0.0`), near parity `bag 1..2` (`-17.3`), apparent `MID >= 15` deficit `-121.6±111.9` (`zb_sc > mac_sc`: `-133.6±82.9, z=-3.16`).
+  - **`R27.2`:** Killed terminal-CRN (`UNIF_RK`): under `UNIF_RK`, `v1.6` is `+75.5±92.7` overall / `+96.0±73.4 (+2.56σ)` on `zb>mac`; historical 4-ply `A` matches terminal `C` on `zb>mac` (`+91.3` vs `+96.0`); unselected `b_score = -0.49±1.56 (t=-0.62)`; terminal rollouts have `6.9×` variance and lose `-40.0±26.2 (z=-2.99)` `EXACT` / `-34.6±21.9 (z=-3.10)` `HASTY` at `R=16`. Real mechanism is a `UNIF -> EXACT` reversal (`+185.4±151.6` / `+225.1±106.2` on `zb>mac`; `HASTY +241.4±111.6` / `+129.2±90.2`; replicated on identical rollout code in `R27.3` Part A at `-209.6±137.1` / `-193.1±100.0`).
+  - **`R27.3`:** Paired `EXACT-UNIF` spread ledger shows `91%` (`all_mid`: `-0.63/-0.69 pts`) / `119%` (`zb>mac`: `-1.28/-1.07 pts`) on plies 1+2 (in WP, `H2` captures `70%/75%` of terminal). Leave-one-pair-out `MARG` (`+0.127b/leave`) recovers no detectable gain on `k>=1` (`n=1,305`: `-2.4±83.9` `AS4+B` / `+31.1±66.7` `HASTY`) vs oracle `PRES_H2` (`+194.9±81.8` / `+221.1±74.9`), while at `R=128` `PRES_H2` beats `PRES_H4` (`-98.7/-109.5`) and `PRES_TERM` (`-539.3/-506.8`) on bias–variance.
+- **Diagnosed cause & decision:** Closed midgame public belief tuning, Gen-13 terminal-CRN (`UNIF_RK`), and `preserve_opp_leave=True` marginal-prior Gen-13. Keep frozen `v1.6` (`R24-Full`) unchanged; Opus high-effort audited (`153` pytest pass).
+- **Full report:** [notes/rung27-report.md](../../notes/rung27-report.md)
