@@ -1,0 +1,49 @@
+{
+  "experiment_id": "r28-test-v16-blood-vs-bestbot-infer-95k",
+  "rung": 28,
+  "date_utc": "2026-12-28",
+  "champion_name": "Zeroberry v1.6 + R28 Track 2 Blood (iter10_audit_clean)",
+  "frozen_code_sha": "2a06bb4ea21d445e96105f17fd53ab2c2b2fe070",
+  "weights_dir": "artifacts/weights/v1.6/nwl23",
+  "manifest_sha256": "8ef3abf90ecfbc646d07d16db7dad7e1965e8ab1514e7057783d951715b07182",
+  "blood_lib_path": "artifacts/tmp/blood-toolchain/build/libblood_endgame.so",
+  "blood_lib_sha256": "400c5a1782f1d4a17c0bed90483b4e868ee272b88e069b1d598af46df4956bb7",
+  "opponent": "MacondoZig v1.0.2 bestbot-infer (inferbudget=200, movetime=0, infertime=0, trunc=0)",
+  "split": "test",
+  "base_seed": 42,
+  "pair_offset": 95000,
+  "pair_range_inclusive": [95000, 99095],
+  "pairs": 4096,
+  "games": 8192,
+  "early_stopping": false,
+  "peeking": false,
+  "zero_prior_verified": true,
+  "disjoint_from_prior_tests": {
+    "v1.3_r15": [71024, 75119],
+    "v1.4_r16": [75000, 79095],
+    "v1.5_r18": [85000, 89095],
+    "r28_this_run": [95000, 99095]
+  },
+  "promoted_changes_over_v15_test": [
+    "R24-Full v1.6: midgame M2_2x (512/768/768, eoc=1e-4), batched bag 3..7 blood_eg0 hybrid (ZeroBerryEG0Net 4L160 480k, q_as4 k=12, c_budget=16, s23_only=True, max_bag=7), bag2_honest_1tile=True (k=8, bud=2000), MIT Blood eg_backend=blood_late (250/1000 + SWAR line cache).",
+    "R28 Track 2 (fdad7af, Opus high-effort audited): MIT Blood going-out-first killer ordering, rule-derived + history move ordering, persistent-root MTD(f)-bi, single-letter cross-word verifier, cold-TT PEG budget carryover fix (+6.5% to +8.8% higher exact solve rate on late_s1/late_s23 at 3.3x-4.0x faster Blood CPU; 0/3,313 contradictions vs MAGPIE exact; bit-exact 1T==8T)."
+  ],
+  "rejected_r28_track1_candidates_not_included": [
+    "Midgame/pre-endgame neural re-distillation (closed by R28.0 Gate 0 + unanimous Fable/Astra verdict: Q_all +0.14 bps/pg, Wide_cut +1.90 bps/pg, R_EG8_14 -0.14 bps/pg, R_AS10/R_Q12_AS10 judge-dependent sign reversal, AS12-ens3 plateau at 0.552 clean R^2).",
+    "Tau_0 / TEP (killed by pre-registered R28.1 512g/1647-root confirm: -19.09 +/- 16.38 bps/pg z=-2.28 on J_strong, -17.22 +/- 15.43 z=-2.19 on J_alt).",
+    "Budget_2x_eoc (killed by pre-registered R28.1 512g/1647-root confirm: -0.12 +/- 18.47 bps/pg z=-0.01 on J_strong, +11.7s/g)."
+  ],
+  "command": "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 .venv/bin/python scripts/eval_vs_macondo.py --weights-dir artifacts/weights/v1.6/nwl23 --preset search --macondo-bot bestbot-infer --macondo-movetime-ms 0 --macondo-infer-budget 200 --macondo-infer-time-ms 0 --macondo-threads 3 --search-threads 2 --split test --pairs 4096 --pair-offset 95000 --workers 64 --gpus 0,1,2,3,4,5,6,7 --compile --out runs/r28-test-v16-blood-vs-bestbot-infer-95k/eval.json",
+  "primary_endpoints": [
+    "paired_win_rate",
+    "paired_win_rate_ci95",
+    "paired_z_score",
+    "two_sided_p_value",
+    "elo_delta",
+    "mean_spread_and_ci95",
+    "close10_win_rate",
+    "bag0_mean_lead",
+    "agent_and_macondo_latency_ms",
+    "macondo_trunc_zero_audit"
+  ]
+}
