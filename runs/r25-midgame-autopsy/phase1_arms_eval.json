@@ -1,0 +1,354 @@
+[
+  {
+    "label": "c0_q11_best",
+    "ckpt": "artifacts/checkpoints/r25-p1-as10-c0_q11/ckpt_best.pt",
+    "wall_sec": 298.5,
+    "vs_as12_wr": 49.69,
+    "vs_as12_ci95": 1.12,
+    "vs_as12_sp": -0.45,
+    "vs_as12_sp_ci95": 1.86,
+    "vs_hasty_wr": 57.96,
+    "vs_hasty_ci95": 1.26,
+    "vs_hasty_sp": 11.01,
+    "w7": {
+      "mid_ge15": {
+        "mart_bps": -371.6,
+        "unb_abs_x1e4": 52.54,
+        "unb_sib_x1e4": 8.62
+      },
+      "bag_15_28": {
+        "mart_bps": -271.1,
+        "unb_abs_x1e4": 66.7,
+        "unb_sib_x1e4": 15.86
+      },
+      "bag_29_49": {
+        "mart_bps": -394.8,
+        "unb_abs_x1e4": 58.11,
+        "unb_sib_x1e4": 1.51
+      },
+      "bag_50_plus": {
+        "mart_bps": -396.3,
+        "unb_abs_x1e4": 44.2,
+        "unb_sib_x1e4": 9.85
+      },
+      "mid_ahead": {
+        "mart_bps": -193.5,
+        "unb_abs_x1e4": 26.92,
+        "unb_sib_x1e4": -1.07
+      },
+      "bag_1_14": {
+        "mart_bps": -152.5,
+        "unb_abs_x1e4": 91.04,
+        "unb_sib_x1e4": 66.45
+      }
+    }
+  },
+  {
+    "label": "c0_q11_final",
+    "ckpt": "artifacts/checkpoints/r25-p1-as10-c0_q11/ckpt_final.pt",
+    "wall_sec": 154.3,
+    "vs_as12_wr": 48.9,
+    "vs_as12_ci95": 1.17,
+    "vs_as12_sp": -1.67,
+    "vs_as12_sp_ci95": 1.98,
+    "vs_hasty_wr": 56.83,
+    "vs_hasty_ci95": 1.28,
+    "vs_hasty_sp": 8.85,
+    "w7": {
+      "mid_ge15": {
+        "mart_bps": -367.6,
+        "unb_abs_x1e4": 52.39,
+        "unb_sib_x1e4": 8.88
+      },
+      "bag_15_28": {
+        "mart_bps": -262.4,
+        "unb_abs_x1e4": 66.82,
+        "unb_sib_x1e4": 16.54
+      },
+      "bag_29_49": {
+        "mart_bps": -385.6,
+        "unb_abs_x1e4": 57.2,
+        "unb_sib_x1e4": 1.68
+      },
+      "bag_50_plus": {
+        "mart_bps": -396.8,
+        "unb_abs_x1e4": 44.35,
+        "unb_sib_x1e4": 9.99
+      },
+      "mid_ahead": {
+        "mart_bps": -196.0,
+        "unb_abs_x1e4": 27.35,
+        "unb_sib_x1e4": -1.0
+      },
+      "bag_1_14": {
+        "mart_bps": -158.2,
+        "unb_abs_x1e4": 94.05,
+        "unb_sib_x1e4": 66.56
+      }
+    }
+  },
+  {
+    "label": "c1_l4_best",
+    "ckpt": "artifacts/checkpoints/r25-p1-as10-c1_l4/ckpt_best.pt",
+    "wall_sec": 154.9,
+    "vs_as12_wr": 49.2,
+    "vs_as12_ci95": 1.12,
+    "vs_as12_sp": -1.08,
+    "vs_as12_sp_ci95": 1.82,
+    "vs_hasty_wr": 57.21,
+    "vs_hasty_ci95": 1.24,
+    "vs_hasty_sp": 11.94,
+    "w7": {
+      "mid_ge15": {
+        "mart_bps": -256.6,
+        "unb_abs_x1e4": 43.49,
+        "unb_sib_x1e4": 8.35
+      },
+      "bag_15_28": {
+        "mart_bps": -157.5,
+        "unb_abs_x1e4": 57.09,
+        "unb_sib_x1e4": 15.42
+      },
+      "bag_29_49": {
+        "mart_bps": -278.9,
+        "unb_abs_x1e4": 48.52,
+        "unb_sib_x1e4": 1.44
+      },
+      "bag_50_plus": {
+        "mart_bps": -281.2,
+        "unb_abs_x1e4": 35.64,
+        "unb_sib_x1e4": 9.53
+      },
+      "mid_ahead": {
+        "mart_bps": -97.9,
+        "unb_abs_x1e4": 22.61,
+        "unb_sib_x1e4": -1.17
+      },
+      "bag_1_14": {
+        "mart_bps": -15.9,
+        "unb_abs_x1e4": 85.73,
+        "unb_sib_x1e4": 68.37
+      }
+    }
+  },
+  {
+    "label": "c1_l4_final",
+    "ckpt": "artifacts/checkpoints/r25-p1-as10-c1_l4/ckpt_final.pt",
+    "wall_sec": 153.4,
+    "vs_as12_wr": 49.19,
+    "vs_as12_ci95": 1.14,
+    "vs_as12_sp": -2.16,
+    "vs_as12_sp_ci95": 1.92,
+    "vs_hasty_wr": 55.99,
+    "vs_hasty_ci95": 1.27,
+    "vs_hasty_sp": 10.33,
+    "w7": {
+      "mid_ge15": {
+        "mart_bps": -267.8,
+        "unb_abs_x1e4": 44.1,
+        "unb_sib_x1e4": 8.76
+      },
+      "bag_15_28": {
+        "mart_bps": -177.9,
+        "unb_abs_x1e4": 58.07,
+        "unb_sib_x1e4": 16.3
+      },
+      "bag_29_49": {
+        "mart_bps": -290.4,
+        "unb_abs_x1e4": 49.38,
+        "unb_sib_x1e4": 2.04
+      },
+      "bag_50_plus": {
+        "mart_bps": -288.9,
+        "unb_abs_x1e4": 35.97,
+        "unb_sib_x1e4": 9.67
+      },
+      "mid_ahead": {
+        "mart_bps": -108.6,
+        "unb_abs_x1e4": 23.04,
+        "unb_sib_x1e4": -0.64
+      },
+      "bag_1_14": {
+        "mart_bps": -43.4,
+        "unb_abs_x1e4": 88.75,
+        "unb_sib_x1e4": 76.48
+      }
+    }
+  },
+  {
+    "label": "h1_hyb28_best",
+    "ckpt": "artifacts/checkpoints/r25-p1-as10-h1_hyb28/ckpt_best.pt",
+    "wall_sec": 153.4,
+    "vs_as12_wr": 49.86,
+    "vs_as12_ci95": 1.13,
+    "vs_as12_sp": 0.14,
+    "vs_as12_sp_ci95": 1.85,
+    "vs_hasty_wr": 57.2,
+    "vs_hasty_ci95": 1.26,
+    "vs_hasty_sp": 11.88,
+    "w7": {
+      "mid_ge15": {
+        "mart_bps": -232.0,
+        "unb_abs_x1e4": 42.04,
+        "unb_sib_x1e4": 8.24
+      },
+      "bag_15_28": {
+        "mart_bps": -59.1,
+        "unb_abs_x1e4": 52.14,
+        "unb_sib_x1e4": 15.1
+      },
+      "bag_29_49": {
+        "mart_bps": -249.2,
+        "unb_abs_x1e4": 46.03,
+        "unb_sib_x1e4": 1.26
+      },
+      "bag_50_plus": {
+        "mart_bps": -286.9,
+        "unb_abs_x1e4": 36.07,
+        "unb_sib_x1e4": 9.53
+      },
+      "mid_ahead": {
+        "mart_bps": -92.1,
+        "unb_abs_x1e4": 21.43,
+        "unb_sib_x1e4": -1.38
+      },
+      "bag_1_14": {
+        "mart_bps": 12.5,
+        "unb_abs_x1e4": 86.17,
+        "unb_sib_x1e4": 68.36
+      }
+    }
+  },
+  {
+    "label": "h1_hyb28_final",
+    "ckpt": "artifacts/checkpoints/r25-p1-as10-h1_hyb28/ckpt_final.pt",
+    "wall_sec": 156.0,
+    "vs_as12_wr": 48.66,
+    "vs_as12_ci95": 1.18,
+    "vs_as12_sp": -2.43,
+    "vs_as12_sp_ci95": 1.94,
+    "vs_hasty_wr": 56.27,
+    "vs_hasty_ci95": 1.29,
+    "vs_hasty_sp": 10.35,
+    "w7": {
+      "mid_ge15": {
+        "mart_bps": -239.7,
+        "unb_abs_x1e4": 42.56,
+        "unb_sib_x1e4": 8.77
+      },
+      "bag_15_28": {
+        "mart_bps": -70.0,
+        "unb_abs_x1e4": 53.26,
+        "unb_sib_x1e4": 16.57
+      },
+      "bag_29_49": {
+        "mart_bps": -267.1,
+        "unb_abs_x1e4": 47.0,
+        "unb_sib_x1e4": 1.76
+      },
+      "bag_50_plus": {
+        "mart_bps": -287.7,
+        "unb_abs_x1e4": 36.13,
+        "unb_sib_x1e4": 9.74
+      },
+      "mid_ahead": {
+        "mart_bps": -99.6,
+        "unb_abs_x1e4": 22.14,
+        "unb_sib_x1e4": -0.67
+      },
+      "bag_1_14": {
+        "mart_bps": -16.8,
+        "unb_abs_x1e4": 90.84,
+        "unb_sib_x1e4": 77.2
+      }
+    }
+  },
+  {
+    "label": "t1_term_best",
+    "ckpt": "artifacts/checkpoints/r25-p1-as10-t1_term/ckpt_best.pt",
+    "wall_sec": 154.4,
+    "vs_as12_wr": 49.26,
+    "vs_as12_ci95": 1.19,
+    "vs_as12_sp": 0.37,
+    "vs_as12_sp_ci95": 2.01,
+    "vs_hasty_wr": 56.94,
+    "vs_hasty_ci95": 1.29,
+    "vs_hasty_sp": 10.83,
+    "w7": {
+      "mid_ge15": {
+        "mart_bps": -27.5,
+        "unb_abs_x1e4": 35.57,
+        "unb_sib_x1e4": 8.31
+      },
+      "bag_15_28": {
+        "mart_bps": -38.5,
+        "unb_abs_x1e4": 51.64,
+        "unb_sib_x1e4": 15.31
+      },
+      "bag_29_49": {
+        "mart_bps": -78.4,
+        "unb_abs_x1e4": 39.7,
+        "unb_sib_x1e4": 1.33
+      },
+      "bag_50_plus": {
+        "mart_bps": 4.6,
+        "unb_abs_x1e4": 27.31,
+        "unb_sib_x1e4": 9.55
+      },
+      "mid_ahead": {
+        "mart_bps": -28.6,
+        "unb_abs_x1e4": 20.57,
+        "unb_sib_x1e4": -1.4
+      },
+      "bag_1_14": {
+        "mart_bps": -8.9,
+        "unb_abs_x1e4": 84.96,
+        "unb_sib_x1e4": 70.7
+      }
+    }
+  },
+  {
+    "label": "t1_term_final",
+    "ckpt": "artifacts/checkpoints/r25-p1-as10-t1_term/ckpt_final.pt",
+    "wall_sec": 155.1,
+    "vs_as12_wr": 47.44,
+    "vs_as12_ci95": 1.22,
+    "vs_as12_sp": -3.78,
+    "vs_as12_sp_ci95": 2.1,
+    "vs_hasty_wr": 55.12,
+    "vs_hasty_ci95": 1.26,
+    "vs_hasty_sp": 8.22,
+    "w7": {
+      "mid_ge15": {
+        "mart_bps": -37.0,
+        "unb_abs_x1e4": 36.42,
+        "unb_sib_x1e4": 9.52
+      },
+      "bag_15_28": {
+        "mart_bps": -35.2,
+        "unb_abs_x1e4": 52.07,
+        "unb_sib_x1e4": 16.51
+      },
+      "bag_29_49": {
+        "mart_bps": -79.8,
+        "unb_abs_x1e4": 40.6,
+        "unb_sib_x1e4": 2.8
+      },
+      "bag_50_plus": {
+        "mart_bps": -14.0,
+        "unb_abs_x1e4": 28.29,
+        "unb_sib_x1e4": 10.62
+      },
+      "mid_ahead": {
+        "mart_bps": -33.8,
+        "unb_abs_x1e4": 21.11,
+        "unb_sib_x1e4": -0.49
+      },
+      "bag_1_14": {
+        "mart_bps": -13.0,
+        "unb_abs_x1e4": 90.44,
+        "unb_sib_x1e4": 76.51
+      }
+    }
+  }
+]

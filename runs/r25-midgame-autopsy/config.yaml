@@ -1,0 +1,21 @@
+run_id: r25-midgame-autopsy
+rung: 25
+parent_run: r24-strength-integration
+baseline: R24-Full (v1.5 + blood_late 250/1000 + M2_2x 512/768/768 eoc=1e-4 + bag 3..7 batched blood_eg0)
+splits:
+  gate0: {base_seed: 100000, offset: 410000, pairs: 80, roots: 1415, opponent: bestbot-infer-200}
+  phase1_pilot: {seed_min: 2500000, train_roots: 42000, val_roots: 6000, K: 8, R: 8}
+  phase1_eval: {base_seed: 100000, offset: 420000, pairs: 2000, games: 4000}
+  phase2_bank: {base_seed: 100000, offset: 430000, pairs: 256, player_games: 1024, roots: 3213, p_ge29: 0.20, judge: fixed_true_rack}
+  phase3a_diag: {base_seed: 100000, offset: 440000, pairs: 6, roots: 132}
+  phase3_bank: {base_seed: 100000, offset: 450000, pairs: 160, player_games: 640, roots: 5613, p_ge29: 1.0, judge: exact_pre_draw_leave_redraw}
+judges:
+  primary: AS4(k=4) + Blood(1000) terminal (K=256)
+  secondary: pure C Policy.HASTY terminal (K=512)
+code_changes:
+  - zeroberry/search.py: added opt-in as_sym_de_ply4 leaf mode (Opus high-effort audited)
+  - scripts/r25_gate0_midgame_autopsy.py
+  - scripts/r25_gen_shared_prefix_pilot.py
+  - scripts/r25_phase1_killgate.py
+  - scripts/r25_phase2_search_bank.py
+  - scripts/r25_phase3_ceiling_and_ply4.py

@@ -372,6 +372,7 @@ class OnlineASSearchPolicy:
             "as_full_ply4",
             "as_full_ply6",
             "as_de_ply4",
+            "as_sym_de_ply4",
             "as_ply4",
             "as_ply6",
             "as_ply1",
@@ -877,7 +878,7 @@ class OnlineASSearchPolicy:
             and parent_obs is not None
             and parent_csr is not None
             and int(parent_obs.consecutive_scoreless[0]) <= 3
-            and eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_ply4", "as_ply6", "q_ply2", "q_ply4")
+            and eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_sym_de_ply4", "as_ply4", "as_ply6", "q_ply2", "q_ply4")
         )
         cv_valid = want_draw_cv
         luck_mat: np.ndarray | None = None
@@ -1029,15 +1030,16 @@ class OnlineASSearchPolicy:
                         term_wp_fn=_terminal_wp_for_mask,
                         retry_eg_override=retry_eg_override,
                     )
-                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
+                elif eff_leaf_mode in ("as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_sym_de_ply4"):
                     # Even-ply AS leaf:
                     # - as_ply2_k1 / as_ply2(opp_as_k==1): Q picks ply-1 & ply-2, AS scores single ply-2 after-state.
                     # - as_opp_de_ply2: AS top-K picks strong ply-1 opponent reply, then pure double-estimator ply-2 leaf!
-                    # - as_de_ply4: AS top-K picks strong plies 1..3, then pure double-estimator ply-4 leaf (zero max bias)!
+                    # - as_de_ply4: AS top-K picks strong plies 1..3, Q picks ply-4, AS scores ply-4 leaf!
+                    # - as_sym_de_ply4: 4-ply DE rollout: rollout_as picks plies 1..3 (model 0) & ply 4 (model 1 if ensemble), disjoint AS scores ply-4 leaf!
                     # - as_ply2(opp_as_k>1): Q picks ply-1, AS scores top-K ply-2 replies.
                     # - as_full_ply2/4/6: true AS-vs-AS neural rollout for 1/3/5 steps + AS leaf!
-                    if eff_leaf_mode in ("as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4"):
-                        n_as_steps = 1 if eff_leaf_mode == "as_full_ply2" else (3 if eff_leaf_mode in ("as_full_ply4", "as_de_ply4") else 5)
+                    if eff_leaf_mode in ("as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_sym_de_ply4"):
+                        n_as_steps = 1 if eff_leaf_mode == "as_full_ply2" else (3 if eff_leaf_mode in ("as_full_ply4", "as_de_ply4", "as_sym_de_ply4") else 5)
                         obs_c, csr_c, live_c = obs1, csr1, live1.copy()
                         for _step in range(n_as_steps):
                             if not np.any(live_c):
@@ -1057,20 +1059,76 @@ class OnlineASSearchPolicy:
                                 sort_moves=False,
                             )
                             term_now = live_c & (obs_c.game_over == 1)
+                            if _step == 0:
+                                _capture_ply0_draw_luck(obs_c, term_now)
                             _terminal_wp_for_mask(term_now, wp_chunk)
                             live_c = live_c & (obs_c.game_over == 0)
                         if np.any(live_c):
-                            if eff_leaf_mode == "as_de_ply4":
-                                q_acts4 = q_pol_here(obs_c, csr_c, live_c, use_coarse_filter=True)
+                            if eff_leaf_mode in ("as_de_ply4", "as_sym_de_ply4"):
+                                if eff_leaf_mode == "as_sym_de_ply4":
+                                    m4_idx = 1 if len(rollout_as_here.extra_as_models) >= 1 else 0
+                                    mv4_envs, mv4_loc, _, _, mv4_nc = rollout_as_here.score_top_k(
+                                        obs_c, csr_c, live_c, top_k=max(1, self.cfg.opp_as_k),
+                                        fast_single=True, model_idx=m4_idx, use_coarse_filter=True,
+                                    )
+                                    acts4 = np.full((S,), -1, dtype=np.int32)
+                                    for row_i, env_i in enumerate(mv4_envs):
+                                        acts4[int(env_i)] = int(mv4_loc[row_i, 0]) if int(mv4_nc[row_i]) > 0 else 0
+                                else:
+                                    m4_idx = 0
+                                    acts4 = q_pol_here(obs_c, csr_c, live_c, use_coarse_filter=True)
                                 if leaf_pol_here is not None:
                                     or_leaf = self._sim_vec.get_opp_racks()
-                                    l4_envs, l4_wdl, l4_sp = leaf_pol_here.score_selected_moves(
-                                        obs_c, csr_c, live_c, q_acts4, opp_racks=or_leaf
+                                    if (
+                                        eff_leaf_mode == "as_sym_de_ply4"
+                                        and rollout_as_here is leaf_pol_here
+                                        and len(leaf_pol_here.extra_as_models) >= 2
+                                    ):
+                                        l4_envs, l4_wdl, l4_sp = leaf_pol_here.score_selected_moves(
+                                            obs_c, csr_c, live_c, acts4, opp_racks=or_leaf,
+                                            model_idx=2, fast_single=bool(self.cfg.leaf_fast_single),
+                                        )
+                                    else:
+                                        lf_excl = (
+                                            m4_idx
+                                            if (
+                                                eff_leaf_mode == "as_sym_de_ply4"
+                                                and rollout_as_here is leaf_pol_here
+                                                and len(leaf_pol_here.extra_as_models) >= 1
+                                            )
+                                            else None
+                                        )
+                                        l4_envs, l4_wdl, l4_sp = leaf_pol_here.score_selected_moves(
+                                            obs_c, csr_c, live_c, acts4, opp_racks=or_leaf,
+                                            exclude_model_idx=lf_excl,
+                                        )
+                                elif self.cfg.leaf_fast_single and eff_leaf_mode == "as_sym_de_ply4":
+                                    ro_models = [rollout_as_here.as_model, *rollout_as_here.extra_as_models]
+                                    is_disjoint_ro = (rollout_as_here is not self.as_policy) and all(
+                                        m is not self.as_policy.as_model for m in ro_models
+                                    )
+                                    lf_idx = (
+                                        0
+                                        if is_disjoint_ro
+                                        else (2 if len(self.as_policy.extra_as_models) >= 2 else 0)
+                                    )
+                                    l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
+                                        obs_c, csr_c, live_c, acts4, fast_single=True, model_idx=lf_idx
                                     )
                                 else:
+                                    excl = (
+                                        m4_idx
+                                        if (
+                                            eff_leaf_mode == "as_sym_de_ply4"
+                                            and rollout_as_here is self.as_policy
+                                            and len(self.as_policy.extra_as_models) >= 1
+                                        )
+                                        else None
+                                    )
                                     l4_envs, l4_wdl, l4_sp = self.as_policy.score_selected_moves(
-                                        obs_c, csr_c, live_c, q_acts4,
+                                        obs_c, csr_c, live_c, acts4,
                                         fast_single=bool(self.cfg.leaf_fast_single),
+                                        exclude_model_idx=excl,
                                     )
                                 same_side = obs_c.player_on_turn[l4_envs] == root_mover
                                 if use_spread:

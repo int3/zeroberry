@@ -1,0 +1,28 @@
+run_id: r25-p1-as10-t1_term
+rung: 25
+gen: 25
+model_type: ZeroBerryASNet
+model_config:
+  d_model: 256
+  n_heads: 8
+  n_layers: 10
+  d_ff: 768
+  d_head_hidden: 384
+  dropout: 0.0
+  residual_spread: true
+  use_opp_reply_aux: true
+  use_playable_cs: true
+  use_opp_rack: false
+  use_opp_belief: false
+num_parameters: 7152517
+proposal_checkpoint: artifacts/weights/v1.5/nwl23/zeroberry-q-1.8m.pt
+as_top_k: 24
+sim_samples_global: 42000
+top_k: 8
+sim_batch_size_per_rank: 32
+global_sim_batch_size: 256
+world_size: 8
+total_steps: 984
+lr: 0.00015
+ema_decay: 0.996
+git_sha: eabc6e4
