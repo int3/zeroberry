@@ -1,0 +1,35 @@
+{
+  "tag": "iter2b_id_even",
+  "n_fams": 24,
+  "budgets": {
+    "b256": {
+      "wall_ms": 942.3,
+      "exact_cells": 1286,
+      "total_cells": 2856,
+      "exact_pct": 45.03,
+      "pruned_cells": 0,
+      "cert_fams": 7,
+      "total_mg": 584805
+    },
+    "b1024": {
+      "wall_ms": 5085.0,
+      "exact_cells": 1477,
+      "total_cells": 2856,
+      "exact_pct": 51.72,
+      "pruned_cells": 0,
+      "cert_fams": 7,
+      "total_mg": 2061480
+    },
+    "b2048": {
+      "wall_ms": 24044.9,
+      "exact_cells": 1615,
+      "total_cells": 2856,
+      "exact_pct": 56.55,
+      "pruned_cells": 0,
+      "cert_fams": 7,
+      "total_mg": 4708529
+    }
+  },
+  "parity_cells_verified": 270,
+  "contradictions": 0
+}

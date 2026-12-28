@@ -1,0 +1,38 @@
+{
+  "tag": "iter10_audit_clean",
+  "n_fams": 24,
+  "budgets": {
+    "b256": {
+      "wall_ms": 902.7,
+      "cpu_ms": 6271.7,
+      "exact_cells": 1332,
+      "total_cells": 2856,
+      "exact_pct": 46.64,
+      "pruned_cells": 0,
+      "cert_fams": 7,
+      "total_mg": 574044
+    },
+    "b1024": {
+      "wall_ms": 2415.2,
+      "cpu_ms": 16441.5,
+      "exact_cells": 1606,
+      "total_cells": 2856,
+      "exact_pct": 56.23,
+      "pruned_cells": 0,
+      "cert_fams": 8,
+      "total_mg": 1905409
+    },
+    "b2048": {
+      "wall_ms": 4665.0,
+      "cpu_ms": 31116.0,
+      "exact_cells": 1740,
+      "total_cells": 2856,
+      "exact_pct": 60.92,
+      "pruned_cells": 0,
+      "cert_fams": 8,
+      "total_mg": 4119733
+    }
+  },
+  "parity_cells_verified": 301,
+  "contradictions": 0
+}

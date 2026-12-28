@@ -1,0 +1,297 @@
+{
+  "tag": "iter2a_order_2pts_hist",
+  "num_threads": 8,
+  "buckets": {
+    "late_s1_b2000": {
+      "n": 512,
+      "prod_budget": 2000,
+      "first_win": true,
+      "runs": {
+        "magpie_b2000": {
+          "wall_ms": 1225.86,
+          "exact_pct": 41.6,
+          "exact_n": 213,
+          "mean_mg": 1344.3,
+          "mean_nd": 1180.1
+        },
+        "blood_nolc_b100_tt15": {
+          "wall_ms": 128.56,
+          "exact_pct": 45.12,
+          "exact_n": 231,
+          "mean_mg": 59.6,
+          "mean_nd": 2672.9,
+          "speedup_vs_magpie": 9.54,
+          "both": 183,
+          "only_blood": 48,
+          "only_magpie": 30,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_nolc_b250_tt15": {
+          "wall_ms": 226.73,
+          "exact_pct": 48.63,
+          "exact_n": 249,
+          "mean_mg": 138.6,
+          "mean_nd": 5977.9,
+          "speedup_vs_magpie": 5.41,
+          "both": 192,
+          "only_blood": 57,
+          "only_magpie": 21,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_nolc_b500_tt15": {
+          "wall_ms": 343.41,
+          "exact_pct": 52.54,
+          "exact_n": 269,
+          "mean_mg": 261.8,
+          "mean_nd": 10205.6,
+          "speedup_vs_magpie": 3.57,
+          "both": 202,
+          "only_blood": 67,
+          "only_magpie": 11,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        }
+      }
+    },
+    "late_s23_b8000": {
+      "n": 512,
+      "prod_budget": 8000,
+      "first_win": true,
+      "runs": {
+        "magpie_b8000": {
+          "wall_ms": 1750.68,
+          "exact_pct": 58.79,
+          "exact_n": 301,
+          "mean_mg": 3989.6,
+          "mean_nd": 3634.5
+        },
+        "blood_lc_b1000_tt15": {
+          "wall_ms": 567.13,
+          "exact_pct": 59.96,
+          "exact_n": 307,
+          "mean_mg": 456.8,
+          "mean_nd": 19695.3,
+          "speedup_vs_magpie": 3.09,
+          "both": 269,
+          "only_blood": 38,
+          "only_magpie": 32,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_lc_b2000_tt15": {
+          "wall_ms": 937.39,
+          "exact_pct": 61.91,
+          "exact_n": 317,
+          "mean_mg": 846.9,
+          "mean_nd": 33065.1,
+          "speedup_vs_magpie": 1.87,
+          "both": 276,
+          "only_blood": 41,
+          "only_magpie": 25,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_lc_b3000_tt15": {
+          "wall_ms": 1389.12,
+          "exact_pct": 63.87,
+          "exact_n": 327,
+          "mean_mg": 1218.7,
+          "mean_nd": 46334.5,
+          "speedup_vs_magpie": 1.26,
+          "both": 282,
+          "only_blood": 45,
+          "only_magpie": 19,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        }
+      }
+    },
+    "bag2_root_b32000": {
+      "n": 512,
+      "prod_budget": 32000,
+      "first_win": true,
+      "runs": {
+        "magpie_b32000": {
+          "wall_ms": 3875.72,
+          "exact_pct": 63.48,
+          "exact_n": 325,
+          "mean_mg": 14493.5,
+          "mean_nd": 16692.4
+        },
+        "blood_lc_b4000_tt16": {
+          "wall_ms": 1314.84,
+          "exact_pct": 62.7,
+          "exact_n": 321,
+          "mean_mg": 1642.2,
+          "mean_nd": 48432.8,
+          "speedup_vs_magpie": 2.95,
+          "both": 282,
+          "only_blood": 39,
+          "only_magpie": 43,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_lc_b8000_tt16": {
+          "wall_ms": 2193.92,
+          "exact_pct": 65.62,
+          "exact_n": 336,
+          "mean_mg": 3086.3,
+          "mean_nd": 83393.2,
+          "speedup_vs_magpie": 1.77,
+          "both": 289,
+          "only_blood": 47,
+          "only_magpie": 36,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_lc_b16000_tt17": {
+          "wall_ms": 3735.87,
+          "exact_pct": 70.7,
+          "exact_n": 362,
+          "mean_mg": 5584.0,
+          "mean_nd": 139458.4,
+          "speedup_vs_magpie": 1.04,
+          "both": 301,
+          "only_blood": 61,
+          "only_magpie": 24,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        }
+      }
+    },
+    "bag1_root_b32000": {
+      "n": 512,
+      "prod_budget": 32000,
+      "first_win": true,
+      "runs": {
+        "magpie_b32000": {
+          "wall_ms": 4512.21,
+          "exact_pct": 56.84,
+          "exact_n": 291,
+          "mean_mg": 16124.8,
+          "mean_nd": 20236.6
+        },
+        "blood_lc_b4000_tt16": {
+          "wall_ms": 1541.32,
+          "exact_pct": 53.12,
+          "exact_n": 272,
+          "mean_mg": 2076.9,
+          "mean_nd": 47826.3,
+          "speedup_vs_magpie": 2.93,
+          "both": 244,
+          "only_blood": 28,
+          "only_magpie": 47,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_lc_b8000_tt16": {
+          "wall_ms": 2426.4,
+          "exact_pct": 56.45,
+          "exact_n": 289,
+          "mean_mg": 3871.3,
+          "mean_nd": 70424.9,
+          "speedup_vs_magpie": 1.86,
+          "both": 257,
+          "only_blood": 32,
+          "only_magpie": 34,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_lc_b16000_tt17": {
+          "wall_ms": 4010.29,
+          "exact_pct": 59.96,
+          "exact_n": 307,
+          "mean_mg": 7178.3,
+          "mean_nd": 112366.9,
+          "speedup_vs_magpie": 1.13,
+          "both": 268,
+          "only_blood": 39,
+          "only_magpie": 23,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_lc_b32000_tt17": {
+          "wall_ms": 6865.22,
+          "exact_pct": 63.09,
+          "exact_n": 323,
+          "mean_mg": 13284.6,
+          "mean_nd": 185940.7,
+          "speedup_vs_magpie": 0.66,
+          "both": 275,
+          "only_blood": 48,
+          "only_magpie": 16,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        }
+      }
+    },
+    "bag0_root_b256000_sp": {
+      "n": 95,
+      "prod_budget": 256000,
+      "first_win": false,
+      "runs": {
+        "magpie_b256000": {
+          "wall_ms": 2965.92,
+          "exact_pct": 82.11,
+          "exact_n": 78,
+          "mean_mg": 55507.6,
+          "mean_nd": 54852.6
+        },
+        "blood_mtdf_b16000_tt16": {
+          "wall_ms": 699.03,
+          "exact_pct": 74.74,
+          "exact_n": 71,
+          "mean_mg": 4875.7,
+          "mean_nd": 97731.1,
+          "speedup_vs_magpie": 4.24,
+          "both": 71,
+          "only_blood": 0,
+          "only_magpie": 7,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_mtdf_b64000_tt17": {
+          "wall_ms": 2410.17,
+          "exact_pct": 77.89,
+          "exact_n": 74,
+          "mean_mg": 15846.3,
+          "mean_nd": 345143.4,
+          "speedup_vs_magpie": 1.23,
+          "both": 74,
+          "only_blood": 0,
+          "only_magpie": 4,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_mtdf_b128000_tt18": {
+          "wall_ms": 4164.16,
+          "exact_pct": 78.95,
+          "exact_n": 75,
+          "mean_mg": 29266.3,
+          "mean_nd": 560669.2,
+          "speedup_vs_magpie": 0.71,
+          "both": 75,
+          "only_blood": 0,
+          "only_magpie": 3,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        },
+        "blood_mtdf_b256000_tt18": {
+          "wall_ms": 7263.11,
+          "exact_pct": 81.05,
+          "exact_n": 77,
+          "mean_mg": 55233.2,
+          "mean_nd": 1045862.3,
+          "speedup_vs_magpie": 0.41,
+          "both": 77,
+          "only_blood": 0,
+          "only_magpie": 1,
+          "contradictions": 0,
+          "bound_contradictions": 0
+        }
+      }
+    }
+  }
+}

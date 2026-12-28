@@ -1,0 +1,38 @@
+{
+  "tag": "iter8_mtdbi",
+  "n_fams": 24,
+  "budgets": {
+    "b256": {
+      "wall_ms": 1000.6,
+      "cpu_ms": 6986.4,
+      "exact_cells": 1286,
+      "total_cells": 2856,
+      "exact_pct": 45.03,
+      "pruned_cells": 0,
+      "cert_fams": 7,
+      "total_mg": 584805
+    },
+    "b1024": {
+      "wall_ms": 2645.7,
+      "cpu_ms": 18381.0,
+      "exact_cells": 1477,
+      "total_cells": 2856,
+      "exact_pct": 51.72,
+      "pruned_cells": 0,
+      "cert_fams": 7,
+      "total_mg": 2061480
+    },
+    "b2048": {
+      "wall_ms": 5575.7,
+      "cpu_ms": 37988.0,
+      "exact_cells": 1615,
+      "total_cells": 2856,
+      "exact_pct": 56.55,
+      "pruned_cells": 0,
+      "cert_fams": 7,
+      "total_mg": 4708529
+    }
+  },
+  "parity_cells_verified": 270,
+  "contradictions": 0
+}

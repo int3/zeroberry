@@ -1539,3 +1539,93 @@ test "multi-ply lazy cross-sets sync and pop parity" {
         assert s.cs.cscores_v[sq] == rsv[sq]
     }
 }
+
+test "verify_single_h and verify_single_v exact parity vs compute_single" {
+    let kwg: Vec<u32> = make_tiny_kwg()
+    let board: [u8; 225] = [0; 225]
+    board[7 * 15 + 7] = 1 // 'A'
+    board[7 * 15 + 8] = 2 // 'B'
+    board[8 * 15 + 7] = 1 // 'A'
+    for r in 6u64..10u64 {
+        for c in 6u64..10u64 {
+            let (mh, sh) = compute_single_h(kwg.view_of(), board, r, c)
+            let (mv, sv) = compute_single_v(kwg.view_of(), board, r, c)
+            for l in 1u8..27u8 {
+                let (ok_h, vh_sc) = verify_single_h(kwg.view_of(), board, r, c, l)
+                let exp_h: bool = ((mh >> l.to_u32()) & 1) != 0
+                assert ok_h == exp_h
+                if ok_h {
+                    assert vh_sc == sh
+                }
+                let (ok_v, vv_sc) = verify_single_v(kwg.view_of(), board, r, c, l)
+                let exp_v: bool = ((mv >> l.to_u32()) & 1) != 0
+                assert ok_v == exp_v
+                if ok_v {
+                    assert vv_sc == sv
+                }
+            }
+        }
+    }
+}
+
+test "decode_and_verify_witness tiles_played and bingo-inclusive score parity" {
+    // Build a tiny KWG accepting "AB", "AA", "BA", and 7-tile bingo "AAAAAAA" (using blank + regular tiles)
+    let kwg: Vec<u32> = make_tiny_kwg()
+    let board: [u8; 225] = [0; 225]
+    board[7 * 15 + 7] = 1 // 'A' at (7,7)
+    let rack: [u8; 27] = [0; 27]
+    rack[0] = 1 // 1 blank
+    rack[1] = 2 // 2 'A'
+    rack[2] = 2 // 2 'B'
+
+    // Generate all legal moves via reference movegen and verify witness round-trip for every play!
+    let arena: Vec<Move> = Vec.filled<Move>(256, Move.empty())
+    let n_m: u64 = generate_moves(kwg.view_of(), board, rack, mut arena.view_of_mut(), 0)
+    assert n_m > 1
+    for i in 0u64..n_m {
+        let m: Move = arena[i]
+        let (rcdl, msk, cds) = encode_witness(m)
+        let (ok, dm) = decode_and_verify_witness(kwg.view_of(), board, rack, rcdl, msk, cds)
+        assert ok
+        assert dm.move_type == m.move_type
+        if m.move_type == MOVE_PLAY {
+            assert dm.tiles_played == m.tiles_played
+            assert dm.score == m.score
+            assert dm.row == m.row && dm.col == m.col && dm.dir == m.dir && dm.tiles_length == m.tiles_length
+        }
+    }
+
+    // Also verify 7-tile bingo (+50 BINGO_BONUS) with a blank tile on an empty board (7,7..13) using a 7-letter KWG ("AAAAAAA")
+    let bkwg: Vec<u32> = [
+        mk_kwg_node(0, 0, 1, 2), // index 0: DAWG root -> index 2
+        mk_kwg_node(0, 0, 1, 0), // index 1: GADDAG root (unused here)
+        mk_kwg_node(1, 0, 1, 3), // 'A' #1
+        mk_kwg_node(1, 0, 1, 4), // 'A' #2
+        mk_kwg_node(1, 0, 1, 5), // 'A' #3
+        mk_kwg_node(1, 0, 1, 6), // 'A' #4
+        mk_kwg_node(1, 0, 1, 7), // 'A' #5
+        mk_kwg_node(1, 0, 1, 8), // 'A' #6
+        mk_kwg_node(1, 1, 1, 0), // 'A' #7 (accepts)
+    ]
+    let eboard: [u8; 225] = [0; 225]
+    let brack: [u8; 27] = [0; 27]
+    brack[0] = 1
+    brack[1] = 6
+    let bmove = Move {
+        score: 0,
+        move_type: MOVE_PLAY,
+        row: 7,
+        col: 7,
+        dir: 0,
+        tiles_length: 7,
+        tiles_played: 7,
+        tiles: [1, 1, 1, 1, 1, 1, BLANK_BIT | 1, 0, 0, 0, 0, 0, 0, 0, 0],
+    }
+    // (7,7)=2W (A=1), (7,8..10)=1 (A=1 each), (7,11)=2L (A=2), (7,12)=1 (A=1), (7,13)=1 (blank=0)
+    // m_sum = 1+1+1+1+2+1+0 = 7, m_mult = 2 => 14 + 50 BINGO_BONUS = 64
+    let (b_rcdl, b_msk, b_cds) = encode_witness(bmove)
+    let (b_ok, b_dm) = decode_and_verify_witness(bkwg.view_of(), eboard, brack, b_rcdl, b_msk, b_cds)
+    assert b_ok
+    assert b_dm.tiles_played == 7
+    assert b_dm.score == 64
+}

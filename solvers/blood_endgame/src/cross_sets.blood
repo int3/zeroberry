@@ -259,6 +259,147 @@ pub fn compute_single_v(kwg: [u32], board: [u8; 225], r: u64, c: u64) -> (u32, i
     (mask, cscore)
 }
 
+// Fast single-letter horizontal-play cross-word verification at empty square (r, c):
+// verifies ONLY the single placed `letter` along vertical column `c` (1 DAWG walk vs 26!).
+// Returns `(is_valid, cscore)` where `cscore == -1` iff no vertical neighbors exist.
+@inline
+@overflow(wrap)
+pub fn verify_single_h(kwg: [u32], board: [u8; 225], r: u64, c: u64, letter: u8) -> (bool, i32) {
+    let sq: u64 = r * 15 + c
+    if board[sq] != 0 {
+        return (false, -1)
+    }
+    let has_up: bool = r > 0 && board[sq - 15] != 0
+    let has_dn: bool = r < 14 && board[sq + 15] != 0
+    if !has_up && !has_dn {
+        return (true, -1)
+    }
+    let top: u64 = r
+    while top > 0 && board[(top - 1) * 15 + c] != 0 {
+        top -= 1
+    }
+    let bot: u64 = r
+    while bot < 14 && board[(bot + 1) * 15 + c] != 0 {
+        bot += 1
+    }
+    let node: u32 = kwg_dawg_root(kwg)
+    let cscore: i32 = 0
+    let k: u64 = top
+    while k < r {
+        let cell: u8 = board[k * 15 + c]
+        cscore += cell_score(cell)
+        let w: u32 = kwg_find_word(kwg, node, cell & TILE_MASK)
+        if w == 0 {
+            return (false, 0)
+        }
+        node = kwg_arc(w)
+        if node == 0 {
+            return (false, 0)
+        }
+        k += 1
+    }
+    let wl: u32 = kwg_find_word(kwg, node, letter)
+    if wl == 0 {
+        return (false, 0)
+    }
+    if r == bot {
+        return (kwg_accepts(wl), cscore)
+    }
+    node = kwg_arc(wl)
+    if node == 0 {
+        return (false, 0)
+    }
+    let m: u64 = r + 1
+    while m <= bot {
+        let cell: u8 = board[m * 15 + c]
+        cscore += cell_score(cell)
+        let sw: u32 = kwg_find_word(kwg, node, cell & TILE_MASK)
+        if sw == 0 {
+            return (false, 0)
+        }
+        if m == bot {
+            return (kwg_accepts(sw), cscore)
+        }
+        node = kwg_arc(sw)
+        if node == 0 {
+            return (false, 0)
+        }
+        m += 1
+    }
+    (false, 0)
+}
+
+// Fast single-letter vertical-play cross-word verification at empty square (r, c):
+// verifies ONLY the single placed `letter` along horizontal row `r` (1 DAWG walk vs 26!).
+// Returns `(is_valid, cscore)` where `cscore == -1` iff no horizontal neighbors exist.
+@inline
+@overflow(wrap)
+pub fn verify_single_v(kwg: [u32], board: [u8; 225], r: u64, c: u64, letter: u8) -> (bool, i32) {
+    let row_base: u64 = r * 15
+    let sq: u64 = row_base + c
+    if board[sq] != 0 {
+        return (false, -1)
+    }
+    let has_lt: bool = c > 0 && board[sq - 1] != 0
+    let has_rt: bool = c < 14 && board[sq + 1] != 0
+    if !has_lt && !has_rt {
+        return (true, -1)
+    }
+    let lt: u64 = c
+    while lt > 0 && board[row_base + lt - 1] != 0 {
+        lt -= 1
+    }
+    let rt: u64 = c
+    while rt < 14 && board[row_base + rt + 1] != 0 {
+        rt += 1
+    }
+    let node: u32 = kwg_dawg_root(kwg)
+    let cscore: i32 = 0
+    let k: u64 = lt
+    while k < c {
+        let cell: u8 = board[row_base + k]
+        cscore += cell_score(cell)
+        let w: u32 = kwg_find_word(kwg, node, cell & TILE_MASK)
+        if w == 0 {
+            return (false, 0)
+        }
+        node = kwg_arc(w)
+        if node == 0 {
+            return (false, 0)
+        }
+        k += 1
+    }
+    let wl: u32 = kwg_find_word(kwg, node, letter)
+    if wl == 0 {
+        return (false, 0)
+    }
+    if c == rt {
+        return (kwg_accepts(wl), cscore)
+    }
+    node = kwg_arc(wl)
+    if node == 0 {
+        return (false, 0)
+    }
+    let m: u64 = c + 1
+    while m <= rt {
+        let cell: u8 = board[row_base + m]
+        cscore += cell_score(cell)
+        let sw: u32 = kwg_find_word(kwg, node, cell & TILE_MASK)
+        if sw == 0 {
+            return (false, 0)
+        }
+        if m == rt {
+            return (kwg_accepts(sw), cscore)
+        }
+        node = kwg_arc(sw)
+        if node == 0 {
+            return (false, 0)
+        }
+        m += 1
+    }
+    (false, 0)
+}
+
 // Compute 128-bit fingerprint (h1, h2) for horizontal row `r`.
 @inline
 @overflow(wrap)

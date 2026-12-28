@@ -606,10 +606,16 @@ pub fn generate_superset_moves(
     (ctx.count, ctx.truncated)
 }
 
+// Rule-derived static ordering key for PEG ply-0 opponent replies.
+// Invariant: PEG candidates always empty the bag (bag == 0 at opponent ply 0), so
+// `m.score + 2 * played_pts` is the exact stuck-tile differential if we empty next ply.
 @inline
 @overflow(wrap)
 priv fn shared_move_key(sm: SharedMove) -> i32 {
-    (sm.m.score << 1) | (if sm.m.move_type == MOVE_PLAY { 1 } else { 0 })
+    if sm.m.move_type != MOVE_PLAY {
+        return 0
+    }
+    ((sm.m.score + 2 * move_played_pts(sm.m)) << 1) | 1
 }
 
 @overflow(wrap)
@@ -776,11 +782,7 @@ priv fn prove_ge_peg_ply0(
         }
         if mb.lo.to_i32() >= theta {
             // Sibling-world refutation HIT!
-            let slot: u64 = full_hash & s.tt_mask
-            s.tt[slot] = TT2Entry {
-                key: full_hash, lo: best_lo, hi: tt_hi, gen: s.tt_gen,
-                w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0, _pad2: 0,
-            }
+            let _merged: ProofBounds = tt_store_exact_bounds(mut s, full_hash, best_lo, tt_hi)
             return (ProofBounds { lo: best_lo, hi: tt_hi }, true, r_u.to_i64())
         }
     }
@@ -798,11 +800,7 @@ priv fn prove_ge_peg_ply0(
             if v > all_max_hi { all_max_hi = v }
             if v_i32 >= theta {
                 s.nodes += 1
-                let slot: u64 = full_hash & s.tt_mask
-                s.tt[slot] = TT2Entry {
-                    key: full_hash, lo: best_lo, hi: tt_hi, gen: s.tt_gen,
-                    w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0, _pad2: 0,
-                }
+                let _merged: ProofBounds = tt_store_exact_bounds(mut s, full_hash, best_lo, tt_hi)
                 return (ProofBounds { lo: best_lo, hi: tt_hi }, false, k.to_i64())
             }
         }
@@ -839,11 +837,7 @@ priv fn prove_ge_peg_ply0(
         if mb.lo > best_lo { best_lo = mb.lo }
         if mb.hi > all_max_hi { all_max_hi = mb.hi }
         if mb.lo.to_i32() >= theta {
-            let slot: u64 = full_hash & s.tt_mask
-            s.tt[slot] = TT2Entry {
-                key: full_hash, lo: best_lo, hi: tt_hi, gen: s.tt_gen,
-                w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0, _pad2: 0,
-            }
+            let _merged: ProofBounds = tt_store_exact_bounds(mut s, full_hash, best_lo, tt_hi)
             return (ProofBounds { lo: best_lo, hi: tt_hi }, false, k.to_i64())
         }
     } else {
@@ -857,19 +851,8 @@ priv fn prove_ge_peg_ply0(
     } else {
         tt_hi
     }
-    let slot: u64 = full_hash & s.tt_mask
-    let prev: TT2Entry = s.tt[slot]
-    let st_lo: i16 = best_lo
-    let st_hi: i16 = out_hi
-    if prev.gen == s.tt_gen && prev.key == full_hash {
-        if prev.lo > st_lo { st_lo = prev.lo }
-        if prev.hi < st_hi { st_hi = prev.hi }
-    }
-    s.tt[slot] = TT2Entry {
-        key: full_hash, lo: st_lo, hi: st_hi, gen: s.tt_gen,
-        w_rcdl: 0, w_mask: 0, w_codes: [0; 7], _pad: 0, _pad2: 0,
-    }
-    (ProofBounds { lo: st_lo, hi: st_hi }, false, -1)
+    let merged: ProofBounds = tt_store_exact_bounds(mut s, full_hash, best_lo, out_hi)
+    (merged, false, -1)
 }
 
 @inline
@@ -1614,7 +1597,6 @@ priv fn run_cell_wave(
     bag_size: u8,
     cell_opp_lo: [u8; 4096],
     cell_opp_hi: [u8; 4096],
-    cell_spent: [u64; 4096],
     tier_refuters: [[u32; 4]; 64],
     tier_n_ref: [u64; 64],
     tier_bud: u64,
@@ -1649,13 +1631,13 @@ priv fn run_cell_wave(
         for ti in 0u64..n_tasks {
             let (ci, w) = tasks[ti]
             let c_idx: u64 = ci * 64 + w
-            let delta_bud: u64 = if tier_bud == 0 { 0 } else { tier_bud - cell_spent[c_idx] }
+            // Each cold-TT tier gets its full `tier_bud` (never subtract prior cold-TT spend!).
             ordered[ti] = eval_one_cell(
                 kwg, mut searcher, mut last_ci, mut board, ci, w, ti,
                 cand_boards, cand_leaf_arr, cand_bh, cand_after_lead_us, cand_consec_zeros,
                 cand_sm_start, cand_sm_len, cand_sm_valid, shared_pool,
                 opp_racks, opp_cnts, opp_pts_arr, w_t0, w_t1, bag_size,
-                cell_opp_lo[c_idx], cell_opp_hi[c_idx], delta_bud,
+                cell_opp_lo[c_idx], cell_opp_hi[c_idx], tier_bud,
                 tier_refuters[ci], tier_n_ref[ci], family_salt,
             )
         }
@@ -1675,13 +1657,13 @@ priv fn run_cell_wave(
             }
             let (ci, w) = tasks[ti]
             let c_idx: u64 = ci * 64 + w
-            let delta_bud: u64 = if tier_bud == 0 { 0 } else { tier_bud - cell_spent[c_idx] }
+            // Each cold-TT tier gets its full `tier_bud` (never subtract prior cold-TT spend!).
             local_out.push(eval_one_cell(
                 kwg, mut searcher, mut last_ci, mut board, ci, w, ti,
                 cand_boards, cand_leaf_arr, cand_bh, cand_after_lead_us, cand_consec_zeros,
                 cand_sm_start, cand_sm_len, cand_sm_valid, shared_pool,
                 opp_racks, opp_cnts, opp_pts_arr, w_t0, w_t1, bag_size,
-                cell_opp_lo[c_idx], cell_opp_hi[c_idx], delta_bud,
+                cell_opp_lo[c_idx], cell_opp_hi[c_idx], tier_bud,
                 tier_refuters[ci], tier_n_ref[ci], family_salt,
             ))
         }
@@ -1841,6 +1823,7 @@ pub fn solve_peg_family_mt(
     let cell_opp_lo: [u8; 4096] = [0; 4096]
     let cell_opp_hi: [u8; 4096] = [2; 4096]
     let cell_spent: [u64; 4096] = [0; 4096]
+    let cell_tried_bud: [u64; 4096] = [0; 4096]
     let refuters: [[u32; 4]; 64] = [[0; 4]; 64]
     let n_ref: [u64; 64] = [0; 64]
 
@@ -1914,6 +1897,8 @@ pub fn solve_peg_family_mt(
     let cand_L: [f64; 64] = [0.0; 64]
     let cand_U: [f64; 64] = [prob_sum; 64]
 
+    let unlimited_bud_sentinel: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
+    let eff_tier_bud: u64 = 0
     for ti in 0u64..n_tiers {
         let tier_bud: u64 = tiers[ti]
         if max_cell_budget > 0 && tier_bud > max_cell_budget {
@@ -1922,6 +1907,7 @@ pub fn solve_peg_family_mt(
         if ti > 0 && max_cell_budget > 0 && tiers[ti - 1] >= max_cell_budget {
             break
         }
+        eff_tier_bud = if tier_bud == 0 { unlimited_bud_sentinel } else { tier_bud }
 
         // Size per-worker TT cleanly to tier budget (deterministic across thread counts!)
         let tier_tt_bits: u8 = if tier_bud > 0 && tier_bud <= 16 {
@@ -2004,7 +1990,7 @@ pub fn solve_peg_family_mt(
                     if cell_opp_lo[c_idx] == cell_opp_hi[c_idx] {
                         continue
                     }
-                    if tier_bud > 0 && cell_spent[c_idx] >= tier_bud {
+                    if cell_tried_bud[c_idx] >= eff_tier_bud {
                         continue
                     }
                     tasks.push((ci, w))
@@ -2034,7 +2020,6 @@ pub fn solve_peg_family_mt(
                 bag_size,
                 cell_opp_lo,
                 cell_opp_hi,
-                cell_spent,
                 refuters,
                 n_ref,
                 tier_bud,
@@ -2051,6 +2036,9 @@ pub fn solve_peg_family_mt(
                 if r.new_lo > cell_opp_lo[c_idx] { cell_opp_lo[c_idx] = r.new_lo }
                 if r.new_hi < cell_opp_hi[c_idx] { cell_opp_hi[c_idx] = r.new_hi }
                 cell_spent[c_idx] += r.mg
+                if eff_tier_bud > cell_tried_bud[c_idx] {
+                    cell_tried_bud[c_idx] = eff_tier_bud
+                }
                 tot_mg += r.mg
                 tot_nodes += r.nodes
                 sibling_ref_hits += r.hit_ref.to_u64()
