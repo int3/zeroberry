@@ -1,0 +1,537 @@
+{
+  "release": "v1.6",
+  "lexicon": "NWL23",
+  "license": "MIT",
+  "repo": "https://github.com/int3/zeroberry",
+  "hf_repo": "int3/zeroberry",
+  "internal_champion_name": "R24-Full-v1.6",
+  "frozen_git_sha": "2f2c021",
+  "zero_prior_verified": true,
+  "checkpoints": [
+    {
+      "filename": "zeroberry-q-1.8m.pt",
+      "role": "proposal_q",
+      "params": 1785088,
+      "size_bytes": 7178657,
+      "sha256": "892d299e894ea579eb3496b86cdfa626f8a43e49d8600533bd7ac95c62ce8916",
+      "internal_lineage": "h100-r7-gen11-q-1.78M-warm/ckpt_final.pt",
+      "description": "Proposal Q-network (ZeroBerryQNet 4L d=192 + sq-tile interaction, Gen 11)"
+    },
+    {
+      "filename": "zeroberry-as-7.2m-a.pt",
+      "role": "afterstate_primary",
+      "params": 7152823,
+      "size_bytes": 28657963,
+      "sha256": "b8b8731ec68ccbf0cfdeadf3d64fc2d758aadd78f0b64aba8ea87b76c5a22b7d",
+      "internal_lineage": "h100-r7-gen12-as-7.16M-10L-midfocus/ckpt_final.pt",
+      "description": "Primary after-state evaluator (ZeroBerryASNet 10L d=256 + playable_cs, Gen 12 midgame-focused)"
+    },
+    {
+      "filename": "zeroberry-as-7.2m-b.pt",
+      "role": "afterstate_extra_1",
+      "params": 7152823,
+      "size_bytes": 28657963,
+      "sha256": "f3ebad64985e54832c0fc7147e26273ff3a29369c860058f3486813f35101a28",
+      "internal_lineage": "h100-r7-gen12-as-7.16M-10L-pure12/ckpt_final.pt",
+      "description": "After-state ensemble member B (ZeroBerryASNet 10L d=256 + playable_cs, Gen 12 pure-Gen12)"
+    },
+    {
+      "filename": "zeroberry-as-7.2m-c.pt",
+      "role": "afterstate_extra_2",
+      "params": 7152823,
+      "size_bytes": 28657963,
+      "sha256": "100810bc06b221dcd2c7fbc93b34aceec2c3b45500e4f2d839cac6d533504b27",
+      "internal_lineage": "h100-r7-gen11-as-7.16M-10L-4ply-pcs/ckpt_final.pt",
+      "description": "After-state ensemble member C (ZeroBerryASNet 10L d=256 + playable_cs, Gen 11 4-ply)"
+    },
+    {
+      "filename": "zeroberry-belief-v5-3.8m.pt",
+      "role": "belief",
+      "params": 3789519,
+      "size_bytes": 30411473,
+      "sha256": "6e61b8109bb826c592ca9bdd8fe5ad8d2ccb0e22640efa0dd0148a38fa405559",
+      "internal_lineage": "r14-belief-v5-ep4-s1/ckpt_final.pt",
+      "description": "Opponent rack-belief network (Zeroberry-Belief v5, M=4 multiset DP mixture trained on 6 equal zero-prior families, used as DP lagged prior in lagged_v5_x_qfull)"
+    },
+    {
+      "filename": "zeroberry-belief-observer-q-1.8m.pt",
+      "role": "belief_observer_q",
+      "params": 1785088,
+      "size_bytes": 7178465,
+      "sha256": "c919e64bdd19736ad0dc8e4adc03330511e5838d4d29e8c6fff7378867339f60",
+      "internal_lineage": "h100-r7-gen10-q-1.78M-warm/ckpt_final.pt",
+      "description": "Counterfactual observer Q-network paired with Belief v2 training (Gen 10)"
+    },
+    {
+      "filename": "zeroberry-cached-vleaf-0.9m.pt",
+      "role": "cached_vleaf",
+      "params": 880187,
+      "size_bytes": 3548575,
+      "sha256": "87fb467c5425ffc0a0a59f5cd301dc7c8a133e5312e1c92bc13fd358ad2392a0",
+      "internal_lineage": "r8-cached-vleaf-10L/ckpt_best.pt",
+      "description": "Board-cached Stage-1 leaf evaluator (ZeroBerryCachedVLeaf 2L d=128 over frozen AS-a 10L trunk)"
+    },
+    {
+      "filename": "zeroberry-as-4l160-1.3m.pt",
+      "role": "rollout_as",
+      "params": 1299223,
+      "size_bytes": 5222005,
+      "sha256": "9bd05620e0091228a28dfaa27cc155015fbb080c5fbf8af2c9d9665a1af5593d",
+      "internal_lineage": "r8-as-4L160-leaf-distill/ckpt_final.pt",
+      "description": "Compact inner rollout move selector (ZeroBerryASNet 4L d=160 + playable_cs, distilled from AS ensemble)"
+    },
+    {
+      "filename": "zeroberry-coarse-q-13k.pt",
+      "role": "coarse_q",
+      "params": 13383,
+      "size_bytes": 60829,
+      "sha256": "616640e93ddc9510352b39b06fb1c87eab0cf277b42380e3d76e022ae76e4086",
+      "internal_lineage": "r11-a2-coarse-q-scale/ce_top1_nlv8.pt",
+      "q_trunk_sha256": "231dd962751ef5a6",
+      "description": "Frozen-trunk CoarseQHead pre-filter (13.4K params, n_lv=8, K=64 -> 99.93% Q11-S #1 hit, 100% exchange hit, opt-in inner rollouts only)"
+    },
+    {
+      "filename": "zeroberry-eg0-4l160-1.3m.pt",
+      "role": "eg0_inner",
+      "params": 1399355,
+      "size_bytes": 5623203,
+      "sha256": "3440be4e5bca35c856404f0f8cf0a3ad420c4e897a6e9645e39b8bbef8b668a3",
+      "internal_lineage": "r21_eg0_4l160_480k.pt",
+      "description": "Open-hands score-invariant ZeroBerryEG0Net (4L d=160, mode=delta, 480k deployment-matched training) for batched bag 3..7 inner bag 1/2 blood_eg0 hybrid"
+    }
+  ],
+  "tau_calibration": {
+    "filename": "tau-calibration.json",
+    "sha256": "4219c109d4aa3ba5fd8b76855e1055cbd15ddb127bd0f3d650d79b81caa52a17",
+    "values": [
+      0.0098,
+      0.0176,
+      0.0341,
+      0.0861
+    ],
+    "buckets": [
+      "bag>=35",
+      "bag 15..34",
+      "bag 8..14",
+      "bag 3..7"
+    ]
+  },
+  "search_config": {
+    "as_top_k": 24,
+    "rank_mode": "wp",
+    "hybrid_bag_threshold": 21,
+    "tta_transpose": true,
+    "compile": true,
+    "search_m": 18,
+    "search_r1": 512,
+    "search_halve_m2": 6,
+    "search_r2": 768,
+    "search_halve_m3": 3,
+    "search_r3": 768,
+    "search_stage1_leaf_mode": "cached_vleaf",
+    "search_leaf_mode": "as_ply2_k1",
+    "search_stage3_leaf_mode": "as_sym_de_ply2",
+    "search_opp_as_k": 2,
+    "search_calibrated_tau": [
+      0.0098,
+      0.0176,
+      0.0341,
+      0.0861
+    ],
+    "search_tau_wp": 0.045,
+    "search_late_bag": 14,
+    "search_late_search_m": 18,
+    "search_late_halve_m2": 6,
+    "search_late_worlds_cap": 160,
+    "search_late_worlds_r2": 256,
+    "search_late_stage1_tau_wp": 0.08,
+    "search_late_tau_wp": -1.0,
+    "search_late_rollout_as_k": 4,
+    "search_late_include_stick": false,
+    "search_late_peg_v2": true,
+    "search_late_peg_all_legal": true,
+    "search_late_peg_prop_k": 0,
+    "search_late_eg_solve": true,
+    "search_late_eg_soft_ms": 10.0,
+    "search_late_eg_hard_ms": 30.0,
+    "search_exact_bag1": true,
+    "search_bag1_m": 48,
+    "search_bag1_eg_soft_ms": 30.0,
+    "search_bag1_eg_hard_ms": 100.0,
+    "search_exact_bag2": true,
+    "search_bag2_m": 28,
+    "search_bag2_eg_soft_ms": 50.0,
+    "search_bag2_eg_hard_ms": 150.0,
+    "endgame_solver": true,
+    "eg_plies": 15,
+    "eg_soft_ms": 1000.0,
+    "eg_hard_ms": 3000.0,
+    "eg_close_fw_margin": 20,
+    "eg_margin": 0,
+    "search_early_gap": 0.08,
+    "search_prune_gap": 0.07,
+    "search_adaptive_halve_z": 2.0,
+    "search_threads": 1,
+    "belief_scale": 1.0,
+    "belief_eps": 0.0,
+    "belief_samples": 1024,
+    "belief_min_bag": 1,
+    "belief_max_bag": 86,
+    "search_leaf_fast_single": true,
+    "search_rollout_as_min_bag": 3,
+    "search_hybrid_bag": 0,
+    "search_late_eg_max_bag": 14,
+    "eg_movegen_budget": 256000,
+    "search_late_eg_movegen_budget": 8000,
+    "search_bag1_eg_movegen_budget": 32000,
+    "search_bag2_eg_movegen_budget": 32000,
+    "search_bag12_bnb": true,
+    "coarse_q_k": 64,
+    "search_eoc_stop_eps": 0.0001,
+    "search_eoc_chunk_worlds": 96,
+    "search_late_eg_retry": true,
+    "search_late_eg_no_trunc_fw": true,
+    "search_bag12_eg_no_trunc_fw": false,
+    "eg_close_fw_exact_only": true,
+    "belief_mode": "lagged_bma",
+    "belief_bma_particles": 128,
+    "belief_bma_eps": 0.0,
+    "belief_bma_utility": "spread",
+    "belief_bma_beta_grid": [
+      0.0078125,
+      0.015625,
+      0.03125,
+      0.0625,
+      0.125,
+      0.25,
+      0.5,
+      1.0
+    ],
+    "belief_bma_agg_mode": "nml2",
+    "belief_bma_use_stack": false,
+    "search_late_s1_eg_movegen_budget": 2000,
+    "search_late_s1_eg_retry": false,
+    "search_late_eoc": true,
+    "search_eoc_prune_cands": true,
+    "search_late_eoc_chunk_worlds": 64,
+    "eg_backend": "blood_late",
+    "blood_late_s1_budget": 250,
+    "blood_late_budget": 1000,
+    "blood_late_line_cache": true,
+    "inner_eg0_mode": "blood_eg0",
+    "inner_eg0_proposer": "q_as4",
+    "inner_eg0_k": 12,
+    "inner_eg0_c_budget": 16,
+    "inner_eg0_s23_only": true,
+    "inner_eg0_max_bag": 7,
+    "search_bag2_honest_1tile": true,
+    "search_bag2_honest_opp_k": 8,
+    "search_bag2_honest_opp_budget": 2000
+  },
+  "headline_test_benchmarks": {
+    "v15_test_vs_uncapped_bestbot_infer": {
+      "opponent": "MacondoZig v1.0.2 bestbot-infer (inferbudget=200, movetime=0, infertime=0, trunc=0/68209, mean_sims=170.4, mean_bits=1.282)",
+      "split": "test (TEST_SEED=42, pair_offset=85000..89095, pre-registered on frozen v1.5)",
+      "pairs": 4096,
+      "games": 8192,
+      "win_rate": 0.5162,
+      "win_rate_ci95": 0.0084,
+      "z_score": 3.78,
+      "p_value": 0.000157,
+      "elo": 11.2,
+      "spread": 1.49,
+      "spread_ci95": 1.47,
+      "spread_z": 1.99,
+      "close10_wr": 0.5446,
+      "bag0_mean_lead": 2.51,
+      "agent_mean_ms": 5944.4,
+      "agent_p50_ms": 1629.9,
+      "opponent_mean_ms": 14703.0,
+      "opponent_p50_ms": 13484.4
+    },
+    "v14_test_vs_uncapped_bestbot_infer": {
+      "opponent": "MacondoZig v1.0.2 bestbot-infer (inferbudget=200, movetime=0, infertime=0, trunc=0/68450)",
+      "split": "test (TEST_SEED=42, pair_offset=75000..79095, pre-registered on frozen v1.4)",
+      "pairs": 4096,
+      "games": 8192,
+      "win_rate": 0.5139,
+      "win_rate_ci95": 0.0082,
+      "z_score": 3.33,
+      "p_value": 0.000883,
+      "elo": 9.6,
+      "spread": 1.48,
+      "spread_ci95": 1.41,
+      "agent_mean_ms": 9305.4,
+      "agent_p50_ms": 1973.7,
+      "opponent_mean_ms": 14116.8,
+      "opponent_p50_ms": 13239.5
+    },
+    "v13_test_vs_uncapped_bestbot_infer": {
+      "opponent": "MacondoZig v1.0.2 bestbot-infer (inferbudget=200, movetime=0, infertime=0, trunc=0)",
+      "split": "test (TEST_SEED=42, pair_offset=70000..72047, pre-registered on frozen v1.3)",
+      "pairs": 2048,
+      "games": 4096,
+      "win_rate": 0.5101,
+      "win_rate_ci95": 0.0117,
+      "z_score": 1.7,
+      "p_value": 0.0887,
+      "elo": 7.0,
+      "spread": 0.2,
+      "spread_ci95": 2.02,
+      "agent_mean_ms": 5960.7,
+      "agent_p50_ms": 1118.0,
+      "opponent_mean_ms": 9464.5,
+      "opponent_p50_ms": 8617.1
+    },
+    "vs_uncapped_bestbot_infer": {
+      "opponent": "MacondoZig v1.0.2 bestbot-infer (go auto, 5-14 ply, top-100, cap=1000, bestcap=10000, inferbudget=200, trunc=0/68453)",
+      "split": "test (TEST_SEED=42, pair_offset=35000, pre-registered)",
+      "pairs": 4096,
+      "games": 8192,
+      "win_rate": 0.5157,
+      "win_rate_ci95": 0.0081,
+      "z_score": 3.78,
+      "p_value": 0.000158,
+      "elo": 10.9,
+      "spread": 1.66,
+      "spread_ci95": 1.42,
+      "agent_mean_ms": 7543.7,
+      "agent_p50_ms": 3083.2,
+      "opponent_mean_ms": 13984.3,
+      "opponent_p50_ms": 13065.5,
+      "apple_m4_modelled_mean_s": 22.24,
+      "apple_m4_modelled_p50_s": 19.84
+    },
+    "vs_macondo_tf_noeg": {
+      "opponent": "MacondoZig v1.0.2 macondo-tf (9.6M, zero endgame solver)",
+      "mode": "single-pass neural (Q + AS ens3 + TTA, zero search, zero endgame solver)",
+      "split": "test (TEST_SEED=42, pair_offset=0)",
+      "pairs": 4000,
+      "games": 8000,
+      "win_rate": 0.5169,
+      "win_rate_ci95": 0.0083,
+      "z_score": 3.98,
+      "spread": 3.87,
+      "spread_ci95": 1.46,
+      "agent_mean_ms": 54.6,
+      "opponent_mean_ms": 77.8
+    },
+    "vs_classic_hastybot": {
+      "opponent": "Classic HastyBot (KLV2 static equity, no PAT/pegadjust)",
+      "mode": "single-pass primary (Q + AS-a + TTA, zero search)",
+      "split": "test (TEST_SEED=42, pair_offset=0)",
+      "pairs": 10000,
+      "games": 20000,
+      "win_rate": 0.582675,
+      "win_rate_ci95": 0.005534,
+      "spread": 13.4833,
+      "spread_ci95": 0.9602
+    },
+    "vs_greedy": {
+      "opponent": "Greedy (highest immediate score)",
+      "mode": "single-pass primary (Q + AS-a + TTA, zero search)",
+      "split": "test (TEST_SEED=42, pair_offset=0)",
+      "pairs": 10000,
+      "games": 20000,
+      "win_rate": 0.7337,
+      "win_rate_ci95": 0.00537,
+      "spread": 52.7247,
+      "spread_ci95": 1.0156
+    },
+    "vs_uncapped_bestbot_infer_budget1000": {
+      "opponent": "MacondoZig v1.0.2 bestbot-infer (inferbudget=1000, infertime=600s, movetime=900s, trunc=0/68526, mean_sims=660.8, mean_bits=1.509)",
+      "split": "test (TEST_SEED=42, pair_offset=50000, pre-registered on v1.1)",
+      "pairs": 4096,
+      "games": 8192,
+      "win_rate": 0.513245,
+      "win_rate_ci95": 0.008349,
+      "z_score": 3.11,
+      "p_value": 0.001875,
+      "elo": 9.2,
+      "spread": 1.5922,
+      "spread_ci95": 1.3941
+    }
+  },
+  "v13_validation_summary": {
+    "w1_exactness_vs_v12_512p_val": {
+      "pairs": 512,
+      "wr": 0.5059,
+      "wr_ci95": 0.0093,
+      "z": 1.24,
+      "bag0_lead": 0.4
+    },
+    "v13_vs_v12_768p_val_pooled": {
+      "pairs": 768,
+      "wr": 0.499,
+      "wr_ci95": 0.0166,
+      "z": -0.12,
+      "spread": 0.07
+    },
+    "paired_belief_decision_bank_192g": {
+      "turns": 1718,
+      "lag_minus_v5_bps_g": 39.6,
+      "lag_minus_v2_bps_g": 33.5,
+      "lag_minus_unif_bps_g": 21.4
+    },
+    "belief_sealed_test": {
+      "macondo_bits": 1.212,
+      "macondo_vs_v2": 0.49,
+      "sealed_human_bits": 0.844,
+      "sealed_human_vs_v2": 0.537
+    }
+  },
+  "v14_validation_summary": {
+    "belief_method": "Strictly zero-prior bag-linear conditional predictive stacking (C1_proper) on ZeroBerry-Q spread head (q_sp), fit via Fable's strictly proper (N+1)-way likelihood ratio + Rockafellar-Uryasev convex CVaR5 >= v1.3 minimax regret across 8 valuation-diverse zero-prior self-play families (768 games; zero human, Macondo, or KLV2 data).",
+    "macondo_256g_n2048_jk": {
+      "games": 256,
+      "turns": 2111,
+      "v14_jk_bits": 1.3273,
+      "v13_jk_bits": 1.2449,
+      "delta_jk": 0.0824,
+      "delta_se": 0.016,
+      "z": 5.15,
+      "cvar5_v14": -1.101,
+      "cvar5_v13": -1.196,
+      "miss_lt_m2_pct": 0.0
+    },
+    "sealed_human_test_68g_n2048_jk": {
+      "games": 68,
+      "turns": 871,
+      "sealed_list_sha256": "24f3dd3feb5d",
+      "v14_jk_bits": 0.902,
+      "v13_jk_bits": 0.8008,
+      "delta_jk": 0.1012,
+      "delta_se": 0.0246,
+      "z": 4.11,
+      "cvar5_v14": -1.502,
+      "cvar5_v13": -1.633,
+      "delta_cvar5": 0.131,
+      "miss_lt_m2_pct": 0.0
+    },
+    "paired_decision_bank_240g": {
+      "games": 240,
+      "turns": 2118,
+      "all_vs_unif_bps_g": 51.6,
+      "all_vs_v13_bps_g": -1.2,
+      "strong160_vs_v13_bps_g": 31.6,
+      "strong160_le14_vs_v13_bps_g": 37.0
+    },
+    "certified_nigel_R4096_exact_bag0": {
+      "alleten_ply22": {
+        "top1": "ex.EELLNT",
+        "top1_wp_pct": 79.88,
+        "allee_wp_pct": 78.66,
+        "p_ers_pct": 46.8,
+        "eirstu_bits": 3.135
+      },
+      "trigo_ply22": {
+        "top1": "15B.TRIGO",
+        "top1_wp_pct": 40.93,
+        "grot_wp_pct": 40.58
+      }
+    }
+  },
+  "v15_validation_summary": {
+    "belief_method": "0-new-parameter Shtarkov Posterior NML2: w(L) proportional to max(P_unif(L), P_BMA_spread(L | lag_v5(eps=0))), with exact deterministic -1.000 bit pointwise worst-case floor on every candidate leave/turn/move type. Eliminates all 18 stacking weights, defensive_eps floors (0.1102 / 0.2585), and synthetic lapse simulators.",
+    "speed_profile": "Rung 17 Tier-1 exact (A1-A4) + Tier-2 R17_2k_eoc64 (2.02x overall mean / 2.57x p95 / 3.76x Late 3..7 / 7.62x Belief speedup on uncontended VAL; 1.57x full-game mean speedup vs v1.4 on 64w cluster TEST).",
+    "val_h2h_nml2_vs_v14_512p": {
+      "pairs": 512,
+      "games": 1024,
+      "pair_offset": 180000,
+      "wr": 0.5151,
+      "wr_ci95": 0.0181,
+      "z": 1.64,
+      "spread": 2.47,
+      "spread_ci95": 3.01,
+      "bag0_mean_lead": 2.56
+    },
+    "val_vs_bestbot_infer_512p": {
+      "pairs": 512,
+      "games": 1024,
+      "pair_offset": 200000,
+      "wr": 0.5181,
+      "wr_ci95": 0.0225,
+      "z": 1.58,
+      "spread": 3.79,
+      "spread_ci95": 4.12
+    },
+    "oneshot_sealed_human_68g_n2048_jk": {
+      "games": 68,
+      "turns": 871,
+      "sealed_list_sha256": "24f3dd3feb5d",
+      "all_jk_bits": 0.6751,
+      "all_cvar5": -0.698,
+      "all_min": -0.882,
+      "bag_le14_jk_bits": 0.2918,
+      "bag_le14_cvar5": -0.711,
+      "v14_bag_le14_jk_bits": 0.3119,
+      "v14_bag_le14_cvar5": -1.612,
+      "miss_lt_m2_pct": 0.0
+    },
+    "certified_nigel_R4096_exact_bag0": {
+      "alleten_ply22": {
+        "top1": "B6.ALLEE",
+        "top1_wp_pct": 83.28,
+        "ex_eellnt_wp_pct": 82.92,
+        "delta_z": -0.47,
+        "p_ers_pct": 26.5,
+        "eirstu_bits": 2.07
+      },
+      "trigo_ply22": {
+        "top1": "15B.TRIGO",
+        "top1_wp_pct": 43.01,
+        "grot_wp_pct": 41.91
+      }
+    }
+  },
+  "v16_validation_summary": {
+    "upgrade_summary": "Zeroberry v1.6 (R24-Full): MIT Blood endgame backend (`eg_backend=blood_late`, 250/1000 + SWAR line cache) + midgame M2_2x (512/768/768, eoc=1e-4) + batched bag 3..7 `blood_eg0` hybrid (`eg4_480k_deploy`, `q_as4 k=12`, `c_budget=16`, `s23_only=True`, `max_bag=7`) + honest bag==2 1-tile opponent info-set recheck (`bag2_honest_1tile=True`). All neural weights except newly added 5.4 MB `ZeroBerryEG0Net` are bit-identical to v1.5.",
+    "test_vs_bestbot_infer_status": "skipped_by_user_decision (full-game claim is non-inferior to v1.5 with verified component-level gains; do not compare directly against v1.5 TEST rows)",
+    "val_h2h_r24_full_vs_v15_512p": {
+      "split": "val (VAL_SEED=100000, pair_offset=400000, peg_prefix=0)",
+      "pairs": 512,
+      "games": 1024,
+      "wr": 0.5063,
+      "wr_ci95": 0.0216,
+      "z": 0.58,
+      "spread": 0.78,
+      "spread_ci95": 3.55,
+      "bag0_mean_lead": 2.85,
+      "v16_warm_sec_pg": 20.35,
+      "v15_warm_sec_pg": 17.85,
+      "v16_p95_ms": 5930.5,
+      "v15_p95_ms": 8842.9,
+      "p95_speedup": 1.49
+    },
+    "component_proofs": {
+      "r23_blood_late_250_1000_val_256p": {
+        "wr": 0.5,
+        "ci95": 0.0112,
+        "full_game_speedup": 1.44,
+        "delta_sec_pg": -5.63
+      },
+      "r24_midgame_m2_2x_1135_turns": {
+        "bps_pg": 11.31,
+        "ci95": 9.42,
+        "z": 2.35
+      },
+      "r24_bag3_7_batched_blood_eg0_471_roots": {
+        "exploratory_pooled_bps_pg": 12.72,
+        "ci95": 8.82,
+        "confirm_all_bag_bps_pg": 5.4,
+        "confirm_ci95": 16.46
+      },
+      "r20_bag2_honest_1tile_100_roots": {
+        "bps_pg": 7.4,
+        "ci95": 6.7
+      },
+      "r25_midgame_search_audit_5613_roots": "No detectable gain (>=30 bps/pg at 80% power) above M2_2x from M3_4x, smooth 4-ply, or bundled +14s search."
+    },
+    "live_alleten_ply22_production_canary": {
+      "top1": "ex.EELLNT (#1 GTO)",
+      "latency_sec_q_as4": 11.51,
+      "latency_sec_q8": 8.14,
+      "v15_baseline_top1": "B6.ALLEE (3.69s)"
+    }
+  }
+}

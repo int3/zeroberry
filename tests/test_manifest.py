@@ -419,3 +419,54 @@ def test_real_v12_manifest_loads_coarse_q_eoc_and_movegen_budgets() -> None:
     assert args.search_bag1_eg_movegen_budget == 32000
     assert args.search_bag2_eg_movegen_budget == 32000
     assert args.search_bag12_bnb is True
+
+
+def test_v16_manifest_loads_blood_late_m2_and_eg0_inner(tmp_path: Path) -> None:
+    """Verify v1.6 (`R24-Full`) manifest wires eg0_inner, blood_late, M2_2x, and bag2_honest_1tile."""
+    import eval_vs_macondo
+
+    committed = REPO_ROOT / "runs/r24-strength-integration/manifest_v16.json"
+    assert committed.is_file(), f"Missing committed v1.6 manifest mirror: {committed}"
+    m16 = json.loads(committed.read_text(encoding="utf-8"))
+    rel = tmp_path / "v1.6" / "nwl23"
+    rel.mkdir(parents=True)
+    for c in m16["checkpoints"]:
+        (rel / c["filename"]).write_bytes(b"stub")
+    (rel / m16["tau_calibration"]["filename"]).write_text("{}", encoding="utf-8")
+    (rel / "manifest.json").write_text(json.dumps(m16, indent=2), encoding="utf-8")
+
+    args = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(rel),
+        "--macondo-bot",
+        "bestbot-infer",
+    ])
+    assert args.eg_backend == "blood_late"
+    assert args.blood_late_s1_budget == 250
+    assert args.blood_late_budget == 1000
+    assert args.blood_late_line_cache is True
+    assert args.search_r1 == 512
+    assert args.search_r2 == 768
+    assert args.search_r3 == 768
+    assert args.search_eoc_stop_eps == pytest.approx(0.0001)
+    assert Path(args.inner_eg0_checkpoint) == rel / "zeroberry-eg0-4l160-1.3m.pt"
+    assert args.inner_eg0_mode == "blood_eg0"
+    assert args.inner_eg0_proposer == "q_as4"
+    assert args.inner_eg0_k == 12
+    assert args.inner_eg0_c_budget == 16
+    assert args.inner_eg0_s23_only is True
+    assert args.inner_eg0_max_bag == 7
+    assert args.search_bag2_honest_1tile is True
+    assert args.search_bag2_honest_opp_k == 8
+    assert args.search_bag2_honest_opp_budget == 2000
+
+    sp = eval_vs_macondo.parse_args([
+        "--weights-dir",
+        str(rel),
+        "--preset",
+        "single-pass",
+        "--macondo-bot",
+        "macondo-tf",
+    ])
+    assert sp.inner_eg0_checkpoint is None
+    assert sp.blood_peg_eg0_checkpoint is None

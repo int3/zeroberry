@@ -126,6 +126,8 @@ def load_release_defaults(
             "cached_vleaf_base_as_checkpoint": None,
             "rollout_as_checkpoint": None,
             "coarse_q_checkpoint": None,
+            "inner_eg0_checkpoint": None,
+            "blood_peg_eg0_checkpoint": None,
         })
         return defaults
 
@@ -147,4 +149,8 @@ def load_release_defaults(
         defaults["rollout_as_checkpoint"] = str(by_role["rollout_as"])
     if "coarse_q" in by_role:
         defaults["coarse_q_checkpoint"] = str(by_role["coarse_q"])
+    if "eg0_inner" in by_role:
+        defaults["inner_eg0_checkpoint"] = str(by_role["eg0_inner"])
+    if "blood_peg_eg0" in by_role:
+        defaults["blood_peg_eg0_checkpoint"] = str(by_role["blood_peg_eg0"])
     return defaults

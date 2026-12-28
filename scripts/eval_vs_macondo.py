@@ -374,7 +374,18 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                 blood_peg_budget=int(cfg.get("blood_peg_budget", 256)),
                 blood_peg_honest_opp_budget=int(cfg.get("blood_peg_honest_opp_budget", 64)),
                 blood_peg_eg0_checkpoint=cfg.get("blood_peg_eg0_checkpoint"),
-                bag2_honest_1tile=bool(cfg.get("search_bag2_honest_1tile", False)),
+                bag2_honest_1tile=bool(cfg.get("search_bag2_honest_1tile", cfg.get("bag2_honest_1tile", False))),
+                bag2_honest_opp_k=int(cfg.get("search_bag2_honest_opp_k", 8)),
+                bag2_honest_opp_budget=int(cfg.get("search_bag2_honest_opp_budget", 2000)),
+                inner_eg0_checkpoint=cfg.get("inner_eg0_checkpoint"),
+                inner_eg0_mode=str(cfg.get("inner_eg0_mode", "1ply")),
+                inner_eg0_proposer=str(cfg.get("inner_eg0_proposer", "q")),
+                inner_eg0_k=int(cfg.get("inner_eg0_k", 8)),
+                inner_eg0_refine_top_r=int(cfg.get("inner_eg0_refine_top_r", 3)),
+                inner_eg0_k_opp=int(cfg.get("inner_eg0_k_opp", 8)),
+                inner_eg0_c_budget=int(cfg.get("inner_eg0_c_budget", 500)),
+                inner_eg0_s23_only=bool(cfg.get("inner_eg0_s23_only", False)),
+                inner_eg0_max_bag=int(cfg.get("inner_eg0_max_bag", 14)),
                 eg_plies=int(cfg["eg_plies"]),
                 eg_soft_sec=float(cfg["eg_soft_ms"]) / 1000.0,
                 eg_hard_sec=float(cfg["eg_hard_ms"]) / 1000.0,
@@ -1236,6 +1247,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--blood-peg-honest-opp-budget", type=int, default=64, help="Per-cell Blood movegen budget for bag2_honest_1tile opponent bag==1 info-set solves.")
     p.add_argument("--blood-peg-eg0-checkpoint", default=None, help="Optional ZeroBerryEG0Net (mode=delta) checkpoint for Blood PEG unproven cells.")
     p.add_argument("--search-bag2-honest-1tile", action=argparse.BooleanOptionalAction, default=False, help="Enable honest bag==2 1-tile opponent info-set recheck.")
+    p.add_argument("--search-bag2-honest-opp-k", type=int, default=8, help="Q11 top-K shortlist for bag2_honest_1tile opponent bag==1 info-set reply.")
+    p.add_argument("--search-bag2-honest-opp-budget", type=int, default=2000, help="MovegenBudget for bag2_honest_1tile opponent bag==1 info-set reply.")
+    p.add_argument("--inner-eg0-checkpoint", default=None, help="Optional ZeroBerryEG0Net checkpoint for inner bag 1/2 rollout evaluation.")
+    p.add_argument("--inner-eg0-mode", default="1ply", help="Inner EG0 mode: 0ply, 1ply, c_fast_hybrid, or blood_eg0.")
+    p.add_argument("--inner-eg0-proposer", default="q", help="Inner EG0 shortlist proposer: q, as4, as, or q_as4.")
+    p.add_argument("--inner-eg0-k", type=int, default=8, help="Inner EG0 shortlist size K.")
+    p.add_argument("--inner-eg0-refine-top-r", type=int, default=3, help="Inner EG0 refine top-R count.")
+    p.add_argument("--inner-eg0-k-opp", type=int, default=8, help="Inner EG0 opponent reply K.")
+    p.add_argument("--inner-eg0-c-budget", type=int, default=500, help="Inner EG0 Blood/C movegen budget.")
+    p.add_argument("--inner-eg0-s23-only", action=argparse.BooleanOptionalAction, default=False, help="Run inner EG0 only on Stage 2/3.")
+    p.add_argument("--inner-eg0-max-bag", type=int, default=14, help="Maximum root bag size for inner EG0 (e.g. 7 for bag 3..7).")
     p.add_argument("--search-rack-infer", action="store_true", help="Enable strictly zero-prior Bayesian opponent-rack inference.")
     p.add_argument("--search-infer-use-as", action="store_true", help="Use ZeroBerry-AS top-K likelihood instead of Q-only for rack inference.")
     p.add_argument("--search-infer-as-k", type=int, default=12, help="Top-K Q proposals reranked by AS per rack particle.")
@@ -1511,6 +1533,17 @@ def main(argv: list[str] | None = None) -> int:
                 "blood_peg_honest_opp_budget": int(args.blood_peg_honest_opp_budget),
                 "blood_peg_eg0_checkpoint": args.blood_peg_eg0_checkpoint,
                 "search_bag2_honest_1tile": bool(args.search_bag2_honest_1tile),
+                "search_bag2_honest_opp_k": int(args.search_bag2_honest_opp_k),
+                "search_bag2_honest_opp_budget": int(args.search_bag2_honest_opp_budget),
+                "inner_eg0_checkpoint": args.inner_eg0_checkpoint,
+                "inner_eg0_mode": str(args.inner_eg0_mode),
+                "inner_eg0_proposer": str(args.inner_eg0_proposer),
+                "inner_eg0_k": int(args.inner_eg0_k),
+                "inner_eg0_refine_top_r": int(args.inner_eg0_refine_top_r),
+                "inner_eg0_k_opp": int(args.inner_eg0_k_opp),
+                "inner_eg0_c_budget": int(args.inner_eg0_c_budget),
+                "inner_eg0_s23_only": bool(args.inner_eg0_s23_only),
+                "inner_eg0_max_bag": int(args.inner_eg0_max_bag),
                 "search_rack_infer": args.search_rack_infer,
                 "search_infer_use_as": args.search_infer_use_as,
                 "search_infer_as_k": args.search_infer_as_k,
