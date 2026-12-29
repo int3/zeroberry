@@ -116,6 +116,7 @@ class SearchConfig:
     blood_peg_budget: int = 256  # per-cell Blood movegen budget for root bag 1/2 PEG
     blood_peg_honest_opp_budget: int = 64  # per-cell Blood movegen budget for bag2_honest_1tile opponent bag==1 info-set solves
     blood_peg_eg0_checkpoint: str | None = None  # optional frozen ZeroBerryEG0Net (mode='delta') clipped to Blood [cell_lo, cell_hi] on alive unproven cells
+    allow_blood_fallback: bool = False  # opt-in for interactive local UI: fall back to MAGPIE + 1ply EG0 if default Blood lib isn't built yet (keep False in evals!)
     eg_plies: int = 0
     eg_soft_sec: float = 0.05
     eg_hard_sec: float = 0.15
@@ -423,10 +424,17 @@ class OnlineASSearchPolicy:
         self.rollout_as_policy = rollout_as_policy
         self.cached_vleaf = cached_vleaf
         self._blood_solver: Any | None = None
+        need_blood = (
+            cfg.eg_backend in ("blood", "blood_late")
+            or cfg.blood_peg_bag12
+            or (cfg.inner_eg0_checkpoint is not None and str(cfg.inner_eg0_mode) == "blood_eg0")
+        )
         if blood_solver is not None:
             self._blood_solver = blood_solver
-        elif cfg.eg_backend in ("blood", "blood_late") or cfg.blood_peg_bag12:
+        elif need_blood:
             import importlib.util as _ilu
+            import warnings as _warnings
+            from dataclasses import replace as _dc_replace
             from pathlib import Path as _Path
 
             repo_root = _Path(__file__).resolve().parent.parent
@@ -441,7 +449,24 @@ class OnlineASSearchPolicy:
                 if cfg.blood_kwg_path
                 else (repo_root / "third_party/MAGPIE/data/lexica/NWL23.kwg")
             )
-            self._blood_solver = mod_bs.BloodEndgameSolver(kwg_p, lib_path=cfg.blood_lib_path)
+            if cfg.allow_blood_fallback and cfg.blood_lib_path is None and not mod_bs.DEFAULT_LIB_PATH.exists():
+                _warnings.warn(
+                    f"Blood solver shared library not found at {mod_bs.DEFAULT_LIB_PATH}; "
+                    "falling back to MAGPIE endgame solver and 1-ply EG0 inner mode. "
+                    "Build Blood via `bash solvers/blood_endgame/build.sh` for faster late-game search.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+                cfg = _dc_replace(
+                    cfg,
+                    eg_backend="magpie" if cfg.eg_backend in ("blood", "blood_late") else cfg.eg_backend,
+                    blood_peg_bag12=False,
+                    inner_eg0_mode="1ply" if str(cfg.inner_eg0_mode) == "blood_eg0" else str(cfg.inner_eg0_mode),
+                )
+                self.cfg = cfg
+                self._blood_solver = None
+            elif cfg.eg_backend in ("blood", "blood_late") or cfg.blood_peg_bag12:
+                self._blood_solver = mod_bs.BloodEndgameSolver(kwg_p, lib_path=cfg.blood_lib_path)
         self._blood_peg_eg0: Any | None = None
         if blood_peg_eg0 is not None:
             self._blood_peg_eg0 = blood_peg_eg0

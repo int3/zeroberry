@@ -141,3 +141,12 @@ To directly rule out a real regression behind the `-0.73% ± 1.17%` (`z = -1.22`
 - **Late/endgame isolation (`2,048p = 4,096g`, `peg-prefix-bag = 7`, `VAL_SEED=100_000, offset=800000`):** **`50.65% ± 0.36%` (`z = +3.56, p = 0.000372`)** — `45` decisive wins (`39` 2–0, `6` 1.5–0.5) vs `16` decisive losses (`15` 0–2, `1` 0.5–1.5), Spread `+0.03 ± 0.39`, `bag0_lead = +0.71 pts` (`v1.6+Blood` is definitively stronger in `bag <= 7 → bag == 0`).
 - **Full game (`1,024p = 2,048g`, `peg-prefix-bag = 0`, `offset=810000`):** **`49.98% ± 1.54%` (`z = -0.03`, `134` wins / `757` splits / `133` losses)**, Spread **`+0.98 ± 2.48 pts` (`z = +0.77`)**, `bag0_lead = +2.43 pts`.
 - **Pooled full-game paired `VAL` H2H vs. `v1.5` (`R24 512p` + `R28 1,024p` = `1,536p = 3,072g`):** **`50.20% ± 1.25%` (`z = +0.31`)**, Spread **`+0.91 ± 2.03 pts` (`z = +0.88`)** — cleanly ruling out any real regression.
+
+---
+
+## 4. Open `v2.0` Research Frontier
+
+With midgame (`bag >= 15`) search/neural/single-turn-belief tuning closed (`R25`–`R27`) and pre-endgame (`bag 3..14`) neural/config tuning closed (`R28`), the sole remaining large unexploited strength frontier under strictly zero-prior self-play is:
+
+- **Multi-turn history-conditioned rack inference:** Bridging the `~150–195 bps/pg` exact-leave oracle gap measured across `R25` (`+165.1 ± 40.5 bps/pg` AS4+B / `+117.7 ± 33.9` HASTY), `R26` (`+194.3 ± 58.8` / `+150.8 ± 49.5`), and `R27.0` (`+148.1 ± 54.8`), where single-turn `NML2` loses `66%` of kept-leave bits to tile replenishment (`H_leave = 10.38b → H_rack = 17.08b`; `NML2` retains only `2.2%` of `H_rack`). Capturing a meaningful share of this ceiling requires sequential multi-turn posterior tracking (rather than single-turn leave reweighting or history-free marginal priors, which `R27.0` and `R27.3` showed cannot move decision regret).
+- **Optional engineering finish:** Passing a best move from Blood on unresolved `Bag 1/2` cells inside `_solve_eg` so `eg_backend="blood"` can replace `eg_backend="blood_late"` and eliminate the final `~4%` of game time spent in MAGPIE's endgame solver.

@@ -500,11 +500,11 @@ class SessionState:
 
 
 class LocalZeroberryEngine:
-    """Holds loaded native `v1.5` PyTorch models + MAGPIE `GameContext`."""
+    """Holds loaded native `v1.6` PyTorch models + MAGPIE `GameContext`."""
 
     def __init__(
         self,
-        weights_dir: str | Path = "artifacts/weights/v1.5/nwl23",
+        weights_dir: str | Path = "artifacts/weights/v1.6/nwl23",
         *,
         device: str = "auto",
         lexicon: str = "NWL23",
@@ -514,7 +514,7 @@ class LocalZeroberryEngine:
         self.raw_manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         self.spec = load_release_defaults(self.manifest_path, preset="search")
         self.lexicon = str(self.raw_manifest.get("lexicon", lexicon))
-        self.version = str(self.raw_manifest.get("release", "v1.5"))
+        self.version = str(self.raw_manifest.get("release", "v1.6"))
         self.device = _detect_device(device)
         self.backend = _backend_tag(self.device)
         self.gpu_lock = threading.Lock()
@@ -720,6 +720,7 @@ class LocalZeroberryEngine:
             blood_peg_budget=int(self.spec.get("blood_peg_budget", 256)),
             blood_peg_honest_opp_budget=int(self.spec.get("blood_peg_honest_opp_budget", 64)),
             blood_peg_eg0_checkpoint=self.spec.get("blood_peg_eg0_checkpoint"),
+            allow_blood_fallback=True,
             bag2_honest_1tile=bool(self.spec.get("search_bag2_honest_1tile", self.spec.get("bag2_honest_1tile", False))),
             bag2_honest_opp_k=int(self.spec.get("search_bag2_honest_opp_k", 8)),
             bag2_honest_opp_budget=int(self.spec.get("search_bag2_honest_opp_budget", 2000)),

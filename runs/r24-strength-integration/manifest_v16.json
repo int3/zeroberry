@@ -5,7 +5,7 @@
   "repo": "https://github.com/int3/zeroberry",
   "hf_repo": "int3/zeroberry",
   "internal_champion_name": "R24-Full-v1.6",
-  "frozen_git_sha": "2f2c021",
+  "frozen_git_sha": "371d45b",
   "zero_prior_verified": true,
   "checkpoints": [
     {
@@ -350,6 +350,28 @@
       "elo": 9.2,
       "spread": 1.5922,
       "spread_ci95": 1.3941
+    },
+    "v16_test_vs_bestbot_infer_r28_blood": {
+      "opponent": "MacondoZig v1.0.2 bestbot-infer (inferbudget=200, no time caps: movetime=0, infertime=0, trunc=0/68344, mean_sims=170.6, mean_bits=1.294)",
+      "split": "test (TEST_SEED=42, pair_offset=95000..99095, pre-registered at 342a9b0)",
+      "pairs": 4096,
+      "games": 8192,
+      "win_rate": 0.5089,
+      "win_rate_ci95": 0.0081,
+      "z_score": 2.16,
+      "p_value": 0.0305,
+      "elo": 6.2,
+      "spread": -0.12,
+      "spread_ci95": 1.38,
+      "spread_z": -0.17,
+      "close10_wr": 0.5524,
+      "bag0_mean_lead": 2.75,
+      "agent_mean_ms": 5660.3,
+      "agent_p50_ms": 2066.2,
+      "agent_p95_ms": 20956.7,
+      "macondo_mean_ms": 14031.9,
+      "macondo_p50_ms": 13283.6,
+      "macondo_p95_ms": 24520.4
     }
   },
   "v13_validation_summary": {
@@ -486,7 +508,7 @@
   },
   "v16_validation_summary": {
     "upgrade_summary": "Zeroberry v1.6 (R24-Full): MIT Blood endgame backend (`eg_backend=blood_late`, 250/1000 + SWAR line cache) + midgame M2_2x (512/768/768, eoc=1e-4) + batched bag 3..7 `blood_eg0` hybrid (`eg4_480k_deploy`, `q_as4 k=12`, `c_budget=16`, `s23_only=True`, `max_bag=7`) + honest bag==2 1-tile opponent info-set recheck (`bag2_honest_1tile=True`). All neural weights except newly added 5.4 MB `ZeroBerryEG0Net` are bit-identical to v1.5.",
-    "test_vs_bestbot_infer_status": "skipped_by_user_decision (full-game claim is non-inferior to v1.5 with verified component-level gains; do not compare directly against v1.5 TEST rows)",
+    "test_vs_bestbot_infer_status": "completed_preregistered_4096p_offset_95000 (50.89% +/- 0.81%, z=+2.16, p=0.0305, +6.2 Elo; trunc=0/68344; 2.48x faster mean / 6.43x faster p50 than Macondo)",
     "val_h2h_r24_full_vs_v15_512p": {
       "split": "val (VAL_SEED=100000, pair_offset=400000, peg_prefix=0)",
       "pairs": 512,
@@ -532,6 +554,42 @@
       "latency_sec_q_as4": 11.51,
       "latency_sec_q8": 8.14,
       "v15_baseline_top1": "B6.ALLEE (3.69s)"
+    },
+    "r28_track2_blood_upgrade": "Pure-MIT Blood deep-7v7 going-out-first killer ordering, verify_single_h/v, persistent MTD(f)-bi, and cold-TT PEG carryover fix (fdad7af, Opus audited): +3.1 to +14.5 pp exact vs MAGPIE 2k/8k/32k at 1.49x-6.30x faster CPU, +13.23 pp exact PEG cells, 0 contradictions, bit-exact 1T==8T.",
+    "r28_post_test_regression_check_vs_v15": {
+      "peg7_2048p_4096g": {
+        "pair_offset": 800000,
+        "wr": 0.5065,
+        "ci95": 0.0036,
+        "z": 3.56,
+        "p2": 0.000372,
+        "decisive_wl": [
+          45,
+          16
+        ],
+        "spread": 0.03,
+        "bag0_mean_lead": 0.71
+      },
+      "full_1024p_2048g": {
+        "pair_offset": 810000,
+        "wr": 0.4998,
+        "ci95": 0.0154,
+        "z": -0.03,
+        "decisive_wl": [
+          134,
+          133
+        ],
+        "spread": 0.98,
+        "spread_ci95": 2.48,
+        "bag0_mean_lead": 2.43
+      },
+      "pooled_full_1536p_3072g": {
+        "wr": 0.502,
+        "ci95": 0.0125,
+        "z": 0.31,
+        "spread": 0.91,
+        "spread_ci95": 2.03
+      }
     }
   }
 }
