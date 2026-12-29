@@ -1,0 +1,6 @@
+# R28.0 — Pre-Endgame (`bag 3..14`) Search Attribution & Variance Audit
+
+- **Hypothesis:** `R25` (`R^2=0.567` in `bag 1..14`) and `R27.1` (`MAC_in_Q24=78.5%`, `MAC_in_S0_18=75.4%`) suggested potential distillation leverage in `bag 3..14` for `AS-4L160`, `AS-10L`, or `Q11-S`.
+- **Method:** `144` fresh disjoint `VAL` games (`VAL_SEED=100_000, pair_offset=600_000`, `452` unselected `bag 3..14` roots), 9 causal single-mechanism interventions adjudicated by dual non-circular judges (`J_strong` disjoint `AS12-b`+`Q12`, `J_alt` `AS4`+`Q4`, `R_J=256`), plus split-half clean-$R^2$ / learnability / inner-`Q4` audit.
+- **Result:** `Q_all` (`+0.14`), `Wide_cut` (`+1.90`), `R_EG8_14` (`-0.14`, `4.50×`), and `R_Q12_AS4` (`-2.98/-21.04`) are dead. `R_AS10`/`R_Q12_AS10` reversed sign across judges in `bag 3..7` (`+25.2/+33.4` vs `-1.1/-7.1`); `AS12-ens3` plateaued at `0.552` clean $R^2$ vs `0.551` for `AS12-a`. Only `Tau_0` (`+28.2/+9.9`, `1.01×`) and `Budget_2x` (`+33.5/+38.5`, `1.89×`) warranted confirmation.
+- **Decision:** Per unanimous Fable + Astra 6.3 verdict, closed neural distillation for Rung 28 (`0` GPU-hours) and advanced `Tau_0` decomposition + `Budget_2x_eoc` to fresh 512-game confirmation (`R28.1`).

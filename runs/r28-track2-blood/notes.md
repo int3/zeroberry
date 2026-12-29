@@ -1,0 +1,6 @@
+# R28 Track 2 — Pure-MIT Blood `bag 0..1` Deep-`7v7` Move Ordering & Cold-TT Fix
+
+- **Changes (`fdad7af`, Opus high-effort audited):** Fixed `solve_peg_family_mt` cold-TT tier budget carryover (`cell_tried_bud` vs `cell_spent` + `u64::MAX` sentinel); added going-out-first killer ordering (eliminated `1,381×` blowup on `sd=470016`), `verify_single_h/v`, `score + 2*played_pts + (history>>6)` ordering (no 3.6 KB array copy), and persistent-root `MTD(f)-bi` with certified `best_move` and `prove_ge` fallback.
+- **Verification:** `0 / 3,313` contradictions vs MAGPIE exact (incl. all 5 R23 `Bag == 1` regression seeds), bit-exact finite-budget `1T == 8T`, `8/8` Blood tests, `0` lint findings, `153 passed` pytest.
+- **Speed & Exactness (`8T`):** Beats MAGPIE `2k/8k/32k` on all 4 WDL buckets (`+3.1%–+14.5%` exact at `1.49×–6.30×` faster CPU); beats MAGPIE `256k` on live `Bag == 0` (`86.0%` vs `82.5%` exact at `3.42×` faster, `67.7 ms` vs `231.9 ms`); PEG `b2048` `+13.23%` exact (`+378` cells) at `-12.5%` wall time.
+- **Decision:** Merged into `master` (`fdad7af`). Retained `eg_backend="blood_late"` default for Track 3 TEST (zero `Bag == 2` risk, immediate `+6.5%–+8.8%` exactness & `3.3×–4.0×` Blood speedup on `late_s1`/`late_s23`).
