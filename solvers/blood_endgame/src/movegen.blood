@@ -754,6 +754,19 @@ priv fn generate_line(
     }
 }
 
+@inline
+pub fn board_is_empty(board: [u8; 225]) -> bool {
+    if board[7 * 15 + 7] != 0 {
+        return false
+    }
+    for sq in 0u64..225u64 {
+        if board[sq] != 0 {
+            return false
+        }
+    }
+    true
+}
+
 // Generate all legal bag == 0 moves using caller-supplied cross-sets into out[out_start..].
 @overflow(wrap)
 pub fn generate_moves_with_csets(
@@ -767,7 +780,7 @@ pub fn generate_moves_with_csets(
     mut out: [Move],
     out_start: u64,
 ) -> u64 {
-    let board_empty: bool = board[7 * 15 + 7] == 0
+    let board_empty: bool = board_is_empty(board)
     let ctx = LineCtx {
         line: 0,
         dir: 0,
@@ -856,7 +869,7 @@ pub fn generate_moves_from_cs(
     mut out: [Move],
     out_start: u64,
 ) -> (u64, bool) {
-    let board_empty: bool = board[7 * 15 + 7] == 0
+    let board_empty: bool = board_is_empty(board)
     let ctx = LineCtx {
         line: 0,
         dir: 0,

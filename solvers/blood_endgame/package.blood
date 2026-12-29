@@ -1,6 +1,6 @@
 Package {
     name: "blood_endgame"
     ffi: Ffi {
-        symbols: ["zb_blood_*"]
+        symbols: ["zb_blood_*", "zb_engine_*"]
     }
 }

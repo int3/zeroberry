@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Public-domain SplitMix64 + Xoshiro256++ (Blackman & Vigna 2019).
+
+@inline
+@overflow(wrap)
+pub fn rotl64(x: u64, k: u64) -> u64 {
+    (x << k) | (x >> (64u64 - k))
+}
+
+@inline
+@overflow(wrap)
+pub fn splitmix64_next(mut state: u64) -> u64 {
+    state = state + 0x9e3779b97f4a7c15u64
+    let z: u64 = state
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9u64
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebu64
+    z ^ (z >> 31)
+}
+
+@repr(C) @derive(Copy)
+pub struct Xoshiro256pp {
+    pub s0: u64
+    pub s1: u64
+    pub s2: u64
+    pub s3: u64
+}
+
+@inline
+@overflow(wrap)
+pub fn Xoshiro256pp.from_seed(seed: u64) -> Xoshiro256pp {
+    let x: u64 = seed
+    let a: u64 = splitmix64_next(mut x)
+    let b: u64 = splitmix64_next(mut x)
+    let c: u64 = splitmix64_next(mut x)
+    let d: u64 = splitmix64_next(mut x)
+    Xoshiro256pp { s0: a, s1: b, s2: c, s3: d }
+}
+
+@inline
+@overflow(wrap)
+pub fn Xoshiro256pp.next(mut rng: Xoshiro256pp) -> u64 {
+    let res: u64 = rotl64(rng.s0 + rng.s3, 23u64) + rng.s0
+    let t: u64 = rng.s1 << 17u64
+    rng.s2 = rng.s2 ^ rng.s0
+    rng.s3 = rng.s3 ^ rng.s1
+    rng.s1 = rng.s1 ^ rng.s2
+    rng.s0 = rng.s0 ^ rng.s3
+    rng.s2 = rng.s2 ^ t
+    rng.s3 = rotl64(rng.s3, 45u64)
+    res
+}
+
+@export("zb_engine_xoshiro_seeds")
+pub fn zb_engine_xoshiro_seeds(master_seed: u64, mut out_seeds: [u64], count: u64) -> i32 {
+    if out_seeds.len() < count {
+        return -1
+    }
+    let rng: Xoshiro256pp = Xoshiro256pp.from_seed(master_seed)
+    for i in 0u64..count {
+        out_seeds[i] = rng.next()
+    }
+    0
+}

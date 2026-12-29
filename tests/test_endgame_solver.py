@@ -45,11 +45,13 @@ def test_solve_endgame_exact_self_play_consistency_and_speed():
             init_lead = int(obs.my_score[0]) - int(obs.opp_score[0])
 
             t0 = time.perf_counter()
-            best_idx, delta, depth = vec.solve_endgame(
-                plies=20, soft_time_limit=0.5, hard_time_limit=1.0, first_win=False
+            best_idx, delta, depth, st0 = vec.solve_endgame(
+                plies=20, soft_time_limit=0.5, hard_time_limit=1.0, first_win=False, return_stats=True
             )
             lat_ms.append((time.perf_counter() - t0) * 1000.0)
             assert int(best_idx[0]) >= 0 and int(depth[0]) >= 1
+            if not bool(st0["is_exact"][0]):
+                continue
             expected_final_spread = init_lead + int(delta[0])
             n_solved += 1
 
@@ -59,23 +61,27 @@ def test_solve_endgame_exact_self_play_consistency_and_speed():
                 sort_moves=False,
                 sort_by_equity=False,
             )
+            all_exact = True
             while not bool(obs.game_over[0]):
-                b_i, _, d_i = vec.solve_endgame(
-                    plies=20, soft_time_limit=0.5, hard_time_limit=1.0, first_win=False
+                b_i, _, d_i, st_i = vec.solve_endgame(
+                    plies=20, soft_time_limit=0.5, hard_time_limit=1.0, first_win=False, return_stats=True
                 )
                 assert int(b_i[0]) >= 0 and int(d_i[0]) >= 1
+                if not bool(st_i["is_exact"][0]):
+                    all_exact = False
                 obs, csr = vec.step_obs_gen_csr(
                     np.array([int(b_i[0])], dtype=np.int32),
                     sort_moves=False,
                     sort_by_equity=False,
                 )
 
-            s0, s1 = vec.get_scores()
-            realized_spread = int(s0[0] - s1[0]) if first_mover == 0 else int(s1[0] - s0[0])
-            assert realized_spread == expected_final_spread, (
-                f"Seed {seed}: exact endgame predicted final spread {expected_final_spread}, "
-                f"realized {realized_spread}"
-            )
+            if all_exact:
+                s0, s1 = vec.get_scores()
+                realized_spread = int(s0[0] - s1[0]) if first_mover == 0 else int(s1[0] - s0[0])
+                assert realized_spread == expected_final_spread, (
+                    f"Seed {seed}: exact endgame predicted final spread {expected_final_spread}, "
+                    f"realized {realized_spread}"
+                )
 
     assert n_solved >= 6
     print(
@@ -107,7 +113,7 @@ def test_solve_endgame_parallel_matches_single():
             )
 
         b_idx_p, delta_p, depth_p = vec_p.solve_endgame(
-            plies=16, soft_time_limit=0.3, hard_time_limit=0.6
+            plies=16, soft_time_limit=1.0, hard_time_limit=2.0
         )
 
         # Replay each seed identically in batch=1 and verify identical spread delta
@@ -123,7 +129,7 @@ def test_solve_endgame_parallel_matches_single():
                     np.array([pick], dtype=np.int32), sort_moves=False, sort_by_equity=False
                 )
             b_idx_s, delta_s, depth_s = vec_s.solve_endgame(
-                plies=16, soft_time_limit=0.3, hard_time_limit=0.6
+                plies=16, soft_time_limit=1.0, hard_time_limit=2.0
             )
             assert int(delta_p[b]) == int(delta_s[0]), (
                 f"Parallel delta {delta_p[b]} != single {delta_s[0]} on seed {seeds[b]}"

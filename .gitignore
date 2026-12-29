@@ -1,5 +1,6 @@
 # Third-party & large data
 third_party/MAGPIE/
+data/
 *.kwg
 *.klv2
 *.wmp

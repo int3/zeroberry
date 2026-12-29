@@ -15,8 +15,8 @@ from zeroberry._lib import (
     MRLMatchResult,
     Policy,
     check_status,
-    i32_ptr,
-    u64_ptr,
+    slice_i32,
+    slice_u64,
 )
 from zeroberry.env import CSRMovesView, MovesView, ObsView, GameContext, VecGameEnv
 
@@ -346,19 +346,19 @@ def evaluate_builtin_paired(
 
     t0 = time.perf_counter()
     check_status(
-        ctx._lib.mrl_run_paired_match(
-            ctx.handle,
+        ctx._lib.zb_engine_run_paired_match(
+            *ctx._lex_ffi_args(),
             int(policy0),
             int(policy1),
-            u64_ptr(seed_arr),
+            *slice_u64(seed_arr),
             int(num_pairs),
             int(num_threads),
-            int(record_all_moves),
             ctypes.byref(c_res),
-            i32_ptr(p0_scores),
-            i32_ptr(p1_scores),
+            1,
+            *slice_i32(p0_scores),
+            *slice_i32(p1_scores),
         ),
-        "mrl_run_paired_match",
+        "zb_engine_run_paired_match",
     )
     elapsed = time.perf_counter() - t0
 

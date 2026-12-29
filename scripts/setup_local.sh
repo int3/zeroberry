@@ -56,8 +56,8 @@ else
   .venv/bin/python -m pip install -e ".[${EXTRAS}]"
 fi
 
-echo "==> [3/5] Building MAGPIE engine, NWL23 lexicon, and native libraries"
-./scripts/setup_magpie.sh
+echo "==> [3/5] Downloading NWL23 lexicon and building MIT Blood engine + native libraries"
+./scripts/download_lexicon.sh
 make all
 
 echo "==> [4/5] Downloading Zeroberry ${WEIGHTS_REVISION} weights (~140 MB)"

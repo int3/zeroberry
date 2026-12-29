@@ -142,6 +142,8 @@ pub struct WdlSearcher {
     pub nodes: u64
     pub movegens: u64
     pub movegen_budget: u64
+    pub deadline_ns: u64
+    pub deadline_hit: bool
     pub root_best: Move
     pub witness_hits: u64
     pub witness_cutoffs: u64
@@ -172,10 +174,29 @@ pub fn WdlSearcher.new(tt_bits: u8, use_line_cache: bool) -> WdlSearcher {
         nodes: 0,
         movegens: 0,
         movegen_budget: 0,
+        deadline_ns: 0,
+        deadline_hit: false,
         root_best: Move.pass(),
         witness_hits: 0,
         witness_cutoffs: 0,
     }
+}
+
+@inline
+priv fn wdl_budget_exceeded(mut s: WdlSearcher) -> bool {
+    if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+        return true
+    }
+    if s.deadline_ns > 0 {
+        if s.deadline_hit {
+            return true
+        }
+        if (s.movegens & 63) == 0 && std.perf.now_ns() >= s.deadline_ns {
+            s.deadline_hit = true
+            return true
+        }
+    }
+    false
 }
 
 @inline
@@ -876,7 +897,7 @@ pub fn prove_ge(
     }
 
     // 3. Budget check before recursing into witness/killer subtrees (TT cutoffs already ran above!)
-    if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+    if wdl_budget_exceeded(mut s) {
         return ProofBounds { lo: tt_lo, hi: tt_hi }
     }
 
@@ -973,7 +994,7 @@ pub fn prove_ge(
     }
 
     // 4. Budget & arena capacity check before movegen
-    if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+    if wdl_budget_exceeded(mut s) {
         return ProofBounds { lo: best_lo, hi: tt_hi }
     }
     if arena_base + 256 >= PHASE1_ARENA_CAP {
@@ -1029,7 +1050,7 @@ pub fn prove_ge(
     let best_fail_move: Move = Move.pass()
     let has_best_fail: bool = false
     for ki in 0u64..n_non_go_k {
-        if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+        if wdl_budget_exceeded(mut s) {
             budget_aborted = true
             break
         }
@@ -1128,7 +1149,7 @@ pub fn prove_ge(
             continue
         }
 
-        if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+        if wdl_budget_exceeded(mut s) {
             budget_aborted = true
             break
         }
@@ -1315,7 +1336,7 @@ priv fn prove_ge_root_persistent(
             promote_root_move(mut s, i)
             return ProofBounds { lo: best_lo, hi: POS_INF_I16 }
         }
-        if s.movegen_budget > 0 && s.movegens >= s.movegen_budget {
+        if wdl_budget_exceeded(mut s) {
             break true
         }
 
@@ -1373,6 +1394,7 @@ pub fn classify_wdl_pos(
     s.nodes = 0
     s.movegens = 0
     s.movegen_budget = movegen_budget
+    s.deadline_hit = false
     s.root_best = Move.pass()
     if reset_tt {
         wdl_next_tt_gen(mut s)
@@ -1403,7 +1425,7 @@ pub fn classify_wdl_pos(
     let hi: i32 = b1.hi.to_i32()
 
     if hi < theta_win && lo < theta_draw && hi >= theta_draw {
-        if movegen_budget == 0 || s.movegens < movegen_budget {
+        if !wdl_budget_exceeded(mut s) {
             let b2: ProofBounds = prove_ge(
                 kwg, mut s, mut board, mut my_rack, mut opp_rack,
                 my_cnt, opp_cnt, my_pts, opp_pts, consec_zeros, bh, theta_draw, 0, 0, 0, true,
@@ -1458,6 +1480,7 @@ pub fn solve_spread_mtdf_pos(
     s.nodes = 0
     s.movegens = 0
     s.movegen_budget = movegen_budget
+    s.deadline_hit = false
     s.root_best = Move.pass()
     if reset_tt {
         wdl_next_tt_gen(mut s)
@@ -1524,7 +1547,7 @@ pub fn solve_spread_mtdf_pos(
     let last_dir: i32 = 0 // +1 = fail-high, -1 = fail-low
 
     while lo < hi {
-        if movegen_budget > 0 && s.movegens >= movegen_budget {
+        if wdl_budget_exceeded(mut s) {
             break
         }
         let theta: i32 = if g <= lo { lo + 1 } else if g > hi { hi } else { g }
@@ -1596,7 +1619,7 @@ pub fn solve_spread_mtdf_pos(
             }
         }
     }
-    if !certified_best && lo == hi && lo > NEG_INF_I16.to_i32() && (movegen_budget == 0 || s.movegens < movegen_budget) {
+    if !certified_best && lo == hi && lo > NEG_INF_I16.to_i32() && !wdl_budget_exceeded(mut s) {
         let b_w: ProofBounds = if ok {
             prove_ge_root_persistent(
                 kwg, mut s, mut board, mut my_rack, mut opp_rack,
@@ -1626,5 +1649,88 @@ pub fn solve_spread_mtdf_pos(
         wdl_hi: wdl_hi,
         is_exact_wdl: if wdl_lo == wdl_hi { 1 } else { 0 },
         is_exact_spread: if lo == hi { 1 } else { 0 },
+    }
+}
+
+// Single-threshold exact proof: decides whether true spread delta V(pos) >= `theta`.
+// Sets `is_exact_spread = 1` whenever the decision `V >= theta` vs `V < theta` is proven!
+@overflow(wrap)
+pub fn prove_threshold_pos(
+    kwg: [u32],
+    mut s: WdlSearcher,
+    mut board: [u8; 225],
+    mut my_rack: [u8; 27],
+    mut opp_rack: [u8; 27],
+    consec_zeros: u8,
+    theta: i32,
+    movegen_budget: u64,
+    salt: u64,
+    reset_tt: bool,
+) -> WdlResult {
+    s.nodes = 0
+    s.movegens = 0
+    s.movegen_budget = movegen_budget
+    s.deadline_hit = false
+    s.root_best = Move.pass()
+    if reset_tt {
+        wdl_next_tt_gen(mut s)
+        clear_killers(mut s)
+    }
+    s.pending_len = 0
+    s.cs_synced_len = 0
+    s.sync_sp = 0
+    cs_init(kwg, board, mut s.cs, s.use_line_cache)
+    if s.use_line_cache {
+        lc_reset_for_root(mut s.lc, my_rack, opp_rack)
+    }
+    let my_cnt: i32 = rack_count(my_rack)
+    let opp_cnt: i32 = rack_count(opp_rack)
+    let my_pts: i32 = rack_points(my_rack)
+    let opp_pts: i32 = rack_points(opp_rack)
+    let bh: u64 = s.zt.hash_board(board, salt)
+
+    if consec_zeros >= 6 || my_cnt == 0 || opp_cnt == 0 {
+        s.nodes += 1
+        let v: i32 = if consec_zeros >= 6 { opp_pts - my_pts } else if my_cnt == 0 { 2 * opp_pts } else { -2 * my_pts }
+        return WdlResult {
+            delta_lo: v, delta_hi: v, nodes: s.nodes, movegens: s.movegens,
+            best_move: Move.pass(),
+            wdl_lo: if v >= theta { 2 } else { 0 },
+            wdl_hi: if v >= theta { 2 } else { 0 },
+            is_exact_wdl: 1, is_exact_spread: 1,
+        }
+    }
+
+    let (n_root, init_lo, init_hi, ok) = init_root_moves(
+        kwg, mut s, board, my_rack, my_cnt, my_pts, opp_pts, consec_zeros,
+    )
+    let lo: i32 = if ok { init_lo.to_i32() } else { NEG_INF_I16.to_i32() }
+    let hi: i32 = if ok { init_hi.to_i32() } else { POS_INF_I16.to_i32() }
+    if lo < theta && hi >= theta && !wdl_budget_exceeded(mut s) {
+        let b: ProofBounds = if ok {
+            prove_ge_root_persistent(
+                kwg, mut s, mut board, mut my_rack, mut opp_rack,
+                my_cnt, opp_cnt, my_pts, opp_pts, consec_zeros, bh, theta, n_root,
+            )
+        } else {
+            prove_ge(
+                kwg, mut s, mut board, mut my_rack, mut opp_rack,
+                my_cnt, opp_cnt, my_pts, opp_pts, consec_zeros, bh, theta, 0, 0, 0, true,
+            )
+        }
+        if b.lo.to_i32() > lo { lo = b.lo.to_i32() }
+        if b.hi.to_i32() < hi { hi = b.hi.to_i32() }
+    }
+    let decided: bool = lo >= theta || hi < theta
+    WdlResult {
+        delta_lo: lo,
+        delta_hi: hi,
+        nodes: s.nodes,
+        movegens: s.movegens,
+        best_move: if lo >= theta { s.root_best } else if ok { s.arena[0] } else { s.root_best },
+        wdl_lo: if lo >= theta { 2 } else { 0 },
+        wdl_hi: if hi < theta { 0 } else { 2 },
+        is_exact_wdl: if decided { 1 } else { 0 },
+        is_exact_spread: if decided { 1 } else { 0 },
     }
 }

@@ -12,10 +12,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from zeroberry._lib import default_kwg_path, default_lib_path
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BLOOD_DIR = REPO_ROOT / "solvers/blood_endgame"
-LIB_PATH = REPO_ROOT / "artifacts/tmp/blood-toolchain/build/libblood_endgame.so"
-KWG_PATH = REPO_ROOT / "third_party/MAGPIE/data/lexica/NWL23.kwg"
+LIB_PATH = default_lib_path()
+KWG_PATH = default_kwg_path()
 
 sys.path.insert(0, str(BLOOD_DIR))
 from blood_solver import (  # noqa: E402

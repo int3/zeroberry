@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// Clean-room reader for public KLV2 leave-value tables (DAWG word-index + f32 values).
+// Strictly optional: used ONLY for diagnostic `klv_leave_value` and `HastyBot` eval opponent;
+// never fed to ZeroBerry neural models or ZeroBerry search.
+
+@overflow(wrap)
+priv fn klv_count_rec(kwg: [u32], idx: u64, mut counts: [u32], mut visited: [u8]) -> u32 {
+    let n: u64 = kwg.len()
+    if idx == 0 || idx >= n {
+        return 0
+    }
+    if visited[idx] != 0 {
+        return counts[idx]
+    }
+    let w: u32 = kwg[idx]
+    let acc: u32 = (w >> 23) & 1u32
+    let arc: u64 = (w & 0x3FFFFFu32).to_u64()
+    let is_end: bool = ((w >> 22) & 1u32) != 0
+    let c: u32 = acc
+    if arc != 0 {
+        c += klv_count_rec(kwg, arc, mut counts, mut visited)
+    }
+    if !is_end {
+        c += klv_count_rec(kwg, idx + 1, mut counts, mut visited)
+    }
+    counts[idx] = c
+    visited[idx] = 1
+    c
+}
+
+// Precompute subtree word counts for every node in a KLV2 DAWG (`counts.len() == kwg.len()`).
+@export("zb_engine_klv_build_counts")
+pub fn zb_engine_klv_build_counts(kwg: [u32], mut out_counts: [u32]) -> i32 {
+    let n: u64 = kwg.len()
+    if n < 2 || out_counts.len() < n {
+        return -1
+    }
+    let visited: Vec<u8> = Vec.filled<u8>(n, 0u8)
+    for i in 0u64..n {
+        out_counts[i] = 0
+    }
+    let root: u64 = (kwg[0] & 0x3FFFFFu32).to_u64()
+    let _tot = klv_count_rec(kwg, root, mut out_counts, mut visited.view_of_mut())
+    0
+}
+
+// Look up leave value for `leave` counts [0..26]. Returns 0.0 if empty leave or no KLV loaded.
+@inline
+@overflow(wrap)
+pub fn klv_lookup_leave(kwg: [u32], counts: [u32], vals: [f32], leave: [u8; 27]) -> f32 {
+    let n_kwg: u64 = kwg.len()
+    let n_vals: u64 = vals.len()
+    if n_kwg < 2 || counts.len() < n_kwg || n_vals == 0 {
+        return 0.0f32
+    }
+    let letters: [u8; 7] = [0; 7]
+    let n_let: u64 = 0
+    for t in 0u64..27u64 {
+        let c: u8 = leave[t]
+        let k: u8 = 0
+        while k < c && n_let < 7 {
+            letters[n_let] = t.to_u8()
+            n_let += 1
+            k += 1
+        }
+    }
+    if n_let == 0 {
+        return 0.0f32
+    }
+    let idx: u64 = (kwg[0] & 0x3FFFFFu32).to_u64()
+    let word_idx: u64 = 0
+    for pos in 0u64..n_let {
+        let ch: u8 = letters[pos]
+        let found: bool = false
+        while idx != 0 && idx < n_kwg {
+            let w: u32 = kwg[idx]
+            let t: u8 = (w >> 24).to_u8()
+            let acc: u64 = ((w >> 23) & 1u32).to_u64()
+            let arc: u64 = (w & 0x3FFFFFu32).to_u64()
+            let is_end: bool = ((w >> 22) & 1u32) != 0
+            if t == ch {
+                if pos == n_let - 1 {
+                    if acc != 0 && word_idx < n_vals {
+                        return vals[word_idx]
+                    }
+                    return 0.0f32
+                }
+                word_idx += acc
+                idx = arc
+                found = true
+                break
+            } else {
+                word_idx += acc
+                if arc != 0 && arc < n_kwg {
+                    word_idx += counts[arc].to_u64()
+                }
+                if is_end {
+                    return 0.0f32
+                }
+                idx += 1
+            }
+        }
+        if !found {
+            return 0.0f32
+        }
+    }
+    0.0f32
+}

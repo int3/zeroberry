@@ -171,9 +171,9 @@ def test_end_to_end_hidden_state_invariance_search_and_belief():
                         board_before = obs.board_tiles[0].copy()
                         v_prev.copy_slot_from(v_main, 0, 0)
 
-                        # Choose a placement playing 1..4 tiles (so opp keeps >=3 tiles)
+                        # Choose a placement playing 1..4 tiles (so opp keeps >=3 tiles; pick highest score to progress reliably into bag<=2)
                         pm = np.flatnonzero((csr.move_type[lo:hi] == 0) & (csr.tiles_played[lo:hi] >= 1) & (csr.tiles_played[lo:hi] <= 4))
-                        mv_local = int(pm[0]) if pm.size > 0 else 0
+                        mv_local = int(pm[int(np.argmax(csr.score[lo + pm]))]) if pm.size > 0 else 0
                         pub = extract_public_opp_move(board_before, bag, csr, lo + mv_local)
                         sc = int(csr.score[lo + mv_local])
                         sp_bef = int(obs.my_score[0]) - int(obs.opp_score[0])

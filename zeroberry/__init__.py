@@ -1,4 +1,4 @@
-"""zeroberry: Thin MAGPIE C RL wrapper, VecGameEnv, and paired-seed eval harness."""
+"""zeroberry: MIT Blood Scrabble engine, VecGameEnv, and paired-seed eval harness."""
 
 from zeroberry._lib import (
     ALPHABET_SIZE,
@@ -8,6 +8,7 @@ from zeroberry._lib import (
     NUM_SCALARS,
     RACK_SIZE,
     EndReason,
+    EngineError,
     MagpieRLError,
     MoveType,
     Policy,
@@ -56,6 +57,7 @@ __all__ = [
     "BehaviorStats",
     "CSRMovesView",
     "EndReason",
+    "EngineError",
     "MagpieRLError",
     "MoveType",
     "MovesView",

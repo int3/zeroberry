@@ -1,36 +1,26 @@
 UNAME_S := $(shell uname -s)
-MAGPIE_DIR ?= third_party/MAGPIE
 BUILD_DIR ?= build
 
 ifeq ($(UNAME_S),Darwin)
   ifeq ($(origin CC),default)
     CC := /usr/bin/clang
   endif
-  LIB_OUT := $(BUILD_DIR)/libmagpie_rl.dylib
+  LIB_OUT := $(BUILD_DIR)/libblood_endgame.dylib
   ANE_LIB_OUT := $(BUILD_DIR)/libcoreml_ane.dylib
-  CFLAGS := -O3 -flto -mcpu=native -DNDEBUG -fPIC -Wall -Wextra \
-            -DBOARD_DIM=15 -DRACK_SIZE=7 \
-            -I$(MAGPIE_DIR)/src -Icsrc
-  LDFLAGS := -dynamiclib -flto -pthread -lm -ldl
 else
-  ifeq ($(origin CC),default)
-    CC := gcc
-  endif
-  LIB_OUT := $(BUILD_DIR)/libmagpie_rl.so
+  LIB_OUT := $(BUILD_DIR)/libblood_endgame.so
   ANE_LIB_OUT :=
-  CFLAGS := -O3 -flto=auto -march=native -DNDEBUG -fPIC -Wall -Wextra \
-            -DBOARD_DIM=15 -DRACK_SIZE=7 \
-            -I$(MAGPIE_DIR)/src -Icsrc
-  LDFLAGS := -shared -flto=auto -pthread -lm -ldl
 endif
+
+BLOOD_SRCS := $(wildcard solvers/blood_endgame/src/*.blood) solvers/blood_endgame/package.blood
 
 .PHONY: all clean test
 
 all: $(LIB_OUT) $(ANE_LIB_OUT)
 
-$(LIB_OUT): csrc/magpie_rl.c csrc/magpie_rl.h $(MAGPIE_DIR)/libmagpie_core.a
+$(LIB_OUT): $(BLOOD_SRCS)
 	@mkdir -p $(BUILD_DIR)
-	$(CC) $(CFLAGS) csrc/magpie_rl.c $(MAGPIE_DIR)/libmagpie_core.a $(LDFLAGS) -o $@
+	./solvers/blood_endgame/build.sh
 
 ifeq ($(UNAME_S),Darwin)
 $(ANE_LIB_OUT): csrc/coreml_ane.m

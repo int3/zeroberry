@@ -8,10 +8,23 @@ from pathlib import Path
 
 import numpy as np
 
-DEFAULT_LIB_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "artifacts/tmp/blood-toolchain/build/libblood_endgame.so"
-)
+import sys
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _default_lib_path() -> Path:
+    if sys.platform == "darwin":
+        p = _REPO_ROOT / "build/libblood_endgame.dylib"
+        if p.exists():
+            return p
+    p = _REPO_ROOT / "build/libblood_endgame.so"
+    if p.exists():
+        return p
+    return _REPO_ROOT / "artifacts/tmp/blood-toolchain/build/libblood_endgame.so"
+
+
+DEFAULT_LIB_PATH = _default_lib_path()
 
 
 class BloodMove(ctypes.Structure):

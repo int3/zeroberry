@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bootstrap ZeroBerry on a fresh Linux 8xH100 (or single-GPU) VM.
-# Clones & builds pinned MAGPIE + NWL23.wmp + libmagpie_rl.so, sets up .venv,
-# installs PyTorch CUDA + zeroberry, and runs all 38 CPU unit tests.
+# Downloads NWL23 lexicon + builds MIT Blood engine (libblood_endgame.so), sets up .venv,
+# installs PyTorch CUDA + zeroberry, and runs CPU unit tests.
 #
 # Usage:
 #   ./scripts/bootstrap_h100.sh
@@ -44,8 +44,8 @@ else
   .venv/bin/pip install -e ".[dev,train,web]"
 fi
 
-echo "==> [3/5] Building pinned MAGPIE (NWL23 + .wmp + libmagpie_core.a) and libmagpie_rl.so"
-./scripts/setup_magpie.sh
+echo "==> [3/5] Downloading NWL23 lexicon and building MIT Blood engine (libblood_endgame.so)"
+./scripts/download_lexicon.sh
 make all
 
 echo "==> [4/5] Verifying PyTorch CUDA & NCCL visibility"

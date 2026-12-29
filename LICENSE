@@ -22,11 +22,11 @@ SOFTWARE.
 
 ---
 
-Note on GPL-3.0 components:
-The C engine adapter in `csrc/` (`magpie_rl.h`, `magpie_rl.c`) links directly
-against MAGPIE (https://github.com/jvc56/MAGPIE), which is licensed under the
-GNU General Public License v3.0. Accordingly, `csrc/` and any compiled binary
-linking `csrc/` with MAGPIE (e.g., `build/libmagpie_rl.so`) are licensed under
-GPL-3.0-or-later; see `csrc/LICENSE`. Zeroberry's Python source code, neural
-architectures, training/evaluation scripts, documentation, and trained model
-weights are licensed under the MIT License above.
+Note on optional browser WASM build (`web/wasm/`):
+Zeroberry's entire native runtime — Python source code, neural architectures,
+training/evaluation harnesses, CoreML/Metal acceleration (`csrc/coreml_ane.m`),
+clean-room Blood Scrabble engine and endgame/PEG solver (`solvers/blood_endgame/`),
+documentation, and trained model weights — is 100% MIT-licensed above with zero
+GPL dependencies. The separate browser-only WASM adapter in `web/wasm/` links
+against MAGPIE when compiled to WebAssembly and remains subject to GPL-3.0-or-later
+if built.

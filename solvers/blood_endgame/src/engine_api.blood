@@ -1,0 +1,1985 @@
+// SPDX-License-Identifier: MIT
+namespace blood_endgame
+
+// C-ABI multi-threaded batch & single-game entry points for the MIT Blood Scrabble engine.
+// Replaces all MAGPIE runtime, CRN fork, AfterstatePool, endgame solver, and match-runner paths.
+
+@repr(C) @derive(Copy)
+pub struct EngineMatchResult {
+    pub num_pairs: i64
+    pub num_games: i64
+    pub p0_wins: i64
+    pub p0_losses: i64
+    pub draws: i64
+    pub pair_sweeps: i64
+    pub pair_splits: i64
+    pub pair_losses: i64
+    pub pair_other: i64
+    pub total_turns: i64
+    pub p0_win_rate: f64
+    pub p0_win_rate_se: f64
+    pub mean_spread: f64
+    pub mean_spread_se: f64
+    pub mean_p0_score: f64
+    pub mean_p1_score: f64
+}
+
+// Helper: unpack one slot's moves `moves[src_lo..src_hi]` into flat caller arrays at `dst_base`.
+@overflow(wrap)
+priv fn unpack_moves_slice(
+    st: EngineState,
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    moves: [EngineMove],
+    src_lo: u64,
+    src_hi: u64,
+    dst_base: u64,
+    env_id: i32,
+    mut out_env_idx: [i32],
+    mut out_move_type: [u8],
+    mut out_row: [u8],
+    mut out_col: [u8],
+    mut out_dir: [u8],
+    mut out_tlen: [u8],
+    mut out_tplayed: [u8],
+    mut out_tiles: [u8],
+    mut out_tile_is_blank: [u8],
+    mut out_score: [i32],
+    mut out_leave_counts: [u8],
+    mut out_is_bingo: [u8],
+    mut out_static_equity: [f32],
+    mut out_klv_leave_value: [f32],
+) {
+    let cur_rack: [u8; 27] = get_player_rack(st, st.player_on_turn)
+    let want_env: bool = out_env_idx.len() > 0
+    let want_mt: bool = out_move_type.len() > 0
+    let want_r: bool = out_row.len() > 0
+    let want_c: bool = out_col.len() > 0
+    let want_d: bool = out_dir.len() > 0
+    let want_tl: bool = out_tlen.len() > 0
+    let want_tp: bool = out_tplayed.len() > 0
+    let want_ti: bool = out_tiles.len() > 0
+    let want_tb: bool = out_tile_is_blank.len() > 0
+    let want_sc: bool = out_score.len() > 0
+    let want_lv: bool = out_leave_counts.len() > 0
+    let want_bg: bool = out_is_bingo.len() > 0
+    let want_eq: bool = out_static_equity.len() > 0
+    let want_klv: bool = out_klv_leave_value.len() > 0
+
+    let count: u64 = src_hi - src_lo
+    for k in 0u64..count {
+        let m: EngineMove = moves[src_lo + k]
+        let idx: u64 = dst_base + k
+        if want_env { out_env_idx[idx] = env_id }
+        if want_mt { out_move_type[idx] = m.move_type }
+        if want_r { out_row[idx] = if m.move_type == MOVE_PLAY { m.row } else { 0 } }
+        if want_c { out_col[idx] = if m.move_type == MOVE_PLAY { m.col } else { 0 } }
+        if want_d { out_dir[idx] = if m.move_type == MOVE_PLAY { m.dir } else { 0 } }
+        if want_tl { out_tlen[idx] = m.tiles_length }
+        if want_tp { out_tplayed[idx] = m.tiles_played }
+        if want_sc { out_score[idx] = m.score }
+        if want_bg { out_is_bingo[idx] = if m.move_type == MOVE_PLAY && m.tiles_played == 7 { 1 } else { 0 } }
+        if want_ti || want_tb {
+            let t_base: u64 = idx * 15
+            let tlen: u64 = m.tiles_length.to_u64()
+            for j in 0u64..15u64 {
+                if j >= tlen || m.move_type == MOVE_PASS {
+                    if want_ti { out_tiles[t_base + j] = 0 }
+                    if want_tb { out_tile_is_blank[t_base + j] = 0 }
+                } else if m.move_type == MOVE_PLAY {
+                    let raw: u8 = m.tiles[j]
+                    if raw == 0 {
+                        if want_ti { out_tiles[t_base + j] = 0 }
+                        if want_tb { out_tile_is_blank[t_base + j] = 0 }
+                    } else {
+                        let is_bl: bool = (raw & BLANK_BIT) != 0
+                        if want_ti { out_tiles[t_base + j] = raw & TILE_MASK }
+                        if want_tb { out_tile_is_blank[t_base + j] = if is_bl { 1 } else { 0 } }
+                    }
+                } else {
+                    // MOVE_EXCHANGE
+                    let raw: u8 = m.tiles[j]
+                    if want_ti { out_tiles[t_base + j] = raw }
+                    if want_tb { out_tile_is_blank[t_base + j] = if raw == 0 { 1 } else { 0 } }
+                }
+            }
+        }
+        if want_lv || want_klv {
+            let lv: [u8; 27] = compute_leave_counts(cur_rack, m)
+            if want_lv {
+                let l_base: u64 = idx * 27
+                for t in 0u64..27u64 {
+                    out_leave_counts[l_base + t] = lv[t]
+                }
+            }
+            if want_klv {
+                out_klv_leave_value[idx] = if m.move_type == MOVE_PASS {
+                    0.0f32
+                } else {
+                    klv_lookup_leave(klv_kwg, klv_wc, klv_vals, lv)
+                }
+            }
+        }
+        if want_eq {
+            out_static_equity[idx] = if m.move_type == MOVE_PASS { std.f32.NEG_INFINITY } else { m.equity }
+        }
+    }
+}
+
+// Helper: pick and play the best Greedy or Hasty move on `st`.
+@overflow(wrap)
+priv fn play_builtin_policy(
+    kwg: [u32],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    mut st: EngineState,
+    policy: i32,
+) -> i32 {
+    if st.game_over != 0 {
+        return STATUS_ERR_GAME_OVER
+    }
+    if policy != POLICY_GREEDY && policy != POLICY_HASTY {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let sort_eq: bool = policy == POLICY_HASTY
+    let mvs: Vec<EngineMove> = engine_gen_all_moves(kwg, klv_kwg, klv_wc, klv_vals, st, sort_eq, false)
+    let n: u64 = mvs.len()
+    if n == 0 {
+        return STATUS_ERR_INTERNAL
+    }
+    let best: EngineMove = mvs[0]
+    for i in 1u64..n {
+        if move_is_better(mvs[i], best) {
+            best = mvs[i]
+        }
+    }
+    engine_play_move(mut st, best)
+}
+
+@export("zb_engine_reset_paired_batch")
+pub fn zb_engine_reset_paired_batch(
+    mut states: [EngineState],
+    seeds: [u64],
+    starting_players: [i32],
+    env_mask: [u8],
+    batch_size: u64,
+) -> i32 {
+    if states.len() < batch_size || seeds.len() < batch_size || starting_players.len() < batch_size {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let has_mask: bool = env_mask.len() >= batch_size
+    for b in 0u64..batch_size {
+        if has_mask && env_mask[b] == 0 {
+            continue
+        }
+        if starting_players[b] != 0 && starting_players[b] != 1 {
+            return STATUS_ERR_INVALID_ARG
+        }
+    }
+    for b in 0u64..batch_size {
+        if has_mask && env_mask[b] == 0 {
+            continue
+        }
+        let s: EngineState = states[b]
+        let rc: i32 = engine_reset_paired(mut s, seeds[b], starting_players[b])
+        if rc != STATUS_OK {
+            return rc
+        }
+        states[b] = s
+    }
+    STATUS_OK
+}
+
+@export("zb_engine_play_policy_batch")
+pub fn zb_engine_play_policy_batch(
+    kwg: [u32],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    mut states: [EngineState],
+    env_mask: [u8],
+    policy: i32,
+    batch_size: u64,
+    num_threads: u32,
+) -> i32 {
+    if kwg.len() < 2 || states.len() < batch_size {
+        return STATUS_ERR_INVALID_ARG
+    }
+    if policy != POLICY_GREEDY && policy != POLICY_HASTY {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let has_mask: bool = env_mask.len() >= batch_size
+    let eff_t: u64 = if num_threads <= 1 { 1 } else { num_threads.to_u64() }
+    if eff_t > batch_size { eff_t = batch_size }
+
+    if eff_t <= 1 {
+        for b in 0u64..batch_size {
+            if has_mask && env_mask[b] == 0 { continue }
+            if states[b].game_over != 0 { continue }
+            let s: EngineState = states[b]
+            let rc: i32 = play_builtin_policy(kwg, klv_kwg, klv_wc, klv_vals, mut s, policy)
+            if rc != STATUS_OK && rc != STATUS_ERR_GAME_OVER {
+                return rc
+            }
+            states[b] = s
+        }
+        return STATUS_OK
+    }
+
+    let next_b: Atomic<u64> = Atomic.new(0u64)
+    let first_err: Atomic<i32> = Atomic.new(STATUS_OK)
+    let buckets: Vec<Vec<(u64, EngineState)>> = provide { std.tasks.PoolTasks } {
+        std.tasks.run_workers(eff_t) { _wid =>
+            let local: Vec<(u64, EngineState)> = []
+            while true {
+                let b: u64 = next_b.fetch_add(1, std.sync.Ordering.Relaxed)
+                if b >= batch_size { break }
+                if has_mask && env_mask[b] == 0 { continue }
+                if states[b].game_over != 0 { continue }
+                let s: EngineState = states[b]
+                let rc: i32 = play_builtin_policy(kwg, klv_kwg, klv_wc, klv_vals, mut s, policy)
+                if rc != STATUS_OK && rc != STATUS_ERR_GAME_OVER {
+                    let _ = first_err.compare_exchange(STATUS_OK, rc, std.sync.Ordering.SeqCst, std.sync.Ordering.Relaxed)
+                } else {
+                    local.push((b, s))
+                }
+            }
+            move local
+        }
+    }
+    let err: i32 = first_err.load(std.sync.Ordering.Acquire)
+    if err != STATUS_OK { return err }
+    for bi in 0u64..buckets.len() {
+        let blen: u64 = buckets[bi].len()
+        for k in 0u64..blen {
+            let (idx, st_new) = buckets[bi][k]
+            states[idx] = st_new
+        }
+    }
+    STATUS_OK
+}
+
+@export("zb_engine_get_obs_batch")
+pub fn zb_engine_get_obs_batch(
+    kwg: [u32],
+    states: [EngineState],
+    env_mask: [u8],
+    batch_size: u64,
+    mut out_bt: [u8],
+    mut out_bb: [u8],
+    mut out_cs: [u64],
+    mut out_csc: [i32],
+    mut out_anc: [u8],
+    mut out_my_rack: [u8],
+    mut out_unseen: [u8],
+    mut out_scalars: [i32],
+) -> i32 {
+    if kwg.len() < 2 || states.len() < batch_size {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let has_mask: bool = env_mask.len() >= batch_size
+    for b in 0u64..batch_size {
+        if has_mask && env_mask[b] == 0 { continue }
+        engine_extract_obs_at(
+            kwg, states[b], b,
+            mut out_bt, mut out_bb, mut out_cs, mut out_csc,
+            mut out_anc, mut out_my_rack, mut out_unseen, mut out_scalars,
+        )
+    }
+    STATUS_OK
+}
+
+// Helper: preserve masked-out slots in `stored` while outputting empty CSR ranges for masked-out slots.
+priv fn finalize_csr_moves(
+    states: [EngineState],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    per_slot: Vec<Vec<EngineMove>>,
+    env_mask: [u8],
+    batch_size: u64,
+    max_total_moves: u64,
+    mut out_last_moves: [EngineMove],
+    mut out_last_offsets: [i32],
+    mut out_move_offsets: [i32],
+    mut out_env_idx: [i32],
+    mut out_move_type: [u8],
+    mut out_row: [u8],
+    mut out_col: [u8],
+    mut out_dir: [u8],
+    mut out_tlen: [u8],
+    mut out_tplayed: [u8],
+    mut out_tiles: [u8],
+    mut out_tile_is_blank: [u8],
+    mut out_score: [i32],
+    mut out_leave_counts: [u8],
+    mut out_is_bingo: [u8],
+    mut out_static_equity: [f32],
+    mut out_klv_leave_value: [f32],
+) -> i32 {
+    let has_mask: bool = env_mask.len() >= batch_size
+    let stored_run: u64 = 0
+    let csr_run: u64 = 0
+    out_last_offsets[0] = 0
+    out_move_offsets[0] = 0
+    for b in 0u64..batch_size {
+        let cnt: u64 = per_slot[b].len()
+        stored_run += cnt
+        out_last_offsets[b + 1] = stored_run.to_i32()
+        if !has_mask || env_mask[b] != 0 {
+            csr_run += cnt
+        }
+        out_move_offsets[b + 1] = csr_run.to_i32()
+    }
+    let want_csr: bool = out_env_idx.len() > 0 && max_total_moves > 0
+    let stored_fits: bool = stored_run <= out_last_moves.len()
+    let csr_fits: bool = !want_csr || csr_run <= max_total_moves
+    if stored_fits {
+        for b in 0u64..batch_size {
+            let s_lo: u64 = out_last_offsets[b].to_u64()
+            let s_hi: u64 = out_last_offsets[b + 1].to_u64()
+            let cnt: u64 = s_hi - s_lo
+            for k in 0u64..cnt {
+                out_last_moves[s_lo + k] = per_slot[b][k]
+            }
+            if want_csr && csr_fits {
+                let c_lo: u64 = out_move_offsets[b].to_u64()
+                let c_hi: u64 = out_move_offsets[b + 1].to_u64()
+                if c_hi > c_lo {
+                    unpack_moves_slice(
+                        states[b], klv_kwg, klv_wc, klv_vals,
+                        out_last_moves, s_lo, s_hi, c_lo, b.to_i32(),
+                        mut out_env_idx, mut out_move_type, mut out_row, mut out_col, mut out_dir,
+                        mut out_tlen, mut out_tplayed, mut out_tiles, mut out_tile_is_blank,
+                        mut out_score, mut out_leave_counts, mut out_is_bingo,
+                        mut out_static_equity, mut out_klv_leave_value,
+                    )
+                }
+            }
+        }
+    }
+    if !stored_fits || !csr_fits {
+        return STATUS_ERR_CAPACITY
+    }
+    STATUS_OK
+}
+
+// Combined parallel step + optional auto-reply + obs extraction + CSR move generation.
+// On `STATUS_ERR_CAPACITY`, `states` have ALREADY stepped & `out_obs` are written, and
+// `out_move_offsets[batch_size]` holds the required total capacity; caller grows CSR buffers
+// and calls `zb_engine_regen_moves_csr`.
+@export("zb_engine_step_obs_gen_csr")
+pub fn zb_engine_step_obs_gen_csr(
+    kwg: [u32],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    mut states: [EngineState],
+    prev_moves: [EngineMove],
+    prev_offsets: [i32],
+    move_indices: [i32],
+    auto_reply_policy: i32,
+    env_mask: [u8],
+    batch_size: u64,
+    max_total_moves: u64,
+    sort_by_equity: u8,
+    sort_moves: u8,
+    num_threads: u32,
+    mut out_bt: [u8],
+    mut out_bb: [u8],
+    mut out_cs: [u64],
+    mut out_csc: [i32],
+    mut out_anc: [u8],
+    mut out_my_rack: [u8],
+    mut out_unseen: [u8],
+    mut out_scalars: [i32],
+    mut out_last_moves: [EngineMove],
+    mut out_last_offsets: [i32],
+    mut out_move_offsets: [i32],
+    mut out_env_idx: [i32],
+    mut out_move_type: [u8],
+    mut out_row: [u8],
+    mut out_col: [u8],
+    mut out_dir: [u8],
+    mut out_tlen: [u8],
+    mut out_tplayed: [u8],
+    mut out_tiles: [u8],
+    mut out_tile_is_blank: [u8],
+    mut out_score: [i32],
+    mut out_leave_counts: [u8],
+    mut out_is_bingo: [u8],
+    mut out_static_equity: [f32],
+    mut out_klv_leave_value: [f32],
+) -> i32 {
+    if kwg.len() < 2 || states.len() < batch_size || out_move_offsets.len() < batch_size + 1 || out_last_offsets.len() < batch_size + 1 {
+        return STATUS_ERR_INVALID_ARG
+    }
+    if auto_reply_policy != POLICY_NONE && auto_reply_policy != POLICY_GREEDY && auto_reply_policy != POLICY_HASTY {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let has_mask: bool = env_mask.len() >= batch_size
+    let has_idx: bool = move_indices.len() >= batch_size
+
+    // Atomically pre-validate all active move indices before mutating any state!
+    if has_idx {
+        if prev_offsets.len() < batch_size + 1 {
+            return STATUS_ERR_INVALID_ARG
+        }
+        for b in 0u64..batch_size {
+            if has_mask && env_mask[b] == 0 { continue }
+            let midx: i32 = move_indices[b]
+            if midx < 0 { continue }
+            if states[b].game_over != 0 { continue }
+            let lo: i32 = prev_offsets[b]
+            let hi: i32 = prev_offsets[b + 1]
+            let cnt: i32 = hi - lo
+            if states[b].last_gen_valid == 0 || midx >= cnt || (lo + midx).to_u64() >= prev_moves.len() {
+                return STATUS_ERR_INVALID_MOVE_IDX
+            }
+        }
+    }
+
+    let sort_eq: bool = sort_by_equity != 0
+    let sort_mv: bool = sort_moves != 0
+    let eff_t: u64 = if num_threads <= 1 { 1 } else { num_threads.to_u64() }
+    if eff_t > batch_size { eff_t = batch_size }
+
+    let per_slot: Vec<Vec<EngineMove>> = Vec.with_capacity<Vec<EngineMove>>(batch_size)
+    for _b in 0u64..batch_size {
+        per_slot.push([])
+    }
+
+    if eff_t <= 1 {
+        for b in 0u64..batch_size {
+            if has_mask && env_mask[b] == 0 {
+                if states[b].game_over == 0 && states[b].last_gen_valid != 0 && prev_offsets.len() >= batch_size + 1 {
+                    let plo: i32 = prev_offsets[b]
+                    let phi: i32 = prev_offsets[b + 1]
+                    if phi > plo && phi.to_u64() <= prev_moves.len() {
+                        let keep: Vec<EngineMove> = Vec.with_capacity<EngineMove>((phi - plo).to_u64())
+                        for kk in plo.to_u64()..phi.to_u64() {
+                            keep.push(prev_moves[kk])
+                        }
+                        per_slot[b] = move keep
+                    }
+                }
+                continue
+            }
+            let s: EngineState = states[b]
+            if has_idx && move_indices[b] >= 0 && s.game_over == 0 {
+                let m: EngineMove = prev_moves[(prev_offsets[b] + move_indices[b]).to_u64()]
+                let rc: i32 = engine_play_move(mut s, m)
+                if rc != STATUS_OK { return rc }
+                if auto_reply_policy != POLICY_NONE && s.game_over == 0 {
+                    let rc2: i32 = play_builtin_policy(kwg, klv_kwg, klv_wc, klv_vals, mut s, auto_reply_policy)
+                    if rc2 != STATUS_OK && rc2 != STATUS_ERR_GAME_OVER { return rc2 }
+                }
+            }
+            let ocs: ObsCrossSets = ObsCrossSets.empty()
+            if s.game_over == 0 {
+                let (mvs, ocs_new) = engine_gen_all_moves_and_cs(kwg, klv_kwg, klv_wc, klv_vals, s, sort_eq, sort_mv)
+                s.last_gen_valid = 1
+                per_slot[b] = move mvs
+                ocs = ocs_new
+            } else {
+                s.last_gen_valid = 0
+            }
+            states[b] = s
+            engine_extract_obs_with_cs(
+                kwg, s, ocs, b,
+                mut out_bt, mut out_bb, mut out_cs, mut out_csc,
+                mut out_anc, mut out_my_rack, mut out_unseen, mut out_scalars,
+            )
+        }
+    } else {
+        let next_b: Atomic<u64> = Atomic.new(0u64)
+        let first_err: Atomic<i32> = Atomic.new(STATUS_OK)
+        let buckets: Vec<Vec<(u64, EngineState, Vec<EngineMove>, ObsCrossSets)>> = provide { std.tasks.PoolTasks } {
+            std.tasks.run_workers(eff_t) { _wid =>
+                let local: Vec<(u64, EngineState, Vec<EngineMove>, ObsCrossSets)> = []
+                while true {
+                    let b: u64 = next_b.fetch_add(1, std.sync.Ordering.Relaxed)
+                    if b >= batch_size { break }
+                    if has_mask && env_mask[b] == 0 {
+                        if states[b].game_over == 0 && states[b].last_gen_valid != 0 && prev_offsets.len() >= batch_size + 1 {
+                            let plo: i32 = prev_offsets[b]
+                            let phi: i32 = prev_offsets[b + 1]
+                            if phi > plo && phi.to_u64() <= prev_moves.len() {
+                                let keep: Vec<EngineMove> = Vec.with_capacity<EngineMove>((phi - plo).to_u64())
+                                for kk in plo.to_u64()..phi.to_u64() {
+                                    keep.push(prev_moves[kk])
+                                }
+                                local.push((b, states[b], move keep, ObsCrossSets.empty()))
+                            }
+                        }
+                        continue
+                    }
+                    let s: EngineState = states[b]
+                    if has_idx && move_indices[b] >= 0 && s.game_over == 0 {
+                        let m: EngineMove = prev_moves[(prev_offsets[b] + move_indices[b]).to_u64()]
+                        let rc: i32 = engine_play_move(mut s, m)
+                        if rc != STATUS_OK {
+                            let _ = first_err.compare_exchange(STATUS_OK, rc, std.sync.Ordering.SeqCst, std.sync.Ordering.Relaxed)
+                            continue
+                        }
+                        if auto_reply_policy != POLICY_NONE && s.game_over == 0 {
+                            let rc2: i32 = play_builtin_policy(kwg, klv_kwg, klv_wc, klv_vals, mut s, auto_reply_policy)
+                            if rc2 != STATUS_OK && rc2 != STATUS_ERR_GAME_OVER {
+                                let _ = first_err.compare_exchange(STATUS_OK, rc2, std.sync.Ordering.SeqCst, std.sync.Ordering.Relaxed)
+                                continue
+                            }
+                        }
+                    }
+                    let (mvs, ocs) = if s.game_over == 0 {
+                        s.last_gen_valid = 1
+                        engine_gen_all_moves_and_cs(kwg, klv_kwg, klv_wc, klv_vals, s, sort_eq, sort_mv)
+                    } else {
+                        s.last_gen_valid = 0
+                        let empty_m: Vec<EngineMove> = []
+                        (move empty_m, ObsCrossSets.empty())
+                    }
+                    local.push((b, s, move mvs, ocs))
+                }
+                move local
+            }
+        }
+        let err: i32 = first_err.load(std.sync.Ordering.Acquire)
+        if err != STATUS_OK { return err }
+        for bucket in move buckets {
+            for (idx, st_new, mvs, ocs) in move bucket {
+                states[idx] = st_new
+                per_slot[idx] = move mvs
+                if !has_mask || env_mask[idx] != 0 {
+                    engine_extract_obs_with_cs(
+                        kwg, st_new, ocs, idx,
+                        mut out_bt, mut out_bb, mut out_cs, mut out_csc,
+                        mut out_anc, mut out_my_rack, mut out_unseen, mut out_scalars,
+                    )
+                }
+            }
+        }
+    }
+
+    finalize_csr_moves(
+        states, klv_kwg, klv_wc, klv_vals, per_slot, env_mask, batch_size, max_total_moves,
+        mut out_last_moves, mut out_last_offsets, mut out_move_offsets,
+        mut out_env_idx, mut out_move_type, mut out_row, mut out_col, mut out_dir,
+        mut out_tlen, mut out_tplayed, mut out_tiles, mut out_tile_is_blank,
+        mut out_score, mut out_leave_counts, mut out_is_bingo,
+        mut out_static_equity, mut out_klv_leave_value,
+    )
+}
+
+// Unpack already-stored `last_moves` (indexed by `last_offsets`) for active `env_mask` slots into CSR buffers.
+@export("zb_engine_unpack_moves_csr")
+pub fn zb_engine_unpack_moves_csr(
+    states: [EngineState],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    last_moves: [EngineMove],
+    last_offsets: [i32],
+    env_mask: [u8],
+    batch_size: u64,
+    max_total_moves: u64,
+    mut out_move_offsets: [i32],
+    mut out_env_idx: [i32],
+    mut out_move_type: [u8],
+    mut out_row: [u8],
+    mut out_col: [u8],
+    mut out_dir: [u8],
+    mut out_tlen: [u8],
+    mut out_tplayed: [u8],
+    mut out_tiles: [u8],
+    mut out_tile_is_blank: [u8],
+    mut out_score: [i32],
+    mut out_leave_counts: [u8],
+    mut out_is_bingo: [u8],
+    mut out_static_equity: [f32],
+    mut out_klv_leave_value: [f32],
+) -> i32 {
+    if states.len() < batch_size || last_offsets.len() < batch_size + 1 || out_move_offsets.len() < batch_size + 1 {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let has_mask: bool = env_mask.len() >= batch_size
+    let running: u64 = 0
+    out_move_offsets[0] = 0
+    for b in 0u64..batch_size {
+        let cnt: u64 = 0
+        if (!has_mask || env_mask[b] != 0) && states[b].game_over == 0 && states[b].last_gen_valid != 0 {
+            let lo: i32 = last_offsets[b]
+            let hi: i32 = last_offsets[b + 1]
+            if hi > lo {
+                cnt = (hi - lo).to_u64()
+            }
+        }
+        running += cnt
+        out_move_offsets[b + 1] = running.to_i32()
+    }
+    if running > max_total_moves {
+        return STATUS_ERR_CAPACITY
+    }
+    for b in 0u64..batch_size {
+        let dst_lo: u64 = out_move_offsets[b].to_u64()
+        let dst_hi: u64 = out_move_offsets[b + 1].to_u64()
+        if dst_hi > dst_lo {
+            let src_lo: u64 = last_offsets[b].to_u64()
+            let src_hi: u64 = last_offsets[b + 1].to_u64()
+            unpack_moves_slice(
+                states[b], klv_kwg, klv_wc, klv_vals,
+                last_moves, src_lo, src_hi, dst_lo, b.to_i32(),
+                mut out_env_idx, mut out_move_type, mut out_row, mut out_col, mut out_dir,
+                mut out_tlen, mut out_tplayed, mut out_tiles, mut out_tile_is_blank,
+                mut out_score, mut out_leave_counts, mut out_is_bingo,
+                mut out_static_equity, mut out_klv_leave_value,
+            )
+        }
+    }
+    STATUS_OK
+}
+
+// Unpack already-stored `last_moves` into padded `[batch_size, max_moves]` buffers.
+@export("zb_engine_unpack_moves_padded")
+pub fn zb_engine_unpack_moves_padded(
+    states: [EngineState],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    last_moves: [EngineMove],
+    last_offsets: [i32],
+    env_mask: [u8],
+    batch_size: u64,
+    max_moves: u64,
+    mut out_num_moves: [i32],
+    mut out_move_type: [u8],
+    mut out_row: [u8],
+    mut out_col: [u8],
+    mut out_dir: [u8],
+    mut out_tlen: [u8],
+    mut out_tplayed: [u8],
+    mut out_tiles: [u8],
+    mut out_tile_is_blank: [u8],
+    mut out_score: [i32],
+    mut out_leave_counts: [u8],
+    mut out_is_bingo: [u8],
+    mut out_static_equity: [f32],
+    mut out_klv_leave_value: [f32],
+) -> i32 {
+    if states.len() < batch_size || last_offsets.len() < batch_size + 1 || out_num_moves.len() < batch_size {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let has_mask: bool = env_mask.len() >= batch_size
+    let cap_hit: bool = false
+    for b in 0u64..batch_size {
+        if has_mask && env_mask[b] == 0 { continue }
+        let cnt: u64 = 0
+        if states[b].game_over == 0 && states[b].last_gen_valid != 0 {
+            let lo: i32 = last_offsets[b]
+            let hi: i32 = last_offsets[b + 1]
+            if hi > lo { cnt = (hi - lo).to_u64() }
+        }
+        out_num_moves[b] = cnt.to_i32()
+        if cnt > max_moves {
+            cap_hit = true
+        }
+    }
+    if cap_hit {
+        return STATUS_ERR_CAPACITY
+    }
+    let empty_env: [i32; 0] = []
+    for b in 0u64..batch_size {
+        if has_mask && env_mask[b] == 0 { continue }
+        let cnt: u64 = out_num_moves[b].to_u64()
+        if cnt > 0 {
+            let src_lo: u64 = last_offsets[b].to_u64()
+            let src_hi: u64 = last_offsets[b + 1].to_u64()
+            unpack_moves_slice(
+                states[b], klv_kwg, klv_wc, klv_vals,
+                last_moves, src_lo, src_hi, b * max_moves, b.to_i32(),
+                mut empty_env, mut out_move_type, mut out_row, mut out_col, mut out_dir,
+                mut out_tlen, mut out_tplayed, mut out_tiles, mut out_tile_is_blank,
+                mut out_score, mut out_leave_counts, mut out_is_bingo,
+                mut out_static_equity, mut out_klv_leave_value,
+            )
+        }
+    }
+    STATUS_OK
+}
+
+// Unified CRN fork kernel supporting all 5 fork modes:
+//   mode 0: fork_crn_csr (preserve_opp_leave = 0 or 1 via `flag`)
+//   mode 1: fork_bag1_exact_csr (`bag_tile0`)
+//   mode 2: fork_bag2_exact_csr (`bag_tile0`, `bag_tile1`)
+//   mode 3: fork_set_mover_rack_csr (`aux_racks` = target_racks [S, 27])
+//   mode 4: fork_crn_opp_leave_csr (`aux_racks` = opp_leaves [S, 27], `aux_exch` = opp_exchanged [S, 27] or empty)
+@overflow(wrap)
+priv fn fork_single_slot(
+    mode: u8,
+    flag: u8,
+    kwg: [u32],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    src_states: [EngineState],
+    src_moves: [EngineMove],
+    src_offsets: [i32],
+    s: u64,
+    se: i32,
+    cm: i32,
+    world_seed: u64,
+    bt0: u8,
+    bt1: u8,
+    aux_racks: [u8],
+    aux_exch: [u8],
+    sort_eq: bool,
+    sort_mv: bool,
+) -> (i32, EngineState, Vec<EngineMove>, ObsCrossSets) {
+    if se < 0 {
+        let z: EngineState = EngineState.zero()
+        return (STATUS_OK, z, [], ObsCrossSets.empty())
+    }
+    let st: EngineState = src_states[se.to_u64()]
+    if mode != 3 {
+        let m_lo: i32 = src_offsets[se.to_u64()]
+        let m_hi: i32 = src_offsets[se.to_u64() + 1]
+        if st.last_gen_valid == 0 || cm < 0 || cm >= (m_hi - m_lo) || (m_lo + cm).to_u64() >= src_moves.len() {
+            return (STATUS_ERR_INVALID_MOVE_IDX, st, [], ObsCrossSets.empty())
+        }
+    }
+    st.last_gen_valid = 0
+    let cur: u8 = st.player_on_turn
+    let opp: u8 = 1u8 - cur
+    let cur_base: u64 = cur.to_u64() * 27
+    let opp_base: u64 = opp.to_u64() * 27
+
+    if mode == 0 {
+        // fork_crn_csr
+        let orig_bag: u64 = bag_len(st)
+        let used_lp: bool = false
+        if flag != 0 && st.has_kept_leave[opp.to_u64()] != 0 && orig_bag > 0 {
+            let subset: bool = true
+            for t in 0u64..27u64 {
+                if st.racks[opp_base + t] < st.last_kept_leave[opp_base + t] {
+                    subset = false
+                    break
+                }
+            }
+            if subset {
+                used_lp = true
+                for t in 0u64..27u64 {
+                    let cur_c: u8 = st.racks[opp_base + t]
+                    let keep_c: u8 = st.last_kept_leave[opp_base + t]
+                    if cur_c > keep_c {
+                        let k: u8 = keep_c
+                        while k < cur_c {
+                            st.racks[opp_base + t] -= 1
+                            bag_add_plain(mut st, t.to_u8())
+                            k += 1
+                        }
+                    }
+                }
+                if st.last_was_exchange[opp.to_u64()] != 0 {
+                    let pulled: [u8; 27] = [0; 27]
+                    for t in 0u64..27u64 {
+                        let ex_c: u8 = st.last_exchanged[opp_base + t]
+                        let k: u8 = 0
+                        while k < ex_c {
+                            if bag_draw_specific(mut st, t.to_u8()) {
+                                pulled[t] += 1
+                            }
+                            k += 1
+                        }
+                    }
+                    bag_seed_and_shuffle(mut st, world_seed)
+                    draw_to_full_rack(mut st, opp)
+                    for t in 0u64..27u64 {
+                        let k: u8 = 0
+                        while k < pulled[t] {
+                            bag_add_plain(mut st, t.to_u8())
+                            k += 1
+                        }
+                    }
+                    bag_seed_and_shuffle(mut st, world_seed ^ 0x9e3779b97f4a7c15u64)
+                } else {
+                    bag_seed_and_shuffle(mut st, world_seed)
+                    draw_to_full_rack(mut st, opp)
+                }
+            }
+        }
+        if !used_lp {
+            st.has_kept_leave[opp.to_u64()] = 0
+            st.last_was_exchange[opp.to_u64()] = 0
+            return_rack_to_bag(mut st, opp)
+            bag_seed_and_shuffle(mut st, world_seed)
+            draw_to_full_rack(mut st, opp)
+        }
+        let m: EngineMove = src_moves[(src_offsets[se.to_u64()] + cm).to_u64()]
+        let rc: i32 = engine_play_move(mut st, m)
+        if rc != STATUS_OK { return (rc, st, [], ObsCrossSets.empty()) }
+    } else if mode == 1 {
+        // fork_bag1_exact_csr: strictly require bag == 1 on entry so opponent rack is never leaked
+        if bag_len(st) != 1 {
+            return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty())
+        }
+        st.has_kept_leave[0] = 0
+        st.has_kept_leave[1] = 0
+        st.last_was_exchange[0] = 0
+        st.last_was_exchange[1] = 0
+        return_rack_to_bag(mut st, opp)
+        if bt0 >= 27 || !bag_draw_specific(mut st, bt0) {
+            return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty())
+        }
+        draw_to_full_rack(mut st, opp)
+        bag_add_plain(mut st, bt0)
+        let m: EngineMove = src_moves[(src_offsets[se.to_u64()] + cm).to_u64()]
+        let rc: i32 = engine_play_move(mut st, m)
+        if rc != STATUS_OK { return (rc, st, [], ObsCrossSets.empty()) }
+    } else if mode == 2 {
+        // fork_bag2_exact_csr: strictly require bag == 2 on entry
+        if bag_len(st) != 2 {
+            return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty())
+        }
+        st.has_kept_leave[0] = 0
+        st.has_kept_leave[1] = 0
+        st.last_was_exchange[0] = 0
+        st.last_was_exchange[1] = 0
+        return_rack_to_bag(mut st, opp)
+        if bt0 >= 27 || bt1 >= 27 || !bag_draw_specific(mut st, bt0) || !bag_draw_specific(mut st, bt1) {
+            return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty())
+        }
+        draw_to_full_rack(mut st, opp)
+        if bag_len(st) != 0 {
+            return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty())
+        }
+        let cur_d: u8 = player_draw_idx(st, cur)
+        st.bag_start = 0
+        st.bag_end = 2
+        if cur_d == 0 {
+            // draw_idx == 0 draws from back (index 1) first, then index 0
+            st.bag_tiles[0] = bt1
+            st.bag_tiles[1] = bt0
+        } else {
+            // draw_idx == 1 draws from front (index 0) first, then index 1
+            st.bag_tiles[0] = bt0
+            st.bag_tiles[1] = bt1
+        }
+        let m: EngineMove = src_moves[(src_offsets[se.to_u64()] + cm).to_u64()]
+        let rc: i32 = engine_play_move(mut st, m)
+        if rc != STATUS_OK { return (rc, st, [], ObsCrossSets.empty()) }
+    } else if mode == 3 {
+        // fork_set_mover_rack_csr
+        st.has_kept_leave[0] = 0
+        st.has_kept_leave[1] = 0
+        st.last_was_exchange[0] = 0
+        st.last_was_exchange[1] = 0
+        return_rack_to_bag(mut st, cur)
+        let r_off: u64 = s * 27
+        let tot_p: u64 = 0
+        for t in 0u64..27u64 {
+            let cnt: u8 = aux_racks[r_off + t]
+            tot_p += cnt.to_u64()
+            if tot_p > 7 { return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty()) }
+            let k: u8 = 0
+            while k < cnt {
+                if !bag_draw_specific(mut st, t.to_u8()) {
+                    return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty())
+                }
+                st.racks[cur_base + t] += 1
+                k += 1
+            }
+        }
+    } else {
+        // mode 4: fork_crn_opp_leave_csr
+        st.has_kept_leave[0] = 0
+        st.has_kept_leave[1] = 0
+        st.last_was_exchange[0] = 0
+        st.last_was_exchange[1] = 0
+        return_rack_to_bag(mut st, opp)
+        let r_off: u64 = s * 27
+        let tot_lv: u64 = 0
+        for t in 0u64..27u64 {
+            let cnt: u8 = aux_racks[r_off + t]
+            tot_lv += cnt.to_u64()
+            if tot_lv > 7 { return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty()) }
+            let k: u8 = 0
+            while k < cnt {
+                if !bag_draw_specific(mut st, t.to_u8()) {
+                    return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty())
+                }
+                st.racks[opp_base + t] += 1
+                k += 1
+            }
+        }
+        let has_ex: bool = false
+        let pulled: [u8; 27] = [0; 27]
+        if aux_exch.len() >= (s + 1) * 27 {
+            for t in 0u64..27u64 {
+                let cnt: u8 = aux_exch[r_off + t]
+                let k: u8 = 0
+                while k < cnt {
+                    if !bag_draw_specific(mut st, t.to_u8()) {
+                        return (STATUS_ERR_INVALID_ARG, st, [], ObsCrossSets.empty())
+                    }
+                    pulled[t] += 1
+                    has_ex = true
+                    k += 1
+                }
+            }
+        }
+        bag_seed_and_shuffle(mut st, world_seed)
+        draw_to_full_rack(mut st, opp)
+        if has_ex {
+            for t in 0u64..27u64 {
+                let k: u8 = 0
+                while k < pulled[t] {
+                    bag_add_plain(mut st, t.to_u8())
+                    k += 1
+                }
+            }
+            bag_seed_and_shuffle(mut st, world_seed ^ 0x9e3779b97f4a7c15u64)
+        }
+        let m: EngineMove = src_moves[(src_offsets[se.to_u64()] + cm).to_u64()]
+        let rc: i32 = engine_play_move(mut st, m)
+        if rc != STATUS_OK { return (rc, st, [], ObsCrossSets.empty()) }
+    }
+
+    if st.game_over != 0 {
+        st.last_gen_valid = 0
+        return (STATUS_OK, st, [], ObsCrossSets.empty())
+    }
+    let (mvs, ocs) = engine_gen_all_moves_and_cs(kwg, klv_kwg, klv_wc, klv_vals, st, sort_eq, sort_mv)
+    st.last_gen_valid = 1
+    (STATUS_OK, st, move mvs, ocs)
+}
+
+@export("zb_engine_fork_csr")
+pub fn zb_engine_fork_csr(
+    mode: u8,
+    flag: u8,
+    kwg: [u32],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    mut dst_states: [EngineState],
+    src_states: [EngineState],
+    src_moves: [EngineMove],
+    src_offsets: [i32],
+    src_env_idx: [i32],
+    cand_move_idx: [i32],
+    world_seeds: [u64],
+    bag_tile0: [u8],
+    bag_tile1: [u8],
+    aux_racks: [u8],
+    aux_exch: [u8],
+    dst_batch: u64,
+    src_batch: u64,
+    max_total_moves: u64,
+    sort_by_equity: u8,
+    sort_moves: u8,
+    num_threads: u32,
+    mut out_bt: [u8],
+    mut out_bb: [u8],
+    mut out_cs: [u64],
+    mut out_csc: [i32],
+    mut out_anc: [u8],
+    mut out_my_rack: [u8],
+    mut out_unseen: [u8],
+    mut out_scalars: [i32],
+    mut out_last_moves: [EngineMove],
+    mut out_last_offsets: [i32],
+    mut out_move_offsets: [i32],
+    mut out_env_idx: [i32],
+    mut out_move_type: [u8],
+    mut out_row: [u8],
+    mut out_col: [u8],
+    mut out_dir: [u8],
+    mut out_tlen: [u8],
+    mut out_tplayed: [u8],
+    mut out_tiles: [u8],
+    mut out_tile_is_blank: [u8],
+    mut out_score: [i32],
+    mut out_leave_counts: [u8],
+    mut out_is_bingo: [u8],
+    mut out_static_equity: [f32],
+    mut out_klv_leave_value: [f32],
+) -> i32 {
+    if kwg.len() < 2 || dst_states.len() < dst_batch || src_states.len() < src_batch
+        || src_env_idx.len() < dst_batch || out_move_offsets.len() < dst_batch + 1
+        || out_last_offsets.len() < dst_batch + 1
+    {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let need_cand: bool = mode != 3
+    if need_cand && (cand_move_idx.len() < dst_batch || src_offsets.len() < src_batch + 1) {
+        return STATUS_ERR_INVALID_ARG
+    }
+    if (mode == 0 || mode == 4) && world_seeds.len() < dst_batch {
+        return STATUS_ERR_INVALID_ARG
+    }
+    if (mode == 1 || mode == 2) && bag_tile0.len() < dst_batch {
+        return STATUS_ERR_INVALID_ARG
+    }
+    if mode == 2 && bag_tile1.len() < dst_batch {
+        return STATUS_ERR_INVALID_ARG
+    }
+    if (mode == 3 || mode == 4) && aux_racks.len() < dst_batch * 27 {
+        return STATUS_ERR_INVALID_ARG
+    }
+
+    // Pre-validate all active slots before mutating dst_states
+    for s in 0u64..dst_batch {
+        let se: i32 = src_env_idx[s]
+        if se < 0 { continue }
+        if se.to_u64() >= src_batch { return STATUS_ERR_INVALID_ARG }
+        let src_st: EngineState = src_states[se.to_u64()]
+        if src_st.game_over != 0 {
+            return if mode == 0 { STATUS_ERR_INVALID_MOVE_IDX } else { STATUS_ERR_INVALID_ARG }
+        }
+        if mode == 1 && bag_len(src_st) != 1 { return STATUS_ERR_INVALID_ARG }
+        if mode == 2 && bag_len(src_st) != 2 { return STATUS_ERR_INVALID_ARG }
+        if need_cand {
+            if src_st.last_gen_valid == 0 {
+                return if mode == 0 { STATUS_ERR_INVALID_MOVE_IDX } else { STATUS_ERR_INVALID_ARG }
+            }
+            let cm: i32 = cand_move_idx[s]
+            let lo: i32 = src_offsets[se.to_u64()]
+            let hi: i32 = src_offsets[se.to_u64() + 1]
+            if cm < 0 || cm >= (hi - lo) || (lo + cm).to_u64() >= src_moves.len() {
+                return STATUS_ERR_INVALID_MOVE_IDX
+            }
+        }
+    }
+
+    let sort_eq: bool = sort_by_equity != 0
+    let sort_mv: bool = sort_moves != 0
+    let eff_t: u64 = if num_threads <= 1 { 1 } else { num_threads.to_u64() }
+    if eff_t > dst_batch { eff_t = dst_batch }
+
+    let per_slot: Vec<Vec<EngineMove>> = Vec.with_capacity<Vec<EngineMove>>(dst_batch)
+    for _s in 0u64..dst_batch { per_slot.push([]) }
+
+    if eff_t <= 1 {
+        for s in 0u64..dst_batch {
+            let se: i32 = src_env_idx[s]
+            let cm: i32 = if need_cand { cand_move_idx[s] } else { 0 }
+            let ws: u64 = if mode == 0 || mode == 4 { world_seeds[s] } else { 0 }
+            let t0: u8 = if mode == 1 || mode == 2 { bag_tile0[s] } else { 0 }
+            let t1: u8 = if mode == 2 { bag_tile1[s] } else { 0 }
+            let (rc, st_new, mvs, ocs) = fork_single_slot(
+                mode, flag, kwg, klv_kwg, klv_wc, klv_vals,
+                src_states, src_moves, src_offsets,
+                s, se, cm, ws, t0, t1, aux_racks, aux_exch, sort_eq, sort_mv,
+            )
+            if rc != STATUS_OK { return rc }
+            dst_states[s] = st_new
+            per_slot[s] = move mvs
+            if se >= 0 {
+                engine_extract_obs_with_cs(
+                    kwg, st_new, ocs, s,
+                    mut out_bt, mut out_bb, mut out_cs, mut out_csc,
+                    mut out_anc, mut out_my_rack, mut out_unseen, mut out_scalars,
+                )
+            }
+        }
+    } else {
+        let next_s: Atomic<u64> = Atomic.new(0u64)
+        let first_err: Atomic<i32> = Atomic.new(STATUS_OK)
+        let buckets: Vec<Vec<(u64, i32, EngineState, Vec<EngineMove>, ObsCrossSets)>> = provide { std.tasks.PoolTasks } {
+            std.tasks.run_workers(eff_t) { _wid =>
+                let local: Vec<(u64, i32, EngineState, Vec<EngineMove>, ObsCrossSets)> = []
+                while true {
+                    let s: u64 = next_s.fetch_add(1, std.sync.Ordering.Relaxed)
+                    if s >= dst_batch { break }
+                    let se: i32 = src_env_idx[s]
+                    let cm: i32 = if need_cand { cand_move_idx[s] } else { 0 }
+                    let ws: u64 = if mode == 0 || mode == 4 { world_seeds[s] } else { 0 }
+                    let t0: u8 = if mode == 1 || mode == 2 { bag_tile0[s] } else { 0 }
+                    let t1: u8 = if mode == 2 { bag_tile1[s] } else { 0 }
+                    let (rc, st_new, mvs, ocs) = fork_single_slot(
+                        mode, flag, kwg, klv_kwg, klv_wc, klv_vals,
+                        src_states, src_moves, src_offsets,
+                        s, se, cm, ws, t0, t1, aux_racks, aux_exch, sort_eq, sort_mv,
+                    )
+                    if rc != STATUS_OK {
+                        let _ = first_err.compare_exchange(STATUS_OK, rc, std.sync.Ordering.SeqCst, std.sync.Ordering.Relaxed)
+                    } else {
+                        local.push((s, se, st_new, move mvs, ocs))
+                    }
+                }
+                move local
+            }
+        }
+        let err: i32 = first_err.load(std.sync.Ordering.Acquire)
+        if err != STATUS_OK { return err }
+        for bucket in move buckets {
+            for (idx, se, st_new, mvs, ocs) in move bucket {
+                dst_states[idx] = st_new
+                per_slot[idx] = move mvs
+                if se >= 0 {
+                    engine_extract_obs_with_cs(
+                        kwg, st_new, ocs, idx,
+                        mut out_bt, mut out_bb, mut out_cs, mut out_csc,
+                        mut out_anc, mut out_my_rack, mut out_unseen, mut out_scalars,
+                    )
+                }
+            }
+        }
+    }
+
+    let empty_mask: [u8; 0] = []
+    finalize_csr_moves(
+        dst_states, klv_kwg, klv_wc, klv_vals, per_slot, empty_mask, dst_batch, max_total_moves,
+        mut out_last_moves, mut out_last_offsets, mut out_move_offsets,
+        mut out_env_idx, mut out_move_type, mut out_row, mut out_col, mut out_dir,
+        mut out_tlen, mut out_tplayed, mut out_tiles, mut out_tile_is_blank,
+        mut out_score, mut out_leave_counts, mut out_is_bingo,
+        mut out_static_equity, mut out_klv_leave_value,
+    )
+}
+
+@export("zb_engine_play_move_idx")
+pub fn zb_engine_play_move_idx(
+    mut states: [EngineState],
+    last_moves: [EngineMove],
+    last_offsets: [i32],
+    slot: u64,
+    move_idx: i32,
+) -> i32 {
+    if slot >= states.len() || slot + 1 >= last_offsets.len() {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let st: EngineState = states[slot]
+    if st.game_over != 0 {
+        return STATUS_ERR_GAME_OVER
+    }
+    let lo: i32 = last_offsets[slot]
+    let hi: i32 = last_offsets[slot + 1]
+    if st.last_gen_valid == 0 || move_idx < 0 || move_idx >= (hi - lo) || (lo + move_idx).to_u64() >= last_moves.len() {
+        return STATUS_ERR_INVALID_MOVE_IDX
+    }
+    let m: EngineMove = last_moves[(lo + move_idx).to_u64()]
+    let rc: i32 = engine_play_move(mut st, m)
+    if rc == STATUS_OK {
+        states[slot] = st
+    }
+    rc
+}
+
+@export("zb_engine_load_cgp")
+pub fn zb_engine_load_cgp(
+    mut states: [EngineState],
+    slot: u64,
+    cgp: [u8],
+    turn_number: i32,
+) -> i32 {
+    if slot >= states.len() {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let s: EngineState = states[slot]
+    let rc: i32 = engine_load_cgp(mut s, cgp, turn_number)
+    if rc == STATUS_OK {
+        states[slot] = s
+    }
+    rc
+}
+
+@export("zb_engine_format_move")
+pub fn zb_engine_format_move(
+    states: [EngineState],
+    last_moves: [EngineMove],
+    last_offsets: [i32],
+    slot: u64,
+    move_idx: i32,
+    mut out_buf: [u8],
+) -> i32 {
+    if slot >= states.len() || slot + 1 >= last_offsets.len() || out_buf.len() == 0 {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let st: EngineState = states[slot]
+    let lo: i32 = last_offsets[slot]
+    let hi: i32 = last_offsets[slot + 1]
+    if st.last_gen_valid == 0 || move_idx < 0 || move_idx >= (hi - lo) || (lo + move_idx).to_u64() >= last_moves.len() {
+        return STATUS_ERR_INVALID_MOVE_IDX
+    }
+    let m: EngineMove = last_moves[(lo + move_idx).to_u64()]
+    engine_format_move(st.board, m, mut out_buf)
+}
+
+// Fast incremental AfterstatePool: computes parent cross-sets ONCE per parent board,
+// then applies only the placed tiles incrementally via Blood's `cs_apply_move`!
+priv struct ParentBoardPre {
+    board: [u8; 225]
+    csets_h: [u32; 225]
+    cscores_h: [i32; 225]
+    csets_v: [u32; 225]
+    cscores_v: [i32; 225]
+}
+
+priv struct AfterstateItemOut {
+    idx: u64
+    bt: [u8; 225]
+    bb: [u8; 225]
+    cs: [u32; 450]
+    csc: [i16; 450]
+    anc: [u8; 450]
+    np: [u8; 225]
+}
+
+@overflow(wrap)
+priv fn compute_one_afterstate(
+    kwg: [u32],
+    parents: [ParentBoardPre],
+    item: u64,
+    p_idx: i32,
+    mtype: u8,
+    r0: u8,
+    c0: u8,
+    dir: u8,
+    tlen: u8,
+    tiles: [u8],
+    tile_is_blank: [u8],
+    mut cs_scratch: CrossSetState,
+) -> (i32, AfterstateItemOut) {
+    let out: AfterstateItemOut = AfterstateItemOut {
+        idx: item,
+        bt: [0; 225],
+        bb: [0; 225],
+        cs: [0; 450],
+        csc: [0; 450],
+        anc: [0; 450],
+        np: [0; 225],
+    }
+    if p_idx < 0 || p_idx.to_u64() >= parents.len() {
+        return (STATUS_ERR_INVALID_ARG, out)
+    }
+    let par: ParentBoardPre = parents[p_idx.to_u64()]
+    let board: [u8; 225] = par.board
+    cs_scratch.csets_h = par.csets_h
+    cs_scratch.cscores_h = par.cscores_h
+    cs_scratch.csets_v = par.csets_v
+    cs_scratch.cscores_v = par.cscores_v
+    cs_scratch.sq_undo_len = 0
+    cs_scratch.lh_undo_len = 0
+
+    if mtype == MOVE_PLAY {
+        if (dir != 0 && dir != 1) || tlen > 15 {
+            return (STATUS_ERR_INVALID_ARG, out)
+        }
+        let mv: Move = Move.empty()
+        mv.move_type = MOVE_PLAY
+        mv.row = r0
+        mv.col = c0
+        mv.dir = dir
+        mv.tiles_length = tlen
+        let t_base: u64 = item * 15
+        let is_v: bool = dir != 0
+        for k in 0u64..tlen.to_u64() {
+            let r: u64 = if is_v { r0.to_u64() + k } else { r0.to_u64() }
+            let c: u64 = if is_v { c0.to_u64() } else { c0.to_u64() + k }
+            if r >= 15 || c >= 15 {
+                return (STATUS_ERR_INVALID_ARG, out)
+            }
+            let sq: u64 = r * 15 + c
+            let t: u8 = tiles[t_base + k]
+            let already_occ: bool = board[sq] != 0
+            if t == 0 {
+                if !already_occ {
+                    return (STATUS_ERR_INVALID_ARG, out)
+                }
+                mv.tiles[k] = 0
+            } else {
+                if already_occ || t > 26 {
+                    return (STATUS_ERR_INVALID_ARG, out)
+                }
+                let raw: u8 = if tile_is_blank[t_base + k] != 0 { BLANK_BIT | t } else { t }
+                board[sq] = raw
+                mv.tiles[k] = raw
+                mv.tiles_played += 1
+                out.np[sq] = 1
+            }
+        }
+        if mv.tiles_played > 0 {
+            let (_sm, _lm) = cs_apply_move(kwg, board, mv, mut cs_scratch, false)
+        }
+    }
+
+    for sq in 0u64..225u64 {
+        let raw: u8 = board[sq]
+        let occ: bool = raw != 0
+        out.bt[sq] = if occ { raw & TILE_MASK } else { 0 }
+        out.bb[sq] = if occ && (raw & BLANK_BIT) != 0 { 1 } else { 0 }
+        let d_idx: u64 = sq * 2
+        if occ {
+            out.cs[d_idx] = 0
+            out.cs[d_idx + 1] = 0
+            out.csc[d_idx] = 0
+            out.csc[d_idx + 1] = 0
+        } else {
+            let mh: u32 = cs_scratch.csets_h[sq]
+            let mv: u32 = cs_scratch.csets_v[sq]
+            out.cs[d_idx] = if mh != 0 { mh | 1u32 } else { 0u32 }
+            out.cs[d_idx + 1] = if mv != 0 { mv | 1u32 } else { 0u32 }
+            let sh: i32 = cs_scratch.cscores_h[sq]
+            let sv: i32 = cs_scratch.cscores_v[sq]
+            out.csc[d_idx] = if sh > 0 { sh.to_i16() } else { 0i16 }
+            out.csc[d_idx + 1] = if sv > 0 { sv.to_i16() } else { 0i16 }
+        }
+    }
+    compute_anchors(board, mut out.anc, 0)
+    (STATUS_OK, out)
+}
+
+@export("zb_engine_afterstates_batch")
+pub fn zb_engine_afterstates_batch(
+    kwg: [u32],
+    num_parents: u64,
+    pre_bt: [u8],
+    pre_bb: [u8],
+    num_items: u64,
+    parent_idx: [i32],
+    move_type: [u8],
+    row: [u8],
+    col: [u8],
+    dir: [u8],
+    tiles_length: [u8],
+    tiles: [u8],
+    tile_is_blank: [u8],
+    num_threads: u32,
+    mut out_bt: [u8],
+    mut out_bb: [u8],
+    mut out_cs: [u32],
+    mut out_csc: [i16],
+    mut out_anc: [u8],
+    mut out_np: [u8],
+) -> i32 {
+    if kwg.len() < 2 || num_parents == 0 {
+        return STATUS_ERR_INVALID_ARG
+    }
+    if num_items == 0 {
+        return STATUS_OK
+    }
+    if pre_bt.len() < num_parents * 225 || pre_bb.len() < num_parents * 225
+        || parent_idx.len() < num_items || move_type.len() < num_items
+        || row.len() < num_items || col.len() < num_items || dir.len() < num_items
+        || tiles_length.len() < num_items || tiles.len() < num_items * 15
+        || tile_is_blank.len() < num_items * 15
+        || out_bt.len() < num_items * 225 || out_bb.len() < num_items * 225
+        || out_cs.len() < num_items * 450 || out_csc.len() < num_items * 450
+        || out_anc.len() < num_items * 450
+    {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let want_np: bool = out_np.len() >= num_items * 225
+
+    // Precompute parent boards + cross-sets ONCE per unique parent (in parallel when num_parents >= 8)!
+    let p_threads: u64 = if num_threads <= 1 { 1 } else { num_threads.to_u64() }
+    if p_threads > num_parents { p_threads = num_parents }
+    if num_parents < 8 { p_threads = 1 }
+    let parents: Vec<ParentBoardPre> = Vec.filled<ParentBoardPre>(
+        num_parents,
+        ParentBoardPre {
+            board: [0; 225],
+            csets_h: [0; 225],
+            cscores_h: [-1; 225],
+            csets_v: [0; 225],
+            cscores_v: [-1; 225],
+        },
+    )
+    if p_threads <= 1 {
+        for p in 0u64..num_parents {
+            let board: [u8; 225] = [0; 225]
+            let base: u64 = p * 225
+            for sq in 0u64..225u64 {
+                let t: u8 = pre_bt[base + sq]
+                if t > 26 { return STATUS_ERR_INVALID_ARG }
+                if t != 0 {
+                    board[sq] = if pre_bb[base + sq] != 0 { BLANK_BIT | t } else { t }
+                }
+            }
+            let ch: [u32; 225] = [0; 225]
+            let csh: [i32; 225] = [-1; 225]
+            let cv: [u32; 225] = [0; 225]
+            let csv: [i32; 225] = [-1; 225]
+            compute_cross_sets(kwg, board, mut ch, mut csh, mut cv, mut csv)
+            parents[p] = ParentBoardPre {
+                board: board,
+                csets_h: ch,
+                cscores_h: csh,
+                csets_v: cv,
+                cscores_v: csv,
+            }
+        }
+    } else {
+        let next_p: Atomic<u64> = Atomic.new(0u64)
+        let p_err: Atomic<i32> = Atomic.new(STATUS_OK)
+        let p_buckets: Vec<Vec<(u64, ParentBoardPre)>> = provide { std.tasks.PoolTasks } {
+            std.tasks.run_workers(p_threads) { _wid =>
+                let local: Vec<(u64, ParentBoardPre)> = []
+                while true {
+                    let p: u64 = next_p.fetch_add(1, std.sync.Ordering.Relaxed)
+                    if p >= num_parents { break }
+                    if p_err.load(std.sync.Ordering.Relaxed) != STATUS_OK { break }
+                    let board: [u8; 225] = [0; 225]
+                    let base: u64 = p * 225
+                    let bad: bool = false
+                    for sq in 0u64..225u64 {
+                        let t: u8 = pre_bt[base + sq]
+                        if t > 26 {
+                            bad = true
+                            break
+                        }
+                        if t != 0 {
+                            board[sq] = if pre_bb[base + sq] != 0 { BLANK_BIT | t } else { t }
+                        }
+                    }
+                    if bad {
+                        let _ = p_err.compare_exchange(STATUS_OK, STATUS_ERR_INVALID_ARG, std.sync.Ordering.SeqCst, std.sync.Ordering.Relaxed)
+                        break
+                    }
+                    let ch: [u32; 225] = [0; 225]
+                    let csh: [i32; 225] = [-1; 225]
+                    let cv: [u32; 225] = [0; 225]
+                    let csv: [i32; 225] = [-1; 225]
+                    compute_cross_sets(kwg, board, mut ch, mut csh, mut cv, mut csv)
+                    local.push((p, ParentBoardPre {
+                        board: board,
+                        csets_h: ch,
+                        cscores_h: csh,
+                        csets_v: cv,
+                        cscores_v: csv,
+                    }))
+                }
+                move local
+            }
+        }
+        let err_p: i32 = p_err.load(std.sync.Ordering.Acquire)
+        if err_p != STATUS_OK { return err_p }
+        for pb in move p_buckets {
+            for (p, pre) in move pb {
+                parents[p] = pre
+            }
+        }
+    }
+
+    let eff_t: u64 = if num_threads <= 1 { 1 } else { num_threads.to_u64() }
+    if eff_t > num_items { eff_t = num_items }
+    if num_items < 8 { eff_t = 1 }
+
+    if eff_t <= 1 {
+        let cs_s: CrossSetState = CrossSetState.new()
+        for item in 0u64..num_items {
+            let (rc, res) = compute_one_afterstate(
+                kwg, parents.view_of(), item, parent_idx[item],
+                move_type[item], row[item], col[item], dir[item],
+                tiles_length[item], tiles, tile_is_blank, mut cs_s,
+            )
+            if rc != STATUS_OK { return rc }
+            let sb: u64 = item * 225
+            let db: u64 = item * 450
+            for sq in 0u64..225u64 {
+                out_bt[sb + sq] = res.bt[sq]
+                out_bb[sb + sq] = res.bb[sq]
+                if want_np { out_np[sb + sq] = res.np[sq] }
+            }
+            for d in 0u64..450u64 {
+                out_cs[db + d] = res.cs[d]
+                out_csc[db + d] = res.csc[d]
+                out_anc[db + d] = res.anc[d]
+            }
+        }
+        return STATUS_OK
+    }
+
+    let next_i: Atomic<u64> = Atomic.new(0u64)
+    let first_err: Atomic<i32> = Atomic.new(STATUS_OK)
+    let p_view: [ParentBoardPre] = parents.view_of()
+    let buckets: Vec<Vec<AfterstateItemOut>> = provide { std.tasks.PoolTasks } {
+        std.tasks.run_workers(eff_t) { _wid =>
+            let cs_s: CrossSetState = CrossSetState.new()
+            let local: Vec<AfterstateItemOut> = []
+            while true {
+                let item: u64 = next_i.fetch_add(1, std.sync.Ordering.Relaxed)
+                if item >= num_items { break }
+                if first_err.load(std.sync.Ordering.Relaxed) != STATUS_OK { break }
+                let (rc, res) = compute_one_afterstate(
+                    kwg, p_view, item, parent_idx[item],
+                    move_type[item], row[item], col[item], dir[item],
+                    tiles_length[item], tiles, tile_is_blank, mut cs_s,
+                )
+                if rc != STATUS_OK {
+                    let _ = first_err.compare_exchange(STATUS_OK, rc, std.sync.Ordering.SeqCst, std.sync.Ordering.Relaxed)
+                    break
+                }
+                local.push(move res)
+            }
+            move local
+        }
+    }
+    let err: i32 = first_err.load(std.sync.Ordering.Acquire)
+    if err != STATUS_OK { return err }
+    for bi in 0u64..buckets.len() {
+        let blen: u64 = buckets[bi].len()
+        for k in 0u64..blen {
+            let res_idx: u64 = buckets[bi][k].idx
+            let sb: u64 = res_idx * 225
+            let db: u64 = res_idx * 450
+            for sq in 0u64..225u64 {
+                out_bt[sb + sq] = buckets[bi][k].bt[sq]
+                out_bb[sb + sq] = buckets[bi][k].bb[sq]
+                if want_np { out_np[sb + sq] = buckets[bi][k].np[sq] }
+            }
+            for d in 0u64..450u64 {
+                out_cs[db + d] = buckets[bi][k].cs[d]
+                out_csc[db + d] = buckets[bi][k].csc[d]
+                out_anc[db + d] = buckets[bi][k].anc[d]
+            }
+        }
+    }
+    STATUS_OK
+}
+
+// Unified MIT Blood endgame solver directly backing `VecGameEnv.solve_endgame(...)`!
+// Supports BOTH `first_win=1` (`classify_wdl_pos`) and `first_win=0` (`solve_spread_mtdf_pos`),
+// BOTH deterministic `movegen_budget > 0` AND wall-clock `hard_time_limit_ns > 0`,
+// and matches `best_move` into each slot's `last_moves` slice!
+priv struct EgSlotOut {
+    slot: u64
+    best_idx: i32
+    spread_delta: i32
+    depth: i32
+    eff_plies: i32
+    is_exact: u8
+    movegens: u64
+    nodes: u64
+}
+
+@overflow(wrap)
+priv fn solve_one_eg_slot(
+    kwg: [u32],
+    mut s: WdlSearcher,
+    st: EngineState,
+    last_moves: [EngineMove],
+    m_lo: u64,
+    m_hi: u64,
+    plies: i32,
+    first_win: bool,
+    has_window: bool,
+    win_alpha: i32,
+    win_beta: i32,
+    movegen_budget: u64,
+    hard_limit_ns: u64,
+    slot_idx: u64,
+) -> EgSlotOut {
+    let my_rack: [u8; 27] = get_player_rack(st, st.player_on_turn)
+    let opp_rack: [u8; 27] = get_player_rack(st, 1u8 - st.player_on_turn)
+    let eff_pl: i32 = if plies > 0 {
+        plies
+    } else {
+        let ep: i32 = rack_count(my_rack) + rack_count(opp_rack) + 5
+        if ep > 24 { 24 } else { ep }
+    }
+    let board: [u8; 225] = st.board
+    let cur_lead: i32 = st.scores[st.player_on_turn.to_u64()] - st.scores[(1u8 - st.player_on_turn).to_u64()]
+    s.deadline_ns = if movegen_budget == 0 && hard_limit_ns > 0 { std.perf.now_ns() + hard_limit_ns } else { 0 }
+    s.deadline_hit = false
+    let salt_s: u64 = slot_idx + 1
+    let salt: u64 = splitmix64(mut salt_s)
+
+    if first_win {
+        let res: WdlResult = classify_wdl_pos(
+            kwg, mut s, mut board, mut my_rack, mut opp_rack,
+            st.consec_zeros, cur_lead, movegen_budget, salt, true,
+        )
+        s.deadline_ns = 0
+        let ex: u8 = res.is_exact_wdl
+        let matched: i32 = match_move_in_slice(st.board, last_moves, m_lo, m_hi, res.best_move)
+        if ex != 0 && matched < 0 {
+            ex = 0
+        }
+        let eff_idx: i32 = if matched >= 0 { matched } else if ex == 0 && m_hi > m_lo { 0 } else { -1 }
+        let sp: i32 = if ex != 0 {
+            if res.wdl_lo == 2 { 1 - cur_lead } else if res.wdl_lo == 1 { -cur_lead } else { -1 - cur_lead }
+        } else {
+            if res.delta_lo > -25000 { res.delta_lo } else { 0 }
+        }
+        let dep: i32 = if ex != 0 { eff_pl } else if eff_idx >= 0 { 1 } else { -1 }
+        return EgSlotOut {
+            slot: slot_idx,
+            best_idx: eff_idx,
+            spread_delta: sp,
+            depth: dep,
+            eff_plies: eff_pl,
+            is_exact: ex,
+            movegens: res.movegens,
+            nodes: res.nodes,
+        }
+    }
+
+    if has_window && win_beta == win_alpha + 1 {
+        // Exact single-threshold query: is final spread (cur_lead + delta) >= win_beta?
+        let theta: i32 = win_beta - cur_lead
+        let res: WdlResult = prove_threshold_pos(
+            kwg, mut s, mut board, mut my_rack, mut opp_rack,
+            st.consec_zeros, theta, movegen_budget, salt, true,
+        )
+        s.deadline_ns = 0
+        let ex: u8 = res.is_exact_spread
+        let matched: i32 = match_move_in_slice(st.board, last_moves, m_lo, m_hi, res.best_move)
+        if ex != 0 && matched < 0 {
+            ex = 0
+        }
+        let eff_idx: i32 = if matched >= 0 { matched } else if ex == 0 && m_hi > m_lo { 0 } else { -1 }
+        let sp: i32 = if ex != 0 {
+            if res.delta_lo >= theta { win_beta - cur_lead } else { win_alpha - cur_lead }
+        } else {
+            if res.delta_lo > -25000 { res.delta_lo } else { 0 }
+        }
+        let dep: i32 = if ex != 0 { eff_pl } else if eff_idx >= 0 { 1 } else { -1 }
+        return EgSlotOut {
+            slot: slot_idx,
+            best_idx: eff_idx,
+            spread_delta: sp,
+            depth: dep,
+            eff_plies: eff_pl,
+            is_exact: ex,
+            movegens: res.movegens,
+            nodes: res.nodes,
+        }
+    }
+
+    // Zero-prior initial guess for MTD(f): highest-scoring root move minus half opponent rack points.
+    let best_sc: i32 = 0
+    for kk in m_lo..m_hi {
+        let em: EngineMove = last_moves[kk]
+        if em.move_type != MOVE_PASS && em.score > best_sc {
+            best_sc = em.score
+        }
+    }
+    let init_g: i32 = best_sc - (rack_points(opp_rack) / 2)
+    let res: WdlResult = solve_spread_mtdf_pos(
+        kwg, mut s, mut board, mut my_rack, mut opp_rack,
+        st.consec_zeros, init_g, movegen_budget, salt, true,
+    )
+    s.deadline_ns = 0
+    let ex: u8 = res.is_exact_spread
+    let matched: i32 = match_move_in_slice(st.board, last_moves, m_lo, m_hi, res.best_move)
+    if ex != 0 && matched < 0 {
+        ex = 0
+    }
+    let eff_idx: i32 = if matched >= 0 { matched } else if ex == 0 && m_hi > m_lo { 0 } else { -1 }
+    let sp: i32 = if ex != 0 {
+        res.delta_lo
+    } else if res.delta_lo > -25000 && res.delta_hi < 25000 {
+        (res.delta_lo + res.delta_hi) / 2
+    } else if res.delta_lo > -25000 {
+        res.delta_lo
+    } else if res.delta_hi < 25000 {
+        res.delta_hi
+    } else {
+        0
+    }
+    let dep: i32 = if ex != 0 { eff_pl } else if eff_idx >= 0 { 1 } else { -1 }
+    EgSlotOut {
+        slot: slot_idx,
+        best_idx: eff_idx,
+        spread_delta: sp,
+        depth: dep,
+        eff_plies: eff_pl,
+        is_exact: ex,
+        movegens: res.movegens,
+        nodes: res.nodes,
+    }
+}
+
+@export("zb_engine_solve_endgame_batch")
+pub fn zb_engine_solve_endgame_batch(
+    kwg: [u32],
+    states: [EngineState],
+    last_moves: [EngineMove],
+    last_offsets: [i32],
+    env_mask: [u8],
+    batch_size: u64,
+    plies: i32,
+    first_win: u8,
+    has_window: u8,
+    win_alpha: i32,
+    win_beta: i32,
+    movegen_budget: u64,
+    hard_limit_ns: u64,
+    tt_bits: u8,
+    use_line_cache: u8,
+    num_threads: u32,
+    mut out_best_move_idx: [i32],
+    mut out_spread_delta: [i32],
+    mut out_depth: [i32],
+    mut out_eff_plies: [i32],
+    mut out_is_exact: [u8],
+    mut out_movegens: [u64],
+    mut out_nodes: [u64],
+) -> i32 {
+    if kwg.len() < 2 || states.len() < batch_size || last_offsets.len() < batch_size + 1
+        || out_best_move_idx.len() < batch_size || out_spread_delta.len() < batch_size
+        || out_depth.len() < batch_size
+    {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let has_mask: bool = env_mask.len() >= batch_size
+    let want_ep: bool = out_eff_plies.len() >= batch_size
+    let want_ex: bool = out_is_exact.len() >= batch_size
+    let want_mg: bool = out_movegens.len() >= batch_size
+    let want_nd: bool = out_nodes.len() >= batch_size
+
+    let active: Vec<u64> = []
+    for b in 0u64..batch_size {
+        out_best_move_idx[b] = -1
+        out_spread_delta[b] = 0
+        out_depth[b] = -1
+        if want_ep { out_eff_plies[b] = -1 }
+        if want_ex { out_is_exact[b] = 0 }
+        if want_mg { out_movegens[b] = 0 }
+        if want_nd { out_nodes[b] = 0 }
+        if has_mask && env_mask[b] == 0 { continue }
+        let st: EngineState = states[b]
+        if st.game_over != 0 || bag_len(st) != 0 || st.last_gen_valid == 0 { continue }
+        let lo: i32 = last_offsets[b]
+        let hi: i32 = last_offsets[b + 1]
+        if hi <= lo || hi.to_u64() > last_moves.len() { continue }
+        active.push(b)
+    }
+    let n_act: u64 = active.len()
+    if n_act == 0 {
+        return STATUS_OK
+    }
+
+    let fw_b: bool = first_win != 0
+    let hw_b: bool = has_window != 0
+    let lc_b: bool = use_line_cache != 0
+    let eff_t: u64 = if num_threads <= 1 { 1 } else { num_threads.to_u64() }
+    if eff_t > n_act { eff_t = n_act }
+
+    if eff_t <= 1 {
+        let s: WdlSearcher = WdlSearcher.new(tt_bits, lc_b)
+        for k in 0u64..n_act {
+            let b: u64 = active[k]
+            let r: EgSlotOut = solve_one_eg_slot(
+                kwg, mut s, states[b], last_moves,
+                last_offsets[b].to_u64(), last_offsets[b + 1].to_u64(),
+                plies, fw_b, hw_b, win_alpha, win_beta, movegen_budget, hard_limit_ns, b,
+            )
+            out_best_move_idx[b] = r.best_idx
+            out_spread_delta[b] = r.spread_delta
+            out_depth[b] = r.depth
+            if want_ep { out_eff_plies[b] = r.eff_plies }
+            if want_ex { out_is_exact[b] = r.is_exact }
+            if want_mg { out_movegens[b] = r.movegens }
+            if want_nd { out_nodes[b] = r.nodes }
+        }
+        return STATUS_OK
+    }
+
+    let act_view: [u64] = active.view_of()
+    let next_k: Atomic<u64> = Atomic.new(0u64)
+    let buckets: Vec<Vec<EgSlotOut>> = provide { std.tasks.PoolTasks } {
+        std.tasks.run_workers(eff_t) { _wid =>
+            let s: WdlSearcher = WdlSearcher.new(tt_bits, lc_b)
+            let local: Vec<EgSlotOut> = []
+            while true {
+                let k: u64 = next_k.fetch_add(1, std.sync.Ordering.Relaxed)
+                if k >= n_act { break }
+                let b: u64 = act_view[k]
+                let r: EgSlotOut = solve_one_eg_slot(
+                    kwg, mut s, states[b], last_moves,
+                    last_offsets[b].to_u64(), last_offsets[b + 1].to_u64(),
+                    plies, fw_b, hw_b, win_alpha, win_beta, movegen_budget, hard_limit_ns, b,
+                )
+                local.push(r)
+            }
+            move local
+        }
+    }
+    for bi in 0u64..buckets.len() {
+        let blen: u64 = buckets[bi].len()
+        for k in 0u64..blen {
+            let r: EgSlotOut = buckets[bi][k]
+            let b: u64 = r.slot
+            out_best_move_idx[b] = r.best_idx
+            out_spread_delta[b] = r.spread_delta
+            out_depth[b] = r.depth
+            if want_ep { out_eff_plies[b] = r.eff_plies }
+            if want_ex { out_is_exact[b] = r.is_exact }
+            if want_mg { out_movegens[b] = r.movegens }
+            if want_nd { out_nodes[b] = r.nodes }
+        }
+    }
+    STATUS_OK
+}
+
+// Multi-threaded pure-Blood paired-seed match runner (Greedy / Hasty).
+@export("zb_engine_run_paired_match")
+pub fn zb_engine_run_paired_match(
+    kwg: [u32],
+    klv_kwg: [u32],
+    klv_wc: [u32],
+    klv_vals: [f32],
+    policy0: i32,
+    policy1: i32,
+    seeds: [u64],
+    num_pairs: u64,
+    num_threads: u32,
+    mut out_res: [EngineMatchResult],
+    mut out_p0_scores: [i32],
+    mut out_p1_scores: [i32],
+) -> i32 {
+    if kwg.len() < 2 || num_pairs == 0 || seeds.len() < num_pairs || out_res.len() < 1 {
+        return STATUS_ERR_INVALID_ARG
+    }
+    if (policy0 != POLICY_GREEDY && policy0 != POLICY_HASTY)
+        || (policy1 != POLICY_GREEDY && policy1 != POLICY_HASTY)
+    {
+        return STATUS_ERR_INVALID_ARG
+    }
+    let total_games: u64 = num_pairs * 2
+    let p0_buf: Vec<i32> = Vec.filled<i32>(total_games, 0i32)
+    let p1_buf: Vec<i32> = Vec.filled<i32>(total_games, 0i32)
+    let total_turns: i64 = 0
+
+    let eff_t: u64 = if num_threads <= 1 { 1 } else { num_threads.to_u64() }
+    if eff_t > num_pairs { eff_t = num_pairs }
+
+    if eff_t <= 1 {
+        let st: EngineState = EngineState.zero()
+        for p in 0u64..num_pairs {
+            let sd: u64 = seeds[p]
+            for sp in 0i32..2i32 {
+                let _ = engine_reset_paired(mut st, sd, sp)
+                while st.game_over == 0 {
+                    let pol: i32 = if st.player_on_turn == 0 { policy0 } else { policy1 }
+                    let rc: i32 = play_builtin_policy(kwg, klv_kwg, klv_wc, klv_vals, mut st, pol)
+                    if rc != STATUS_OK { return rc }
+                }
+                total_turns += st.turn_number.to_i64()
+                let gi: u64 = p * 2 + sp.to_u64()
+                p0_buf[gi] = st.scores[0]
+                p1_buf[gi] = st.scores[1]
+            }
+        }
+    } else {
+        let next_p: Atomic<u64> = Atomic.new(0u64)
+        let first_err: Atomic<i32> = Atomic.new(STATUS_OK)
+        let buckets: Vec<(i64, Vec<(u64, i32, i32)>)> = provide { std.tasks.PoolTasks } {
+            std.tasks.run_workers(eff_t) { _wid =>
+                let st: EngineState = EngineState.zero()
+                let local_turns: i64 = 0
+                let local_sc: Vec<(u64, i32, i32)> = []
+                while true {
+                    let p: u64 = next_p.fetch_add(1, std.sync.Ordering.Relaxed)
+                    if p >= num_pairs { break }
+                    let sd: u64 = seeds[p]
+                    for sp in 0i32..2i32 {
+                        let _ = engine_reset_paired(mut st, sd, sp)
+                        while st.game_over == 0 {
+                            let pol: i32 = if st.player_on_turn == 0 { policy0 } else { policy1 }
+                            let rc: i32 = play_builtin_policy(kwg, klv_kwg, klv_wc, klv_vals, mut st, pol)
+                            if rc != STATUS_OK {
+                                let _ = first_err.compare_exchange(STATUS_OK, rc, std.sync.Ordering.SeqCst, std.sync.Ordering.Relaxed)
+                                break
+                            }
+                        }
+                        local_turns += st.turn_number.to_i64()
+                        let gi: u64 = p * 2 + sp.to_u64()
+                        local_sc.push((gi, st.scores[0], st.scores[1]))
+                    }
+                }
+                (local_turns, move local_sc)
+            }
+        }
+        let err: i32 = first_err.load(std.sync.Ordering.Acquire)
+        if err != STATUS_OK { return err }
+        for bi in 0u64..buckets.len() {
+            total_turns += buckets[bi].0
+            let slen: u64 = buckets[bi].1.len()
+            for k in 0u64..slen {
+                let (gi, s0, s1) = buckets[bi].1[k]
+                p0_buf[gi] = s0
+                p1_buf[gi] = s1
+            }
+        }
+    }
+
+    if out_p0_scores.len() >= total_games {
+        for i in 0u64..total_games { out_p0_scores[i] = p0_buf[i] }
+    }
+    if out_p1_scores.len() >= total_games {
+        for i in 0u64..total_games { out_p1_scores[i] = p1_buf[i] }
+    }
+
+    let p0_w: i64 = 0
+    let p0_l: i64 = 0
+    let dr: i64 = 0
+    let sw: i64 = 0
+    let spl: i64 = 0
+    let pl: i64 = 0
+    let po: i64 = 0
+    let wr_mean: f64 = 0.0
+    let wr_m2: f64 = 0.0
+    let sp_mean: f64 = 0.0
+    let sp_m2: f64 = 0.0
+    let sum_p0: f64 = 0.0
+    let sum_p1: f64 = 0.0
+
+    for i in 0u64..num_pairs {
+        let s0_a: i32 = p0_buf[2 * i]
+        let s1_a: i32 = p1_buf[2 * i]
+        let s0_b: i32 = p0_buf[2 * i + 1]
+        let s1_b: i32 = p1_buf[2 * i + 1]
+        sum_p0 += s0_a.to_f64() + s0_b.to_f64()
+        sum_p1 += s1_a.to_f64() + s1_b.to_f64()
+
+        let g0: f64 = if s0_a > s1_a { p0_w += 1; 1.0 } else if s0_a < s1_a { p0_l += 1; 0.0 } else { dr += 1; 0.5 }
+        let g1: f64 = if s0_b > s1_b { p0_w += 1; 1.0 } else if s0_b < s1_b { p0_l += 1; 0.0 } else { dr += 1; 0.5 }
+        let pair_wr: f64 = 0.5 * (g0 + g1)
+        if pair_wr == 1.0 { sw += 1 } else if pair_wr == 0.5 { spl += 1 } else if pair_wr == 0.0 { pl += 1 } else { po += 1 }
+        let pair_sp: f64 = 0.5 * ((s0_a - s1_a).to_f64() + (s0_b - s1_b).to_f64())
+
+        let nf: f64 = (i + 1).to_f64()
+        let d_wr: f64 = pair_wr - wr_mean
+        wr_mean += d_wr / nf
+        wr_m2 += d_wr * (pair_wr - wr_mean)
+        let d_sp: f64 = pair_sp - sp_mean
+        sp_mean += d_sp / nf
+        sp_m2 += d_sp * (pair_sp - sp_mean)
+    }
+
+    let wr_se: f64 = if num_pairs > 1 {
+        std.f64.sqrt((wr_m2 / (num_pairs - 1).to_f64()) / num_pairs.to_f64())
+    } else {
+        0.0
+    }
+    let sp_se: f64 = if num_pairs > 1 {
+        std.f64.sqrt((sp_m2 / (num_pairs - 1).to_f64()) / num_pairs.to_f64())
+    } else {
+        0.0
+    }
+
+    out_res[0] = EngineMatchResult {
+        num_pairs: num_pairs.to_i64(),
+        num_games: total_games.to_i64(),
+        p0_wins: p0_w,
+        p0_losses: p0_l,
+        draws: dr,
+        pair_sweeps: sw,
+        pair_splits: spl,
+        pair_losses: pl,
+        pair_other: po,
+        total_turns: total_turns,
+        p0_win_rate: wr_mean,
+        p0_win_rate_se: wr_se,
+        mean_spread: sp_mean,
+        mean_spread_se: sp_se,
+        mean_p0_score: sum_p0 / total_games.to_f64(),
+        mean_p1_score: sum_p1 / total_games.to_f64(),
+    }
+    STATUS_OK
+}
