@@ -1,8 +1,8 @@
-# Zeroberry (`v1.0` – `v1.5` + Blood) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
+# Zeroberry (`v1.0` – `v1.6` + Pure MIT Blood Engine) — Apple Silicon (M4 Mac Mini, 16 GB) Benchmark & Profiling Report
 
-**Date:** 2026-12-17 *(updated 2026-12-20: Rung 8/`v1.1` MPS; 2026-12-21: hybrid ANE+MPS + pipelined `Q`; 2026-12-23: `v1.2`, Rung 13 `late_eg_retry`, and Gate G0 strip-mixer; 2026-12-27: `v1.5` + MIT Blood ARM64 solver + fused Metal shaders + CoreML batch/sparse `Q=35` + ensemble pipelining)*  
+**Date:** 2026-12-17 *(updated 2026-12-20: Rung 8/`v1.1` MPS; 2026-12-21: hybrid ANE+MPS + pipelined `Q`; 2026-12-23: `v1.2`, Rung 13 `late_eg_retry`, and Gate G0 strip-mixer; 2026-12-27: `v1.5` + MIT Blood ARM64 solver + fused Metal shaders + CoreML batch/sparse `Q=35` + ensemble pipelining; 2026-12-28: `v1.6` `EG0Net` Metal/CoreML ANE acceleration + 100% MIT Blood Scrabble engine replacing MAGPIE)*  
 **Hardware:** Apple M4 Mac Mini (`$599` base model) — 10-core CPU (4P + 6E), 10-core GPU, 16-core Neural Engine, 16 GB unified memory  
-**Software:** macOS ARM64, Apple Clang 21 (`build/libmagpie_rl.dylib`, `build/libcoreml_ane.dylib`), Python 3.13.5, PyTorch 2.16.0 (MPS), CoreMLTools 9.0 (`MLProgram` FP16 on ANE), ONNX Runtime 1.32.0 (CoreML MLProgram + CPU), `MacondoZig v1.0.2` (native ARM64, `NWL23.kwg`, `NWL23.wmp`, `NWL23.klv2`)  
+**Software:** macOS ARM64, Blood native ARM64 (`--opt 3 --lto full`, `build/libblood_endgame.dylib`), Apple Clang 21 (`build/libcoreml_ane.dylib`), Python 3.13.5, PyTorch 2.16.0 (MPS), CoreMLTools 9.0 (`MLProgram` FP16 on ANE), ONNX Runtime 1.32.0 (CoreML MLProgram + CPU), `MacondoZig v1.0.2` (native ARM64, `NWL23.kwg`, `NWL23.wmp`, `NWL23.klv2`)  
 **Raw JSONs:** `runs/m4-mini-bench/`
 
 ---
@@ -235,6 +235,56 @@ make all                                               # builds libmagpie_rl.dyl
 
 ---
 
+## 11. `Zeroberry v1.6` Apple Silicon Optimization & Full MIT Blood Engine Migration (2026-12-28)
+
+Synced to `b2e5c32` (`v1.6`, Rung 28 Blood upgrades: open-hands `ZeroBerryEG0Net` for `bag 3..7` pre-endgame lookahead, `2×` midgame rollout budgets, honest `bag == 2` 1-tile opponent rechecks), eliminated the new M4 `EG0Net` bottleneck, and replaced **all** remaining MAGPIE / GPL runtime dependencies (Layer 1 endgame + Layer 2 Scrabble board/movegen/CRN forks/AfterstatePool/CGP/match runner) with a unified clean-room MIT Blood engine (`build/libblood_endgame.{dylib,so}`, 797 KB).
+
+### 11.1 `ZeroBerryEG0Net` M4 Acceleration & Q-Skipping
+
+1. **Fused Metal `eg0_sq_pcs_feats` shader (`zeroberry/models/metal_kernels.py`, `zeroberry/models/eg0.py`):** Fused the 187-channel `[N, 225, 187]` FP16 board + playable-cross-set + waiting-player cross-set feature packing into one Metal kernel, cached the concatenated input projection weight (`_eval_sq_pcs_w_cache`), and added exact sparse `Q=28` final-block readout (`max |Δ| = 0.00e+00` vs dense CPU FP32).
+2. **Native FP16 trunk + FP32 head & Hybrid CoreML ANE (`csrc/coreml_ane.m`, `zeroberry/models/ane.py`, `zeroberry/eg0_inner.py`):** Replaced `EG0Net`'s FP32 `bs=1024` MPS path (which spiked MPS driver memory to `7,458 MB`!) with native FP16 trunk + FP32 head and a hybrid CoreML ANE (`ANEEG0Runner`, `Q=28`, fused QKV `d=160`, `bs=8`) + MPS (`bs=256`, `ane_frac=0.56`) split — cutting `ZeroBerryEG0Net` **`5.0×`** (`85.64 s → 17.36 s`) and slashing MPS driver memory **`5.7×`** (`7,458 MB → 1,305 MB`).
+3. **Zero-duplicate `Q` scoring (`zeroberry/models/afterstate.py`, `zeroberry/eg0_inner.py`):** Passed `precomputed_q` into `pol.score_top_k` inside `q_as4` and skipped `ZeroBerry-Q` entirely when `max_n_leg <= K`.
+
+### 11.2 Clean-Room MIT Blood Scrabble Engine (Zero MAGPIE in Native Runtime)
+
+Implemented the full Scrabble engine in `solvers/blood_endgame/src/{rng,klv,engine,engine_api}.blood` using a stateless-slice double-buffered FFI architecture (zero global mutable state, 544-byte L1-resident `EngineState`, single-pass cross-set reuse across movegen + observation extraction, parallel `AfterstatePool` parent precomputation + incremental `cs_apply_move`, unified WDL/MTD-f/null-window endgame solver). Differential-fuzzed to **100% bit-exact parity** against `libmagpie_rl.dylib` (30,000 `xoshiro` seeds, 40 full paired games with exchanges/passes/endgames, all 5 CRN/bag1/bag2 fork modes, 3,000 afterstates, CGP loading, and 390 formatted moves) before deleting `csrc/magpie_rl.{c,h}`, `csrc/patches/`, `csrc/LICENSE`, and `scripts/setup_magpie.sh`. All 150 `pytest` unit/integration tests pass with zero MAGPIE binary.
+
+### 11.3 Controlled 4-Game `v1.6` Waterfall (`VAL_SEED + 500..503`, `10t`, `eg_backend=blood_late`)
+
+| Stage (`VAL_SEED + 500..503`, 4 games) | Untouched `v1.6` (MAGPIE, 52 mv) | M4-Opt `v1.6` (MAGPIE, 52 mv) | **M4-Opt `v1.6` (100% MIT Blood, 51 mv)** | Notes |
+|---|---:|---:|---:|---|
+| **`ZeroBerryEG0Net` GPU/MPS** | `85.64 s` (`26.2%`) | `17.18 s` (`6.9%`) | **`17.36 s`** (`6.8%`) | **`4.93×` faster** (Metal + ANE + FP16) |
+| **`ZeroBerry-AS 4L160` rollout** | `95.69 s` | `92.28 s` | **`93.41 s`** (`36.7%`) | `599k` items (`0.156 ms/item`, ~90% M4 ceiling) |
+| **`ZeroBerry-Q` (root + inner)** | `66.08 s` | `62.26 s` | **`58.32 s`** (`22.9%`) | `Q`-skip + `precomputed_q` |
+| **`ZeroBerry-AS 10L` (all)** | `54.78 s` | `54.63 s` | **`54.50 s`** (`21.4%`) | `70k` leaves + root `K=24` / `bag<=7` |
+| **Engine movegen / fork / afterstate** | `7.08 s` | `5.51 s` | **`9.44 s`** (`3.7%`) | `fork/step 8.16 s` + `AfterstatePool 1.29 s` |
+| **Endgame solver (late + `bag==0` root)** | `8.59 s` | `8.32 s` | **`8.40 s`** (`3.3%`) | Blood late `7.50 s` + Blood `bag==0` `0.90 s` |
+| **Total agent wall time (4 games)** | **`326.35 s`** | **`247.28 s`** (`1.32×`) | **`254.21 s`** (`1.28×`) | **-72.1 s (-22.1%)**, 100% MIT |
+| **Per-move mean / p50 / max** | `6.28 / 1.75 / 93.1 s` | `4.76 / 1.68 / 57.3 s` | **`4.98 / 1.71 / 61.6 s`** | **`1.51×` lower max** |
+| **MPS Driver Peak Memory** | `7,458 MB` | `1,306 MB` | **`1,305 MB`** | **`5.71×` lower** |
+
+### 11.4 Native M4 Single-Stream Benchmarks (`v1.6`, 100% MIT Blood, `--workers 1`, `VAL_SEED=100_000`)
+
+| Mode (`VAL_SEED=100_000`, `pair_offset=0`) | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS | MPS Driver | Raw JSON |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`v1.6` Single-Pass Ensemble** *(100% MIT Blood + ANE/MPS/Metal)* | `48g` (`24p`) | **`106.0 ms`** | **`106.0 ms`** | **`113.8 ms`** | `917 MB` | `1,220 MB` | `v16_blood_singlepass_ens3_24p.json` |
+| **`v1.6` Full Search + Belief + EG0Net** *(100% MIT Blood, `10t`, `2×` rollouts)* | `8g` (`4p`, `97mv`) | **`4.71 s`** | **`2.59 s`** | **`10.98 s`** | `2,985 MB` | `1,345 MB` | `v16_blood_vs_bestbot_t10_4p.json` |
+| *Same-run `MacondoZig v1.0.2 bestbot-infer` (`10t`, all cores, `trunc=0`)* | `8g` (`4p`, `98mv`) | *`1.88 s`* | *`1.88 s`* | *`3.09 s`* | *`1,233 MB`* | — | *(from `v16_blood_vs_bestbot_t10_4p.json`)* |
+
+- `v1.6` intentionally doubles midgame rollout budgets (`2×` worlds) and adds `ZeroBerryEG0Net` `bag 3..7` lookahead over `v1.5` (beating `v1.5` by `+3.56σ` on `bag ≤ 7`), which accounts for the `2.88 s → 4.71 s` mean shift on M4 even after our `5.0×` `EG0Net` speedup (`AS-4L160` + `Q` + `AS-10L` + `EG0Net` account for `88%` of wall time at ~90% of M4 silicon ceiling).
+
+### 11.5 Exact `v1.6` (100% MIT Blood) Apple Silicon Command
+```bash
+./scripts/download_lexicon.sh && make all
+.venv/bin/python scripts/download_weights.py --revision v1.6
+.venv/bin/python scripts/eval_vs_macondo.py \
+  --weights-dir artifacts/weights/v1.6/nwl23 \
+  --macondo-bot bestbot-infer --macondo-threads 10 \
+  --device mps --workers 1 --search-threads 10 --split val --pairs 4
+```
+
+---
+
 ## 8. Precision-Preserving Hybrid ANE+MPS, Pipelined `ZeroBerry-Q`, and Exact Endgame Speedups (2026-12-21)
 
 With M4 GPU encoders already compute-bound (§6, ~2.8 TFLOPS sustained FP16), we targeted the remaining **precision-preserving** hardware and exact algorithmic levers (FP16 ANE without INT8/W8A8 quantization, and no search-budget cuts):
@@ -432,6 +482,56 @@ Every run below executed the exact same 51 moves across 4 complete games (`--dev
   --eg-backend blood \
   --blood-late-s1-budget 250 --blood-late-budget 2000 --blood-bag12-budget 8000 \
   --blood-late-line-cache --blood-peg-bag12 --blood-peg-budget 2048 \
+  --macondo-bot bestbot-infer --macondo-threads 10 \
+  --device mps --workers 1 --search-threads 10 --split val --pairs 4
+```
+
+---
+
+## 11. `Zeroberry v1.6` Apple Silicon Optimization & Full MIT Blood Engine Migration (2026-12-28)
+
+Synced to `b2e5c32` (`v1.6`, Rung 28 Blood upgrades: open-hands `ZeroBerryEG0Net` for `bag 3..7` pre-endgame lookahead, `2×` midgame rollout budgets, honest `bag == 2` 1-tile opponent rechecks), eliminated the new M4 `EG0Net` bottleneck, and replaced **all** remaining MAGPIE / GPL runtime dependencies (Layer 1 endgame + Layer 2 Scrabble board/movegen/CRN forks/AfterstatePool/CGP/match runner) with a unified clean-room MIT Blood engine (`build/libblood_endgame.{dylib,so}`, 797 KB).
+
+### 11.1 `ZeroBerryEG0Net` M4 Acceleration & Q-Skipping
+
+1. **Fused Metal `eg0_sq_pcs_feats` shader (`zeroberry/models/metal_kernels.py`, `zeroberry/models/eg0.py`):** Fused the 187-channel `[N, 225, 187]` FP16 board + playable-cross-set + waiting-player cross-set feature packing into one Metal kernel, cached the concatenated input projection weight (`_eval_sq_pcs_w_cache`), and added exact sparse `Q=28` final-block readout (`max |Δ| = 0.00e+00` vs dense CPU FP32).
+2. **Native FP16 trunk + FP32 head & Hybrid CoreML ANE (`csrc/coreml_ane.m`, `zeroberry/models/ane.py`, `zeroberry/eg0_inner.py`):** Replaced `EG0Net`'s FP32 `bs=1024` MPS path (which spiked MPS driver memory to `7,458 MB`!) with native FP16 trunk + FP32 head and a hybrid CoreML ANE (`ANEEG0Runner`, `Q=28`, fused QKV `d=160`, `bs=8`) + MPS (`bs=256`, `ane_frac=0.56`) split — cutting `ZeroBerryEG0Net` **`5.0×`** (`85.64 s → 17.36 s`) and slashing MPS driver memory **`5.7×`** (`7,458 MB → 1,305 MB`).
+3. **Zero-duplicate `Q` scoring (`zeroberry/models/afterstate.py`, `zeroberry/eg0_inner.py`):** Passed `precomputed_q` into `pol.score_top_k` inside `q_as4` and skipped `ZeroBerry-Q` entirely when `max_n_leg <= K`.
+
+### 11.2 Clean-Room MIT Blood Scrabble Engine (Zero MAGPIE in Native Runtime)
+
+Implemented the full Scrabble engine in `solvers/blood_endgame/src/{rng,klv,engine,engine_api}.blood` using a stateless-slice double-buffered FFI architecture (zero global mutable state, 544-byte L1-resident `EngineState`, single-pass cross-set reuse across movegen + observation extraction, parallel `AfterstatePool` parent precomputation + incremental `cs_apply_move`, unified WDL/MTD-f/null-window endgame solver). Differential-fuzzed to **100% bit-exact parity** against `libmagpie_rl.dylib` (30,000 `xoshiro` seeds, 40 full paired games with exchanges/passes/endgames, all 5 CRN/bag1/bag2 fork modes, 3,000 afterstates, CGP loading, and 390 formatted moves) before deleting `csrc/magpie_rl.{c,h}`, `csrc/patches/`, `csrc/LICENSE`, and `scripts/setup_magpie.sh`. All 150 `pytest` unit/integration tests pass with zero MAGPIE binary.
+
+### 11.3 Controlled 4-Game `v1.6` Waterfall (`VAL_SEED + 500..503`, `10t`, `eg_backend=blood_late`)
+
+| Stage (`VAL_SEED + 500..503`, 4 games) | Untouched `v1.6` (MAGPIE, 52 mv) | M4-Opt `v1.6` (MAGPIE, 52 mv) | **M4-Opt `v1.6` (100% MIT Blood, 51 mv)** | Notes |
+|---|---:|---:|---:|---|
+| **`ZeroBerryEG0Net` GPU/MPS** | `85.64 s` (`26.2%`) | `17.18 s` (`6.9%`) | **`17.36 s`** (`6.8%`) | **`4.93×` faster** (Metal + ANE + FP16) |
+| **`ZeroBerry-AS 4L160` rollout** | `95.69 s` | `92.28 s` | **`93.41 s`** (`36.7%`) | `599k` items (`0.156 ms/item`, ~90% M4 ceiling) |
+| **`ZeroBerry-Q` (root + inner)** | `66.08 s` | `62.26 s` | **`58.32 s`** (`22.9%`) | `Q`-skip + `precomputed_q` |
+| **`ZeroBerry-AS 10L` (all)** | `54.78 s` | `54.63 s` | **`54.50 s`** (`21.4%`) | `70k` leaves + root `K=24` / `bag<=7` |
+| **Engine movegen / fork / afterstate** | `7.08 s` | `5.51 s` | **`9.44 s`** (`3.7%`) | `fork/step 8.16 s` + `AfterstatePool 1.29 s` |
+| **Endgame solver (late + `bag==0` root)** | `8.59 s` | `8.32 s` | **`8.40 s`** (`3.3%`) | Blood late `7.50 s` + Blood `bag==0` `0.90 s` |
+| **Total agent wall time (4 games)** | **`326.35 s`** | **`247.28 s`** (`1.32×`) | **`254.21 s`** (`1.28×`) | **-72.1 s (-22.1%)**, 100% MIT |
+| **Per-move mean / p50 / max** | `6.28 / 1.75 / 93.1 s` | `4.76 / 1.68 / 57.3 s` | **`4.98 / 1.71 / 61.6 s`** | **`1.51×` lower max** |
+| **MPS Driver Peak Memory** | `7,458 MB` | `1,306 MB` | **`1,305 MB`** | **`5.71×` lower** |
+
+### 11.4 Native M4 Single-Stream Benchmarks (`v1.6`, 100% MIT Blood, `--workers 1`, `VAL_SEED=100_000`)
+
+| Mode (`VAL_SEED=100_000`, `pair_offset=0`) | Sample | Mean / Move | p50 / Move | p95 / Move | Host RSS | MPS Driver | Raw JSON |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`v1.6` Single-Pass Ensemble** *(100% MIT Blood + ANE/MPS/Metal)* | `48g` (`24p`) | **`106.0 ms`** | **`106.0 ms`** | **`113.8 ms`** | `917 MB` | `1,220 MB` | `v16_blood_singlepass_ens3_24p.json` |
+| **`v1.6` Full Search + Belief + EG0Net** *(100% MIT Blood, `10t`, `2×` rollouts)* | `8g` (`4p`, `97mv`) | **`4.71 s`** | **`2.59 s`** | **`10.98 s`** | `2,985 MB` | `1,345 MB` | `v16_blood_vs_bestbot_t10_4p.json` |
+| *Same-run `MacondoZig v1.0.2 bestbot-infer` (`10t`, all cores, `trunc=0`)* | `8g` (`4p`, `98mv`) | *`1.88 s`* | *`1.88 s`* | *`3.09 s`* | *`1,233 MB`* | — | *(from `v16_blood_vs_bestbot_t10_4p.json`)* |
+
+- `v1.6` intentionally doubles midgame rollout budgets (`2×` worlds) and adds `ZeroBerryEG0Net` `bag 3..7` lookahead over `v1.5` (beating `v1.5` by `+3.56σ` on `bag ≤ 7`), which accounts for the `2.88 s → 4.71 s` mean shift on M4 even after our `5.0×` `EG0Net` speedup (`AS-4L160` + `Q` + `AS-10L` + `EG0Net` account for `88%` of wall time at ~90% of M4 silicon ceiling).
+
+### 11.5 Exact `v1.6` (100% MIT Blood) Apple Silicon Command
+```bash
+./scripts/download_lexicon.sh && make all
+.venv/bin/python scripts/download_weights.py --revision v1.6
+.venv/bin/python scripts/eval_vs_macondo.py \
+  --weights-dir artifacts/weights/v1.6/nwl23 \
   --macondo-bot bestbot-infer --macondo-threads 10 \
   --device mps --workers 1 --search-threads 10 --split val --pairs 4
 ```

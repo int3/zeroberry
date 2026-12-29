@@ -368,3 +368,83 @@ def test_ane_ensemble_pipeline_parity(monkeypatch, tmp_path):
         finally:
             as_hyb.close()
             as_cpu.close()
+
+
+@pytest.mark.skipif(
+    not (torch.backends.mps.is_available() and is_ane_available()),
+    reason="Requires macOS Apple Silicon MPS + built libcoreml_ane.dylib",
+)
+def test_eg0_ane_and_metal_parity(monkeypatch, tmp_path):
+    pytest.importorskip("coremltools")
+    from zeroberry.models.ane import ANEEG0Runner, _ANEEG0CoreSparse
+    from zeroberry.models.eg0 import EG0ModelConfig, ZeroBerryEG0Net, delta_logits_to_mover_wp
+
+    monkeypatch.setenv("ZEROBERRY_COREML_CACHE", str(tmp_path / "coreml_eg0_cache"))
+    torch.manual_seed(17)
+    cfg = EG0ModelConfig(d_model=32, n_heads=2, n_layers=2, d_ff=64, d_head_hidden=32, mode="delta")
+    m_cpu = ZeroBerryEG0Net(cfg).eval()
+    m_mps = ZeroBerryEG0Net(cfg).to("mps").eval()
+    m_mps.load_state_dict(m_cpu.state_dict(), strict=True)
+    m_mps.half()
+    assert m_mps.delta_head is not None
+    m_mps.delta_head.float()
+
+    rng = np.random.default_rng(19)
+    N = 16
+    bt = rng.integers(0, 27, size=(N, 225), dtype=np.uint8)
+    bb = (rng.random((N, 225)) < 0.03).astype(np.uint8) * (bt > 0)
+    cs = rng.integers(0, 1 << 27, size=(N, 225, 2), dtype=np.int32)
+    csc = rng.integers(0, 35, size=(N, 225, 2), dtype=np.int16)
+    anc = (rng.random((N, 225, 2)) < 0.15).astype(np.uint8)
+    mr = rng.integers(0, 2, size=(N, 27), dtype=np.uint8)
+    or_ = rng.integers(0, 2, size=(N, 27), dtype=np.uint8)
+    consec = np.zeros((N,), dtype=np.int16)
+    turn = np.full((N,), 22, dtype=np.int16)
+    lead = rng.integers(-30, 30, size=(N,), dtype=np.int32)
+
+    inp_cpu = dict(
+        board_tiles=torch.from_numpy(bt), board_is_blank=torch.from_numpy(bb),
+        cross_sets=torch.from_numpy(cs), cross_scores=torch.from_numpy(csc),
+        anchors=torch.from_numpy(anc), mover_rack=torch.from_numpy(mr),
+        opp_rack=torch.from_numpy(or_), consec=torch.from_numpy(consec),
+        turn=torch.from_numpy(turn),
+    )
+    inp_mps = {k: v.to("mps") for k, v in inp_cpu.items()}
+
+    with torch.inference_mode():
+        lg_dense = m_cpu(**inp_cpu, sparse_last_block=False)
+        lg_q28 = m_cpu(**inp_cpu, sparse_last_block=True)
+        assert float(torch.max(torch.abs(lg_dense - lg_q28))) < 1e-5
+
+        # Algebraic FP32 equivalence of _ANEEG0CoreSparse
+        x_cpu, mv_c, op_c = m_cpu.embed_tokens(**inp_cpu)
+        op_w_c = (op_c / op_c.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+        mv_w_c = (mv_c / mv_c.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+        lg_core = _ANEEG0CoreSparse(m_cpu).eval()(x_cpu.transpose(1, 2).unsqueeze(2), op_w_c, mv_w_c)
+        assert float(torch.max(torch.abs(lg_dense - lg_core))) < 1e-5
+
+        # MPS FP16 + fused Metal kernel parity
+        lg_mps = m_mps(**inp_mps).float().cpu()
+        wp_ref = delta_logits_to_mover_wp(lg_dense, torch.from_numpy(lead)).numpy()
+        wp_mps = delta_logits_to_mover_wp(lg_mps, torch.from_numpy(lead)).numpy()
+        assert float(np.max(np.abs(wp_ref - wp_mps))) < 5e-3
+
+        # CoreML ANE FP16 parity
+        runner = ANEEG0Runner(m_cpu)
+        try:
+            assert runner.ready
+            x_m, mv_m, op_m = m_mps.embed_tokens(**inp_mps)
+            op_w_m = (op_m / op_m.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+            mv_w_m = (mv_m / mv_m.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+            lg_ane = torch.from_numpy(
+                runner.predict_batches(
+                    x_m.transpose(1, 2).unsqueeze(2).contiguous().to(torch.float16).cpu().numpy(),
+                    op_w_m.contiguous().to(torch.float16).cpu().numpy(),
+                    mv_w_m.contiguous().to(torch.float16).cpu().numpy(),
+                )
+            )
+            wp_ane = delta_logits_to_mover_wp(lg_ane, torch.from_numpy(lead)).numpy()
+            assert float(np.max(np.abs(wp_ref - wp_ane))) < 5e-3
+        finally:
+            runner.close()
+            runner.close()

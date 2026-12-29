@@ -49,16 +49,17 @@ All matches use paired seeds (identical tile order, swapped seats) on strictly h
 
 ## Consumer Hardware Latency (Apple M4 Mac Mini, 16 GB)
 
-Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16-core Neural Engine, 16 GB unified memory), comparing Zeroberry `v1.5` (hybrid PyTorch MPS + CoreML ANE + fused Metal shaders + native ARM64 Blood endgame solver) against `Macondo v1.0.2` on the same machine:
+Single-game wall-clock latency measured on a base Apple M4 Mac Mini (10-core CPU, 10-core GPU, 16-core Neural Engine, 16 GB unified memory), comparing Zeroberry (100% MIT Blood engine + hybrid PyTorch MPS + CoreML ANE + fused Metal shaders) against `Macondo v1.0.2` on the same machine:
 
 | Zeroberry Mode | Latency (mean / p50) | Same-Machine Comparison (mean / p50) |
 |---|---:|---|
 | **Single-Pass Compact** *(matches `macondo-tf`)* | **`52 ms / 51 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
-| **Single-Pass Ensemble** *(`v1.5`, beats `macondo-tf`)* | **`103 ms / 103 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
-| **Full Search + Belief** *(`v1.5` + Blood, `10t`, beats `bestbot-infer`)* | **`2.9 s / 1.7 s`** | vs. `bestbot-infer`: `2.2 s / 1.8 s` *(10t, all cores)* · `2.0 s / 2.0 s` *(8t)* · `3.4 s / 2.8 s` *(4t)* · `10.7 s / 9.7 s` *(1t)* |
-| **Full Search + Belief** *(`v1.0` baseline)* | `65.5 s / 87.3 s` | `22.8×` slower mean / `51.3×` slower median at comparable strength |
+| **Single-Pass Ensemble** *(`v1.6`, beats `macondo-tf`)* | **`106 ms / 106 ms`** | vs. `macondo-tf`: `236 ms / 265 ms` *(CoreML)* · `473 ms / 539 ms` *(CPU)* |
+| **Full Search + Belief** *(`v1.5` + Blood, `10t`, beats `bestbot-infer`)* | **`2.9 s / 1.7 s`** | vs. `bestbot-infer`: `2.2 s / 1.8 s` *(10t, all cores)* · `3.4 s / 2.8 s` *(4t)* · `10.7 s / 9.7 s` *(1t)* |
+| **Full Search + Belief + EG0** *(`v1.6`, `10t`, `2×` rollouts, beats `v1.5`)* | **`4.7 s / 2.6 s`** | vs. `bestbot-infer`: `1.9 s / 1.9 s` *(10t, same 8 games)* |
+| **Full Search + Belief** *(`v1.0` baseline)* | `65.5 s / 87.3 s` | `14×–23×` slower mean / `34×–51×` slower median |
 
-In single-pass neural play, Zeroberry `v1.5` beats `macondo-tf` while running `2.3×–2.6×` faster on CoreML. In full search using all 10 CPU cores, Zeroberry `v1.5` + Blood matches 10-thread `bestbot-infer` at the median (`1.71 s` vs. `1.76 s` on the same 8 games) and trails `1.3×` on mean (`2.88 s` vs. `2.17 s`) due to late-game tail turns. See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full stage-by-stage profiling breakdown, memory footprint, and FP32/CPU/MLX comparisons.
+In single-pass neural play, Zeroberry beats `macondo-tf` while running `2.2×–2.5×` faster on CoreML. In full search using all 10 CPU cores, `v1.5` matches 10-thread `bestbot-infer` at the median (`1.71 s` vs. `1.76 s`), while `v1.6` adds `2×` midgame rollout budgets and `ZeroBerryEG0Net` `bag 3..7` lookahead (`4.71 s` mean / `2.59 s` median; `1.3 GB` MPS memory). See [notes/apple-silicon-bench.md](notes/apple-silicon-bench.md) for the full stage-by-stage profiling breakdown, memory footprint, and FP32/CPU/MLX comparisons.
 
 ---
 
@@ -122,6 +123,6 @@ Download [Macondo v1.0.2](https://github.com/domino14/macondo/releases/tag/v1.0.
 
 ## Licensing
 
-- **Zeroberry Python codebase, neural architectures, training/evaluation scripts, documentation, and trained model weights:** [MIT License](LICENSE).
-- **C engine adapter (`csrc/magpie_rl.h`, `csrc/magpie_rl.c`, `csrc/patches/`) and compiled shared library (`build/libmagpie_rl.{so,dylib}`):** [GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](csrc/LICENSE), because `csrc/` links directly against [MAGPIE](https://github.com/jvc56/MAGPIE) (`GPL-3.0`). Distributing or running the Python code together with `libmagpie_rl.{so,dylib}` in a single combined process is governed by `GPL-3.0` as a combined work.
-- **Lexicon files (`NWL23.kwg`):** Not distributed by Zeroberry; generated locally via MAGPIE's setup script and subject to NASPA's lexicon terms.
+- **Zeroberry native runtime (Python codebase, neural architectures, training/evaluation scripts, CoreML/Metal acceleration in `csrc/coreml_ane.m`, clean-room Blood Scrabble engine & endgame/PEG solver in `solvers/blood_endgame/`, documentation, and trained model weights):** [MIT License](LICENSE) — **100% MIT with zero GPL/MAGPIE dependencies**.
+- **Optional browser WASM build (`web/wasm/`):** The separate client-side WebAssembly adapter links against [MAGPIE](https://github.com/jvc56/MAGPIE) (`GPL-3.0`) when compiled to WASM and remains subject to `GPL-3.0-or-later` if built.
+- **Lexicon files (`NWL23.kwg`):** Not distributed by Zeroberry; downloaded locally via `./scripts/download_lexicon.sh` and subject to NASPA's lexicon terms.

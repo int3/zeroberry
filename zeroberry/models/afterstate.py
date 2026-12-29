@@ -1198,7 +1198,7 @@ class AfterStateRerankerPolicy:
 
             if runner is not None and (not needs_or) and n_cur >= 16:
                 bs_ane = runner.bs
-                ane_frac = 0.59 if int(mod.config.d_model) <= 160 else 0.57
+                ane_frac = 0.56 if int(mod.config.d_model) <= 160 else 0.57
                 max_ane = ((n_cur - 1) // bs_ane) * bs_ane
                 n_ane = int(round(n_cur * ane_frac / bs_ane)) * bs_ane
                 n_ane = max(bs_ane, min(max_ane, n_ane))
@@ -1736,6 +1736,7 @@ class AfterStateRerankerPolicy:
         opp_belief_delta: np.ndarray | None = None,
         static_kv_cutoff: int | None = None,
         static_kv_mode: str = "streamed",
+        precomputed_q: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None] | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
 
@@ -1757,127 +1758,161 @@ class AfterStateRerankerPolicy:
         if L == 0:
             return live_envs, cand_local, cand_wp, cand_sp, num_cands
 
-        prop_pol = self.proposal_policy if proposal_policy is None else proposal_policy
-        can_coarse = (
-            bool(use_coarse_filter)
-            and (include_per_tp_k == 0)
-            and (force_include_local is None)
-            and (q_early_exit_wp_gap <= 0.0)
-        )
-        rank_t, wp_t, sp_pts_t, _, ei_compact, valid_mask = (
-            prop_pol._score_csr_tensors_with_probs(
-                obs, csr, live_envs,
-                use_coarse_filter=can_coarse,
-                min_coarse_k=K,
-            )
-        )
-        n_sel = int(ei_compact.shape[0])
-        if n_sel == 0:
+        offsets = csr.move_offsets
+        env_counts = offsets[live_envs + 1] - offsets[live_envs]
+        max_n_leg = int(env_counts.max()) if L > 0 else 0
+        if max_n_leg == 0:
             return live_envs, cand_local, cand_wp, cand_sp, num_cands
 
-        # Fast Q-only confident exit for single-env low-latency search (skips AS + CRN completely!)
-        if L == 1 and q_early_exit_wp_gap > 0.0:
-            q_wp_np = wp_t.cpu().numpy()
-            n0 = int(q_wp_np.size)
-            if n0 > 0:
-                if n0 == 1:
-                    best_i = 0
-                    confident = True
-                else:
-                    q_rk_np = rank_t.cpu().numpy()
-                    top2 = np.argpartition(q_rk_np, n0 - 2)[n0 - 2 :]
-                    if q_rk_np[top2[1]] >= q_rk_np[top2[0]]:
-                        best_i, sec_i = int(top2[1]), int(top2[0])
-                    else:
-                        best_i, sec_i = int(top2[0]), int(top2[1])
-                    w1 = float(q_wp_np[best_i])
-                    w2 = float(q_wp_np[sec_i])
-                    confident = (
-                        w1 >= q_decided_wp_thresh
-                        or w1 <= (1.0 - q_decided_wp_thresh)
-                        or (w1 - w2) >= q_early_exit_wp_gap
-                    )
-                if confident:
-                    cand_local[0, 0] = best_i
-                    cand_wp[0, 0] = float(q_wp_np[best_i])
-                    cand_sp[0, 0] = float(sp_pts_t[best_i].item())
-                    num_cands[0] = 1
-                    return live_envs, cand_local, cand_wp, cand_sp, num_cands
-
-        if prop_pol.rank_mode == "spread":
-            base_t = sp_pts_t
-        elif prop_pol.rank_mode == "hybrid":
-            bag_gt = torch.from_numpy(
-                obs.bag_size[live_envs] > prop_pol.hybrid_bag_threshold
-            ).to(self.device)
-            base_t = torch.where(bag_gt[ei_compact], sp_pts_t, rank_t)
-        else:
-            base_t = rank_t
-
-        jitter = (
-            torch.rand((n_sel,), generator=prop_pol._torch_gen, device=self.device, dtype=torch.float32)
-            * self.tie_tol
+        # Fast path: when every live env already has <= K legal moves and no Q early-exit /
+        # per-tp quota is requested, ALL legal moves are selected so Q proposal scoring is a no-op!
+        skip_q = (
+            precomputed_q is None
+            and max_n_leg <= K
+            and q_early_exit_wp_gap <= 0.0
+            and include_per_tp_k == 0
         )
-        scores_sel = (base_t + jitter).cpu().numpy()
 
-        offsets = csr.move_offsets
-        if valid_mask is None:
-            seg_starts = offsets[live_envs]
+        if skip_q:
+            cand_flat_list: list[np.ndarray] = []
+            cand_local_list: list[np.ndarray] = []
+            cand_parent_ci: list[np.ndarray] = []
+            cand_counts = np.zeros((L,), dtype=np.int32)
+            for ci, env_i in enumerate(live_envs):
+                lo = int(offsets[env_i])
+                hi = int(offsets[env_i + 1])
+                n = hi - lo
+                if n <= 0:
+                    continue
+                loc_arr = np.arange(n, dtype=np.int32)
+                cand_local_list.append(loc_arr)
+                cand_flat_list.append(loc_arr + lo)
+                cand_parent_ci.append(np.full((n,), ci, dtype=np.int32))
+                cand_counts[ci] = n
         else:
-            counts_c = np.bincount(ei_compact.cpu().numpy(), minlength=L)
-            c_offs = np.zeros((L + 1,), dtype=np.int64)
-            np.cumsum(counts_c, out=c_offs[1:])
-            seg_starts = c_offs[:-1]
-
-        cand_flat_list: list[np.ndarray] = []
-        cand_local_list: list[np.ndarray] = []
-        cand_parent_ci: list[np.ndarray] = []
-        cand_counts = np.zeros((L,), dtype=np.int32)
-
-        for ci, env_i in enumerate(live_envs):
-            lo = int(offsets[env_i])
-            hi = int(offsets[env_i + 1])
-            n = hi - lo
-            if n <= 0:
-                continue
-            seg = scores_sel[int(seg_starts[ci]) : int(seg_starts[ci]) + n]
-            if n <= K:
-                top_local = np.arange(n, dtype=np.int32)
+            prop_pol = self.proposal_policy if proposal_policy is None else proposal_policy
+            if precomputed_q is not None:
+                rank_t, wp_t, sp_pts_t, ei_compact, valid_mask = precomputed_q
             else:
-                top_local = np.argpartition(seg, n - K)[n - K :].astype(np.int32)
-            use_force = L == 1 and force_include_local is not None and force_include_local.size > 0
-            if use_force or include_per_tp_k > 0:
-                extras_parts: list[np.ndarray] = [top_local]
-                if use_force:
-                    assert force_include_local is not None
-                    valid_extra = force_include_local[(force_include_local >= 0) & (force_include_local < n)]
-                    if valid_extra.size > 0:
-                        extras_parts.append(valid_extra.astype(np.int32))
-                if include_per_tp_k > 0:
-                    mtypes_loc = csr.move_type[lo:hi]
-                    tplays_loc = csr.tiles_played[lo:hi]
-                    scores_loc = csr.score[lo:hi]
-                    pass_i = np.flatnonzero(mtypes_loc == 2)
-                    if pass_i.size > 0:
-                        extras_parts.append(np.array([int(pass_i[0])], dtype=np.int32))
-                    k_tp = int(include_per_tp_k)
-                    for tp in range(1, 8):
-                        idxs = np.flatnonzero((mtypes_loc == 0) & (tplays_loc == tp))
-                        if idxs.size == 0:
-                            continue
-                        if idxs.size <= k_tp:
-                            extras_parts.append(idxs.astype(np.int32))
+                can_coarse = (
+                    bool(use_coarse_filter)
+                    and (include_per_tp_k == 0)
+                    and (force_include_local is None)
+                    and (q_early_exit_wp_gap <= 0.0)
+                )
+                rank_t, wp_t, sp_pts_t, _, ei_compact, valid_mask = (
+                    prop_pol._score_csr_tensors_with_probs(
+                        obs, csr, live_envs,
+                        use_coarse_filter=can_coarse,
+                        min_coarse_k=K,
+                    )
+                )
+            n_sel = int(ei_compact.shape[0])
+            if n_sel == 0:
+                return live_envs, cand_local, cand_wp, cand_sp, num_cands
+
+            # Fast Q-only confident exit for single-env low-latency search (skips AS + CRN completely!)
+            if L == 1 and q_early_exit_wp_gap > 0.0:
+                q_wp_np = wp_t.cpu().numpy()
+                n0 = int(q_wp_np.size)
+                if n0 > 0:
+                    if n0 == 1:
+                        best_i = 0
+                        confident = True
+                    else:
+                        q_rk_np = rank_t.cpu().numpy()
+                        top2 = np.argpartition(q_rk_np, n0 - 2)[n0 - 2 :]
+                        if q_rk_np[top2[1]] >= q_rk_np[top2[0]]:
+                            best_i, sec_i = int(top2[1]), int(top2[0])
                         else:
-                            # Top-k by Q rank/WP AND top-k by raw move score for every tile count 1..7
-                            top_q_sub = idxs[np.argpartition(seg[idxs], idxs.size - k_tp)[idxs.size - k_tp :]]
-                            top_s_sub = idxs[np.argpartition(scores_loc[idxs], idxs.size - k_tp)[idxs.size - k_tp :]]
-                            extras_parts.append(top_q_sub.astype(np.int32))
-                            extras_parts.append(top_s_sub.astype(np.int32))
-                top_local = np.unique(np.concatenate(extras_parts))
-            cand_counts[ci] = top_local.size
-            cand_local_list.append(top_local)
-            cand_flat_list.append(lo + top_local)
-            cand_parent_ci.append(np.full((top_local.size,), ci, dtype=np.int32))
+                            best_i, sec_i = int(top2[0]), int(top2[1])
+                        w1 = float(q_wp_np[best_i])
+                        w2 = float(q_wp_np[sec_i])
+                        confident = (
+                            w1 >= q_decided_wp_thresh
+                            or w1 <= (1.0 - q_decided_wp_thresh)
+                            or (w1 - w2) >= q_early_exit_wp_gap
+                        )
+                    if confident:
+                        cand_local[0, 0] = best_i
+                        cand_wp[0, 0] = float(q_wp_np[best_i])
+                        cand_sp[0, 0] = float(sp_pts_t[best_i].item())
+                        num_cands[0] = 1
+                        return live_envs, cand_local, cand_wp, cand_sp, num_cands
+
+            if prop_pol.rank_mode == "spread":
+                base_t = sp_pts_t
+            elif prop_pol.rank_mode == "hybrid":
+                bag_gt = torch.from_numpy(
+                    obs.bag_size[live_envs] > prop_pol.hybrid_bag_threshold
+                ).to(self.device)
+                base_t = torch.where(bag_gt[ei_compact], sp_pts_t, rank_t)
+            else:
+                base_t = rank_t
+
+            jitter = (
+                torch.rand((n_sel,), generator=prop_pol._torch_gen, device=self.device, dtype=torch.float32)
+                * self.tie_tol
+            )
+            scores_sel = (base_t + jitter).cpu().numpy()
+
+            if valid_mask is None:
+                seg_starts = offsets[live_envs]
+            else:
+                counts_c = np.bincount(ei_compact.cpu().numpy(), minlength=L)
+                c_offs = np.zeros((L + 1,), dtype=np.int64)
+                np.cumsum(counts_c, out=c_offs[1:])
+                seg_starts = c_offs[:-1]
+
+            cand_flat_list = []
+            cand_local_list = []
+            cand_parent_ci = []
+            cand_counts = np.zeros((L,), dtype=np.int32)
+
+            for ci, env_i in enumerate(live_envs):
+                lo = int(offsets[env_i])
+                hi = int(offsets[env_i + 1])
+                n = hi - lo
+                if n <= 0:
+                    continue
+                seg = scores_sel[int(seg_starts[ci]) : int(seg_starts[ci]) + n]
+                if n <= K:
+                    top_local = np.arange(n, dtype=np.int32)
+                else:
+                    top_local = np.argpartition(seg, n - K)[n - K :].astype(np.int32)
+                use_force = L == 1 and force_include_local is not None and force_include_local.size > 0
+                if use_force or include_per_tp_k > 0:
+                    extras_parts: list[np.ndarray] = [top_local]
+                    if use_force:
+                        assert force_include_local is not None
+                        valid_extra = force_include_local[(force_include_local >= 0) & (force_include_local < n)]
+                        if valid_extra.size > 0:
+                            extras_parts.append(valid_extra.astype(np.int32))
+                    if include_per_tp_k > 0:
+                        mtypes_loc = csr.move_type[lo:hi]
+                        tplays_loc = csr.tiles_played[lo:hi]
+                        scores_loc = csr.score[lo:hi]
+                        pass_i = np.flatnonzero(mtypes_loc == 2)
+                        if pass_i.size > 0:
+                            extras_parts.append(np.array([int(pass_i[0])], dtype=np.int32))
+                        k_tp = int(include_per_tp_k)
+                        for tp in range(1, 8):
+                            idxs = np.flatnonzero((mtypes_loc == 0) & (tplays_loc == tp))
+                            if idxs.size == 0:
+                                continue
+                            if idxs.size <= k_tp:
+                                extras_parts.append(idxs.astype(np.int32))
+                            else:
+                                # Top-k by Q rank/WP AND top-k by raw move score for every tile count 1..7
+                                top_q_sub = idxs[np.argpartition(seg[idxs], idxs.size - k_tp)[idxs.size - k_tp :]]
+                                top_s_sub = idxs[np.argpartition(scores_loc[idxs], idxs.size - k_tp)[idxs.size - k_tp :]]
+                                extras_parts.append(top_q_sub.astype(np.int32))
+                                extras_parts.append(top_s_sub.astype(np.int32))
+                    top_local = np.unique(np.concatenate(extras_parts))
+                cand_counts[ci] = top_local.size
+                cand_local_list.append(top_local)
+                cand_flat_list.append(lo + top_local)
+                cand_parent_ci.append(np.full((top_local.size,), ci, dtype=np.int32))
 
         if not cand_flat_list:
             return live_envs, cand_local, cand_wp, cand_sp, num_cands

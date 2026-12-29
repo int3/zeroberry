@@ -197,7 +197,25 @@ class ZeroBerryEG0Net(nn.Module):
             nn.Linear(c.d_head_hidden, 3) if c.mode == "wdl" else None
         )
 
+        self._eval_pos_cache: torch.Tensor | None = None
+        self._eval_sq_pcs_w_cache: torch.Tensor | None = None
         self._init_weights()
+
+    def invalidate_eval_caches(self) -> None:
+        self._eval_pos_cache = None
+        self._eval_sq_pcs_w_cache = None
+
+    def _apply(self, fn):  # type: ignore[override]
+        self.invalidate_eval_caches()
+        return super()._apply(fn)
+
+    def train(self, mode: bool = True):  # type: ignore[override]
+        self.invalidate_eval_caches()
+        return super().train(mode)
+
+    def _load_from_state_dict(self, *args, **kwargs) -> None:  # type: ignore[override]
+        self.invalidate_eval_caches()
+        super()._load_from_state_dict(*args, **kwargs)
 
     def _init_weights(self) -> None:
         for m in self.modules():
@@ -245,7 +263,7 @@ class ZeroBerryEG0Net(nn.Module):
                 loaded.append(k)
         return loaded
 
-    def forward(
+    def embed_tokens(
         self,
         board_tiles: torch.Tensor,      # [N, 225] uint8/long
         board_is_blank: torch.Tensor,   # [N, 225] uint8/float
@@ -258,16 +276,12 @@ class ZeroBerryEG0Net(nn.Module):
         turn: torch.Tensor,             # [N] int16/float
         my_score: torch.Tensor | None = None,
         opp_score: torch.Tensor | None = None,
-    ) -> torch.Tensor:
-        """Return `delta_logits [N, 361]` (mode="delta") or `wdl_logits [N, 3]` (mode="wdl")."""
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Build `[N, 253, d]` input tokens plus `(mover_f, opp_f)` in model trunk dtype."""
         n = board_tiles.shape[0]
         dtype = self.cls_base.dtype
 
         bt = board_tiles.reshape(n, BOARD_SQUARES).long()
-        bb = board_is_blank.reshape(n, BOARD_SQUARES).to(dtype)
-        cs = cross_sets.reshape(n, BOARD_SQUARES, 2).to(torch.int32)
-        csc = cross_scores.reshape(n, BOARD_SQUARES, 2).to(dtype) / 30.0
-        anc = anchors.reshape(n, BOARD_SQUARES, 2).to(dtype)
         mover_f = mover_rack.reshape(n, ALPHABET_SIZE).to(dtype)
         opp_f = opp_rack.reshape(n, ALPHABET_SIZE).to(dtype)
 
@@ -276,7 +290,7 @@ class ZeroBerryEG0Net(nn.Module):
         o_f32 = opp_f.float()
         m_sz = m_f32.sum(dim=-1)
         o_sz = o_f32.sum(dim=-1)
-        t_raw = self.tile_scores_raw.unsqueeze(0)
+        t_raw = self.tile_scores_raw.float().unsqueeze(0)
         m_pts = (m_f32 * t_raw).sum(dim=-1)
         o_pts = (o_f32 * t_raw).sum(dim=-1)
         m_bl = (m_f32[:, 0] > 0.5).float()
@@ -307,80 +321,145 @@ class ZeroBerryEG0Net(nn.Module):
         cls_tok = self.cls_base.expand(n, -1, -1) + self.eg0_scalar_proj(global_feats).unsqueeze(1)
 
         # 2) Board square tokens [N, 225, d]
-        cs_bits = ((cs.unsqueeze(-1) >> self.bit_shifts) & 1).to(dtype)  # [N, 225, 2, 27]
-        cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0
-        cs_bits_flat = cs_bits.reshape(n, BOARD_SQUARES, 54)
-        occupied = (bt > 0).to(dtype)
-        zeros_np = torch.zeros((n, BOARD_SQUARES, 1), device=bt.device, dtype=dtype)
-        sq_feats = torch.cat(
-            [
-                bb.unsqueeze(-1),
-                occupied.unsqueeze(-1),
-                zeros_np,
-                anc,
-                csc,
-                cs_bits_flat,
-                cs_pop,
-            ],
-            dim=-1,
-        )  # [N, 225, 63]
-        board_tok = (
-            self.board_tile_emb(bt)
-            + self.bonus_emb(self.bonus_types).unsqueeze(0)
-            + self.row_emb(self.sq_rows).unsqueeze(0)
-            + self.col_emb(self.sq_cols).unsqueeze(0)
-            + self.sq_pos_emb
-            + self.sq_feat_proj(sq_feats)
-        )
+        if not self.training and not torch.is_grad_enabled():
+            static_pos = self._eval_pos_cache
+            if static_pos is None or static_pos.dtype != dtype or static_pos.device != bt.device:
+                static_pos = (
+                    self.bonus_emb(self.bonus_types).unsqueeze(0)
+                    + self.row_emb(self.sq_rows).unsqueeze(0)
+                    + self.col_emb(self.sq_cols).unsqueeze(0)
+                    + self.sq_pos_emb
+                ).detach()
+                self._eval_pos_cache = static_pos
+        else:
+            static_pos = (
+                self.bonus_emb(self.bonus_types).unsqueeze(0)
+                + self.row_emb(self.sq_rows).unsqueeze(0)
+                + self.col_emb(self.sq_cols).unsqueeze(0)
+                + self.sq_pos_emb
+            )
 
-        # Symmetric full 52-bit playable cross-sets for BOTH mover_rack AND opp_rack
-        empty_sq = (bt == 0).to(dtype).view(n, BOARD_SQUARES, 1, 1)
-        cs_letters = cs_bits[:, :, :, 1:] * empty_sq  # [N, 225, 2, 26]
-        cs_any = (cs_letters.sum(dim=-1) > 0.5).to(dtype)
-        tile_sc_26 = self.tile_scores_norm[1:].to(dtype).view(1, 1, 1, 26)
+        used_metal_sq = False
+        if (
+            bt.device.type == "mps"
+            and dtype == torch.float16
+            and not self.training
+            and not torch.is_grad_enabled()
+            and board_tiles.dtype == torch.uint8
+            and board_is_blank.dtype == torch.uint8
+            and cross_sets.dtype == torch.int32
+            and anchors.dtype == torch.uint8
+            and mover_rack.dtype == torch.uint8
+            and opp_rack.dtype == torch.uint8
+        ):
+            from zeroberry.models.metal_kernels import get_metal_kernels
 
-        # Mover rack (aligned with ZeroBerryASNet unseen_counts slot!)
-        mv_has_bl = (mover_f[:, 0:1] > 0.5).to(dtype)
-        mv_let_av = (mover_f[:, 1:] > 0.5).to(dtype)
-        mv_av_26 = torch.maximum(mv_let_av, mv_has_bl).view(n, 1, 1, 26)
-        mv_play_cs = (cs_letters * mv_av_26).reshape(n, BOARD_SQUARES, 52)
-        mv_fit_cnt = (
-            (cs_letters * mover_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
-            + cs_any * mover_f[:, 0].view(n, 1, 1)
-        )
-        mv_fit_frac = mv_fit_cnt / mover_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
-        mv_fit_norm = mv_fit_cnt / 20.0
-        mv_hook_dead = ((cs_any > 0.5) & (mv_fit_cnt <= 0.5)).to(dtype)
-        mv_max_sc = (cs_letters * mv_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+            mk = get_metal_kernels()
+            if mk is not None:
+                csc_i16 = cross_scores if cross_scores.dtype == torch.int16 else cross_scores.to(torch.int16)
+                out_f = torch.empty((n, BOARD_SQUARES, 187), device=bt.device, dtype=torch.float16)
+                p_t = torch.tensor([n], device=bt.device, dtype=torch.int32)
+                ts_f32 = self.tile_scores_norm.float().contiguous()
+                mk.eg0_sq_pcs_feats(
+                    board_tiles.reshape(n, BOARD_SQUARES).contiguous(),
+                    board_is_blank.reshape(n, BOARD_SQUARES).contiguous(),
+                    cross_sets.reshape(n, BOARD_SQUARES, 2).contiguous(),
+                    csc_i16.reshape(n, BOARD_SQUARES, 2).contiguous(),
+                    anchors.reshape(n, BOARD_SQUARES, 2).contiguous(),
+                    mover_rack.reshape(n, ALPHABET_SIZE).contiguous(),
+                    opp_rack.reshape(n, ALPHABET_SIZE).contiguous(),
+                    ts_f32,
+                    out_f,
+                    p_t,
+                    threads=n * BOARD_SQUARES,
+                )
+                sq_pcs_w = self._eval_sq_pcs_w_cache
+                if sq_pcs_w is None or sq_pcs_w.dtype != dtype or sq_pcs_w.device != bt.device:
+                    sq_pcs_w = torch.cat(
+                        [
+                            self.sq_feat_proj.weight.detach(),
+                            self.playable_cs_proj.weight.detach(),
+                            self.wait_pcs_proj.weight.detach(),
+                        ],
+                        dim=1,
+                    ).contiguous()
+                    self._eval_sq_pcs_w_cache = sq_pcs_w
+                board_tok = self.board_tile_emb(bt) + static_pos + F.linear(out_f, sq_pcs_w, self.sq_feat_proj.bias)
+                used_metal_sq = True
 
-        # Waiting opp rack (aligned with ZeroBerryASNet leave_counts slot + full 52-bit wait_pcs_proj!)
-        op_has_bl = (opp_f[:, 0:1] > 0.5).to(dtype)
-        op_let_av = (opp_f[:, 1:] > 0.5).to(dtype)
-        op_av_26 = torch.maximum(op_let_av, op_has_bl).view(n, 1, 1, 26)
-        op_play_cs = (cs_letters * op_av_26).reshape(n, BOARD_SQUARES, 52)
-        op_fit_cnt = (
-            (cs_letters * opp_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
-            + cs_any * opp_f[:, 0].view(n, 1, 1)
-        )
-        op_fit_frac = op_fit_cnt / opp_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
-        op_has_fit = (op_fit_cnt > 0.5).to(dtype)
-        op_max_sc = (cs_letters * op_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+        if not used_metal_sq:
+            bb = board_is_blank.reshape(n, BOARD_SQUARES).to(dtype)
+            cs = cross_sets.reshape(n, BOARD_SQUARES, 2).to(torch.int32)
+            csc = cross_scores.reshape(n, BOARD_SQUARES, 2).to(dtype) / 30.0
+            anc = anchors.reshape(n, BOARD_SQUARES, 2).to(dtype)
 
-        pcs_feats = torch.cat(
-            [
-                mv_play_cs,
-                mv_fit_frac,
-                mv_fit_norm,
-                mv_hook_dead,
-                mv_max_sc,
-                op_fit_frac,
-                op_has_fit,
-                op_max_sc,
-            ],
-            dim=-1,
-        )  # [N, 225, 66]
-        wait_pcs_feats = torch.cat([op_play_cs, op_fit_frac, op_has_fit, op_max_sc], dim=-1)  # [N, 225, 58]
-        board_tok = board_tok + self.playable_cs_proj(pcs_feats) + self.wait_pcs_proj(wait_pcs_feats)
+            cs_bits = ((cs.unsqueeze(-1) >> self.bit_shifts) & 1).to(dtype)  # [N, 225, 2, 27]
+            cs_pop = cs_bits[:, :, :, 1:].sum(dim=-1) / 26.0
+            cs_bits_flat = cs_bits.reshape(n, BOARD_SQUARES, 54)
+            occupied = (bt > 0).to(dtype)
+            zeros_np = torch.zeros((n, BOARD_SQUARES, 1), device=bt.device, dtype=dtype)
+            sq_feats = torch.cat(
+                [
+                    bb.unsqueeze(-1),
+                    occupied.unsqueeze(-1),
+                    zeros_np,
+                    anc,
+                    csc,
+                    cs_bits_flat,
+                    cs_pop,
+                ],
+                dim=-1,
+            )  # [N, 225, 63]
+            board_tok = self.board_tile_emb(bt) + static_pos + self.sq_feat_proj(sq_feats)
+
+            # Symmetric full 52-bit playable cross-sets for BOTH mover_rack AND opp_rack
+            empty_sq = (bt == 0).to(dtype).view(n, BOARD_SQUARES, 1, 1)
+            cs_letters = cs_bits[:, :, :, 1:] * empty_sq  # [N, 225, 2, 26]
+            cs_any = (cs_letters.sum(dim=-1) > 0.5).to(dtype)
+            tile_sc_26 = self.tile_scores_norm[1:].to(dtype).view(1, 1, 1, 26)
+
+            # Mover rack (aligned with ZeroBerryASNet unseen_counts slot!)
+            mv_has_bl = (mover_f[:, 0:1] > 0.5).to(dtype)
+            mv_let_av = (mover_f[:, 1:] > 0.5).to(dtype)
+            mv_av_26 = torch.maximum(mv_let_av, mv_has_bl).view(n, 1, 1, 26)
+            mv_play_cs = (cs_letters * mv_av_26).reshape(n, BOARD_SQUARES, 52)
+            mv_fit_cnt = (
+                (cs_letters * mover_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
+                + cs_any * mover_f[:, 0].view(n, 1, 1)
+            )
+            mv_fit_frac = mv_fit_cnt / mover_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
+            mv_fit_norm = mv_fit_cnt / 20.0
+            mv_hook_dead = ((cs_any > 0.5) & (mv_fit_cnt <= 0.5)).to(dtype)
+            mv_max_sc = (cs_letters * mv_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+
+            # Waiting opp rack (aligned with ZeroBerryASNet leave_counts slot + full 52-bit wait_pcs_proj!)
+            op_has_bl = (opp_f[:, 0:1] > 0.5).to(dtype)
+            op_let_av = (opp_f[:, 1:] > 0.5).to(dtype)
+            op_av_26 = torch.maximum(op_let_av, op_has_bl).view(n, 1, 1, 26)
+            op_play_cs = (cs_letters * op_av_26).reshape(n, BOARD_SQUARES, 52)
+            op_fit_cnt = (
+                (cs_letters * opp_f[:, 1:].view(n, 1, 1, 26)).sum(dim=-1)
+                + cs_any * opp_f[:, 0].view(n, 1, 1)
+            )
+            op_fit_frac = op_fit_cnt / opp_f.sum(dim=-1).clamp(min=1.0).view(n, 1, 1)
+            op_has_fit = (op_fit_cnt > 0.5).to(dtype)
+            op_max_sc = (cs_letters * op_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
+
+            pcs_feats = torch.cat(
+                [
+                    mv_play_cs,
+                    mv_fit_frac,
+                    mv_fit_norm,
+                    mv_hook_dead,
+                    mv_max_sc,
+                    op_fit_frac,
+                    op_has_fit,
+                    op_max_sc,
+                ],
+                dim=-1,
+            )  # [N, 225, 66]
+            wait_pcs_feats = torch.cat([op_play_cs, op_fit_frac, op_has_fit, op_max_sc], dim=-1)  # [N, 225, 58]
+            board_tok = board_tok + self.playable_cs_proj(pcs_feats) + self.wait_pcs_proj(wait_pcs_feats)
 
         # 3) Tile-type tokens [N, 27, d]
         init_c = self.tile_init_counts.to(dtype).unsqueeze(0).expand(n, -1)
@@ -413,14 +492,76 @@ class ZeroBerryEG0Net(nn.Module):
             + self.eg0_tile_extra_proj(tile_extra)
         )
 
-        # 4) Transformer trunk
         x = torch.cat([cls_tok, board_tok, tile_tok], dim=1)  # [N, 253, d]
-        for blk in self.blocks:
-            x = blk(x)
-        x = self.trunk_ln(x)
+        return x, mover_f, opp_f
 
-        cls_out = x[:, 0, :]
-        tile_out = x[:, 1 + BOARD_SQUARES :, :]
+    def forward(
+        self,
+        board_tiles: torch.Tensor,      # [N, 225] uint8/long
+        board_is_blank: torch.Tensor,   # [N, 225] uint8/float
+        cross_sets: torch.Tensor,       # [N, 225, 2] uint32/int32
+        cross_scores: torch.Tensor,     # [N, 225, 2] int16/float
+        anchors: torch.Tensor,          # [N, 225, 2] uint8/float
+        mover_rack: torch.Tensor,       # [N, 27] uint8/float (side-to-move)
+        opp_rack: torch.Tensor,         # [N, 27] uint8/float (waiting player)
+        consec: torch.Tensor,           # [N] int16/float
+        turn: torch.Tensor,             # [N] int16/float
+        my_score: torch.Tensor | None = None,
+        opp_score: torch.Tensor | None = None,
+        sparse_last_block: bool | None = None,
+    ) -> torch.Tensor:
+        """Return `delta_logits [N, 361]` (mode="delta") or `wdl_logits [N, 3]` (mode="wdl")."""
+        x, mover_f, opp_f = self.embed_tokens(
+            board_tiles=board_tiles,
+            board_is_blank=board_is_blank,
+            cross_sets=cross_sets,
+            cross_scores=cross_scores,
+            anchors=anchors,
+            mover_rack=mover_rack,
+            opp_rack=opp_rack,
+            consec=consec,
+            turn=turn,
+            my_score=my_score,
+            opp_score=opp_score,
+        )
+
+        # 4) Transformer trunk (exact Q=28 sparse readout on final block in eval: CLS + 27 tiles only!)
+        use_sparse_last = (
+            ((not self.training) if sparse_last_block is None else bool(sparse_last_block))
+            and (len(self.blocks) > 0)
+        )
+        if use_sparse_last:
+            for blk in self.blocks[:-1]:
+                x = blk(x)
+            blk = self.blocks[-1]
+            n, s_len, d = x.shape
+            h_kv = blk.ln1(x)
+            x_q = torch.cat([x[:, :1, :], x[:, 1 + BOARD_SQUARES :, :]], dim=1)      # [N, 28, d]
+            h_q = torch.cat([h_kv[:, :1, :], h_kv[:, 1 + BOARD_SQUARES :, :]], dim=1)
+            q_len = 1 + ALPHABET_SIZE  # 28
+            w_q = blk.qkv.weight[:d]
+            w_kv = blk.qkv.weight[d:]
+            b_q = blk.qkv.bias[:d] if blk.qkv.bias is not None else None
+            b_kv = blk.qkv.bias[d:] if blk.qkv.bias is not None else None
+            q = F.linear(h_q, w_q, b_q).view(n, q_len, blk.n_heads, blk.head_dim).transpose(1, 2)
+            kv = F.linear(h_kv, w_kv, b_kv).view(n, s_len, 2, blk.n_heads, blk.head_dim)
+            k, v = kv.unbind(dim=2)
+            attn = F.scaled_dot_product_attention(
+                q, k.transpose(1, 2), v.transpose(1, 2), dropout_p=0.0
+            )
+            attn = attn.transpose(1, 2).contiguous().view(n, q_len, d)
+            x_q = x_q + blk.proj(attn)
+            x_q = x_q + blk.fc2(F.gelu(blk.fc1(blk.ln2(x_q))))
+            x_q = self.trunk_ln(x_q)
+            cls_out = x_q[:, 0, :]
+            tile_out = x_q[:, 1:, :]
+        else:
+            for blk in self.blocks:
+                x = blk(x)
+            x = self.trunk_ln(x)
+            cls_out = x[:, 0, :]
+            tile_out = x[:, 1 + BOARD_SQUARES :, :]
+
         opp_pool = torch.bmm(opp_f.unsqueeze(1), tile_out).squeeze(1) / opp_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
         mover_pool = torch.bmm(mover_f.unsqueeze(1), tile_out).squeeze(1) / mover_f.sum(dim=-1, keepdim=True).clamp(min=1.0)
 

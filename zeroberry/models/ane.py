@@ -105,6 +105,19 @@ def _get_ane_lib() -> ctypes.CDLL | None:
                 ctypes.c_void_p,
             ]
             lib.cmane_predict_q_trunk_batches.restype = ctypes.c_int
+            if hasattr(lib, "cmane_predict_eg0_batches"):
+                lib.cmane_predict_eg0_batches.argtypes = [
+                    ctypes.c_void_p,
+                    ctypes.c_int,
+                    ctypes.c_int,
+                    ctypes.c_int,
+                    ctypes.c_int,
+                    ctypes.c_void_p,
+                    ctypes.c_void_p,
+                    ctypes.c_void_p,
+                    ctypes.c_void_p,
+                ]
+                lib.cmane_predict_eg0_batches.restype = ctypes.c_int
             _LIB_HANDLE = lib
         except (OSError, AttributeError):
             return None
@@ -353,6 +366,42 @@ class _ANEQTrunkCore(nn.Module):
         sq_q = self.sq_q_proj(x[:, :, :, 1:226]).squeeze(2).transpose(1, 2)
         tile_ctx = self.tile_ctx_proj(x[:, :, :, 226:253]).squeeze(2).transpose(1, 2)
         return cls_h, sq_q, tile_ctx
+
+
+class _ANEEG0CoreSparse(nn.Module):
+    """Exact Q=28 sparse-readout ANE core for `ZeroBerryEG0Net` (CLS + 27 tiles on last block)."""
+
+    def __init__(self, eg0_net: Any) -> None:
+        super().__init__()
+        self.blocks = nn.ModuleList([_ANETransformerBlock(b) for b in eg0_net.blocks[:-1]])
+        self.last_block = _ANETransformerBlockSparse(eg0_net.blocks[-1])
+        self.trunk_ln = _LayerNormANE(eg0_net.trunk_ln)
+        self.head_fc1 = _linear_to_conv1x1(eg0_net.head_fc1)
+        self.head_ln1 = _LayerNormANE(eg0_net.head_ln1)
+        self.head_fc2 = _linear_to_conv1x1(eg0_net.head_fc2)
+        self.head_ln2 = _LayerNormANE(eg0_net.head_ln2)
+        head = eg0_net.delta_head if eg0_net.config.mode == "delta" else eg0_net.wdl_head
+        assert head is not None
+        self.out_head = _linear_to_conv1x1(head)
+
+    def forward(
+        self,
+        tokens: torch.Tensor,   # [B, D, 1, 253]
+        opp_w: torch.Tensor,    # [B, 27, 1]
+        mover_w: torch.Tensor,  # [B, 27, 1]
+    ) -> torch.Tensor:
+        x = tokens
+        for blk in self.blocks:
+            x = blk(x)
+        x_q = torch.cat([x[:, :, :, 0:1], x[:, :, :, 226:253]], dim=3)
+        x_q = self.last_block(x, x_q)
+        x_q = self.trunk_ln(x_q)
+        c_o = x_q[:, :, :, 0:1]
+        op = torch.matmul(x_q[:, :, 0, 1:28], opp_w).unsqueeze(2)
+        mp = torch.matmul(x_q[:, :, 0, 1:28], mover_w).unsqueeze(2)
+        h = F.gelu(self.head_ln1(self.head_fc1(torch.cat([c_o, op, mp], dim=1))))
+        h = F.gelu(self.head_ln2(self.head_fc2(h)))
+        return self.out_head(h).squeeze(3).squeeze(2)
 
 
 def _compile_and_cache_mlmodelc(
@@ -679,6 +728,133 @@ class ANEQTrunkRunner:
         if rc != 0:
             raise RuntimeError(f"cmane_predict_q_trunk_batches failed with rc={rc}")
         return out_cls, out_sq, out_tile
+
+    def close(self) -> None:
+        with self._lock:
+            if self._handle is not None and self._lib is not None:
+                self._lib.cmane_free(self._handle)
+                self._handle = None
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+class ANEEG0Runner:
+    """GIL-releasing CoreML ANE runner for `ZeroBerryEG0Net` sparse Q=28 trunk + readout."""
+
+    def __init__(self, eg0_net: Any, bs: int = _DEFAULT_BS) -> None:
+        self._lib = _get_ane_lib()
+        self._handle: int | None = None
+        self._lock = threading.Lock()
+        self.bs = int(bs)
+        self.d_model = int(eg0_net.config.d_model)
+        self.mode = str(eg0_net.config.mode)
+        head = eg0_net.delta_head if self.mode == "delta" else eg0_net.wdl_head
+        self.out_dim = int(head.out_features) if head is not None else 0
+        if (
+            self._lib is None
+            or not hasattr(self._lib, "cmane_predict_eg0_batches")
+            or len(eg0_net.blocks) < 1
+            or self.out_dim <= 0
+        ):
+            return
+
+        key = _hash_module_weights(
+            eg0_net,
+            f"eg0_{self.mode}_{self.d_model}_{len(eg0_net.blocks)}L_q28_bs{self.bs}",
+            _ANEEG0CoreSparse,
+        )
+        cache_path = (
+            _cache_dir()
+            / f"eg0_{self.mode}_{len(eg0_net.blocks)}L{self.d_model}_q28_{key}_bs{self.bs}.mlmodelc"
+        )
+
+        def _build_cache() -> bool:
+            try:
+                import coremltools as ct
+            except ImportError:
+                return False
+            core = _ANEEG0CoreSparse(eg0_net)
+            ex = (
+                torch.randn(self.bs, self.d_model, 1, 253),
+                torch.full((self.bs, 27, 1), 1.0 / 27.0),
+                torch.full((self.bs, 27, 1), 1.0 / 27.0),
+            )
+            return (
+                _compile_and_cache_mlmodelc(
+                    core=core,
+                    example_inputs=ex,
+                    ct_inputs=[
+                        ct.TensorType(name="tokens", shape=(self.bs, self.d_model, 1, 253), dtype=np.float16),
+                        ct.TensorType(name="opp_w", shape=(self.bs, 27, 1), dtype=np.float16),
+                        ct.TensorType(name="mover_w", shape=(self.bs, 27, 1), dtype=np.float16),
+                    ],
+                    ct_outputs=[
+                        ct.TensorType(name="logits", dtype=np.float32),
+                    ],
+                    cache_path=cache_path,
+                )
+                is not None
+            )
+
+        existed = cache_path.is_dir()
+        if not existed and not _build_cache():
+            return
+        h = self._lib.cmane_load(str(cache_path).encode("utf-8"), _COMPUTE_UNIT_CPU_AND_NE)
+        if not h and existed:
+            warnings.warn(f"Failed to load cached ANE model {cache_path}; rebuilding once.", RuntimeWarning)
+            shutil.rmtree(cache_path, ignore_errors=True)
+            if _build_cache():
+                h = self._lib.cmane_load(str(cache_path).encode("utf-8"), _COMPUTE_UNIT_CPU_AND_NE)
+        if h:
+            self._handle = h
+        else:
+            warnings.warn(f"ANE runner disabled for {cache_path.name}; falling back to MPS.", RuntimeWarning)
+
+    @property
+    def ready(self) -> bool:
+        return self._handle is not None and self._lib is not None
+
+    def predict_batches(
+        self,
+        tokens_np: np.ndarray,   # [N, D, 1, 253] float16 C-contiguous, N % bs == 0
+        opp_w_np: np.ndarray,    # [N, 27, 1] float16 C-contiguous
+        mover_w_np: np.ndarray,  # [N, 27, 1] float16 C-contiguous
+    ) -> np.ndarray:
+        if tokens_np.ndim != 4 or tokens_np.shape[1:] != (self.d_model, 1, 253):
+            raise ValueError(f"Expected tokens shape (N, {self.d_model}, 1, 253), got {tokens_np.shape}")
+        n = int(tokens_np.shape[0])
+        if n <= 0 or (n % self.bs) != 0:
+            raise ValueError(f"Expected N > 0 divisible by bs={self.bs}, got N={n}")
+        if opp_w_np.shape != (n, 27, 1) or mover_w_np.shape != (n, 27, 1):
+            raise ValueError(
+                f"Mismatched rack weight shapes: opp_w={opp_w_np.shape}, mover_w={mover_w_np.shape}, N={n}"
+            )
+        tokens_np = np.ascontiguousarray(tokens_np, dtype=np.float16)
+        opp_w_np = np.ascontiguousarray(opp_w_np, dtype=np.float16)
+        mover_w_np = np.ascontiguousarray(mover_w_np, dtype=np.float16)
+        nb = n // self.bs
+        out_logits = np.empty((n, self.out_dim), dtype=np.float32)
+        with self._lock:
+            if self._handle is None or self._lib is None:
+                raise RuntimeError("ANEEG0Runner is closed")
+            rc = self._lib.cmane_predict_eg0_batches(
+                self._handle,
+                nb,
+                self.bs,
+                self.d_model,
+                self.out_dim,
+                tokens_np.ctypes.data,
+                opp_w_np.ctypes.data,
+                mover_w_np.ctypes.data,
+                out_logits.ctypes.data,
+            )
+        if rc != 0:
+            raise RuntimeError(f"cmane_predict_eg0_batches failed with rc={rc}")
+        return out_logits
 
     def close(self) -> None:
         with self._lock:

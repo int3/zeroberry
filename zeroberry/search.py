@@ -444,10 +444,11 @@ class OnlineASSearchPolicy:
                 raise ImportError(f"Could not load Blood solver wrapper from {bs_path}")
             mod_bs = _ilu.module_from_spec(spec_bs)
             spec_bs.loader.exec_module(mod_bs)
+            from zeroberry._lib import default_kwg_path as _default_kwg_path
             kwg_p = (
                 _Path(cfg.blood_kwg_path)
                 if cfg.blood_kwg_path
-                else (repo_root / "third_party/MAGPIE/data/lexica/NWL23.kwg")
+                else getattr(ctx, "_kwg_path", _default_kwg_path())
             )
             if cfg.allow_blood_fallback and cfg.blood_lib_path is None and not mod_bs.DEFAULT_LIB_PATH.exists():
                 _warnings.warn(
@@ -480,6 +481,12 @@ class OnlineASSearchPolicy:
             m_eg = ZeroBerryEG0Net(eg_cfg).to(as_policy.device)
             m_eg.load_state_dict(ck_eg["model_state_dict"], strict=True)
             m_eg.eval()
+            if as_policy.device.type == "mps":
+                m_eg.half()
+                if m_eg.delta_head is not None:
+                    m_eg.delta_head.float()
+                if m_eg.wdl_head is not None:
+                    m_eg.wdl_head.float()
             self._blood_peg_eg0 = m_eg
         self._owns_eg0_inner = False
         if eg0_inner is not None:

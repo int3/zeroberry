@@ -441,7 +441,7 @@ int cmane_predict_q_trunk_batches(
       MLDictionaryFeatureProvider *feat = [[MLDictionaryFeatureProvider alloc]
           initWithDictionary:@{@"tokens" : [MLFeatureValue featureValueWithMultiArray:tokArr]}
                        error:&err];
-      if (!feat || err) return -3;
+      if (!feat) return -3;
       [feats addObject:feat];
     }
 
@@ -449,12 +449,12 @@ int cmane_predict_q_trunk_batches(
     id<MLFeatureProvider> singleOut = nil;
     if (n_batches == 1) {
       singleOut = [h->model predictionFromFeatures:feats[0] error:&err];
-      if (!singleOut || err) return -4;
+      if (!singleOut) return -4;
     } else {
       MLArrayBatchProvider *bp = [[MLArrayBatchProvider alloc] initWithFeatureProviderArray:feats];
       MLPredictionOptions *opts = [[MLPredictionOptions alloc] init];
       batchOut = [h->model predictionsFromBatch:bp options:opts error:&err];
-      if (!batchOut || err || batchOut.count != n_batches) return -4;
+      if (!batchOut || batchOut.count != n_batches) return -4;
     }
 
     for (int bi = 0; bi < n_batches; bi++) {
@@ -546,6 +546,132 @@ int cmane_predict_q_trunk_batches(
                     dstTile[((size_t)i * 27 + t) * d_leave_ctx + j] =
                         srcTile[i * tS0 + t * tS1 + j * tS2];
                   }
+                }
+              }
+            }
+          }
+        }];
+      }
+    }
+  }
+  return 0;
+}
+
+/* Run `n_batches` consecutive fixed-size `bs` batches of ZeroBerryEG0Net core on ANE.
+ *
+ * Input memory layouts (C-contiguous float16 stored as uint16_t):
+ *   tokens_fp16:  [n_batches, bs, d, 1, 253]
+ *   opp_w_fp16:   [n_batches, bs, 27, 1]
+ *   mover_w_fp16: [n_batches, bs, 27, 1]
+ * Output memory layout (C-contiguous float32):
+ *   out_logits_fp32: [n_batches, bs, out_dim]
+ */
+int cmane_predict_eg0_batches(
+    void *handle,
+    int n_batches,
+    int bs,
+    int d,
+    int out_dim,
+    const uint16_t *tokens_fp16,
+    const uint16_t *opp_w_fp16,
+    const uint16_t *mover_w_fp16,
+    float *out_logits_fp32) {
+  if (!handle || n_batches <= 0 || bs <= 0 || d <= 0 || out_dim <= 0 || !tokens_fp16 ||
+      !opp_w_fp16 || !mover_w_fp16 || !out_logits_fp32) {
+    return -1;
+  }
+  CMANEModel *h = (CMANEModel *)handle;
+
+  @autoreleasepool {
+    const size_t tok_elems = (size_t)bs * (size_t)d * 253;
+    const size_t rk_elems = (size_t)bs * 27;
+    const size_t out_elems = (size_t)bs * (size_t)out_dim;
+
+    NSArray<NSNumber *> *tokShape = @[@(bs), @(d), @1, @253];
+    NSArray<NSNumber *> *tokStrides = @[@(d * 253), @253, @253, @1];
+    NSArray<NSNumber *> *rkShape = @[@(bs), @27, @1];
+    NSArray<NSNumber *> *rkStrides = @[@27, @1, @1];
+
+    void (^noopDealloc)(void *) = ^(void *bytes) { (void)bytes; };
+    NSError *err = nil;
+
+    NSMutableArray<id<MLFeatureProvider>> *feats = [NSMutableArray arrayWithCapacity:(NSUInteger)n_batches];
+    for (int bi = 0; bi < n_batches; bi++) {
+      MLMultiArray *tokArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(tokens_fp16 + (size_t)bi * tok_elems)
+                        shape:tokShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:tokStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      MLMultiArray *oppArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(opp_w_fp16 + (size_t)bi * rk_elems)
+                        shape:rkShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:rkStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      MLMultiArray *movArr = [[MLMultiArray alloc]
+          initWithDataPointer:(void *)(mover_w_fp16 + (size_t)bi * rk_elems)
+                        shape:rkShape
+                     dataType:MLMultiArrayDataTypeFloat16
+                      strides:rkStrides
+                  deallocator:noopDealloc
+                        error:&err];
+      if (!tokArr || !oppArr || !movArr || err) return -2;
+
+      MLDictionaryFeatureProvider *feat = [[MLDictionaryFeatureProvider alloc]
+          initWithDictionary:@{
+            @"tokens" : [MLFeatureValue featureValueWithMultiArray:tokArr],
+            @"opp_w" : [MLFeatureValue featureValueWithMultiArray:oppArr],
+            @"mover_w" : [MLFeatureValue featureValueWithMultiArray:movArr],
+          }
+                       error:&err];
+      if (!feat) return -3;
+      [feats addObject:feat];
+    }
+
+    id<MLBatchProvider> batchOut = nil;
+    id<MLFeatureProvider> singleOut = nil;
+    if (n_batches == 1) {
+      singleOut = [h->model predictionFromFeatures:feats[0] error:&err];
+      if (!singleOut) return -4;
+    } else {
+      MLArrayBatchProvider *bp = [[MLArrayBatchProvider alloc] initWithFeatureProviderArray:feats];
+      MLPredictionOptions *opts = [[MLPredictionOptions alloc] init];
+      batchOut = [h->model predictionsFromBatch:bp options:opts error:&err];
+      if (!batchOut || batchOut.count != n_batches) return -4;
+    }
+
+    for (int bi = 0; bi < n_batches; bi++) {
+      @autoreleasepool {
+        id<MLFeatureProvider> out = (n_batches == 1) ? singleOut : [batchOut featuresAtIndex:bi];
+        if (!out) return -4;
+
+        MLMultiArray *lgArr = [out featureValueForName:@"logits"].multiArrayValue;
+        if (!lgArr ||
+            lgArr.dataType != MLMultiArrayDataTypeFloat32 ||
+            lgArr.shape.count != 2 ||
+            lgArr.shape[0].integerValue != bs ||
+            lgArr.shape[1].integerValue != out_dim) {
+          return -5;
+        }
+
+        float *dst = out_logits_fp32 + (size_t)bi * out_elems;
+        const NSInteger s0 = lgArr.strides[0].integerValue;
+        const NSInteger s1 = lgArr.strides[1].integerValue;
+        [lgArr getBytesWithHandler:^(const void *bytes, NSInteger size) {
+          (void)size;
+          const float *src = (const float *)bytes;
+          if (s0 == out_dim && s1 == 1) {
+            memcpy(dst, src, out_elems * sizeof(float));
+          } else {
+            for (int i = 0; i < bs; i++) {
+              if (s1 == 1) {
+                memcpy(dst + (size_t)i * out_dim, src + i * s0, (size_t)out_dim * sizeof(float));
+              } else {
+                for (int j = 0; j < out_dim; j++) {
+                  dst[(size_t)i * out_dim + j] = src[i * s0 + j * s1];
                 }
               }
             }

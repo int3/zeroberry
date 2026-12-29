@@ -104,6 +104,28 @@ class BatchedEG0InnerEvaluator:
         self.model.eval()
         self.tile_pts = self.model.tile_scores_raw.detach().cpu().numpy().astype(np.float32)
 
+        # On Apple Silicon MPS, run ZeroBerryEG0Net trunk in native FP16 (keeping FP32 delta_head)
+        # with optional CoreML ANE hybrid runner + <=128 GPU sub-batch to avoid >128 cache spills.
+        self._ane_runner: Any | None = None
+        self._ane_pool: Any | None = None
+        if self.device.type == "mps":
+            from concurrent.futures import ThreadPoolExecutor
+            from zeroberry.models.ane import ANEEG0Runner, is_ane_available
+
+            if is_ane_available():
+                runner = ANEEG0Runner(self.model)
+                if runner.ready:
+                    self._ane_runner = runner
+                    self._ane_pool = ThreadPoolExecutor(max_workers=1)
+            self.model.half()
+            if self.model.delta_head is not None:
+                self.model.delta_head.float()
+            if self.model.wdl_head is not None:
+                self.model.wdl_head.float()
+            self._eval_batch_size = 256 if self._ane_runner is not None else 128
+        else:
+            self._eval_batch_size = 1024
+
         self._pool = AfterstatePool(ctx, num_threads=max(2, int(num_threads)), initial_capacity=4096)
         self._sv = VecGameEnv(ctx, batch_size=64, num_threads=max(2, int(num_threads)), include_diagnostics=False)
         self._num_threads = max(1, int(num_threads))
@@ -121,19 +143,109 @@ class BatchedEG0InnerEvaluator:
                     raise ImportError(f"Could not load Blood solver wrapper from {bs_path}")
                 mod_bs = _ilu.module_from_spec(spec_bs)
                 spec_bs.loader.exec_module(mod_bs)
+                from zeroberry._lib import default_kwg_path as _default_kwg_path
                 kwg_p = (
                     Path(blood_kwg_path)
                     if blood_kwg_path is not None
-                    else (repo_root / "third_party/MAGPIE/data/lexica/NWL23.kwg")
+                    else getattr(ctx, "_kwg_path", _default_kwg_path())
                 )
                 self._blood_solver = mod_bs.BloodEndgameSolver(kwg_p, lib_path=blood_lib_path)
 
     def close(self) -> None:
+        if getattr(self, "_ane_pool", None) is not None:
+            self._ane_pool.shutdown(wait=True)
+            self._ane_pool = None
+        if getattr(self, "_ane_runner", None) is not None:
+            self._ane_runner.close()
+            self._ane_runner = None
         for attr in ("_sv", "_pool"):
             obj = getattr(self, attr, None)
             if obj is not None:
                 obj.close()
                 setattr(self, attr, None)
+
+    def _eval_eg0_logits(
+        self,
+        bt_t: torch.Tensor,
+        bb_t: torch.Tensor,
+        cs_t: torch.Tensor,
+        csc_t: torch.Tensor,
+        anc_t: torch.Tensor,
+        mr_t: torch.Tensor,
+        or_t: torch.Tensor,
+        consec_t: torch.Tensor,
+        turn_t: torch.Tensor,
+    ) -> torch.Tensor:
+        """Run `self.model` on one batch, splitting across M4 ANE + MPS when available."""
+        runner = self._ane_runner
+        n_cur = int(bt_t.shape[0])
+        if runner is not None and n_cur >= 16:
+            bs_ane = runner.bs
+            max_ane = ((n_cur - 1) // bs_ane) * bs_ane
+            n_ane = int(round(n_cur * 0.56 / bs_ane)) * bs_ane
+            n_ane = max(bs_ane, min(max_ane, n_ane))
+            if n_ane >= bs_ane and (n_cur - n_ane) >= 1:
+                def _prep_ane_slice(s_lo: int, s_hi: int):
+                    x_tok, mv_f, op_f = self.model.embed_tokens(
+                        board_tiles=bt_t[s_lo:s_hi],
+                        board_is_blank=bb_t[s_lo:s_hi],
+                        cross_sets=cs_t[s_lo:s_hi],
+                        cross_scores=csc_t[s_lo:s_hi],
+                        anchors=anc_t[s_lo:s_hi],
+                        mover_rack=mr_t[s_lo:s_hi],
+                        opp_rack=or_t[s_lo:s_hi],
+                        consec=consec_t[s_lo:s_hi],
+                        turn=turn_t[s_lo:s_hi],
+                    )
+                    op_w = (op_f / op_f.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+                    mv_w = (mv_f / mv_f.sum(dim=-1, keepdim=True).clamp(min=1.0)).unsqueeze(-1)
+                    tok_np = x_tok.detach().transpose(1, 2).unsqueeze(2).contiguous().to(torch.float16).cpu().numpy()
+                    op_np = op_w.detach().contiguous().to(torch.float16).cpu().numpy()
+                    mv_np = mv_w.detach().contiguous().to(torch.float16).cpu().numpy()
+                    return lambda t=tok_np, o=op_np, m=mv_np: runner.predict_batches(t, o, m)
+
+                ane_futs = []
+                if self._ane_pool is not None and n_ane > 4 * bs_ane:
+                    n_ane1 = 4 * bs_ane
+                    ane_futs.append(self._ane_pool.submit(_prep_ane_slice(0, n_ane1)))
+                    ane_futs.append(self._ane_pool.submit(_prep_ane_slice(n_ane1, n_ane)))
+                elif self._ane_pool is not None:
+                    ane_futs.append(self._ane_pool.submit(_prep_ane_slice(0, n_ane)))
+                else:
+                    ane_futs = None
+
+                gpu_lg = self.model(
+                    board_tiles=bt_t[n_ane:],
+                    board_is_blank=bb_t[n_ane:],
+                    cross_sets=cs_t[n_ane:],
+                    cross_scores=csc_t[n_ane:],
+                    anchors=anc_t[n_ane:],
+                    mover_rack=mr_t[n_ane:],
+                    opp_rack=or_t[n_ane:],
+                    consec=consec_t[n_ane:],
+                    turn=turn_t[n_ane:],
+                ).float()
+                if ane_futs is not None:
+                    ane_parts = [f.result() for f in ane_futs]
+                    ane_lg_np = ane_parts[0] if len(ane_parts) == 1 else np.concatenate(ane_parts, axis=0)
+                else:
+                    ane_lg_np = _prep_ane_slice(0, n_ane)()
+                ane_lg = torch.from_numpy(ane_lg_np).to(self.device)
+                return torch.cat([ane_lg, gpu_lg], dim=0)
+
+        amp_dev = self.device.type if self.device.type in ("cuda", "cpu") else "cpu"
+        with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
+            return self.model(
+                board_tiles=bt_t,
+                board_is_blank=bb_t,
+                cross_sets=cs_t,
+                cross_scores=csc_t,
+                anchors=anc_t,
+                mover_rack=mr_t,
+                opp_rack=or_t,
+                consec=consec_t,
+                turn=turn_t,
+            ).float()
 
     def __enter__(self) -> BatchedEG0InnerEvaluator:
         return self
@@ -221,7 +333,7 @@ class BatchedEG0InnerEvaluator:
         elif self.proposer == "q_as4":
             # Union of Q11 top-(k/2) and AS4 (over all legal moves) top-(k/2): combines Q11's general
             # bag 3..14 strength with AS4's spatial/blocking recall (e.g., 8K.(YE)TI)!
-            _, wq_all, _, _, _, _ = q_policy._score_csr_tensors_with_probs(
+            rk_q, wq_all, sp_q, _, ei_q, vm_q = q_policy._score_csr_tensors_with_probs(
                 obs_cur, csr_cur, u_arr, use_coarse_filter=False
             )
             wq_np = wq_all.cpu().numpy()
@@ -234,7 +346,13 @@ class BatchedEG0InnerEvaluator:
             mask_u = np.zeros((obs_cur.board_tiles.shape[0],), dtype=np.bool_)
             mask_u[u_arr] = True
             as_e, as_l, as_wp, _, as_nc = pol.score_top_k(
-                obs_cur, csr_cur, mask_u, top_k=512, fast_single=True, use_coarse_filter=False
+                obs_cur,
+                csr_cur,
+                mask_u,
+                top_k=512,
+                fast_single=True,
+                use_coarse_filter=False,
+                precomputed_q=(rk_q, wq_all, sp_q, ei_q, vm_q),
             )
             row_by_env = {int(e): ri for ri, e in enumerate(as_e)}
             k_half = max(1, (self.k_short + 1) // 2)
@@ -489,23 +607,22 @@ class BatchedEG0InnerEvaluator:
                     ld_u = np.concatenate(unp_ld_list, axis=0)
 
                     wp_us_u = np.empty((tot_u,), dtype=np.float32)
-                    consec_z = torch.zeros((min(1024, max(1, tot_u)),), device=self.device, dtype=torch.int16)
-                    amp_dev = self.device.type if self.device.type in ("cuda", "cpu") else "cpu"
-                    for off in range(0, tot_u, 1024):
-                        hi_o = min(tot_u, off + 1024)
+                    bs = self._eval_batch_size
+                    consec_z = torch.zeros((min(bs, max(1, tot_u)),), device=self.device, dtype=torch.int16)
+                    for off in range(0, tot_u, bs):
+                        hi_o = min(tot_u, off + bs)
                         nb = hi_o - off
-                        with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
-                            logits = self.model(
-                                board_tiles=torch.from_numpy(bt_u[off:hi_o]).to(self.device),
-                                board_is_blank=torch.from_numpy(bb_u[off:hi_o]).to(self.device),
-                                cross_sets=torch.from_numpy(cs_u[off:hi_o]).to(self.device),
-                                cross_scores=torch.from_numpy(csc_u[off:hi_o]).to(self.device),
-                                anchors=torch.from_numpy(anc_u[off:hi_o]).to(self.device),
-                                mover_rack=torch.from_numpy(mr_u[off:hi_o]).to(self.device),
-                                opp_rack=torch.from_numpy(or_u[off:hi_o]).to(self.device),
-                                consec=consec_z[:nb],
-                                turn=torch.from_numpy(tn_u[off:hi_o]).to(self.device),
-                            ).float()
+                        logits = self._eval_eg0_logits(
+                            torch.from_numpy(bt_u[off:hi_o]).to(self.device),
+                            torch.from_numpy(bb_u[off:hi_o]).to(self.device),
+                            torch.from_numpy(cs_u[off:hi_o]).to(self.device),
+                            torch.from_numpy(csc_u[off:hi_o]).to(self.device),
+                            torch.from_numpy(anc_u[off:hi_o]).to(self.device),
+                            torch.from_numpy(mr_u[off:hi_o]).to(self.device),
+                            torch.from_numpy(or_u[off:hi_o]).to(self.device),
+                            consec_z[:nb],
+                            torch.from_numpy(tn_u[off:hi_o]).to(self.device),
+                        )
                         wp_opp = delta_logits_to_mover_wp(
                             logits, torch.from_numpy(ld_u[off:hi_o]).to(self.device)
                         )
@@ -585,23 +702,22 @@ class BatchedEG0InnerEvaluator:
 
                 # ONE batched GPU forward pass for ALL 0-ply cells across all unique slots!
                 wp_us_all = np.empty((tot_cells,), dtype=np.float32)
-                consec_z = torch.zeros((min(1024, max(1, tot_cells)),), device=self.device, dtype=torch.int16)
-                amp_dev = self.device.type if self.device.type in ("cuda", "cpu") else "cpu"
-                for off in range(0, tot_cells, 1024):
-                    hi_o = min(tot_cells, off + 1024)
+                bs = self._eval_batch_size
+                consec_z = torch.zeros((min(bs, max(1, tot_cells)),), device=self.device, dtype=torch.int16)
+                for off in range(0, tot_cells, bs):
+                    hi_o = min(tot_cells, off + bs)
                     nb = hi_o - off
-                    with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
-                        logits = self.model(
-                            board_tiles=torch.from_numpy(bt_c[off:hi_o]).to(self.device),
-                            board_is_blank=torch.from_numpy(bb_c[off:hi_o]).to(self.device),
-                            cross_sets=torch.from_numpy(cs_c[off:hi_o]).to(self.device),
-                            cross_scores=torch.from_numpy(csc_c[off:hi_o]).to(self.device),
-                            anchors=torch.from_numpy(anc_c[off:hi_o]).to(self.device),
-                            mover_rack=torch.from_numpy(mr_c[off:hi_o]).to(self.device),
-                            opp_rack=torch.from_numpy(or_c[off:hi_o]).to(self.device),
-                            consec=consec_z[:nb],
-                            turn=torch.from_numpy(turn_c[off:hi_o]).to(self.device),
-                        ).float()
+                    logits = self._eval_eg0_logits(
+                        torch.from_numpy(bt_c[off:hi_o]).to(self.device),
+                        torch.from_numpy(bb_c[off:hi_o]).to(self.device),
+                        torch.from_numpy(cs_c[off:hi_o]).to(self.device),
+                        torch.from_numpy(csc_c[off:hi_o]).to(self.device),
+                        torch.from_numpy(anc_c[off:hi_o]).to(self.device),
+                        torch.from_numpy(mr_c[off:hi_o]).to(self.device),
+                        torch.from_numpy(or_c[off:hi_o]).to(self.device),
+                        consec_z[:nb],
+                        torch.from_numpy(turn_c[off:hi_o]).to(self.device),
+                    )
                     wp_opp = delta_logits_to_mover_wp(
                         logits, torch.from_numpy(lead_opp_c[off:hi_o]).to(self.device)
                     )
@@ -769,21 +885,21 @@ class BatchedEG0InnerEvaluator:
 
                             wp_r_all = np.empty((n_ev,), dtype=np.float32)
                             ed_r_all = np.empty((n_ev,), dtype=np.float32)
-                            for eo in range(0, n_ev, 1024):
-                                ehi = min(n_ev, eo + 1024)
+                            bs = self._eval_batch_size
+                            for eo in range(0, n_ev, bs):
+                                ehi = min(n_ev, eo + bs)
                                 nb = ehi - eo
-                                with torch.amp.autocast(amp_dev, dtype=torch.bfloat16, enabled=(amp_dev == "cuda")):
-                                    lg = self.model(
-                                        board_tiles=torch.from_numpy(as_r.board_tiles[eo:ehi].reshape(nb, BOARD_SQUARES)).to(self.device),
-                                        board_is_blank=torch.from_numpy(as_r.board_is_blank[eo:ehi].reshape(nb, BOARD_SQUARES)).to(self.device),
-                                        cross_sets=torch.from_numpy(as_r.cross_sets[eo:ehi].reshape(nb, BOARD_SQUARES, 2).astype(np.int32)).to(self.device),
-                                        cross_scores=torch.from_numpy(as_r.cross_scores[eo:ehi].reshape(nb, BOARD_SQUARES, 2)).to(self.device),
-                                        anchors=torch.from_numpy(as_r.anchors[eo:ehi].reshape(nb, BOARD_SQUARES, 2)).to(self.device),
-                                        mover_rack=torch.from_numpy(rep_unseen[eo:ehi]).to(self.device),
-                                        opp_rack=torch.from_numpy(rep_leave[eo:ehi]).to(self.device),
-                                        consec=consec_r[eo:ehi],
-                                        turn=turns_r[eo:ehi],
-                                    ).float()
+                                lg = self._eval_eg0_logits(
+                                    torch.from_numpy(as_r.board_tiles[eo:ehi].reshape(nb, BOARD_SQUARES)).to(self.device),
+                                    torch.from_numpy(as_r.board_is_blank[eo:ehi].reshape(nb, BOARD_SQUARES)).to(self.device),
+                                    torch.from_numpy(as_r.cross_sets[eo:ehi].reshape(nb, BOARD_SQUARES, 2).astype(np.int32)).to(self.device),
+                                    torch.from_numpy(as_r.cross_scores[eo:ehi].reshape(nb, BOARD_SQUARES, 2)).to(self.device),
+                                    torch.from_numpy(as_r.anchors[eo:ehi].reshape(nb, BOARD_SQUARES, 2)).to(self.device),
+                                    torch.from_numpy(rep_unseen[eo:ehi]).to(self.device),
+                                    torch.from_numpy(rep_leave[eo:ehi]).to(self.device),
+                                    consec_r[eo:ehi],
+                                    turns_r[eo:ehi],
+                                )
                                 wp_r_all[eo:ehi] = delta_logits_to_mover_wp(lg, leads_us[eo:ehi]).cpu().numpy()
                                 ed_r_all[eo:ehi] = delta_logits_to_expected_delta(lg).cpu().numpy()
 

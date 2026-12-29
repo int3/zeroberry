@@ -309,6 +309,139 @@ kernel void q_sq_feats(
     out_feats[out_base + 60] = (half)((float)pop0 * (1.0f / 26.0f));
     out_feats[out_base + 61] = (half)((float)pop1 * (1.0f / 26.0f));
 }
+
+// Fuses ZeroBerryEG0Net per-square cross-set unpacking + symmetric mover/opp playable_cs
+// into [N, 225, 187] FP16: sq_feats[63] | pcs_feats[66] | wait_pcs_feats[58].
+kernel void eg0_sq_pcs_feats(
+    device const uchar* bt       [[buffer(0)]],
+    device const uchar* bb       [[buffer(1)]],
+    device const int* cs         [[buffer(2)]],
+    device const short* csc      [[buffer(3)]],
+    device const uchar* anc      [[buffer(4)]],
+    device const uchar* mover    [[buffer(5)]],
+    device const uchar* opp      [[buffer(6)]],
+    constant float* t_scores     [[buffer(7)]],
+    device half* out_feats       [[buffer(8)]],
+    constant int* params         [[buffer(9)]],
+    uint tid [[thread_position_in_grid]]
+) {
+    int N = params[0];
+    int total = N * 225;
+    if ((int)tid >= total) return;
+
+    int n = (int)tid / 225;
+    int sq_off = (int)tid;
+    int out_base = sq_off * 187;
+
+    uchar tile = bt[sq_off];
+    int occupied = (tile > 0) ? 1 : 0;
+    int empty = 1 - occupied;
+
+    uint cs0 = (uint)cs[sq_off * 2 + 0];
+    uint cs1 = (uint)cs[sq_off * 2 + 1];
+
+    // 1) sq_feats [63]
+    out_feats[out_base + 0] = (half)bb[sq_off];
+    out_feats[out_base + 1] = (half)occupied;
+    out_feats[out_base + 2] = (half)0.0h;
+    out_feats[out_base + 3] = (half)anc[sq_off * 2 + 0];
+    out_feats[out_base + 4] = (half)anc[sq_off * 2 + 1];
+    out_feats[out_base + 5] = (half)((float)csc[sq_off * 2 + 0] * (1.0f / 30.0f));
+    out_feats[out_base + 6] = (half)((float)csc[sq_off * 2 + 1] * (1.0f / 30.0f));
+
+    int pop0 = popcount(cs0 & 0x07FFFFFEu);
+    int pop1 = popcount(cs1 & 0x07FFFFFEu);
+    for (int b = 0; b < 27; b++) {
+        out_feats[out_base + 7 + b]      = (half)((cs0 >> b) & 1u);
+        out_feats[out_base + 7 + 27 + b] = (half)((cs1 >> b) & 1u);
+    }
+    out_feats[out_base + 61] = (half)((float)pop0 * (1.0f / 26.0f));
+    out_feats[out_base + 62] = (half)((float)pop1 * (1.0f / 26.0f));
+
+    // 2) pcs_feats [66] (offset 63) + wait_pcs_feats [58] (offset 129)
+    int pbase = out_base + 63;
+    int wbase = out_base + 129;
+    int rbase = n * 27;
+    uint mv0 = (uint)mover[rbase + 0];
+    uint op0 = (uint)opp[rbase + 0];
+    float mv_sum = (float)mv0;
+    float op_sum = (float)op0;
+
+    float mv_fit0 = 0.0f, mv_fit1 = 0.0f;
+    float op_fit0 = 0.0f, op_fit1 = 0.0f;
+    float mv_max0 = 0.0f, mv_max1 = 0.0f;
+    float op_max0 = 0.0f, op_max1 = 0.0f;
+
+    uint e_cs0 = empty ? cs0 : 0u;
+    uint e_cs1 = empty ? cs1 : 0u;
+
+    for (int t = 1; t < 27; t++) {
+        uint mc = (uint)mover[rbase + t];
+        uint oc = (uint)opp[rbase + t];
+        mv_sum += (float)mc;
+        op_sum += (float)oc;
+
+        uint b0 = (e_cs0 >> t) & 1u;
+        uint b1 = (e_cs1 >> t) & 1u;
+        uint mv_av = (mc > 0u || mv0 > 0u) ? 1u : 0u;
+        uint op_av = (oc > 0u || op0 > 0u) ? 1u : 0u;
+        out_feats[pbase + (t - 1)]      = (half)(b0 & mv_av);
+        out_feats[pbase + 26 + (t - 1)] = (half)(b1 & mv_av);
+        out_feats[wbase + (t - 1)]      = (half)(b0 & op_av);
+        out_feats[wbase + 26 + (t - 1)] = (half)(b1 & op_av);
+
+        float ts = t_scores[t];
+        if (b0) {
+            mv_fit0 += (float)mc;
+            op_fit0 += (float)oc;
+            if (mc > 0u && ts > mv_max0) mv_max0 = ts;
+            if (oc > 0u && ts > op_max0) op_max0 = ts;
+        }
+        if (b1) {
+            mv_fit1 += (float)mc;
+            op_fit1 += (float)oc;
+            if (mc > 0u && ts > mv_max1) mv_max1 = ts;
+            if (oc > 0u && ts > op_max1) op_max1 = ts;
+        }
+    }
+
+    int any0 = (empty && pop0 > 0) ? 1 : 0;
+    int any1 = (empty && pop1 > 0) ? 1 : 0;
+    if (any0) { mv_fit0 += (float)mv0; op_fit0 += (float)op0; }
+    if (any1) { mv_fit1 += (float)mv0; op_fit1 += (float)op0; }
+
+    float inv_mv = 1.0f / max(mv_sum, 1.0f);
+    float inv_op = 1.0f / max(op_sum, 1.0f);
+
+    half op_ff0 = (half)(op_fit0 * inv_op);
+    half op_ff1 = (half)(op_fit1 * inv_op);
+    half op_hf0 = (half)((op_fit0 > 0.5f) ? 1.0f : 0.0f);
+    half op_hf1 = (half)((op_fit1 > 0.5f) ? 1.0f : 0.0f);
+    half op_mx0 = (half)op_max0;
+    half op_mx1 = (half)op_max1;
+
+    out_feats[pbase + 52] = (half)(mv_fit0 * inv_mv);
+    out_feats[pbase + 53] = (half)(mv_fit1 * inv_mv);
+    out_feats[pbase + 54] = (half)(mv_fit0 * (1.0f / 20.0f));
+    out_feats[pbase + 55] = (half)(mv_fit1 * (1.0f / 20.0f));
+    out_feats[pbase + 56] = (half)((any0 && mv_fit0 <= 0.5f) ? 1.0f : 0.0f);
+    out_feats[pbase + 57] = (half)((any1 && mv_fit1 <= 0.5f) ? 1.0f : 0.0f);
+    out_feats[pbase + 58] = (half)mv_max0;
+    out_feats[pbase + 59] = (half)mv_max1;
+    out_feats[pbase + 60] = op_ff0;
+    out_feats[pbase + 61] = op_ff1;
+    out_feats[pbase + 62] = op_hf0;
+    out_feats[pbase + 63] = op_hf1;
+    out_feats[pbase + 64] = op_mx0;
+    out_feats[pbase + 65] = op_mx1;
+
+    out_feats[wbase + 52] = op_ff0;
+    out_feats[wbase + 53] = op_ff1;
+    out_feats[wbase + 54] = op_hf0;
+    out_feats[wbase + 55] = op_hf1;
+    out_feats[wbase + 56] = op_mx0;
+    out_feats[wbase + 57] = op_mx1;
+}
 """
 
 
