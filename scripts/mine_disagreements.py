@@ -19,7 +19,7 @@ from zeroberry._lib import BOARD_DIM, BOARD_SQUARES, MOVE_MAX_TILES, MoveType, P
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.eval import VAL_SEED
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 
 
 def _rack_to_str(rack_counts: np.ndarray) -> str:
@@ -286,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
 
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-        model = ZeroBerryQNet(
+        model = ZeroberryQNet(
             config=mcfg,
             bonus_types=bonus_types,
             tile_counts=ctx.tile_counts,

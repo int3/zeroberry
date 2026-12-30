@@ -12,9 +12,9 @@ import pytest
 import torch
 
 from zeroberry.env import GameContext, VecGameEnv
-from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet
 from zeroberry.search import (
     OnlineASSearchPolicy,
     SearchConfig,
@@ -26,11 +26,11 @@ from zeroberry.search import (
 def _make_tiny_policies(ctx: GameContext) -> tuple[AfterStateRerankerPolicy, AfterStateRerankerPolicy]:
     torch.manual_seed(1234)
     q_cfg = ModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_q_hidden=32)
-    q_net = ZeroBerryQNet(q_cfg).eval()
+    q_net = ZeroberryQNet(q_cfg).eval()
     q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False)
 
     as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_head_hidden=32)
-    as_net = ZeroBerryASNet(as_cfg).eval()
+    as_net = ZeroberryASNet(as_cfg).eval()
     as_pol = AfterStateRerankerPolicy(
         ctx=ctx,
         proposal_policy=q_pol,

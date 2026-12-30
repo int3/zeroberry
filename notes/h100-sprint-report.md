@@ -35,7 +35,7 @@ Strictly zero-prior end-to-end: zero KLV2 leave tables, zero static equity prefi
 3. **Pre-Move Trunk Saturation vs. Post-Move `Zeroberry-AS` Scaling (Confirming Astra 6.3):**
    - On identical `2.0M` Gen-3 CRN states (`16M` move labels):
      - Adding zero-init multiplicative square-letter interaction (`--sq-tile-interaction`, `+6,144` params) gave an immediate **`+3.8σ`** WR win (`54.56% → 55.07%`, H2H `50.83% ± 0.43%`, `+1.05 ± 0.70` pts).
-     - Scaling pre-move `ZeroBerryQNet` `1.78M → 4.30M` (`6L d=256`) was flat (`-0.14 pp` vs HastyBot: `54.93%` vs `55.07%`; H2H `50.27% ± 0.53%`, `-0.28 ± 0.86` pts).
+     - Scaling pre-move `ZeroberryQNet` `1.78M → 4.30M` (`6L d=256`) was flat (`-0.14 pp` vs HastyBot: `54.93%` vs `55.07%`; H2H `50.27% ± 0.53%`, `-0.28 ± 0.86` pts).
      - Moving to exact deterministic post-move after-states (**`Zeroberry-AS`** via C `MRLAfterstatePool`) unlocked capacity scaling: `4L d=192` (`54.91% / +7.32`) → **`6L d=256` (`56.06% / +10.09`, `+1.15 pp / +2.77 pts`; H2H `51.42% ± 0.54%`, `+5.2σ` WR vs pre-move Arm B)**.
      - A larger `8L d=384` (`12.85M`) run trained from scratch for 5 epochs on mixed Gen-3+Gen-4 shards scored `55.30% / +8.40` (confounded by scratch init, mixed data, and fewer epochs vs warm-started `6L d=256`).
      - Across Gen 3 → Gen 4 → Gen 5 (`6L d=256`, moving from `top-8` to `top-12` with stronger proposal nets), `Zeroberry-AS` progressed `56.06% → 56.87% → 57.12%` VAL (note: Gen 4 → Gen 5 `+0.25 pp` vs HastyBot is within noise and no direct AS-vs-AS H2H was run; `TEST_SEED=42` confirmed **`57.16% ± 0.55%` / `+11.35 pts`**).

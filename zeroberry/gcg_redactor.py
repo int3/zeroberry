@@ -3,8 +3,8 @@
 Macondo's native `autoplay` invokes `CUSTOM_BOT` with `--gcg=<file> --rack=<tiles>`.
 Because the `.gcg` file includes historical racks and exchanged tile letters on every
 move line, `redact_gcg_to_public_payload()` MUST run on the client side BEFORE sending
-any data to the ZeroBerry server, stripping 100% of historical racks and private exchange
-tile letters so ZeroBerry sees strictly public game history + its own current rack.
+any data to the Zeroberry server, stripping 100% of historical racks and private exchange
+tile letters so Zeroberry sees strictly public game history + its own current rack.
 """
 
 from __future__ import annotations

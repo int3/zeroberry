@@ -15,7 +15,7 @@
       "size_bytes": 7178657,
       "sha256": "892d299e894ea579eb3496b86cdfa626f8a43e49d8600533bd7ac95c62ce8916",
       "internal_lineage": "h100-r7-gen11-q-1.78M-warm/ckpt_final.pt",
-      "description": "Proposal Q-network (ZeroBerryQNet 4L d=192 + sq-tile interaction, Gen 11)"
+      "description": "Proposal Q-network (ZeroberryQNet 4L d=192 + sq-tile interaction, Gen 11)"
     },
     {
       "filename": "zeroberry-as-7.2m-a.pt",
@@ -24,7 +24,7 @@
       "size_bytes": 28657963,
       "sha256": "b8b8731ec68ccbf0cfdeadf3d64fc2d758aadd78f0b64aba8ea87b76c5a22b7d",
       "internal_lineage": "h100-r7-gen12-as-7.16M-10L-midfocus/ckpt_final.pt",
-      "description": "Primary after-state evaluator (ZeroBerryASNet 10L d=256 + playable_cs, Gen 12 midgame-focused)"
+      "description": "Primary after-state evaluator (ZeroberryASNet 10L d=256 + playable_cs, Gen 12 midgame-focused)"
     },
     {
       "filename": "zeroberry-as-7.2m-b.pt",
@@ -33,7 +33,7 @@
       "size_bytes": 28657963,
       "sha256": "f3ebad64985e54832c0fc7147e26273ff3a29369c860058f3486813f35101a28",
       "internal_lineage": "h100-r7-gen12-as-7.16M-10L-pure12/ckpt_final.pt",
-      "description": "After-state ensemble member B (ZeroBerryASNet 10L d=256 + playable_cs, Gen 12 pure-Gen12)"
+      "description": "After-state ensemble member B (ZeroberryASNet 10L d=256 + playable_cs, Gen 12 pure-Gen12)"
     },
     {
       "filename": "zeroberry-as-7.2m-c.pt",
@@ -42,7 +42,7 @@
       "size_bytes": 28657963,
       "sha256": "100810bc06b221dcd2c7fbc93b34aceec2c3b45500e4f2d839cac6d533504b27",
       "internal_lineage": "h100-r7-gen11-as-7.16M-10L-4ply-pcs/ckpt_final.pt",
-      "description": "After-state ensemble member C (ZeroBerryASNet 10L d=256 + playable_cs, Gen 11 4-ply)"
+      "description": "After-state ensemble member C (ZeroberryASNet 10L d=256 + playable_cs, Gen 11 4-ply)"
     },
     {
       "filename": "zeroberry-belief-v5-3.8m.pt",
@@ -69,7 +69,7 @@
       "size_bytes": 3548575,
       "sha256": "87fb467c5425ffc0a0a59f5cd301dc7c8a133e5312e1c92bc13fd358ad2392a0",
       "internal_lineage": "r8-cached-vleaf-10L/ckpt_best.pt",
-      "description": "Board-cached Stage-1 leaf evaluator (ZeroBerryCachedVLeaf 2L d=128 over frozen AS-a 10L trunk)"
+      "description": "Board-cached Stage-1 leaf evaluator (ZeroberryCachedVLeaf 2L d=128 over frozen AS-a 10L trunk)"
     },
     {
       "filename": "zeroberry-as-4l160-1.3m.pt",
@@ -78,7 +78,7 @@
       "size_bytes": 5222005,
       "sha256": "9bd05620e0091228a28dfaa27cc155015fbb080c5fbf8af2c9d9665a1af5593d",
       "internal_lineage": "r8-as-4L160-leaf-distill/ckpt_final.pt",
-      "description": "Compact inner rollout move selector (ZeroBerryASNet 4L d=160 + playable_cs, distilled from AS ensemble)"
+      "description": "Compact inner rollout move selector (ZeroberryASNet 4L d=160 + playable_cs, distilled from AS ensemble)"
     },
     {
       "filename": "zeroberry-coarse-q-13k.pt",
@@ -97,7 +97,7 @@
       "size_bytes": 5623203,
       "sha256": "3440be4e5bca35c856404f0f8cf0a3ad420c4e897a6e9645e39b8bbef8b668a3",
       "internal_lineage": "r21_eg0_4l160_480k.pt",
-      "description": "Open-hands score-invariant ZeroBerryEG0Net (4L d=160, mode=delta, 480k deployment-matched training) for batched bag 3..7 inner bag 1/2 blood_eg0 hybrid"
+      "description": "Open-hands score-invariant ZeroberryEG0Net (4L d=160, mode=delta, 480k deployment-matched training) for batched bag 3..7 inner bag 1/2 blood_eg0 hybrid"
     }
   ],
   "tau_calibration": {
@@ -403,7 +403,7 @@
     }
   },
   "v14_validation_summary": {
-    "belief_method": "Strictly zero-prior bag-linear conditional predictive stacking (C1_proper) on ZeroBerry-Q spread head (q_sp), fit via Fable's strictly proper (N+1)-way likelihood ratio + Rockafellar-Uryasev convex CVaR5 >= v1.3 minimax regret across 8 valuation-diverse zero-prior self-play families (768 games; zero human, Macondo, or KLV2 data).",
+    "belief_method": "Strictly zero-prior bag-linear conditional predictive stacking (C1_proper) on Zeroberry-Q spread head (q_sp), fit via Fable's strictly proper (N+1)-way likelihood ratio + Rockafellar-Uryasev convex CVaR5 >= v1.3 minimax regret across 8 valuation-diverse zero-prior self-play families (768 games; zero human, Macondo, or KLV2 data).",
     "macondo_256g_n2048_jk": {
       "games": 256,
       "turns": 2111,
@@ -507,7 +507,7 @@
     }
   },
   "v16_validation_summary": {
-    "upgrade_summary": "Zeroberry v1.6 (R24-Full): MIT Blood endgame backend (`eg_backend=blood_late`, 250/1000 + SWAR line cache) + midgame M2_2x (512/768/768, eoc=1e-4) + batched bag 3..7 `blood_eg0` hybrid (`eg4_480k_deploy`, `q_as4 k=12`, `c_budget=16`, `s23_only=True`, `max_bag=7`) + honest bag==2 1-tile opponent info-set recheck (`bag2_honest_1tile=True`). All neural weights except newly added 5.4 MB `ZeroBerryEG0Net` are bit-identical to v1.5.",
+    "upgrade_summary": "Zeroberry v1.6 (R24-Full): MIT Blood endgame backend (`eg_backend=blood_late`, 250/1000 + SWAR line cache) + midgame M2_2x (512/768/768, eoc=1e-4) + batched bag 3..7 `blood_eg0` hybrid (`eg4_480k_deploy`, `q_as4 k=12`, `c_budget=16`, `s23_only=True`, `max_bag=7`) + honest bag==2 1-tile opponent info-set recheck (`bag2_honest_1tile=True`). All neural weights except newly added 5.4 MB `ZeroberryEG0Net` are bit-identical to v1.5.",
     "test_vs_bestbot_infer_status": "completed_preregistered_4096p_offset_95000 (50.89% +/- 0.81%, z=+2.16, p=0.0305, +6.2 Elo; trunc=0/68344; 2.48x faster mean / 6.43x faster p50 than Macondo)",
     "val_h2h_r24_full_vs_v15_512p": {
       "split": "val (VAL_SEED=100000, pair_offset=400000, peg_prefix=0)",

@@ -1,7 +1,7 @@
 # Rung 22: Clean-Sheet MIT Blood Endgame & Multi-World PEG Solver
 
 ## Hypothesis
-Redesigning the independent MIT Blood `v0.0.24` solver from first principles around ZeroBerry's workload — score-invariant threshold proofs (`prove_ge`), lead-independent 2-bound TT, lazy incremental cross-sets, per-root SWAR line play-table cache, `u64`-masked shared-board superset movegen, sibling-world refutation sharing, and exact `[L_a, U_a]` Star-minimax elimination — will outperform Stock MAGPIE (`mrl_vec_solve_endgame_v2`) at matched exact-proof rates on both `bag == 0` roots and `bag ∈ {1, 2}` multi-world families with 100.00% mathematical soundness.
+Redesigning the independent MIT Blood `v0.0.24` solver from first principles around Zeroberry's workload — score-invariant threshold proofs (`prove_ge`), lead-independent 2-bound TT, lazy incremental cross-sets, per-root SWAR line play-table cache, `u64`-masked shared-board superset movegen, sibling-world refutation sharing, and exact `[L_a, U_a]` Star-minimax elimination — will outperform Stock MAGPIE (`mrl_vec_solve_endgame_v2`) at matched exact-proof rates on both `bag == 0` roots and `bag ∈ {1, 2}` multi-world families with 100.00% mathematical soundness.
 
 ## Result
 **Confirmed across all phases, 100.00% parity, zero `std.Unsafe`, 0 Blood lint findings, Opus high-effort audited:**

@@ -25,7 +25,7 @@
   "weight_decay": 0.0001,
   "ema_decay": 0.996,
   "seed": 8601,
-  "takeaway": "ZeroBerry-Belief v2 (pure self-play, M=4 + learned exact-uniform component 0, H=12 history, cf_dim=6 Q10-S counterfactual regrets, trained on 1.60M 8-policy Gen-7..10 + 4x64k genuine ZeroBerry search/PEG self-play, zero Macondo-tuned scalars)",
+  "takeaway": "Zeroberry-Belief v2 (pure self-play, M=4 + learned exact-uniform component 0, H=12 history, cf_dim=6 Q10-S counterfactual regrets, trained on 1.60M 8-policy Gen-7..10 + 4x64k genuine Zeroberry search/PEG self-play, zero Macondo-tuned scalars)",
   "model_config": {
     "d_board": 128,
     "n_board_blocks": 6,

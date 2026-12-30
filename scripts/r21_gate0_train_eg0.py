@@ -2,11 +2,11 @@
 """Rung 21 Gate 0 (Step 2) — Materialize Cache & Train Matched Gate 0 Arms.
 
 Supports all 5 strictly matched neutral Gate 0 arms on the EXACT same solver dataset:
-  1. `blind_as4_wdl`      : Matched-data blind ZeroBerry-AS (4L160) reconstructed from `drawn` tiles
-  2. `eg0_as4_wdl`        : Open-hands ZeroBerryEG0Net (4L160, mode="wdl", lead-conditioned WDL CE)
-  3. `eg0_as4_delta`      : Open-hands ZeroBerryEG0Net (4L160, mode="delta", lead-invariant 361-bin Δ CE)
+  1. `blind_as4_wdl`      : Matched-data blind Zeroberry-AS (4L160) reconstructed from `drawn` tiles
+  2. `eg0_as4_wdl`        : Open-hands ZeroberryEG0Net (4L160, mode="wdl", lead-conditioned WDL CE)
+  3. `eg0_as4_delta`      : Open-hands ZeroberryEG0Net (4L160, mode="delta", lead-invariant 361-bin Δ CE)
   4. `eg0_as4_delta_half` : Same as `eg0_as4_delta` on 50% of train `game_seed`s (data scaling check)
-  5. `eg0_as10_delta`     : Open-hands ZeroBerryEG0Net (10L256, mode="delta", capacity check)
+  5. `eg0_as10_delta`     : Open-hands ZeroberryEG0Net (10L256, mode="delta", capacity check)
 
 Zero magic constants, zero bundled non-neutral loss weights, strict game_seed-grouped 90/10 split,
 50% exact board-transpose symmetry augmentation, EMA 0.995, bf16 AMP.
@@ -38,10 +38,10 @@ sys.path.insert(0, str(ROOT_DIR))
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES  # noqa: E402
 from zeroberry.env import GameContext, VecGameEnv  # noqa: E402
 from zeroberry.manifest import load_release_defaults  # noqa: E402
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet  # noqa: E402
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet  # noqa: E402
 from zeroberry.models.eg0 import (  # noqa: E402
     EG0ModelConfig,
-    ZeroBerryEG0Net,
+    ZeroberryEG0Net,
     delta_logits_to_expected_delta,
     delta_logits_to_mover_wp,
     delta_to_bin,
@@ -182,7 +182,7 @@ def _prep_blind_batch(
     sq_perm: torch.Tensor | None,
     do_aug: bool,
 ) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor]:
-    """Reconstruct exact pre-draw blind ZeroBerryASNet inputs from `(opp_rack, mover_rack, drawn)`."""
+    """Reconstruct exact pre-draw blind ZeroberryASNet inputs from `(opp_rack, mover_rack, drawn)`."""
     n = len(idx)
     bt = torch.from_numpy(data["board_tiles"][idx]).to(device, non_blocking=True)
     bb = torch.from_numpy(data["board_is_blank"][idx]).to(device, non_blocking=True)
@@ -361,7 +361,7 @@ def main() -> int:
     if is_blind:
         ck = torch.load(rel["rollout_as_checkpoint"], map_location="cpu", weights_only=False)
         cfg_as = AfterstateModelConfig.from_dict(ck["model_config"])
-        model: nn.Module = ZeroBerryASNet(cfg_as).to(device)
+        model: nn.Module = ZeroberryASNet(cfg_as).to(device)
         model.load_state_dict(ck["model_state_dict"], strict=True)
         default_lr = 1.5e-4
         eg0_mode = "blind"
@@ -381,7 +381,7 @@ def main() -> int:
             dropout=0.0,
             mode=eg0_mode,
         )
-        model = ZeroBerryEG0Net(cfg_eg0).to(device)
+        model = ZeroberryEG0Net(cfg_eg0).to(device)
         loaded_keys = model.load_warmstart_from_as(as_ckpt)
         print(f"[{args.arm}] Warm-started {len(loaded_keys)} tensors from {Path(as_ckpt).name} ({model.num_parameters/1e6:.2f}M params)", flush=True)
         default_lr = 1.5e-4 if is_10l else 3.0e-4

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fast paired-seed head-to-head evaluator for two ZeroBerry search/policy configs.
+"""Fast paired-seed head-to-head evaluator for two Zeroberry search/policy configs.
 
 Features:
   - Dynamic single-pair work queue (zero static-shard stragglers; models loaded once per worker)
@@ -559,7 +559,7 @@ def _worker_loop(cfg: dict[str, Any], task_q: mp.Queue, res_q: mp.Queue) -> None
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Fast paired H2H evaluator for two ZeroBerry search configs.")
+    p = argparse.ArgumentParser(description="Fast paired H2H evaluator for two Zeroberry search configs.")
     p.add_argument("--a-json", required=True, help="JSON string or path to JSON config for Agent A (challenger).")
     p.add_argument("--b-json", required=True, help="JSON string or path to JSON config for Agent B (baseline).")
     p.add_argument("--split", choices=["val", "test"], default="val")

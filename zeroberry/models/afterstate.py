@@ -1,4 +1,4 @@
-"""Strictly zero-prior post-move After-State evaluator (ZeroBerry-AS) & 2-stage reranker policy.
+"""Strictly zero-prior post-move After-State evaluator (Zeroberry-AS) & 2-stage reranker policy.
 
 Evaluates deterministic post-move after-states `(s, a)` BEFORE any random tile draw or hidden
 opponent rack revelation:
@@ -57,7 +57,7 @@ class AfterstateModelConfig:
         return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
 
 
-class ZeroBerryASNet(nn.Module):
+class ZeroberryASNet(nn.Module):
     """Pre-LN Transformer evaluating deterministic post-move after-states (strictly zero-prior)."""
 
     NUM_TOKENS = 1 + BOARD_SQUARES + ALPHABET_SIZE  # 253
@@ -127,7 +127,7 @@ class ZeroBerryASNet(nn.Module):
         )
         # Optional world-conditioned simulated-leaf opponent-rack branch (used ONLY at simulated
         # search leaves where opp_rack is drawn from public belief/bag, NEVER on real games at root!).
-        # All projections zero-init for bit-identical warm-start from blind ZeroBerry-AS.
+        # All projections zero-init for bit-identical warm-start from blind Zeroberry-AS.
         self.opp_rack_pcs_proj: nn.Linear | None = (
             nn.Linear(58, d, bias=False) if c.use_opp_rack else None
         )
@@ -144,7 +144,7 @@ class ZeroBerryASNet(nn.Module):
         self.tile_stat_proj = nn.Linear(7, d)
         # Optional strictly zero-prior opponent belief delta per tile token (Astra + Fable R15):
         # delta[t] = E[R_opp[t] | H] - (|R_opp| / |U|) * U[t] (scaled by /12.0 like unseen_f/12.0).
-        # Zero-init for bit-identical warm-start parity from blind ZeroBerry-AS checkpoints.
+        # Zero-init for bit-identical warm-start parity from blind Zeroberry-AS checkpoints.
         self.opp_belief_proj: nn.Linear | None = (
             nn.Linear(1, d, bias=False) if c.use_opp_belief else None
         )
@@ -231,11 +231,11 @@ class ZeroBerryASNet(nn.Module):
         if self.static_kv_cutoff is not None and mode == "fused":
             self._build_folded_kv_buffers(self.static_kv_cutoff)
 
-    def train(self, mode: bool = True) -> ZeroBerryASNet:
+    def train(self, mode: bool = True) -> ZeroberryASNet:
         self.invalidate_eval_caches()
         return super().train(mode)
 
-    def _apply(self, fn: Any, recurse: bool = True) -> ZeroBerryASNet:
+    def _apply(self, fn: Any, recurse: bool = True) -> ZeroberryASNet:
         self.invalidate_eval_caches()
         return super()._apply(fn, recurse)
 
@@ -997,13 +997,13 @@ class ZeroBerryASNet(nn.Module):
 
 
 class AfterStateRerankerPolicy:
-    """Strictly zero-prior 2-stage policy: `ZeroBerryQNet` proposal -> top-K -> `ZeroBerryASNet`."""
+    """Strictly zero-prior 2-stage policy: `ZeroberryQNet` proposal -> top-K -> `ZeroberryASNet`."""
 
     def __init__(
         self,
         ctx: GameContext,
         proposal_policy: NeuralQPolicy,
-        as_model: ZeroBerryASNet,
+        as_model: ZeroberryASNet,
         top_k: int = 8,
         num_threads: int = 20,
         device: str | torch.device = "cuda",
@@ -1016,7 +1016,7 @@ class AfterStateRerankerPolicy:
         seed: int = 0,
         as_batch_size: int | None = None,
         compile_as: bool = False,
-        extra_as_models: list[ZeroBerryASNet] | None = None,
+        extra_as_models: list[ZeroberryASNet] | None = None,
         use_ane: bool = True,
     ) -> None:
         if top_k < 1:
@@ -1099,7 +1099,7 @@ class AfterStateRerankerPolicy:
             base_m._build_folded_kv_buffers(int(cutoff))
 
         class _StaticKVView(nn.Module):
-            def __init__(self, m: ZeroBerryASNet, c: int, md: str) -> None:
+            def __init__(self, m: ZeroberryASNet, c: int, md: str) -> None:
                 super().__init__()
                 self.m = m
                 self.c = c
@@ -1684,10 +1684,10 @@ class AfterStateRerankerPolicy:
         )
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
 
-        def _load_as_one(ckpt_p: str | Path) -> ZeroBerryASNet:
+        def _load_as_one(ckpt_p: str | Path) -> ZeroberryASNet:
             pl = torch.load(str(ckpt_p), map_location="cpu", weights_only=False)
             c = AfterstateModelConfig.from_dict(pl["model_config"])
-            m = ZeroBerryASNet(
+            m = ZeroberryASNet(
                 config=c,
                 bonus_types=bonus_types,
                 tile_counts=ctx.tile_counts,
@@ -1738,7 +1738,7 @@ class AfterStateRerankerPolicy:
         static_kv_mode: str = "streamed",
         precomputed_q: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None] | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Score up to `top_k` Q-proposed candidates per live env with `ZeroBerryASNet`.
+        """Score up to `top_k` Q-proposed candidates per live env with `ZeroberryASNet`.
 
         Returns `(live_envs [L], cand_local [L, K_out], cand_wp [L, K_out], cand_sp [L, K_out], num_cands [L])`,
         with each row sorted descending by `rank_score` (or `sp` in spread/hybrid-early mode).
@@ -2049,7 +2049,7 @@ class AfterStateRerankerPolicy:
         static_kv_cutoff: int | None = None,
         static_kv_mode: str = "streamed",
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Score one already-selected local move per live env with `ZeroBerryASNet`.
+        """Score one already-selected local move per live env with `ZeroberryASNet`.
 
         Returns `(live_envs [L], wdl_probs [L, 3], sp_pts [L])`. Used for fast,
         zero-maximization-bias double-estimator leaf evaluation (`Q` picks the
@@ -2168,7 +2168,7 @@ class AfterStateRerankerPolicy:
         static_kv_cutoff: int | None = None,
         static_kv_mode: str = "streamed",
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Select best move among proposal's top-K using `ZeroBerryASNet`."""
+        """Select best move among proposal's top-K using `ZeroberryASNet`."""
         b_all = len(live_mask)
         actions = np.full((b_all,), -1, dtype=np.int32)
         wdl_out = np.zeros((b_all, 3), dtype=np.float32)
@@ -2178,7 +2178,7 @@ class AfterStateRerankerPolicy:
         if live_envs.size == 0:
             return actions, wdl_out, sp_out
 
-        # Stage 1: ZeroBerryQNet proposal scores all legal moves once
+        # Stage 1: ZeroberryQNet proposal scores all legal moves once
         rank_t, _, sp_pts_t, _, ei_compact, valid_mask = (
             self.proposal_policy._score_csr_tensors_with_probs(obs, csr, live_envs)
         )
@@ -2262,7 +2262,7 @@ class AfterStateRerankerPolicy:
             copy_output=False,
         )
 
-        # Stage 3: Batched ZeroBerryASNet evaluation on GPU
+        # Stage 3: Batched ZeroberryASNet evaluation on GPU
         pre_unseen = obs.unseen_counts[live_envs]
         pre_rack = obs.my_rack[live_envs]
         pre_sc = obs.scalars[live_envs, :6]

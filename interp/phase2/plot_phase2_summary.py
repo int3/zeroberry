@@ -88,7 +88,7 @@ def main() -> int:
         "Pure-C 4-ply\n(spread, 1kp)",
         "Pure-C 2-ply\n(+Gauss WP, 1kp)",
         "Pure-C 4-ply\n(+Gauss WP, 1kp)",
-        "ZeroBerry v1.0\nAS-a+TTA (1kp)",
+        "Zeroberry v1.0\nAS-a+TTA (1kp)",
     ]
     wrs = [
         50.0, 52.06,
@@ -157,7 +157,7 @@ def main() -> int:
     ax2.legend(loc="lower right", fontsize=8)
     ax2.grid(axis="x", alpha=0.25)
 
-    fig.suptitle("ZeroBerry v1.0 Phase 2 — Two-Ledger VAL Win-Delta Accounting (Strictly VAL_SEED=100k)", fontsize=12.5, fontweight="bold")
+    fig.suptitle("Zeroberry v1.0 Phase 2 — Two-Ledger VAL Win-Delta Accounting (Strictly VAL_SEED=100k)", fontsize=12.5, fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.95])
     p1 = OUT_DIR / "phase2_two_ledger_win_delta.png"
     fig.savefig(p1)
@@ -215,7 +215,7 @@ def main() -> int:
     c_vals = [part[b]["total_c_wp_contrib_pp"] for b in bnames]
     x_c = np.arange(len(bnames))
     w = 0.35
-    ax.bar(x_c - w / 2, z_vals, width=w, color="#2ca02c", alpha=0.88, label="ZeroBerry (Z - H)")
+    ax.bar(x_c - w / 2, z_vals, width=w, color="#2ca02c", alpha=0.88, label="Zeroberry (Z - H)")
     ax.bar(x_c + w / 2, c_vals, width=w, color="#e07a24", alpha=0.88, label="Pure-C 4-ply (C8Z - H)")
     ax.axhline(0.0, color="#444", lw=0.9)
     ax.set_xticks(x_c); ax.set_xticklabels(blabels, fontsize=8)

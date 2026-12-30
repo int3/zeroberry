@@ -15,7 +15,7 @@ populations (ALL hyperparams fitted ONLY on self-play dev split; ZERO fitting on
           `beta in {0.0, 20.0, 60.0, 120.0}` updated via `Z_{k,t} = E_R[pi_k(a_obs | R)]`.
 
 Populations (strictly disjoint):
-  1. `sp_as10_dev` / `sp_as10_eval`: ZeroBerry `AS-10L` self-play (`VAL` seeds `210000+`).
+  1. `sp_as10_dev` / `sp_as10_eval`: Zeroberry `AS-10L` self-play (`VAL` seeds `210000+`).
   2. `sp_greedy_dev` / `sp_greedy_eval`: Weak `Greedy` opponent (`VAL` seeds `211000+`).
   3. `macondo_eval`: `64` games of `Macondo bestbot-infer` from `artifacts/r13/phase1a_traces.jsonl`.
   4. `human_eval`: Up to `60` NWL23-legal Nigel Richards & Top-10 human games from `artifacts/tmp/elbbarcs/`.

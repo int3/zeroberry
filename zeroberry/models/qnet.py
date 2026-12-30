@@ -150,7 +150,7 @@ class _PreLNTransformerBlock(nn.Module):
         return x
 
 
-class ZeroBerryQNet(nn.Module):
+class ZeroberryQNet(nn.Module):
     """Encode-once Pre-LN Transformer trunk + permutation-invariant CSR all-moves Q(s, a) head.
 
     Strictly zero-prior: consumes only public pre-move board/rack/unseen/scalar observations
@@ -274,11 +274,11 @@ class ZeroBerryQNet(nn.Module):
     def invalidate_eval_caches(self) -> None:
         self._eval_pos_cache = None
 
-    def train(self, mode: bool = True) -> ZeroBerryQNet:
+    def train(self, mode: bool = True) -> ZeroberryQNet:
         self.invalidate_eval_caches()
         return super().train(mode)
 
-    def _apply(self, fn: Any, recurse: bool = True) -> ZeroBerryQNet:
+    def _apply(self, fn: Any, recurse: bool = True) -> ZeroberryQNet:
         self.invalidate_eval_caches()
         return super()._apply(fn, recurse)
 
@@ -1348,7 +1348,7 @@ def compute_rank_score(
 class CoarseQHead(nn.Module):
     """Lightweight frozen-trunk coarse pre-filter head for 2-stage coarse->fine CSR Q-scoring.
 
-    Consumes `ZeroBerryQNet.encode_board_with_perim` outputs `(cls_h, sq_q, tile_ctx)` without
+    Consumes `ZeroberryQNet.encode_board_with_perim` outputs `(cls_h, sq_q, tile_ctx)` without
     modifying any frozen trunk/Q-head weights. Produces one scalar score per legal move using:
       - 2-channel rank-`r_sq` bilinear `(square, tile, blank)` scalar LUT `[B, 225, 54, 2]`
       - `n_lv`-dim contextual + static leave projection `[B, 27, n_lv]`
@@ -1619,8 +1619,8 @@ class CoarseQHead(nn.Module):
             return self.fc2(h.float()).squeeze(-1)
 
 
-def q_trunk_fingerprint(model: ZeroBerryQNet) -> str:
-    """Stable SHA-256 fingerprint of a `ZeroBerryQNet` trunk+head weights (for CoarseQHead pairing)."""
+def q_trunk_fingerprint(model: ZeroberryQNet) -> str:
+    """Stable SHA-256 fingerprint of a `ZeroberryQNet` trunk+head weights (for CoarseQHead pairing)."""
     import hashlib
 
     h = hashlib.sha256()

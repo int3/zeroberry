@@ -1,4 +1,4 @@
-"""End-to-end scientific integrity tests for ZeroBerry's paired evaluation & Macondo bridge.
+"""End-to-end scientific integrity tests for Zeroberry's paired evaluation & Macondo bridge.
 
 Verifies:
 1. Paired-deal symmetry (`reset_paired`): exact rack swap and mirrored Greedy-vs-Greedy spreads.
@@ -25,14 +25,14 @@ from zeroberry.macondo_bridge import (
     obs_to_cgp,
     siu_move_to_csr_idx,
 )
-from zeroberry.models.afterstate import AfterstateModelConfig, AfterStateRerankerPolicy, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, AfterStateRerankerPolicy, ZeroberryASNet
 from zeroberry.models.belief import (
     BeliefModelConfig,
     NeuralRackBeliefPolicy,
     PublicHistoryTracker,
-    ZeroBerryBeliefNet,
+    ZeroberryBeliefNet,
 )
-from zeroberry.models.policy import ModelConfig, NeuralQPolicy, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.policy import ModelConfig, NeuralQPolicy, ZeroberryQNet, encode_bonus_types
 from zeroberry.rack_infer import extract_public_opp_move
 from zeroberry.search import OnlineASSearchPolicy, SearchConfig
 
@@ -82,14 +82,14 @@ def test_reset_paired_exact_rack_swap_and_greedy_mirror():
 def _make_tiny_policies(ctx: GameContext):
     torch.manual_seed(123)
     bonus = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-    q_net = ZeroBerryQNet(
+    q_net = ZeroberryQNet(
         ModelConfig(d_model=64, n_heads=4, n_layers=1, d_ff=128),
         bonus_types=bonus,
         tile_counts=ctx.tile_counts,
     ).eval()
     q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False)
 
-    as_net = ZeroBerryASNet(
+    as_net = ZeroberryASNet(
         AfterstateModelConfig(d_model=64, n_heads=4, n_layers=1, d_ff=128, d_head_hidden=64),
         bonus_types=bonus,
         tile_counts=ctx.tile_counts,
@@ -102,7 +102,7 @@ def _make_tiny_policies(ctx: GameContext):
         d_board=32, n_board_blocks=1, d_tile=48, n_tile_layers=1, n_tile_heads=4,
         n_mix=4, cf_dim=6, hist_len=12, use_unif_component=True,
     )
-    b_net = ZeroBerryBeliefNet(b_cfg, bonus_types=bonus).eval()
+    b_net = ZeroberryBeliefNet(b_cfg, bonus_types=bonus).eval()
     # Give non-zero weights so posterior is strongly non-uniform
     with torch.no_grad():
         for p in b_net.parameters():
@@ -195,7 +195,7 @@ def test_end_to_end_hidden_state_invariance_search_and_belief():
 
                         if bucket and bucket not in tested_buckets and kk > 0:
                             # Construct TWO counterfactual universes (v_a, v_b) with IDENTICAL public state
-                            # and ZeroBerry rack, but DIFFERENT hidden opponent racks and bag orders!
+                            # and Zeroberry rack, but DIFFERENT hidden opponent racks and bag orders!
                             u_after = obs_after.unseen_counts[0].astype(np.int64)
                             pool_after = np.repeat(np.arange(ALPHABET_SIZE, dtype=np.uint8), u_after)
                             # Pick two distinct opponent pre-move leaves from unseen_after

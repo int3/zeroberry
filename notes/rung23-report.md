@@ -1,30 +1,30 @@
 # Rung 23 — Production MIT Blood Endgame & PEG Integration, Deterministic Within-Family Parallelism, and Phase 3 `EG0`-Blood Hybrid
 
-**Date:** 2026-12-27 | **Hardware:** 8× NVIDIA H100 80GB (224-vCPU Sapphire Rapids KVM) | **Baseline:** Frozen `ZeroBerry v1.5` (`R18-v1.5`)
+**Date:** 2026-12-27 | **Hardware:** 8× NVIDIA H100 80GB (224-vCPU Sapphire Rapids KVM) | **Baseline:** Frozen `Zeroberry v1.5` (`R18-v1.5`)
 
 ---
 
 ## Executive Summary
 
-Rung 23 moved the clean-sheet MIT Blood `v0.0.24` endgame & multi-world PEG solver from offline Rung 22 benchmarks into production `zeroberry/search.py` and `zeroberry/eg0_inner.py`, measured every component against real `ZeroBerry v1.5` games, solved the Rung 22 single-root 2-blank parallelism bottleneck, validated the Phase 3 `EG0`-Blood hybrid, diagnosed a critical `Bag == 1` budget/exactness divergence, passed a high-effort Opus code & anti-eyeballing audit, and confirmed full-game strength neutrality and wall-clock speedup on **1,536 untouched paired VAL games** (`512p + 256p`, `peg_prefix = 0`).
+Rung 23 moved the clean-sheet MIT Blood `v0.0.24` endgame & multi-world PEG solver from offline Rung 22 benchmarks into production `zeroberry/search.py` and `zeroberry/eg0_inner.py`, measured every component against real `Zeroberry v1.5` games, solved the Rung 22 single-root 2-blank parallelism bottleneck, validated the Phase 3 `EG0`-Blood hybrid, diagnosed a critical `Bag == 1` budget/exactness divergence, passed a high-effort Opus code & anti-eyeballing audit, and confirmed full-game strength neutrality and wall-clock speedup on **1,536 untouched paired VAL games** (`512p + 256p`, `peg_prefix = 0`).
 
 ### Headline Results
 
-| Confirmation Arm (vs. Frozen `ZeroBerry v1.5`, `peg_prefix = 0`, 8T) | Pairs / Games | Paired WR ± 95% CI | Paired Spread ± 95% CI | Warm Time / Player-Game | `p95` Move Latency | Full-Game Speedup |
+| Confirmation Arm (vs. Frozen `Zeroberry v1.5`, `peg_prefix = 0`, 8T) | Pairs / Games | Paired WR ± 95% CI | Paired Spread ± 95% CI | Warm Time / Player-Game | `p95` Move Latency | Full-Game Speedup |
 |---|---:|---:|---:|---:|---:|---:|
 | **Exactness-Matched `blood_late` (`s1=250, s23=3000, lc=True`)** (`VAL +380k`) | `512p / 1,024g` | **`49.90% ± 0.64%`** (`z = -0.30`) | **`+0.25 ± 0.64`** (`z = +0.77`) | **`15.18 s`** vs `18.18 s` (`-3.00 s`) | **`6.36 s`** vs `9.07 s` (`1.43×`) | **`1.20×`** |
 | **Max-Speed `blood_late` (`s1=250, s23=1000, lc=True`)** (`VAL +381k`) | `256p / 512g` | **`50.00% ± 1.12%`** (`z = +0.00`) | **`+0.62 ± 1.50`** (`z = +0.81`) | **`12.88 s`** vs `18.51 s` (`-5.63 s`) | **`4.69 s`** vs `9.12 s` (`1.95×`) | **`1.44×`** |
 
 - **Zero soundness contradictions anywhere:** `0 / 2,148` WDL contradictions across harvested production leaves (R23A), `0 / 358` contradictions in live `Bag == 1` root autopsies vs. MAGPIE `256k` exact, and `0` unsound cells across `800` Phase 3 `EG0`-Blood hybrid families (R23C).
 - **Deterministic within-family PEG parallelism (`zb_blood_solve_peg_family_mt`):** Bit-exact `1T == 4T == 8T == 16T` across all bounds and tie-breaks; crushed Rung 22's notorious 2-blank serial outlier `fam=52` by **`7.73×` @ 8T / `14.79×` @ 16T** (`16,023 ms → 1,083 ms` at `bud=64`; `24,516 ms → 1,876 ms` at `bud=256`).
-- **Phase 3 `EG0`-Blood Hybrid (`R23C` on untouched `VAL_R21_CONFIRM`, `200 b1 + 200 b2`):** Clipping frozen `ZeroBerryEG0Net` (`4L160` or `10L256`) strictly to Blood's proven `[cell_lo, cell_hi]` bounds drops regret to **`0.41%` (`bag == 1`, `21.4 ms`)** and **`0.42%` (`bag == 2`, `40.2 ms`)** at `bud = 16–64` — **half** the regret of Rung 21's pure-neural `EG10 1-ply` (`0.85%`), with **`EG0` more accurate on Blood's unsolved subset `S0`** (`MAE = 0.048–0.078`) than on solved tactical blowouts `S1` (`MAE = 0.084–0.117`).
+- **Phase 3 `EG0`-Blood Hybrid (`R23C` on untouched `VAL_R21_CONFIRM`, `200 b1 + 200 b2`):** Clipping frozen `ZeroberryEG0Net` (`4L160` or `10L256`) strictly to Blood's proven `[cell_lo, cell_hi]` bounds drops regret to **`0.41%` (`bag == 1`, `21.4 ms`)** and **`0.42%` (`bag == 2`, `40.2 ms`)** at `bud = 16–64` — **half** the regret of Rung 21's pure-neural `EG10 1-ply` (`0.85%`), with **`EG0` more accurate on Blood's unsolved subset `S0`** (`MAE = 0.048–0.078`) than on solved tactical blowouts `S1` (`MAE = 0.084–0.117`).
 - **Live `ALLETEN` Ply 22 (`mode="blood_eg0"` in `zeroberry/eg0_inner.py`):** `blood_eg0_b16_as10_12` flipped live `ALLETEN` Ply 22 to **`ex.AEELLNT` (#1 GTO) in `26.88 s`** — **`1.8×` faster** than Rung 21's `eg10_1ply` (`48.2 s`) and **`14.8×` faster** than Rung 20's exact C (`397.7 s`).
 
 ---
 
 ## 1. R23A (Gate G0) — Production `v1.5` Workload Census & Leaf Replay
 
-Before wiring anything, we profiled `32` full games (`64` player-games, `806` turns) of exact frozen `ZeroBerry v1.5` (`nt=8`, compiled CUDA) via `scripts/r23a_prod_census_and_replay.py` and harvested `2,148` real production `_solve_eg` leaves (`artifacts/tmp/r23a_prod_leaves.npz`).
+Before wiring anything, we profiled `32` full games (`64` player-games, `806` turns) of exact frozen `Zeroberry v1.5` (`nt=8`, compiled CUDA) via `scripts/r23a_prod_census_and_replay.py` and harvested `2,148` real production `_solve_eg` leaves (`artifacts/tmp/r23a_prod_leaves.npz`).
 
 ### Closed Per-Player-Game Time Ledger (`17.48 s/pg` total)
 

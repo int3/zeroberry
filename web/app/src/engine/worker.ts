@@ -593,7 +593,7 @@ function recordMoveFromMoveIdx(
 
 function assetUrl(filename: string): string {
   // In Vite dev, worker runs at /src/engine/worker.ts while public assets live at /assets/.
-  // In Vite prod (including GitHub Pages subpaths like /ZeroBerry/), worker is bundled into
+  // In Vite prod (including GitHub Pages subpaths like /Zeroberry/), worker is bundled into
   // <appRoot>/assets/worker-*.js alongside all static assets, so resolving relative to
   // import.meta.url always lands in <appRoot>/assets/<filename>.
   return import.meta.env.DEV

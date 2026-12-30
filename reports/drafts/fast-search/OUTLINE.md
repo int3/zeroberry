@@ -8,7 +8,7 @@
 
 2. **Eliminating 70% of FLOPs Without Losing Strength (`#algorithmic-cuts`)**
    - Opening breakdown: 96.4% neural forwards (~200 TFLOPs/move, 73% in 10L `Zeroberry-AS`), concentrated in 2,304 first-round screening rollouts and 92.3% inner move selection.
-   - **Board-Cached Late Fusion (`ZeroBerryCachedVLeaf`, 0.88M / 3.5 MB):** KV-cache insight for tree search — run 10L trunk once per candidate (`18` times) instead of `2,304`, score `256` belief-sampled worlds via a tiny 2-layer cross-attention residual head (`~14 s → 40 ms`), and evaluate Round 2 finalists on completely fresh worlds (eliminating first-round winner's-curse pooling bias).
+   - **Board-Cached Late Fusion (`ZeroberryCachedVLeaf`, 0.88M / 3.5 MB):** KV-cache insight for tree search — run 10L trunk once per candidate (`18` times) instead of `2,304`, score `256` belief-sampled worlds via a tiny 2-layer cross-attention residual head (`~14 s → 40 ms`), and evaluate Round 2 finalists on completely fresh worlds (eliminating first-round winner's-curse pooling bias).
    - **Figure 2 (`#fig-cached-vleaf`):** Visual comparison of `v1.0` brute-force screening (`2,304` 10L passes) vs. Board-Cached Late Fusion (`18` cached trunks + `256` lightweight queries).
    - **Asymmetric Distillation (`4L160`, 1.30M / 5.2 MB):** Distill a fast 4-layer student strictly for inner rollout move selection while keeping every leaf on the frozen 10-layer model, plus 2σ adaptive stopping before the final shootout. Contrast with shrinking `Zeroberry-Q` (failed: lost `-1.9 pp` vs. HastyBot).
    - Verified strength over 16,384 test games (`51.57%` at `inferbudget=200`, `51.32%` at `inferbudget=1000`).

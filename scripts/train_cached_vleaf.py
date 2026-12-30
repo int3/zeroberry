@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate blind-policy self-play trajectories with exact `(my_rack_after, opp_rack)` and
-train the frozen-trunk board-cached late-fusion `ZeroBerryCachedVLeaf` via DDP.
+train the frozen-trunk board-cached late-fusion `ZeroberryCachedVLeaf` via DDP.
 
 Zero-prior & zero strategy fusion:
-  - Trajectories are played by 100% blind `ZeroBerry-AS` (+ exact `bag==0` solver).
+  - Trajectories are played by 100% blind `Zeroberry-AS` (+ exact `bag==0` solver).
   - For every captured post-move after-state `(s, a)`, records:
       * exact `opp_rack` (opponent's rack immediately after `a`)
       * exact `my_rack_after` (mover's refilled rack immediately after `a`)
@@ -11,7 +11,7 @@ Zero-prior & zero strategy fusion:
         (evaluated on mover's turn `t+2`, dramatically reducing midgame target variance!)
       * exact `opp_reply_score` on turn `t+1` (auxiliary supervision forcing cross-attention
         to localize high-scoring opponent hooks/lanes).
-  - The base `ZeroBerryASNet` trunk is 100% FROZEN during training; only `ZeroBerryCachedVLeaf`
+  - The base `ZeroberryASNet` trunk is 100% FROZEN during training; only `ZeroberryCachedVLeaf`
     (with strictly zero-init residual heads) is trained!
 """
 
@@ -40,10 +40,10 @@ from zeroberry.eval import VAL_SEED
 from zeroberry.models.afterstate import (
     AfterStateRerankerPolicy,
     AfterstateModelConfig,
-    ZeroBerryASNet,
+    ZeroberryASNet,
 )
 from zeroberry.models.qnet import encode_bonus_types, get_transpose_sq_perm
-from zeroberry.models.vleaf import CachedVLeafConfig, ZeroBerryCachedVLeaf
+from zeroberry.models.vleaf import CachedVLeafConfig, ZeroberryCachedVLeaf
 
 
 def _gen_worker(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -407,8 +407,8 @@ def _batch_tensors(
 
 @torch.inference_mode()
 def _eval_val(
-    as_net: ZeroBerryASNet,
-    vleaf: ZeroBerryCachedVLeaf,
+    as_net: ZeroberryASNet,
+    vleaf: ZeroberryCachedVLeaf,
     pool: AfterstatePool,
     val_data: dict[str, np.ndarray],
     device: torch.device,
@@ -543,14 +543,14 @@ def _cmd_train(args: argparse.Namespace) -> int:
 
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-        as_net = ZeroBerryASNet(
+        as_net = ZeroberryASNet(
             config=as_cfg, bonus_types=bonus_types, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores
         ).to(device).eval()
         as_net.load_state_dict(as_pl["model_state_dict"], strict=True)
         for p in as_net.parameters():
             p.requires_grad_(False)
 
-        vleaf = ZeroBerryCachedVLeaf(
+        vleaf = ZeroberryCachedVLeaf(
             config=vcfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores
         ).to(device)
         if is_ddp:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Step 4.2: Concept Emergence Across Gen 2 -> Gen 12 + Publication-Ready Plots.
 
-Evaluates 11 ZeroBerry self-play milestone checkpoints (Gen 2 Q through Gen 12 v1.0 AS-a)
+Evaluates 11 Zeroberry self-play milestone checkpoints (Gen 2 Q through Gen 12 v1.0 AS-a)
 on held-out VAL midgame & late-game positions, measuring when each of our extracted
 coordinate-free strategic concepts emerges across self-play generations.
 """
@@ -21,8 +21,8 @@ import torch
 
 from zeroberry._lib import BOARD_SQUARES
 from zeroberry.env import AfterstatePool, GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 from interp.slices_and_baseline import _pos_offsets, demean_by_pos
 
 DATA_DIR = Path("artifacts/tmp/interp-pilot")
@@ -72,7 +72,7 @@ def _score_as_ckpt(
 ) -> tuple[np.ndarray, np.ndarray]:
     payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     cfg = AfterstateModelConfig.from_dict(payload["model_config"])
-    model = ZeroBerryASNet(
+    model = ZeroberryASNet(
         config=cfg,
         bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
         tile_counts=ctx.tile_counts,
@@ -139,10 +139,10 @@ def _score_q_ckpt(
     device: torch.device,
     pos_batch: int = 128,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Score candidate moves with a ZeroBerryQNet checkpoint (for Gen 2)."""
+    """Score candidate moves with a ZeroberryQNet checkpoint (for Gen 2)."""
     payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     cfg = ModelConfig.from_dict(payload["model_config"])
-    model = ZeroBerryQNet(
+    model = ZeroberryQNet(
         config=cfg,
         bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
         tile_counts=ctx.tile_counts,
@@ -271,7 +271,7 @@ def make_plots(out_dir: Path, emergence_data: dict, pareto_data: dict, baseline_
         )
     ax1.axhline(50.0, color="gray", ls=":", lw=1.0, label="Vanilla HastyBot (50.0%)")
     ax1.axhline(54.14, color="#2ca02c", ls="--", lw=1.3, label="50% Gap Gate (54.14%)")
-    ax1.axhline(58.27, color="#9467bd", ls="-.", lw=1.3, label="ZeroBerry v1.0 Single-Pass (58.27%)")
+    ax1.axhline(58.27, color="#9467bd", ls="-.", lw=1.3, label="Zeroberry v1.0 Single-Pass (58.27%)")
 
     ax1.set_xlabel("Number of Extracted Coordinate-Free Rules (<= 15 lines each)", fontsize=11)
     ax1.set_ylabel("Paired Win Rate vs Vanilla HastyBot (%)", fontsize=11, color="#1f77b4")
@@ -328,7 +328,7 @@ def make_plots(out_dir: Path, emergence_data: dict, pareto_data: dict, baseline_
     ax.set_ylim(0.0, 100.0)
     ax.grid(True, alpha=0.25)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, 0.99), ncol=2, fontsize=8.0, frameon=True, framealpha=0.9)
-    ax.set_title("Concept Emergence Across ZeroBerry Self-Play (Gen 2 -> Gen 12; 18-Rule Weights, Unclipped 0-100%)", fontsize=10.8, fontweight="bold")
+    ax.set_title("Concept Emergence Across Zeroberry Self-Play (Gen 2 -> Gen 12; 18-Rule Weights, Unclipped 0-100%)", fontsize=10.8, fontweight="bold")
     fig.tight_layout()
     fig.savefig(out_dir / "concept_emergence_gen2_to_gen12.png")
     plt.close(fig)

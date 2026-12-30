@@ -130,6 +130,6 @@ Source: [gate2b_full_root_bank.json](../runs/r20-bag12-rollout/gate2b_full_root_
 
 ## Durable Takeaways & Future Directions
 
-1. **Do not pursue brute-force scalar BCE distillation of `bag 1/2` exact WP:** With `20k` states and current `ZeroBerryASNet`/`ZeroBerryQNet`, `86%` of inner regret remains unsolved because 85–87% is within-class combinatorial endgame ranking. A future neural rung should factor the problem into a **perfect-information `bag == 0` after-state value model** with explicit external marginalization over the `8`/`36` hidden worlds.
+1. **Do not pursue brute-force scalar BCE distillation of `bag 1/2` exact WP:** With `20k` states and current `ZeroberryASNet`/`ZeroberryQNet`, `86%` of inner regret remains unsolved because 85–87% is within-class combinatorial endgame ranking. A future neural rung should factor the problem into a **perfect-information `bag == 0` after-state value model** with explicit external marginalization over the `8`/`36` hidden worlds.
 2. **Never use determinized outer CRN hidden racks for inner move selection:** Clairvoyant inner choices introduce `2.2%–3.5%` honest WP regret and `+3.6%–4.7%` fake optimism bias.
 3. **Production gating for `bag2_honest_1tile=True`:** Because `bag2_honest_1tile` corrects over-optimistic 1-tile plays against a strong `bag == 1` opponent (`+7.4 ± 6.7 bps/pg` at `+178ms/pg`), any promotion to the default search manifest should be gated against Macondo (`bestbot-infer`) and strong human benchmarks rather than greedy HastyBot.

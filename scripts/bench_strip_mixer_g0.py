@@ -30,7 +30,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import _PreLNTransformerBlock, resolve_amp_dtype
 
 
@@ -130,8 +130,8 @@ def _sync(device: torch.device) -> None:
 
 def _bench_trunk(device: torch.device, d: int, n_heads: int, d_ff: int, batch_sizes: list[int], reps: int, warmup: int) -> dict[str, Any]:
     use_amp, amp_dtype = resolve_amp_dtype(device, use_bf16=True)
-    # Use ZeroBerryASNet embed_tokens as realistic embed floor for d=160
-    as_net = ZeroBerryASNet(
+    # Use ZeroberryASNet embed_tokens as realistic embed floor for d=160
+    as_net = ZeroberryASNet(
         AfterstateModelConfig(d_model=d, n_heads=n_heads, n_layers=4, d_ff=d_ff, use_playable_cs=True)
     ).to(device).eval()
 

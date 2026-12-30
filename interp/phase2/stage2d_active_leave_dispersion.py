@@ -44,7 +44,7 @@ from sklearn.linear_model import Ridge
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES
 from zeroberry.env import GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import encode_bonus_types
 from interp.phase2.stage0c_paired_patching import (
     _prepare_pair_tensors,
@@ -111,7 +111,7 @@ def _playable_anchor_letter_counts(
 
 @torch.inference_mode()
 def run_active_leave_dispersion(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     pack: dict[str, np.ndarray],
     device: torch.device,
     batch_pairs: int = 128,
@@ -452,7 +452,7 @@ def run_active_leave_dispersion(
 
 @torch.inference_mode()
 def run_counterfactual_partner_swap(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     pack: dict[str, np.ndarray],
     d_nt: np.ndarray,
     device: torch.device,
@@ -590,7 +590,7 @@ def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    print("Loading VAL Slice A dataset and ZeroBerry AS-a...", flush=True)
+    print("Loading VAL Slice A dataset and Zeroberry AS-a...", flush=True)
     tr_ds = dict(np.load(PILOT_TMP / "train_dataset.npz"))
     va_ds = dict(np.load(PILOT_TMP / "val_dataset.npz"))
     tr_sa = dict(np.load(PILOT_TMP / "train_slice_a.npz"))
@@ -611,7 +611,7 @@ def main() -> int:
 
     with GameContext() as ctx:
         pl = torch.load(str(WEIGHTS_PATH), map_location="cpu", weights_only=False)
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             AfterstateModelConfig.from_dict(pl["model_config"]),
             encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             ctx.tile_counts, ctx.tile_scores,

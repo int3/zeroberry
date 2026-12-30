@@ -1,7 +1,7 @@
 # Rung 15 — Kill-Gate G0: Zero-Training Headroom for Belief-Conditioned AS-10L
 
 ## Hypothesis
-Before investing GPU-hours training a belief-conditioned `ZeroBerry-AS-10L` (`+ Delta[27]` zero-init), measure zero-training headroom on 96 fresh `VAL` games (`pair_offset=94000`, `551` turns, `96` CRN worlds/cand, `lagged_v5_x_qfull` belief, `W1-exact` `eg_budget=16000`):
+Before investing GPU-hours training a belief-conditioned `Zeroberry-AS-10L` (`+ Delta[27]` zero-init), measure zero-training headroom on 96 fresh `VAL` games (`pair_offset=94000`, `551` turns, `96` CRN worlds/cand, `lagged_v5_x_qfull` belief, `W1-exact` `eg_budget=16000`):
 1. Candidate recall (Channel a): how often does blind `AS-10L` omit the true-leave optimal move outside its top-18 shortlist?
 2. Reordering leverage (Channel b): how much does belief-weighted rollout (`B`) beat uniform (`U`) within top-18?
 

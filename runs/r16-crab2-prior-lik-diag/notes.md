@@ -1,7 +1,7 @@
 # r16-crab2-prior-lik-diag
 
 ## Hypothesis
-Test Fable's Crab #2 diagnostic: whether `lagged_v5_x_qfull` (`v1.3` production belief) double-counts or over-sharpens information between the lagged `Belief v5` prior (`log_v5`) and the exact all-legal `ZeroBerry-Q` BMA likelihood (`lp_q`) across bag regimes (`ALL`, `bag >= 35`, `15..34`, `8..14`, `3..7`, `1..2`), keeping the combinatorial hypergeometric base measure strictly outside the exponents (`a`, `b`).
+Test Fable's Crab #2 diagnostic: whether `lagged_v5_x_qfull` (`v1.3` production belief) double-counts or over-sharpens information between the lagged `Belief v5` prior (`log_v5`) and the exact all-legal `Zeroberry-Q` BMA likelihood (`lp_q`) across bag regimes (`ALL`, `bag >= 35`, `15..34`, `8..14`, `3..7`, `1..2`), keeping the combinatorial hypergeometric base measure strictly outside the exponents (`a`, `b`).
 
 ## Setup
 - 5-fold game-grouped CV across `sp_as10_eval` (`64g`, `521` turns), `macondo_eval` (`64g`, `515` turns), and `human_dev` (`49g`, `241` turns; `69` `human_sealed_test` games untouched), `N = 128` proposals, shipped `defensive_eps = 0.2585`.

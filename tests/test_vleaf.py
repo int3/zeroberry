@@ -1,12 +1,12 @@
-"""Unit tests for board-cached late-fusion ZeroBerryCachedVLeaf."""
+"""Unit tests for board-cached late-fusion ZeroberryCachedVLeaf."""
 
 from __future__ import annotations
 
 import numpy as np
 import torch
 
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
-from zeroberry.models.vleaf import CachedVLeafConfig, ZeroBerryCachedVLeaf, sample_crn_world_racks
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
+from zeroberry.models.vleaf import CachedVLeafConfig, ZeroberryCachedVLeaf, sample_crn_world_racks
 
 
 def _make_dummy_inputs(n: int = 4, seed: int = 0) -> dict[str, torch.Tensor]:
@@ -29,7 +29,7 @@ def _make_dummy_inputs(n: int = 4, seed: int = 0) -> dict[str, torch.Tensor]:
 
 
 def test_forward_with_tokens_matches_forward():
-    as_net = ZeroBerryASNet(
+    as_net = ZeroberryASNet(
         AfterstateModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64, use_playable_cs=True)
     ).eval()
     inp = _make_dummy_inputs(4, seed=1)
@@ -41,10 +41,10 @@ def test_forward_with_tokens_matches_forward():
 
 
 def test_cached_vleaf_zero_init_parity_and_batch_invariance():
-    as_net = ZeroBerryASNet(
+    as_net = ZeroberryASNet(
         AfterstateModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64, use_playable_cs=True)
     ).eval()
-    vleaf = ZeroBerryCachedVLeaf(
+    vleaf = ZeroberryCachedVLeaf(
         CachedVLeafConfig(d_trunk=64, d_leaf=32, n_heads=4, n_layers=2, d_ff=64)
     ).eval()
     inp = _make_dummy_inputs(3, seed=2)
@@ -114,16 +114,16 @@ def test_cached_vleaf_eval_explicit_racks_parity():
     """Verify `CachedVLeafEvaluator.eval_explicit_racks` matches `eval_worlds_for_cands`
     when passed identical world racks (both WP and spread/100 modes)."""
     from zeroberry.env import GameContext, VecGameEnv
-    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
     from zeroberry.models.qnet import encode_bonus_types
-    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroBerryCachedVLeaf, sample_crn_world_racks
+    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroberryCachedVLeaf, sample_crn_world_racks
 
     with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec:
         bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
         as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_head_hidden=32)
-        as_net = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        as_net = ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
         v_cfg = CachedVLeafConfig(d_trunk=32, d_leaf=32, n_heads=2, n_layers=1, d_ff=64, dropout=0.0)
-        v_net = ZeroBerryCachedVLeaf(v_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        v_net = ZeroberryCachedVLeaf(v_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
         with torch.no_grad():
             for p in v_net.parameters():
                 p.add_(0.03)
@@ -151,16 +151,16 @@ def test_cached_vleaf_eval_explicit_racks_parity():
 def test_cached_vleaf_from_checkpoint_sibling_fallback(tmp_path):
     """When embedded `base_as_ckpt` path does not exist, resolve sibling by filename."""
     from zeroberry.env import GameContext
-    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
     from zeroberry.models.qnet import encode_bonus_types
-    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroBerryCachedVLeaf
+    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroberryCachedVLeaf
 
     with GameContext() as ctx:
         bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
         as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_head_hidden=32)
-        as_net = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        as_net = ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
         v_cfg = CachedVLeafConfig(d_trunk=32, d_leaf=32, n_heads=2, n_layers=1, d_ff=64, dropout=0.0)
-        v_net = ZeroBerryCachedVLeaf(v_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        v_net = ZeroberryCachedVLeaf(v_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
 
         rel_dir = tmp_path / "v1.1" / "nwl23"
         rel_dir.mkdir(parents=True)

@@ -136,8 +136,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--rank-mode", choices=["wp", "spread", "hybrid"], default="wp")
     p.add_argument("--hybrid-bag-threshold", type=int, default=7)
     p.add_argument("--tta-transpose", action=argparse.BooleanOptionalAction, default=False)
-    p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to rerank --agent's top-K moves.")
-    p.add_argument("--as-top-k", type=int, default=8, help="Top-K candidates passed to ZeroBerry-AS when --as-checkpoint is set.")
+    p.add_argument("--as-checkpoint", default=None, help="Optional Zeroberry-AS checkpoint to rerank --agent's top-K moves.")
+    p.add_argument("--as-top-k", type=int, default=8, help="Top-K candidates passed to Zeroberry-AS when --as-checkpoint is set.")
     p.add_argument("--crn-top-k", type=int, default=0, help="If >0, wrap agent in 2-ply CRN sim.")
     p.add_argument("--crn-worlds", type=int, default=8, help="CRN worlds per candidate when --crn-top-k>0.")
     p.add_argument("--crn-sim-batch", type=int, default=1024)
@@ -183,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         as_pol_ctx = None
         if args.as_checkpoint is not None:
             if agent_is_builtin:
-                raise ValueError("--as-checkpoint requires a ZeroBerry-Q checkpoint as --agent")
+                raise ValueError("--as-checkpoint requires a Zeroberry-Q checkpoint as --agent")
             if args.crn_top_k > 0:
                 raise ValueError("--as-checkpoint cannot be combined with --crn-top-k > 0 yet")
             from zeroberry.models.afterstate import AfterStateRerankerPolicy

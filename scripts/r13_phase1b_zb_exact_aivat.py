@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Rung 13 Phase 1B (Stage 2 — 8xH100):
-  1. ZeroBerry shadow moves on Macondo turns (`mover == 1`) across the sampled arms
+  1. Zeroberry shadow moves on Macondo turns (`mover == 1`) across the sampled arms
      (with exact replayed Belief v2 history so ZB sees the identical public state).
   2. Exact `bag == 0` solver audit at 2,000,000 movegens on EVERY sampled ZB `bag == 0` turn
      (flags ANY proven-exact WDL flip where ZB's logged `zb_exact_solve["is_exact"]` was True).
@@ -402,7 +402,7 @@ def _worker(
                                     np.random.default_rng(inf_s),
                                 )
 
-                            # (1) ZeroBerry shadow move on Macondo turns (mover == 1) in sampled arms
+                            # (1) Zeroberry shadow move on Macondo turns (mover == 1) in sampled arms
                             if is_sampled and mover == 1:
                                 det_s = _dseed("r13_zb_shadow", seed, start_seat, ply)
                                 zb_det: dict[str, Any] = {}
@@ -418,7 +418,7 @@ def _worker(
                                     "agrees_exact_str": (zb_siu == str(t["siu_move"])),
                                 }
 
-                            # (2) Exact bag==0 2M-movegen audit on sampled ZeroBerry turns
+                            # (2) Exact bag==0 2M-movegen audit on sampled Zeroberry turns
                             if is_sampled and mover == 0 and bag == 0:
                                 key = f"{g_idx}:{ply}"
                                 mac_sh_siu = (mac_sh_turns.get(key) or {}).get("mac_shadow_siu")

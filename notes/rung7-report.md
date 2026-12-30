@@ -28,8 +28,8 @@ Total footprint: **130.75 MB** across 6 PyTorch checkpoints (MIT-licensed on [in
 
 | HF File (`v1.0/nwl23/`) | Params | SHA256 (16) | Internal Lineage | Role |
 |---|---:|---|---|---|
-| `zeroberry-q-1.8m.pt` | `1,785,088` | `892d299e894ea579` | `h100-r7-gen11-q-1.78M-warm/ckpt_final.pt` | Proposal `Q`-network (`ZeroBerryQNet` 4L `d=192`, sq-tile interaction) |
-| `zeroberry-as-7.2m-a.pt` | `7,152,823` | `b8b8731ec68ccbf0` | `h100-r7-gen12-as-7.16M-10L-midfocus/ckpt_final.pt` | Primary after-state evaluator (`ZeroBerryASNet` 10L `d=256` + `playable_cs`) |
+| `zeroberry-q-1.8m.pt` | `1,785,088` | `892d299e894ea579` | `h100-r7-gen11-q-1.78M-warm/ckpt_final.pt` | Proposal `Q`-network (`ZeroberryQNet` 4L `d=192`, sq-tile interaction) |
+| `zeroberry-as-7.2m-a.pt` | `7,152,823` | `b8b8731ec68ccbf0` | `h100-r7-gen12-as-7.16M-10L-midfocus/ckpt_final.pt` | Primary after-state evaluator (`ZeroberryASNet` 10L `d=256` + `playable_cs`) |
 | `zeroberry-as-7.2m-b.pt` | `7,152,823` | `f3ebad64985e5483` | `h100-r7-gen12-as-7.16M-10L-pure12/ckpt_final.pt` | Ensemble member B (`10L d=256`, pure Gen-12 midgame-focused CRN) |
 | `zeroberry-as-7.2m-c.pt` | `7,152,823` | `100810bc06b221dc` | `h100-r7-gen11-as-7.16M-10L-4ply-pcs/ckpt_final.pt` | Ensemble member C (`10L d=256`, Gen-11 4-ply CRN) |
 | `zeroberry-belief-3.8m.pt` | `3,789,519` | `e92d2becfe988fe1` | `h100-r7-belief-v2-m4unif-qcf/ckpt_best.pt` | Opponent rack-belief network (`M=4` multiset DP mixture) |
@@ -40,7 +40,7 @@ Total footprint: **130.75 MB** across 6 PyTorch checkpoints (MIT-licensed on [in
 ## 3. Key Technical Breakthroughs in Rung 7
 
 ### 3.1 Gen 9–12 `10L` `playable_cs` After-State Scaling
-- Scaling `ZeroBerryASNet` from `6L d=256` (`4.50M`, Rung 6) to **`10L d=256` (`7.15M`)** with rule-derived playable cross-sets (`--use-playable-cs`) distilled on 4-ply CRN rollouts — combined with `Q11-S` and transpose TTA — pushed held-out `TEST` single-pass strength against Classic HastyBot from **`57.60% (+11.35)` → `58.27% ± 0.55% (+13.48 ± 0.96)`** (`+0.67 pp / +2.13 pts` on `20,000` games; note this comparison bundles `10L`, `Q8-S → Q11-S`, and TTA) and single-pass apples-to-apples (both zero-EG) vs. `macondo-tf` to **`51.69% ± 0.83% (+3.98σ), +3.87 ± 1.46 pts`**.
+- Scaling `ZeroberryASNet` from `6L d=256` (`4.50M`, Rung 6) to **`10L d=256` (`7.15M`)** with rule-derived playable cross-sets (`--use-playable-cs`) distilled on 4-ply CRN rollouts — combined with `Q11-S` and transpose TTA — pushed held-out `TEST` single-pass strength against Classic HastyBot from **`57.60% (+11.35)` → `58.27% ± 0.55% (+13.48 ± 0.96)`** (`+0.67 pp / +2.13 pts` on `20,000` games; note this comparison bundles `10L`, `Q8-S → Q11-S`, and TTA) and single-pass apples-to-apples (both zero-EG) vs. `macondo-tf` to **`51.69% ± 0.83% (+3.98σ), +3.87 ± 1.46 pts`**.
 - Scaling deeper to `16L` (`11.1M`, `AS12-16L-ext`) did not beat `10L` on `2k` screens or H2H (`H2H-1` `50.63%`, `bag0_lead=-2.03` vs. `Hybrid12-Q11` `H2H-2` `50.88%`, `bag0_lead=+0.59`), and `Q12-S` was flat against `Q11-S` (`49.99%` on `2k` training screen / `50.16%` in `val_q12_final_vs_hasty_and_q11_2000p.json`), so `Hybrid12-Q11` (`Q11-S` + `[AS12-midfocus, AS12-pure12, AS11-10L]`) was selected on validation.
 
 ### 3.2 `Zeroberry-Belief v2` (Emergent Soft Archetype & Decoupled Observer)

@@ -17,7 +17,7 @@
   "weight_decay": 0.0001,
   "ema_decay": 0.996,
   "seed": 8501,
-  "takeaway": "ZeroBerry-Belief (M=4 exact DP multiset mixture + 27-tile public counterfactual movegen) trained on 1.44M diverse zero-prior Gen-10/9 self-play transitions",
+  "takeaway": "Zeroberry-Belief (M=4 exact DP multiset mixture + 27-tile public counterfactual movegen) trained on 1.44M diverse zero-prior Gen-10/9 self-play transitions",
   "model_config": {
     "d_board": 128,
     "n_board_blocks": 6,

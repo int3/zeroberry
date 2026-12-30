@@ -33,7 +33,7 @@ from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
 
 from zeroberry.env import AfterstatePool, GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import encode_bonus_types, get_transpose_sq_perm
 
 PILOT_TMP = Path("artifacts/tmp/interp-pilot")
@@ -149,7 +149,7 @@ def score_unique_moves_with_as_ckpts(
         ckpt_p = WEIGHTS_DIR / f"zeroberry-as-7.2m-{cname}.pt"
         payload = torch.load(str(ckpt_p), map_location="cpu", weights_only=False)
         cfg = AfterstateModelConfig.from_dict(payload["model_config"])
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             config=cfg,
             bonus_types=bonus_types,
             tile_counts=tile_counts,

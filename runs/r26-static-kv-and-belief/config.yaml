@@ -4,7 +4,7 @@ parent_run: r24-strength-integration
 base_release: artifacts/weights/v1.6/nwl23
 hardware: 8xH100-80GB
 track_a:
-  feature: Static-All-KV (ZeroBerryASNet, opt-in default=None)
+  feature: Static-All-KV (ZeroberryASNet, opt-in default=None)
   gate0_script: scripts/r26_track_a_gate0_autopsy.py
   gate0_seed_offset: 460000
   gate1_script: scripts/r26_track_a_gate1_bank.py

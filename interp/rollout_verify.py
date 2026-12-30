@@ -3,7 +3,7 @@
 Reconstructs exact public board positions into `VecGameEnv` via CGP, forks `R` shared
 Common-Random-Numbers worlds (`preserve_opp_leave=False`) for two competing moves `(a, b)`,
 and plays every world out to game end with pure-C `Policy.HASTY` (zero neural nets!)
-— and optionally with `ZeroBerry-Q` — to verify whether ZeroBerry / our extracted rule is
+— and optionally with `Zeroberry-Q` — to verify whether Zeroberry / our extracted rule is
 genuinely right rather than exploiting a neural quirk.
 """
 

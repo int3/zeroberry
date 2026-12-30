@@ -2,7 +2,7 @@
 """Persistent multi-GPU HTTP server for Macondo native `autoplay` (`CUSTOM_BOT`).
 
 Accepts ONLY strictly redacted public JSON payloads from `zeroberry_custom_bot_client.py`,
-dispatches each turn across a pool of persistent GPU workers holding compiled ZeroBerry
+dispatches each turn across a pool of persistent GPU workers holding compiled Zeroberry
 models (`Q`, `AS` ensemble, optional `V_leaf`, optional `Belief v2`), and returns the
 chosen move in Macondo `CUSTOM_BOT` JSON format.
 """

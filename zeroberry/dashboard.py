@@ -2008,7 +2008,7 @@ function renderBoardAndDisagreements() {
   });
 
   const s = data.summary || {};
-  const modelLabel = shortRunId(s.run_id) || "ZeroBerry Model";
+  const modelLabel = shortRunId(s.run_id) || "Zeroberry Model";
   document.getElementById("disagree-kpis").innerHTML = `
     <div class="kpi-box"><div class="kpi-label">Model</div><div class="kpi-val mono" style="font-size:13px;">${escHtml(modelLabel)}</div></div>
     <div class="kpi-box"><div class="kpi-label">Judged (${escHtml(s.sim_plies ?? 4)}-Ply Sim)</div><div class="kpi-val mono">${s.total_judged ?? 0}</div></div>
@@ -2154,7 +2154,7 @@ function renderSingleBoard(item) {
 
   const sim = item.sim || {};
   const v = sim.verdict || "tossup";
-  const modelColLabel = shortRunId(STATE.disagreementsData?.summary?.run_id) || "ZeroBerry Model";
+  const modelColLabel = shortRunId(STATE.disagreementsData?.summary?.run_id) || "Zeroberry Model";
   const hasHeatmaps = Boolean(item.heatmaps && Object.keys(item.heatmaps).length > 0);
   const heatNote = (!hasHeatmaps && heatKey !== "none")
     ? `<div class="muted" style="margin-top:6px; font-size:11px;">No spatial aux heatmaps saved for this model.</div>`

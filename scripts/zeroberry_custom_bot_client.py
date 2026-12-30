@@ -6,7 +6,7 @@ Invoked by Macondo once per turn:
 
 Reads `--gcg=<file>`, strips 100% of historical racks and private exchange letters
 via `redact_gcg_to_public_payload`, POSTs ONLY the strictly public JSON payload to
-the local ZeroBerry HTTP server, and prints the returned move JSON to stdout.
+the local Zeroberry HTTP server, and prints the returned move JSON to stdout.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     if not gcg_path or not rack:
         raise SystemExit(f"Missing --gcg or --rack in args: {args_list}")
     if lexicon.upper() != "NWL23":
-        raise SystemExit(f"Unsupported lexicon {lexicon!r}; ZeroBerry is trained on NWL23")
+        raise SystemExit(f"Unsupported lexicon {lexicon!r}; Zeroberry is trained on NWL23")
 
     gcg_text = Path(gcg_path).read_text(encoding="utf-8")
     payload = _redact_gcg_stdlib(gcg_text, rack)

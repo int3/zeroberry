@@ -1,6 +1,6 @@
 # r18-step3a-nml-zeroprior
 
-- **Hypothesis:** Replace R16's 19-parameter tainted `C1_proper` stacking weights + `0.1102`/`0.2585` floors (fit using hand-picked `sp_partial_dict`/`sp_vocab` simulators) with strictly 0-new-parameter Shtarkov Posterior NML (`NML2 = max(HG, A3)`, exact `-1.000b` floor; `NML3 = max(HG, A2, A3)`, exact `-1.585b` floor) benchmarked solely on 5 parameter-free zero-prior self-play families (`AS-10L`, `AS-4L160`, `ZeroBerry-Q`, `greedy`, `AS10L_miss_top1`; `320` games, `2,656` turns, `N=1024` JK, ZERO human data).
+- **Hypothesis:** Replace R16's 19-parameter tainted `C1_proper` stacking weights + `0.1102`/`0.2585` floors (fit using hand-picked `sp_partial_dict`/`sp_vocab` simulators) with strictly 0-new-parameter Shtarkov Posterior NML (`NML2 = max(HG, A3)`, exact `-1.000b` floor; `NML3 = max(HG, A2, A3)`, exact `-1.585b` floor) benchmarked solely on 5 parameter-free zero-prior self-play families (`AS-10L`, `AS-4L160`, `Zeroberry-Q`, `greedy`, `AS10L_miss_top1`; `320` games, `2,656` turns, `N=1024` JK, ZERO human data).
 - **Result:**
   - `A3_lagv5_spbma` (0p unprotected): `macro5=+1.2286b`, `strong3=+1.6396b`, `robust2=+0.6120b`, **`worst_CVaR5=-3.922b`, `worst_min=-6.039b`** (catastrophic misses on missed moves).
   - `A7_NML2_A3` (0 new params, `lag_v5(eps=0)`, exact `-1.000b` floor): `macro5=+0.9173b`, `strong3=+1.1903b`, `robust2=+0.5079b`, **`worst_CVaR5=-0.735b`, `worst_min=-0.875b`** (`>2×` safer than `REF_v14`'s `-1.492b` / `-2.050b`).

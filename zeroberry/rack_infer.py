@@ -1,4 +1,4 @@
-"""Strictly zero-prior Bayesian opponent-rack inference using `ZeroBerry-Q`.
+"""Strictly zero-prior Bayesian opponent-rack inference using `Zeroberry-Q`.
 
 Given ONLY public game information:
   - Saved pre-opponent-move state `prev_vec` (whose hidden opponent rack is immediately
@@ -9,7 +9,7 @@ Given ONLY public game information:
 
 Samples `N` candidate kept leaves `L_j` (and for exchanges, disjoint `(L_j, E_j)`) from
 `unseen_after`, constructs hypothetical pre-move opponent racks `R_j`, scores all legal
-moves for each `R_j` in ONE batched forward pass of `ZeroBerry-Q`, computes each rack's
+moves for each `R_j` in ONE batched forward pass of `Zeroberry-Q`, computes each rack's
 regret `r_j = Q_wp(s_prev, a_opp; R_j) - max_{a'} Q_wp(s_prev, a'; R_j) <= 0`, and
 returns importance weights `w_j = (1 - alpha) * softmax(beta * r_j) + alpha / N`.
 
@@ -119,7 +119,7 @@ class RackPosterior:
 
 
 class ZeroPriorRackInferrer:
-    """Strictly zero-prior Bayesian rack inferrer backed by `ZeroBerry-Q` (and optional `ZeroBerry-AS`)."""
+    """Strictly zero-prior Bayesian rack inferrer backed by `Zeroberry-Q` (and optional `Zeroberry-AS`)."""
 
     def __init__(
         self,
@@ -407,7 +407,7 @@ class ZeroPriorRackInferrer:
                 continue
             matched_locs[i] = matched
 
-        # Optional ZeroBerry-AS likelihood over Q top-K + matched move (much sharper than small Q!)
+        # Optional Zeroberry-AS likelihood over Q top-K + matched move (much sharper than small Q!)
         if self.as_policy is not None and self.as_top_k > 0 and self.beta != 0.0:
             K_as = int(self.as_top_k)
             cand_flat_list: list[np.ndarray] = []
@@ -581,7 +581,7 @@ DEFAULT_LOGIT_Q_BETA_GRID: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 3
 DEFAULT_LOGIT_Q_DEFENSIVE_EPS: float = 0.2585
 
 # Rung 16 Gate C (`C1_proper`): strictly zero-prior conditional predictive stacking on
-# `ZeroBerry-Q`'s own spread head (`q_sp`, points), fit via Fable's strictly proper
+# `Zeroberry-Q`'s own spread head (`q_sp`, points), fit via Fable's strictly proper
 # `(N+1)`-way likelihood ratio (`r_proper = (N+1)*r / (N + r)`, eliminating MC denominator
 # Jensen bias) + Rockafellar-Uryasev convex CVaR5-safe minimax regret across 8
 # valuation-diverse zero-prior families (768 games, seed>=8.5M/9.0M; ZERO human, Macondo,
@@ -689,7 +689,7 @@ class ZeroPriorLogitBMAInferrer:
     """Stateless, zero-truncation Bayesian inverse-planning rack inferrer (`q_pure_def`).
 
     Scores 100% of ALL legal moves for every candidate opponent rack in ONE batched pass of
-    `ZeroBerry-Q` (zero top-K truncation!), computes exact all-action log-likelihoods across an
+    `Zeroberry-Q` (zero top-K truncation!), computes exact all-action log-likelihoods across an
     8-tier dyadic `logit(Q_wp)` rationality ladder `{0.5, 1, 2, 4, 8, 16, 32, 64}` with exact
     rack-vs-leave hypergeometric Jacobian `-sum_c log C(L_c + p_c, p_c)`, and mixes the resulting
     BMA posterior with the exact leave-space uniform hypergeometric baseline `P_0(L | unseen_after)`:

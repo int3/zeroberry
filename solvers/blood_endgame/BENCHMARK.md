@@ -155,12 +155,12 @@ An ad-hoc check with `tt_bits=16` and warmed `BLOOD_THREADS=64` reached `2579 ms
 
 ## Rung 22 Update: Clean-Sheet Threshold-Native Endgame & Shared-Board Multi-World PEG Solver
 
-Following the Rung 21 baseline prototype above, Rung 22 rebuilt the MIT Blood solver around ZeroBerry's actual workload (`notes/blood-solver-architecture.md`, `notes/rung22-report.md`, `runs/r22-blood-solver/phase{0,1,2}_bench.json`):
+Following the Rung 21 baseline prototype above, Rung 22 rebuilt the MIT Blood solver around Zeroberry's actual workload (`notes/blood-solver-architecture.md`, `notes/rung22-report.md`, `runs/r22-blood-solver/phase{0,1,2}_bench.json`):
 
 - **Phase 1 (`bag == 0` threshold-native WDL + MTD(f), `src/{cross_sets,line_cache,wdl_solver}.blood`):**
   - Score-invariant `prove_ge(pos, θ, budget) -> [lo, hi]` with lead-independent 2-bound TT, lazy incremental cross-sets (`cs_ensure_synced`/`cs_lazy_pop`), TT/killer witness-first cutoffs (`~97%` movegen-free nodes), Case 2 right-occupied-word GADDAG suffix walk, and per-root SWAR line play-table cache.
   - **183/183 exact MTD(f) spreads** (with verified optimal `best_move`): **`41.19 ms` 1T / `8.42 ms` 8T** (`5,404` movegens vs `64,252` in R21 `v0` — **`47.6×` faster 1T**).
-  - **256 unfiltered real ZeroBerry `bag == 0` roots** (same-session 3-repeat single-batch C calls, 100% parity, 0 unsound):
+  - **256 unfiltered real Zeroberry `bag == 0` roots** (same-session 3-repeat single-batch C calls, 100% parity, 0 unsound):
     - `57.8%` vs `57.4%` exact: Blood `bud=50` **`189.4 ms` 1T / `15.6 ms` 16T** vs MAGPIE `v2_fast` `bud=500` `641.1 / 49.0 ms` (**`3.38×` / `3.14×` faster**) and MAGPIE `default` `1,299.3 / 102.0 ms` (**`6.86×` / `6.54×` faster**).
     - `67.6%` vs `65.2%` exact: Blood `bud=500` **`960.9 ms` 1T / `70.9 ms` 16T** vs MAGPIE `v2_fast` `bud=2000` `1,464.1 / 110.7 ms` (**`1.52×` / `1.56×` faster**).
     - `77.0%` vs `77.0%` exact: Blood `bud=8000 lc` **`5,661.9 ms` 1T / `529.0 ms` 16T** vs MAGPIE `v2_fast` `bud=32000` `9,893.8 / 695.3 ms` (**`1.75×` / `1.31×` faster**).

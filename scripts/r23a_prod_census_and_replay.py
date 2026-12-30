@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rung 23A (Gate G0) — Production v1.5 Workload Census & Live Solver Leaf Replay.
 
-1. Plays N full self-play games of canonical ZeroBerry v1.5 (NML2 belief + R17 speed,
+1. Plays N full self-play games of canonical Zeroberry v1.5 (NML2 belief + R17 speed,
    compiled CUDA, search_threads=8) on disjoint VAL seeds (VAL_SEED + 360_000..).
 2. Closes the exact per-player-game wall-clock ledger by phase x component:
    - Total move time, belief time, _solve_eg time (separating overlapped vs serial),

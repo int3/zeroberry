@@ -1,13 +1,13 @@
-"""GPU-batched Open-Hands `ZeroBerryEG0Net` + Option-2 Fast C-Solver Inner `bag ∈ {1, 2}` Evaluator.
+"""GPU-batched Open-Hands `ZeroberryEG0Net` + Option-2 Fast C-Solver Inner `bag ∈ {1, 2}` Evaluator.
 
 Strictly zero-prior, strictly public-info-set (zero hidden-rack leakage):
   - Deduplicates identical public `bag ∈ {1, 2}` states across parallel rollout slots via `cache[cgp]`.
   - Proposes top-`k_short` moves from the acting player's public state (`q`, `as4`, or `as`).
-  - Evaluates all bag-emptying candidates in ONE batched GPU forward of `ZeroBerryEG0Net` across
+  - Evaluates all bag-emptying candidates in ONE batched GPU forward of `ZeroberryEG0Net` across
     exact hypergeometric `bag == 1` (<=8) / `bag == 2` (<=36) worlds.
   - Supports three clean refinement modes on the top-`refine_top_r` 0-ply contenders:
-      * `"0ply"`          : pure batched 0-ply `ZeroBerryEG0Net`
-      * `"1ply"`          : score-ordered 1-ply exact opponent-reply minimax + `ZeroBerryEG0Net` leaf
+      * `"0ply"`          : pure batched 0-ply `ZeroberryEG0Net`
+      * `"1ply"`          : score-ordered 1-ply exact opponent-reply minimax + `ZeroberryEG0Net` leaf
       * `"c_fast_hybrid"` : Option-2 accelerated MAGPIE C solver (`skip_word_pruning=True`,
                             `first_win_fallback_moves=-1`, `small_tt=True`) with `EG0` fallback
 """
@@ -24,7 +24,7 @@ from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES
 from zeroberry.env import AfterstatePool, CSRMovesView, GameContext, ObsView, VecGameEnv
 from zeroberry.models.eg0 import (
     EG0ModelConfig,
-    ZeroBerryEG0Net,
+    ZeroberryEG0Net,
     delta_logits_to_expected_delta,
     delta_logits_to_mover_wp,
 )
@@ -99,12 +99,12 @@ class BatchedEG0InnerEvaluator:
         cfg = EG0ModelConfig.from_dict(ck["model_config"])
         if cfg.mode != "delta":
             raise ValueError(f"BatchedEG0InnerEvaluator requires mode='delta' checkpoint, got {cfg.mode!r}")
-        self.model = ZeroBerryEG0Net(cfg).to(self.device)
+        self.model = ZeroberryEG0Net(cfg).to(self.device)
         self.model.load_state_dict(ck["model_state_dict"], strict=True)
         self.model.eval()
         self.tile_pts = self.model.tile_scores_raw.detach().cpu().numpy().astype(np.float32)
 
-        # On Apple Silicon MPS, run ZeroBerryEG0Net trunk in native FP16 (keeping FP32 delta_head)
+        # On Apple Silicon MPS, run ZeroberryEG0Net trunk in native FP16 (keeping FP32 delta_head)
         # with optional CoreML ANE hybrid runner + <=128 GPU sub-batch to avoid >128 cache spills.
         self._ane_runner: Any | None = None
         self._ane_pool: Any | None = None
@@ -816,7 +816,7 @@ class BatchedEG0InnerEvaluator:
                                 fin_opp = lead_opp_f + int(sp[ki])
                                 ref_cell_wp[(ui, loc)][wi] = 0.0 if fin_opp > 0 else (0.5 if fin_opp == 0 else 1.0)
                     else:
-                        # Score-ordered 1-ply exact opponent-reply minimax + ZeroBerryEG0Net leaf!
+                        # Score-ordered 1-ply exact opponent-reply minimax + ZeroberryEG0Net leaf!
                         eval_envs: list[int] = []
                         eval_locs: list[int] = []
                         eval_meta: list[tuple[int, int, int, int]] = []  # (ki, lead_us_after_r, turn_next+1, consec_after_r)

@@ -11,7 +11,7 @@ import torch
 from zeroberry._lib import MoveType
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, compute_rank_score, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, compute_rank_score, encode_bonus_types
 from zeroberry.replay import (
     InMemoryReplayDataset,
     generate_selfplay_data,
@@ -57,7 +57,7 @@ def test_qnet_permutation_invariance_over_csr_move_order(ctx: GameContext):
     """Shuffling CSR move order within each env must yield identical Q(s, a) outputs."""
     torch.manual_seed(42)
     mcfg = ModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64)
-    model = ZeroBerryQNet(
+    model = ZeroberryQNet(
         config=mcfg,
         bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
         tile_counts=ctx.tile_counts,
@@ -91,7 +91,7 @@ def test_qnet_strictly_zero_prior_ignores_klv_and_static_equity(ctx: GameContext
     """Model forward pass & policy must never touch KLV leave values or static equity."""
     torch.manual_seed(7)
     mcfg = ModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64)
-    model = ZeroBerryQNet(config=mcfg)
+    model = ZeroberryQNet(config=mcfg)
     pol = NeuralQPolicy(model=model, device="cpu", use_bf16=False, seed=0)
 
     with VecGameEnv(ctx, batch_size=4, num_threads=2, include_diagnostics=True) as vec:
@@ -203,7 +203,7 @@ def test_replay_generation_masks_and_dataset_roundtrip(ctx: GameContext, tmp_pat
 
     # Validate forward_played on a minibatch (including CUDA BF16 if available)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = ZeroBerryQNet(
+    model = ZeroberryQNet(
         config=ModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64)
     ).to(device)
     batch = ds.get_batch_tensors(np.arange(16), device=device)
@@ -222,7 +222,7 @@ def test_residual_spread_permutation_invariance_and_topk_hybrid(ctx: GameContext
         d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
         residual_spread=True,
     )
-    model = ZeroBerryQNet(config=mcfg)
+    model = ZeroberryQNet(config=mcfg)
     pol = NeuralQPolicy(model=model, device="cpu", use_bf16=False, rank_mode="hybrid", top_k=6, top_k_prob=0.5, seed=1)
 
     with VecGameEnv(ctx, batch_size=8, num_threads=4, include_diagnostics=False) as vec:
@@ -279,7 +279,7 @@ def test_rung2_spatial_aux_heads_unpack_masking_and_grad_balance(ctx: GameContex
         d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
         residual_spread=True, use_spatial_aux=True,
     )
-    model = ZeroBerryQNet(config=mcfg)
+    model = ZeroberryQNet(config=mcfg)
     wdl_logits, spread_pred, spatial_logits = model.forward_played_with_aux(batch)
     assert spatial_logits.shape == (len(ds), 225, 4)
 
@@ -373,7 +373,7 @@ def test_transpose_augmentation_pack_involution_and_tta_symmetry(ctx: GameContex
         d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
         residual_spread=True, use_spatial_aux=True, use_opp_reply_aux=True,
     )
-    model = ZeroBerryQNet(config=mcfg)
+    model = ZeroberryQNet(config=mcfg)
     tta_pol = NeuralQPolicy(model=model, device="cpu", use_bf16=False, rank_mode="hybrid", tta_transpose=True, seed=0)
 
     # Advance a real game batch 8 plies so boards are richly asymmetric
@@ -472,8 +472,8 @@ def test_move_perimeter_pooling_invariance_symmetry_and_zero_init_warmstart(ctx:
         residual_spread=True, use_spatial_aux=True, use_opp_reply_aux=True,
         use_move_perimeter=True,
     )
-    base_m = ZeroBerryQNet(config=base_cfg).eval()
-    perim_m = ZeroBerryQNet(config=perim_cfg).eval()
+    base_m = ZeroberryQNet(config=base_cfg).eval()
+    perim_m = ZeroberryQNet(config=perim_cfg).eval()
 
     # Zero-init warm-start from base_m into perim_m -> must produce identical scores at step 0!
     sd = dict(base_m.state_dict())
@@ -505,7 +505,7 @@ def test_move_perimeter_pooling_invariance_symmetry_and_zero_init_warmstart(ctx:
         assert np.allclose(s0, sp0, atol=1e-4)
 
         # Now test randomly initialized perimeter model for permutation invariance + TTA symmetry
-        perim_rand = ZeroBerryQNet(config=perim_cfg).eval()
+        perim_rand = ZeroberryQNet(config=perim_cfg).eval()
         pol_tta = NeuralQPolicy(
             model=perim_rand, device="cpu", use_bf16=False, rank_mode="hybrid", tta_transpose=True
         )
@@ -631,7 +631,7 @@ def test_move_perimeter_pooling_invariance_symmetry_and_zero_init_warmstart(ctx:
 
 
 def test_sq_tile_interaction_warmstart_binding_and_ddp_sharding(ctx: GameContext, tmp_path: Path):
-    """Verify ZeroBerryQNet multiplicative square-letter interaction:
+    """Verify ZeroberryQNet multiplicative square-letter interaction:
     1) Exact zero-init warm-start parity vs non-interaction model.
     2) Non-zero interaction distinguishes swapped letters on identical squares.
     3) Exact legal-move permutation invariance.
@@ -649,8 +649,8 @@ def test_sq_tile_interaction_warmstart_binding_and_ddp_sharding(ctx: GameContext
         residual_spread=True, use_spatial_aux=True, use_opp_reply_aux=True,
         use_sq_tile_interaction=True, d_sq_interact=16,
     )
-    base_m = ZeroBerryQNet(config=base_cfg).eval()
-    inter_m = ZeroBerryQNet(config=inter_cfg).eval()
+    base_m = ZeroberryQNet(config=base_cfg).eval()
+    inter_m = ZeroberryQNet(config=inter_cfg).eval()
     incompat = inter_m.load_state_dict(base_m.state_dict(), strict=False)
     assert not incompat.unexpected_keys
     assert set(incompat.missing_keys) == {
@@ -725,7 +725,7 @@ def test_score_moves_chunk_empty_and_trimmed_parity(ctx: GameContext):
             residual_spread=True, use_sq_tile_interaction=True, d_sq_interact=16,
             use_move_perimeter=use_perim,
         )
-        m = ZeroBerryQNet(config=cfg).eval()
+        m = ZeroberryQNet(config=cfg).eval()
         with torch.inference_mode():
             cls_h, sq_q, tile_ctx, sq_perim, board_empty = m.encode_board_with_perim(
                 board_tiles=torch.zeros((2, 225), dtype=torch.uint8),
@@ -758,7 +758,7 @@ def test_score_moves_chunk_empty_and_trimmed_parity(ctx: GameContext):
         d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
         residual_spread=True, use_sq_tile_interaction=True, d_sq_interact=16,
     )
-    m = ZeroBerryQNet(config=cfg).eval()
+    m = ZeroberryQNet(config=cfg).eval()
     assert m.sq_inter_out is not None
     torch.nn.init.normal_(m.sq_inter_out.weight, std=0.2)
     with VecGameEnv(ctx, batch_size=8, num_threads=2) as vec:
@@ -820,7 +820,7 @@ def test_coarse_q_head_permutation_invariance_optin_isolation_and_pass_retention
         d_sq_proj=32, d_leave_static=32, d_leave_ctx=16, d_q_hidden=64,
         use_sq_tile_interaction=True,
     )
-    model = ZeroBerryQNet(
+    model = ZeroberryQNet(
         config=mcfg,
         bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
         tile_counts=ctx.tile_counts,

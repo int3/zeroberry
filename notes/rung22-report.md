@@ -6,14 +6,14 @@
 
 ## Executive Summary
 
-Following the joint Fable + Astra 6.3 clean-sheet design ([blood-solver-architecture.md](blood-solver-architecture.md)), Rung 22 built an independent, MIT-licensed Scrabble endgame (`bag == 0`) and multi-world pre-endgame (`bag ∈ {1, 2}`) solver in **Blood `v0.0.24`** (`solvers/blood_endgame/`) designed around ZeroBerry's actual workload rather than porting MAGPIE's single-position exact-spread search stack.
+Following the joint Fable + Astra 6.3 clean-sheet design ([blood-solver-architecture.md](blood-solver-architecture.md)), Rung 22 built an independent, MIT-licensed Scrabble endgame (`bag == 0`) and multi-world pre-endgame (`bag ∈ {1, 2}`) solver in **Blood `v0.0.24`** (`solvers/blood_endgame/`) designed around Zeroberry's actual workload rather than porting MAGPIE's single-position exact-spread search stack.
 
 **Headline Results (Same-Session Batched Benchmarks, 100.00% Parity, Opus High-Effort Audited):**
-1. **Phase 0 Telemetry (256 Unfiltered ZeroBerry `bag == 0` Roots + 200 `bag ∈ {1, 2}` Families):**
+1. **Phase 0 Telemetry (256 Unfiltered Zeroberry `bag == 0` Roots + 200 `bag ∈ {1, 2}` Families):**
    - Blood `v0` wall-time split was **97.65% movegen**: `49.32%` `compute_cross_sets` + `48.33%` GADDAG walk (`1.61%` sort, `0.50%` TT, `0.25%` apply/undo).
    - **Line-state recurrence** across plies was **`90.50%`** (`2,104,901 / 2,325,810` line evaluations).
    - **Sibling-world move sharing** across post-move boards was **`4.71×`** on `bag == 1` (`avg W = 6.7`) and **`12.13×`** on `bag == 2` (`avg W = 27.3`).
-2. **Phase 1 — Threshold-Native WDL Kernel (`prove_ge`) Strictly Dominates MAGPIE (`mrl_vec_solve_endgame_v2` & Default) on Both 1T and 16T (256 Real ZeroBerry `bag == 0` Roots, Same-Session Single-Batch C Calls, 3 Repeats):**
+2. **Phase 1 — Threshold-Native WDL Kernel (`prove_ge`) Strictly Dominates MAGPIE (`mrl_vec_solve_endgame_v2` & Default) on Both 1T and 16T (256 Real Zeroberry `bag == 0` Roots, Same-Session Single-Batch C Calls, 3 Repeats):**
    - **`~57.5%` exact:** Blood `bud=50` (`57.8%`) **`189.4 ms` 1T / `15.6 ms` 16T** vs MAGPIE `v2_fast` `bud=500` (`57.4%`) `641.1 ms` / `49.0 ms` (**`3.38×` / `3.14×` faster**) and MAGPIE `default` `1,299.3 ms` / `102.0 ms` (**`6.86×` / `6.54×` faster**).
    - **`~65–68%` exact:** Blood `bud=500` (`67.6%`) **`960.9 ms` 1T / `70.9 ms` 16T** vs MAGPIE `v2_fast` `bud=2000` (`65.2%`) `1,464.1 ms` / `110.7 ms` (**`1.52×` / `1.56×` faster + `+2.4%` exact**).
    - **`~72%` exact:** Blood `bud=2000` (`72.7%`) **`2,439.7 ms` 1T / `245.5 ms` 16T** vs MAGPIE `v2_fast` `bud=8000` (`71.5%`) `3,662.9 ms` / `256.1 ms` (**`1.50×` / `1.04×` faster + `+1.2%` exact**).
@@ -33,7 +33,7 @@ Following the joint Fable + Astra 6.3 clean-sheet design ([blood-solver-architec
 ## 1. Phase 0: Frozen Workload Trace & Telemetry
 
 Frozen trace saved to `artifacts/tmp/r22_zb_trace.json.gz` (summary in [phase0_profile.json](../runs/r22-blood-solver/phase0_profile.json)):
-- **`bag0_roots` (256 unfiltered real ZeroBerry `bag == 0` positions):** harvested from disjoint `Q11` self-play (`seed >= 50_000_000`) — `128` immediate `bag == 0` entry turns + `128` mid/late endgame turns, retaining real `cur_lead` (`|lead|` p50 `23.0`, p95 `99.5`), blanks (`55/256`), and zero MAGPIE time-cap filtering.
+- **`bag0_roots` (256 unfiltered real Zeroberry `bag == 0` positions):** harvested from disjoint `Q11` self-play (`seed >= 50_000_000`) — `128` immediate `bag == 0` entry turns + `128` mid/late endgame turns, retaining real `cur_lead` (`|lead|` p50 `23.0`, p95 `99.5`), blanks (`55/256`), and zero MAGPIE time-cap filtering.
 - **`b1_families` (100) & `b2_families` (100):** top-`K=8` `AS10` bag-emptying candidates from untouched `r21_val_confirm_bank.jsonl.gz` with exact unordered worlds (`W ∈ [5, 8]` for `b1`, `W ∈ [12, 36]` for `b2`) and `w_probs`.
 
 ### Blood `v0` Time Split & Recurrence (`256 bag0_roots`, `bud=500`, 1T)
@@ -130,5 +130,5 @@ An adversarial Opus high-effort audit (3 agents inspecting every `.blood` file, 
 ---
 
 ## 5. Next Frontier (Phase 3)
-- Wire `ZeroBerryEG0Net` priors into Phase 2 cell scheduling + selective exact verification + interval-censored label generation for the `361`-bin `Δ` head, gated strictly at matched wall-clock latency against Rung 21's `eg4`/`eg10` 1-ply baselines.
+- Wire `ZeroberryEG0Net` priors into Phase 2 cell scheduling + selective exact verification + interval-censored label generation for the `361`-bin `Δ` head, gated strictly at matched wall-clock latency against Rung 21's `eg4`/`eg10` 1-ply baselines.
 - Optional within-family parallelism for rare 2-blank single-root analysis (`fam=52`-style positions) and wiring Blood as an opt-in MIT drop-in endgame/PEG backend inside `zeroberry/search.py`.

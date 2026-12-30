@@ -1,6 +1,6 @@
 # r11-wave1-diagnostics
 
-**Hypothesis:** Quantify headroom across four candidate Rung 12 levers on fresh `TRAIN` games before spending training compute: `#1` AIVAT draw-luck variance reduction (`CachedVLeaf-10L`), `#2A` POV calibration drift, `#2B` `ZeroBerry-Q` top-24 blind spots (split-world unbiased adjudication), and `#3` sim-residual covariance.
+**Hypothesis:** Quantify headroom across four candidate Rung 12 levers on fresh `TRAIN` games before spending training compute: `#1` AIVAT draw-luck variance reduction (`CachedVLeaf-10L`), `#2A` POV calibration drift, `#2B` `Zeroberry-Q` top-24 blind spots (split-world unbiased adjudication), and `#3` sim-residual covariance.
 
 **Result (`256` TRAIN games, `6,345` turns, `sanity=5301/5301`):**
 - `#1` AIVAT: exact zero-mean (`WP mean=-0.00020 se=0.00084`, `SP mean=-0.179 se=0.171`). `m=16` matches `m=128`: `R²(SP)=32.5%` (`1.48×`), `R²(WP)=28.4%` (`1.40×`), `beta*≈1.02..1.09`, `out01=24.9%` on WP.

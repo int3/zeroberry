@@ -2,13 +2,13 @@
 """Rung 13 Phase 1B (Stage 3 — 8xH100):
   1. Disjoint Split-Half Public-Info Terminal+EG Referee (`R_A` + `R_B` fresh CRN worlds)
      comparing `[a_ZB, a_MAC]` on EVERY disagreeing turn (`bag >= 3`) across:
-       - Sampled ZeroBerry turns (`0-2`, `2-0`, `64` random `split` pairs) — BOTH with `Belief v2`
+       - Sampled Zeroberry turns (`0-2`, `2-0`, `64` random `split` pairs) — BOTH with `Belief v2`
          (primary) AND with uniform unseen prior (no-belief sensitivity check).
        - Sampled Macondo turns (`mover == 1`, using ZB shadow moves) — for symmetric logistic
          referee-validity regression.
        - All 512-pair `first_divergence` plies (free natural experiment!).
   2. Astra Search-Seed Luck Decomposition + Forced-Inclusion Verification on the top-K highest-regret
-     ZeroBerry turns (`Δ_B > 0.03`):
+     Zeroberry turns (`Δ_B > 0.03`):
        - Replays `v1.2` with 8 fresh independent `det_seed`s to separate repeatable policy deficit
          from search-seed luck.
        - If `a_MAC` was eliminated upstream (`not_in_q24` / `not_in_searched`), re-runs `v1.2` with
@@ -77,7 +77,7 @@ def _phase_bucket(ply: int, bag: int) -> str:
 
 
 def _classify_recall_exit(zb_turn: dict[str, Any], mac_canon_siu: str, agrees: bool = False) -> str:
-    """Classify earliest pipeline boundary where canonical `mac_canon_siu` exited in ZeroBerry's logged turn."""
+    """Classify earliest pipeline boundary where canonical `mac_canon_siu` exited in Zeroberry's logged turn."""
     if agrees or mac_canon_siu == str(zb_turn["siu_move"]):
         return "agreed"
     mode = str(zb_turn.get("zb_mode", ""))
@@ -443,7 +443,7 @@ def _worker_referee(
                                     "used_belief": bool(opp_post is not None),
                                 }
 
-                                # No-belief sensitivity check on ZeroBerry turns (identical seeds, uniform prior)
+                                # No-belief sensitivity check on Zeroberry turns (identical seeds, uniform prior)
                                 if role == "zb_turn":
                                     if opp_post is None:
                                         ref_res["nb_delta_a"] = ref_res["delta_a"]

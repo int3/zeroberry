@@ -49,7 +49,7 @@ def _score_eg0_1ply_score_pass(
     k_opp: int,
     device: torch.device,
 ) -> np.ndarray:
-    """1-ply score+PASS opponent-reply minimax with `ZeroBerryEG0Net` leaf (strictly zero-prior, zero Q11 cost)."""
+    """1-ply score+PASS opponent-reply minimax with `ZeroberryEG0Net` leaf (strictly zero-prior, zero Q11 cost)."""
     M = len(cands); W = len(w_probs); S = sv.batch_size
     pairs = [(mi, wi) for mi in range(M) for wi in range(W)]
     cell_wp = np.zeros((M, W), dtype=np.float64)

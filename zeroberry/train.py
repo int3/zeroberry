@@ -22,7 +22,7 @@ from zeroberry.eval import VAL_SEED, evaluate_python_policy_paired_csr
 from zeroberry.models.policy import NeuralQPolicy
 from zeroberry.models.qnet import (
     ModelConfig,
-    ZeroBerryQNet,
+    ZeroberryQNet,
     compute_opp_reply_score_loss,
     compute_spatial_aux_losses,
     encode_bonus_types,
@@ -158,7 +158,7 @@ def _cosine_lr(step: int, total_steps: int, warmup_steps: int, base_lr: float, m
 
 def _save_checkpoint(
     path: Path,
-    model: ZeroBerryQNet,
+    model: ZeroberryQNet,
     cfg: TrainConfig,
     step: int,
     metrics: dict[str, Any] | None = None,
@@ -187,14 +187,14 @@ def _save_checkpoint(
 class _ModelEMA:
     """Exponential moving average of model weights for variance-reduced MC Q-learning."""
 
-    def __init__(self, model: ZeroBerryQNet, decay: float) -> None:
+    def __init__(self, model: ZeroberryQNet, decay: float) -> None:
         self.decay = float(decay)
         self.shadow: dict[str, torch.Tensor] = {
             k: v.detach().float().clone() for k, v in model.state_dict().items()
         }
 
     @torch.no_grad()
-    def update(self, model: ZeroBerryQNet, step: int) -> None:
+    def update(self, model: ZeroberryQNet, step: int) -> None:
         # Ramp decay early so EMA tracks quickly during warmup
         d = min(self.decay, (1.0 + step) / (10.0 + step))
         one_minus_d = 1.0 - d
@@ -205,7 +205,7 @@ class _ModelEMA:
             else:
                 s.copy_(v.detach())
 
-    def apply_to(self, target_model: ZeroBerryQNet) -> None:
+    def apply_to(self, target_model: ZeroberryQNet) -> None:
         target_model.load_state_dict(
             {
                 k: v.to(dtype=p.dtype) if p.is_floating_point() else v
@@ -213,7 +213,7 @@ class _ModelEMA:
             }
         )
 
-    def state_dict_for_model(self, model: ZeroBerryQNet) -> dict[str, torch.Tensor]:
+    def state_dict_for_model(self, model: ZeroberryQNet) -> dict[str, torch.Tensor]:
         return {
             k: self.shadow[k].to(dtype=p.dtype) if p.is_floating_point() else self.shadow[k]
             for k, p in model.state_dict().items()
@@ -225,7 +225,7 @@ def train_qnet(
     model_cfg: ModelConfig | None = None,
     ctx: GameContext | None = None,
 ) -> TrainResult:
-    """Train ZeroBerryQNet on replay shards with outcome-only WDL + spread supervision."""
+    """Train ZeroberryQNet on replay shards with outcome-only WDL + spread supervision."""
     torch.manual_seed(cfg.seed)
     np.random.seed(cfg.seed)
     device = torch.device(cfg.device)
@@ -246,7 +246,7 @@ def train_qnet(
 
     mcfg = model_cfg or ModelConfig()
     bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-    model = ZeroBerryQNet(
+    model = ZeroberryQNet(
         config=mcfg,
         bonus_types=bonus_types,
         tile_counts=ctx.tile_counts,
@@ -380,9 +380,9 @@ def train_qnet(
     # Shared trunk anchor weight for Rung 2 spatial aux vs. primary gradient-norm balancing
     trunk_probe_param = model.blocks[-1].fc2.weight
     ema = _ModelEMA(model, cfg.ema_decay) if cfg.ema_decay > 0.0 else None
-    eval_model: ZeroBerryQNet | None = None
+    eval_model: ZeroberryQNet | None = None
     if ema is not None:
-        eval_model = ZeroBerryQNet(
+        eval_model = ZeroberryQNet(
             config=mcfg,
             bonus_types=bonus_types,
             tile_counts=ctx.tile_counts,

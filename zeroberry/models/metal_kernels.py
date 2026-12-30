@@ -1,13 +1,13 @@
-"""Fused Apple Silicon Metal kernels (via `torch.mps.compile_shader`) for ZeroBerry.
+"""Fused Apple Silicon Metal kernels (via `torch.mps.compile_shader`) for Zeroberry.
 
 Accelerates memory-bandwidth-bound MPS ops that otherwise launch dozens of small
 elementwise/indexing Metal kernels per batch:
   - `coarse_q_score_8_32`: fuses `CoarseQHead.forward` (`n_lv=8, d_h=32`) from raw CSR
     uint8/int16 move arrays directly to FP32 scores (~30x faster than PyTorch MPS FP16,
     and closer to CPU FP32 reference because accumulation stays in FP32).
-  - `as_sq_pcs_feats`: fuses `ZeroBerryASNet` 27-bit cross-set unpacking + `playable_cs`
+  - `as_sq_pcs_feats`: fuses `ZeroberryASNet` 27-bit cross-set unpacking + `playable_cs`
     per-square feature extraction into one contiguous `[N, 225, 63|129]` FP16 buffer.
-  - `q_sq_feats`: fuses `ZeroBerryQNet` 27-bit cross-set unpacking into `[B, 225, 62]`
+  - `q_sq_feats`: fuses `ZeroberryQNet` 27-bit cross-set unpacking into `[B, 225, 62]`
     FP16 (bit-exact with PyTorch).
 
 Gracefully returns `None` on non-macOS / non-MPS hosts, when PyTorch lacks
@@ -157,7 +157,7 @@ kernel void coarse_q_score_8_32(
     out_scores[tid] = acc;
 }
 
-// Fuses ZeroBerryASNet per-square cross-set unpacking (+ optional playable_cs features) into [N, 225, 63|129] FP16.
+// Fuses ZeroberryASNet per-square cross-set unpacking (+ optional playable_cs features) into [N, 225, 63|129] FP16.
 kernel void as_sq_pcs_feats(
     device const uchar* bt       [[buffer(0)]],
     device const uchar* bb       [[buffer(1)]],
@@ -274,7 +274,7 @@ kernel void as_sq_pcs_feats(
     out_feats[pbase + 65] = (half)my_max1;
 }
 
-// Fuses ZeroBerryQNet per-square cross-set unpacking into [B, 225, 62] FP16 (bit-exact with PyTorch).
+// Fuses ZeroberryQNet per-square cross-set unpacking into [B, 225, 62] FP16 (bit-exact with PyTorch).
 kernel void q_sq_feats(
     device const uchar* bt       [[buffer(0)]],
     device const uchar* bb       [[buffer(1)]],
@@ -310,7 +310,7 @@ kernel void q_sq_feats(
     out_feats[out_base + 61] = (half)((float)pop1 * (1.0f / 26.0f));
 }
 
-// Fuses ZeroBerryEG0Net per-square cross-set unpacking + symmetric mover/opp playable_cs
+// Fuses ZeroberryEG0Net per-square cross-set unpacking + symmetric mover/opp playable_cs
 // into [N, 225, 187] FP16: sq_feats[63] | pcs_feats[66] | wait_pcs_feats[58].
 kernel void eg0_sq_pcs_feats(
     device const uchar* bt       [[buffer(0)]],
@@ -465,7 +465,7 @@ def get_metal_kernels() -> Any | None:
         try:
             _COMPILED_LIB = torch.mps.compile_shader(_METAL_SOURCE)
         except Exception as exc:
-            warnings.warn(f"Failed to compile ZeroBerry Metal kernels; falling back to PyTorch MPS: {exc}", RuntimeWarning)
+            warnings.warn(f"Failed to compile Zeroberry Metal kernels; falling back to PyTorch MPS: {exc}", RuntimeWarning)
             _COMPILED_LIB = None
         _COMPILE_ATTEMPTED = True
         return _COMPILED_LIB

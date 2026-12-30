@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Phase 0 — Frozen ZeroBerry Workload Trace & Baseline Telemetry.
+"""Phase 0 — Frozen Zeroberry Workload Trace & Baseline Telemetry.
 
 Produces:
   1. `artifacts/tmp/r22_zb_trace.json.gz`:
        - `bag0_roots`: 256 real, UNFILTERED bag == 0 positions harvested from
-         ZeroBerry Q11 self-play (seed >= 50_000_000): 128 immediate bag == 0
+         Zeroberry Q11 self-play (seed >= 50_000_000): 128 immediate bag == 0
          entry turns + 128 mid/late endgame turns (1v1..6v6), with real
          `cur_lead = my_score - opp_score` and MAGPIE bud=256k reference truth.
        - `b1_families`: 100 real bag == 1 CandidateFamilies (K=8 AS10 cands, <=8 worlds).
@@ -521,7 +521,7 @@ def main() -> int:
     TRACE_OUT.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(TRACE_OUT, "wt") as f:
         json.dump(trace, f)
-    print(f"\nSaved frozen ZeroBerry workload trace to {TRACE_OUT} ({TRACE_OUT.stat().st_size / 1024:.1f} KiB)")
+    print(f"\nSaved frozen Zeroberry workload trace to {TRACE_OUT} ({TRACE_OUT.stat().st_size / 1024:.1f} KiB)")
 
     summary = {
         "bag0_summary": {

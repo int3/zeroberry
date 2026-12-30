@@ -1,4 +1,4 @@
-"""CSR batched move-selection policy wrapping ZeroBerryQNet (with GPU-side argmax/Gumbel & random tie-breaking)."""
+"""CSR batched move-selection policy wrapping ZeroberryQNet (with GPU-side argmax/Gumbel & random tie-breaking)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from zeroberry.env import CSRMovesView, ObsView, GameContext
 from zeroberry.models.qnet import (
     CoarseQHead,
     ModelConfig,
-    ZeroBerryQNet,
+    ZeroberryQNet,
     compute_rank_score,
     compute_rank_score_from_wp,
     encode_bonus_types,
@@ -67,7 +67,7 @@ def _wrap_cuda_batch_bucket(fn: Any) -> Any:
 
 
 class NeuralQPolicy:
-    """Batched CSR policy calling `ZeroBerryQNet` once per board and scoring all legal moves.
+    """Batched CSR policy calling `ZeroberryQNet` once per board and scoring all legal moves.
 
     Strictly zero-prior: ignores move ordering, never reads KLV/equity diagnostics, and breaks
     near-ties uniformly at random so move list order cannot leak any bias.
@@ -75,7 +75,7 @@ class NeuralQPolicy:
 
     def __init__(
         self,
-        model: ZeroBerryQNet,
+        model: ZeroberryQNet,
         device: str | torch.device = "cuda",
         use_bf16: bool = True,
         amp_dtype: torch.dtype | None = None,
@@ -196,7 +196,7 @@ class NeuralQPolicy:
         )
         tile_counts = ctx.tile_counts if ctx is not None else None
         tile_scores = ctx.tile_scores if ctx is not None else None
-        model = ZeroBerryQNet(
+        model = ZeroberryQNet(
             config=cfg,
             bonus_types=bonus_types,
             tile_counts=tile_counts,

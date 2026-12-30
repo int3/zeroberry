@@ -10,4 +10,4 @@
 - **vs. Rung 2a (`2026-12-10-r2-01-spatial-aux`):** `53.45% ± 0.56%`, `+8.32 ± 0.94` pts *(caveat: `eval_paired.py` loaded `--prev` with default `rank_mode=wp` rather than Rung 2a's `hybrid bag>7`; in `train_distill.py`'s VAL confirm where `--prev` read Rung 2b's saved `hybrid bag>21` config, Rung 3 Gen 1 won `52.90% ± 0.54%`, `+6.07 ± 0.89` pts)*.
 
 ## Conclusion & Caveats
-Strictly zero-prior single-forward-pass `ZeroBerryQNet` decisively beats Classic HastyBot on held-out `TEST_SEED=42` (`+3.24 pp` WR / `+6.39 pts` spread over Rung 2a's held-out `49.40% / -1.34`). Caveat: trained with a single seed (`seed=3001`, `ckpt_best` picked from 4 evals on 500 `VAL_SEED` pairs; `TEST_SEED=42` untouched prior to this milestone run).
+Strictly zero-prior single-forward-pass `ZeroberryQNet` decisively beats Classic HastyBot on held-out `TEST_SEED=42` (`+3.24 pp` WR / `+6.39 pts` spread over Rung 2a's held-out `49.40% / -1.34`). Caveat: trained with a single seed (`seed=3001`, `ckpt_best` picked from 4 evals on 500 `VAL_SEED` pairs; `TEST_SEED=42` untouched prior to this milestone run).

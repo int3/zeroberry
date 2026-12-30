@@ -1,6 +1,6 @@
 # Rung 23 — Production MIT Blood Endgame & PEG Integration
 
-- **Hypothesis:** Swapping `ZeroBerry v1.5`'s `Late 3..14` first-win `bag == 0` endgame solves (`50.3%` of full-game wall time) to the clean-sheet MIT Blood solver (`eg_backend="blood_late"`), adding deterministic within-family parallel PEG (`zb_blood_solve_peg_family_mt`), and pairing Blood PEG with frozen `ZeroBerryEG0Net` (`mode="blood_eg0"`) delivers a strength-neutral full-game speedup and faster deep-analysis pre-endgame solving.
+- **Hypothesis:** Swapping `Zeroberry v1.5`'s `Late 3..14` first-win `bag == 0` endgame solves (`50.3%` of full-game wall time) to the clean-sheet MIT Blood solver (`eg_backend="blood_late"`), adding deterministic within-family parallel PEG (`zb_blood_solve_peg_family_mt`), and pairing Blood PEG with frozen `ZeroberryEG0Net` (`mode="blood_eg0"`) delivers a strength-neutral full-game speedup and faster deep-analysis pre-endgame solving.
 - **Key Results:**
   - **R23A Census & Replay (`32g / 2,148` leaves, `0` contradictions):** `_solve_eg` is `58.0%` of game time (`50.3%` in `Late 3..14`, `2.2%` `Bag 1`, `3.5%` `Bag 2`, `1.9%` `Bag 0`). Blood beats MAGPIE on `late_s1` (`b250`: `44.5%` vs `41.6%`, `5.31×`) and `late_s23` (`b1000`: `3.14×`; `b3000`: `59.2%` vs `58.8%`, `1.24×`), while MAGPIE `32k/256k` wins deep `7v7` `Bag == 1` (`56.8%` in `4.56 s` vs Blood `32k` `7.98 s`) and `Bag == 0` exact spread.
   - **Within-Family Parallel PEG:** Bit-exact `1T == 16T`; `fam=52` 2-blank outlier `16.0 s → 1.08 s` (`14.79×` @ 16T, `bud=64`).

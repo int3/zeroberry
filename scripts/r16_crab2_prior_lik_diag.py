@@ -2,7 +2,7 @@
 """Rung 16 Wave 2 — Crab #2 Prior/Likelihood Double-Counting & Exponent Diagnostic (Fable).
 
 Tests whether `lagged_v5_x_qfull` over-sharpens or double-counts information between the
-lagged Belief v5 prior (`log_v5`) and the exact all-legal `ZeroBerry-Q` BMA likelihood (`lp_q`)
+lagged Belief v5 prior (`log_v5`) and the exact all-legal `Zeroberry-Q` BMA likelihood (`lp_q`)
 across bag regimes (`ALL`, `bag >= 35`, `15..34`, `8..14`, `3..7`, `1..2`) on:
   - `sp_as10_eval` (64g)
   - `macondo_eval` (64g)

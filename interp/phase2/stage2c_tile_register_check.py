@@ -39,7 +39,7 @@ from sklearn.linear_model import Ridge
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES
 from zeroberry.env import AfterstatePool, GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import encode_bonus_types
 from interp.phase2.stage0c_paired_patching import (
     _partial_r2_of_patch,
@@ -63,7 +63,7 @@ def _r2(y: np.ndarray, p: np.ndarray) -> float:
 
 @torch.inference_mode()
 def run_slice_a_split_checks(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     pack: dict[str, np.ndarray],
     y_clean_ref: np.ndarray,
     ybey_ref: np.ndarray,
@@ -257,7 +257,7 @@ def run_slice_a_split_checks(
 @torch.inference_mode()
 def run_diff_leave_3way_check(
     ctx: GameContext,
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     va_ds: dict[str, np.ndarray],
     va_i: np.ndarray,
     va_j: np.ndarray,
@@ -468,7 +468,7 @@ def main() -> int:
 
     with GameContext() as ctx:
         pl = torch.load(str(WEIGHTS_PATH), map_location="cpu", weights_only=False)
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             AfterstateModelConfig.from_dict(pl["model_config"]),
             encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             ctx.tile_counts, ctx.tile_scores,

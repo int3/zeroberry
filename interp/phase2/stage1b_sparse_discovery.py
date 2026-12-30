@@ -17,7 +17,7 @@ Trains individual-afterstate TopK sparse predictive dictionaries (`z_a = TopK(Re
 and gates EVERY candidate latent on:
   - Seed replicability (3 seeds)
   - Independent checkpoint (`AS-b`, `AS-c`) agreement on VAL
-  - Live causal decoder patching inside ZeroBerry-AS (preserving all other latents & error node!)
+  - Live causal decoder patching inside Zeroberry-AS (preserving all other latents & error node!)
   - Matched-norm random-direction negative control
 Finally exports top prototype boards + discriminating counterexamples for surviving causal latents.
 """
@@ -37,7 +37,7 @@ from sklearn.linear_model import Ridge
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES
 from zeroberry.env import AfterstatePool, GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import default_bonus_types, encode_bonus_types
 from interp.phase2.stage0c_paired_patching import _readout_from_pools, embed_decomposed
 from interp.verify_surprising_rules import _format_move_str
@@ -66,7 +66,7 @@ def _corr(a: np.ndarray, b: np.ndarray) -> float:
 @torch.inference_mode()
 def extract_l5_l7_activations(
     ctx: GameContext,
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     ds: dict[str, np.ndarray],
     pair_i: np.ndarray,
     pair_j: np.ndarray,
@@ -199,7 +199,7 @@ def score_pairs_with_bc(
     out = {}
     for cn in ("b", "c"):
         pl = torch.load(str(WEIGHTS_DIR / f"zeroberry-as-7.2m-{cn}.pt"), map_location="cpu", weights_only=False)
-        m = ZeroBerryASNet(
+        m = ZeroberryASNet(
             AfterstateModelConfig.from_dict(pl["model_config"]),
             encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             ctx.tile_counts, ctx.tile_scores,
@@ -359,7 +359,7 @@ def train_sparse_dict(
 
 @torch.inference_mode()
 def live_causal_patch_latents_at_readout(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     h_L10_a: np.ndarray,
     h_L10_b: np.ndarray,
     sae: TopKSparsePredictiveDict,
@@ -448,7 +448,7 @@ def run_cohort_discovery(
     y_va_bc: np.ndarray,
     h10_a_va: np.ndarray,
     h10_b_va: np.ndarray,
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     va_ds: dict[str, np.ndarray],
     va_i: np.ndarray,
     va_j: np.ndarray,
@@ -619,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
 
     with GameContext() as ctx:
         pl = torch.load(str(WEIGHTS_DIR / "zeroberry-as-7.2m-a.pt"), map_location="cpu", weights_only=False)
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             AfterstateModelConfig.from_dict(pl["model_config"]),
             encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             ctx.tile_counts, ctx.tile_scores,

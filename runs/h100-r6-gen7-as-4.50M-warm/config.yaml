@@ -1,7 +1,7 @@
 run_id: h100-r6-gen7-as-4.50M-warm
 rung: 6
 gen: 7
-model_type: ZeroBerryASNet
+model_type: ZeroberryASNet
 model_config:
   d_model: 256
   n_heads: 8

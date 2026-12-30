@@ -1,4 +1,4 @@
-"""Strict mathematical & zero-prior invariance unit tests for ZeroBerry-Belief."""
+"""Strict mathematical & zero-prior invariance unit tests for Zeroberry-Belief."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from zeroberry.models.belief import (
     HIST_LEN,
     PublicHistoryTracker,
     SCALAR_DIM,
-    ZeroBerryBeliefNet,
+    ZeroberryBeliefNet,
     _LOG_COMB_NP,
     compute_counterfactual_27,
     dp_multiset_log_prob,
@@ -131,7 +131,7 @@ def test_dp_gradients_finite_and_zero_init_uniform():
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
     cfg = BeliefModelConfig(d_board=64, n_board_blocks=2, d_tile=96, n_tile_layers=2, n_tile_heads=4, n_mix=4)
-    net = ZeroBerryBeliefNet(cfg, bonus_types=bonus_types)
+    net = ZeroberryBeliefNet(cfg, bonus_types=bonus_types)
 
     B = 8
     rng = np.random.default_rng(123)
@@ -264,8 +264,8 @@ def test_counterfactual_27_strictly_invariant_to_hidden_opp_rack():
                 assert np.any(cf1 != 0.0), "Counterfactual features should be non-trivial"
 
                 # Also verify cf_dim=6 with a real NeuralQPolicy is 100% invariant to hidden opp rack!
-                from zeroberry.models.policy import ModelConfig, NeuralQPolicy, ZeroBerryQNet
-                q_net = ZeroBerryQNet(
+                from zeroberry.models.policy import ModelConfig, NeuralQPolicy, ZeroberryQNet
+                q_net = ZeroberryQNet(
                     ModelConfig(d_model=64, n_heads=4, n_layers=1, d_ff=128),
                     bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
                     tile_counts=ctx.tile_counts,
@@ -286,7 +286,7 @@ def test_v2_learned_uniform_component_and_hist12():
         d_board=64, n_board_blocks=2, d_tile=96, n_tile_layers=2, n_tile_heads=4,
         n_mix=4, cf_dim=6, hist_len=12, use_unif_component=True,
     )
-    net = ZeroBerryBeliefNet(cfg, bonus_types=bonus_types)
+    net = ZeroberryBeliefNet(cfg, bonus_types=bonus_types)
     B = 4
     rng = np.random.default_rng(321)
     bt = torch.from_numpy(rng.integers(0, ALPHABET_SIZE + 1, size=(B, 225), dtype=np.uint8))
@@ -327,7 +327,7 @@ def test_belief_v3_rerank_zero_init_dedup_and_hidden_rack_invariance():
         BeliefRerankConfig,
         BeliefRerankNet,
     )
-    from zeroberry.models.policy import ModelConfig, NeuralQPolicy, ZeroBerryQNet
+    from zeroberry.models.policy import ModelConfig, NeuralQPolicy, ZeroberryQNet
 
     # 1. Zero-init -> g === 0 identically
     rr_net = BeliefRerankNet(BeliefRerankConfig(in_dim=RERANK_FEAT_DIM, d_hidden=32, n_layers=2, dropout=0.0)).eval()
@@ -351,13 +351,13 @@ def test_belief_v3_rerank_zero_init_dedup_and_hidden_rack_invariance():
     # 3. End-to-end NeuralRackBeliefPolicy + BeliefRerankNet hidden-rack invariance!
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
         bonus = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-        q_net = ZeroBerryQNet(
+        q_net = ZeroberryQNet(
             ModelConfig(d_model=64, n_heads=4, n_layers=1, d_ff=128),
             bonus_types=bonus,
             tile_counts=ctx.tile_counts,
         ).eval()
         q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False)
-        b_net = ZeroBerryBeliefNet(
+        b_net = ZeroberryBeliefNet(
             BeliefModelConfig(
                 d_board=32, n_board_blocks=1, d_tile=48, n_tile_layers=1, n_tile_heads=4,
                 n_mix=4, cf_dim=6, hist_len=12, use_unif_component=True,

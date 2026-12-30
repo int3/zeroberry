@@ -33,16 +33,16 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.belief import (
     HIST_FEAT_DIM,
     MAX_RACK_K,
     SCALAR_DIM,
     BeliefModelConfig,
-    ZeroBerryBeliefNet,
+    ZeroberryBeliefNet,
 )
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, default_bonus_types
-from zeroberry.models.vleaf import CachedVLeafConfig, ZeroBerryCachedVLeaf
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, default_bonus_types
+from zeroberry.models.vleaf import CachedVLeafConfig, ZeroberryCachedVLeaf
 
 
 def _unpack_cross_sets_int32(cs: torch.Tensor, pow2: torch.Tensor) -> torch.Tensor:
@@ -93,9 +93,9 @@ def _transformer_block_forward(
 
 
 class ZeroberryQWebWrapper(nn.Module):
-    """ONNX-exportable wrapper around ZeroBerryQNet for dynamic B boards & T CSR moves."""
+    """ONNX-exportable wrapper around ZeroberryQNet for dynamic B boards & T CSR moves."""
 
-    def __init__(self, model: ZeroBerryQNet) -> None:
+    def __init__(self, model: ZeroberryQNet) -> None:
         super().__init__()
         self.model = model
         self.register_buffer(
@@ -369,9 +369,9 @@ class ZeroberryQWebWrapper(nn.Module):
 
 
 class ZeroberryASWebWrapper(nn.Module):
-    """ONNX-exportable wrapper around ZeroBerryASNet for batched K after-states."""
+    """ONNX-exportable wrapper around ZeroberryASNet for batched K after-states."""
 
-    def __init__(self, model: ZeroBerryASNet, include_vleaf_outputs: bool = False) -> None:
+    def __init__(self, model: ZeroberryASNet, include_vleaf_outputs: bool = False) -> None:
         super().__init__()
         self.model = model
         self.include_vleaf_outputs = bool(include_vleaf_outputs)
@@ -657,13 +657,13 @@ def _vleaf_cross_attn_block_forward(
 
 
 class ZeroberryCachedVLeafWebWrapper(nn.Module):
-    """ONNX-exportable wrapper combining ZeroBerryCachedVLeaf.encode_cache + score_worlds.
+    """ONNX-exportable wrapper combining ZeroberryCachedVLeaf.encode_cache + score_worlds.
 
     Consumes AS-a trunk outputs (`tokens`, `sq_tile_fit`, `base_wdl_logits`, `base_spread_pred` in points,
     `bag_after`) plus `[M, R, 27]` world racks, keeping the projected KV cache tensors on-GPU inside one graph.
     """
 
-    def __init__(self, model: ZeroBerryCachedVLeaf) -> None:
+    def __init__(self, model: ZeroberryCachedVLeaf) -> None:
         super().__init__()
         self.model = model
 
@@ -812,9 +812,9 @@ def _torch_encoder_layer_forward(layer: nn.TransformerEncoderLayer, x: torch.Ten
 
 
 class ZeroberryBeliefWebWrapper(nn.Module):
-    """ONNX-exportable wrapper around ZeroBerryBeliefNet (B=1, WebGPU-safe ops)."""
+    """ONNX-exportable wrapper around ZeroberryBeliefNet (B=1, WebGPU-safe ops)."""
 
-    def __init__(self, model: ZeroBerryBeliefNet) -> None:
+    def __init__(self, model: ZeroberryBeliefNet) -> None:
         super().__init__()
         self.model = model
         self.register_buffer(
@@ -910,9 +910,9 @@ class ZeroberryBeliefWebWrapper(nn.Module):
 
 
 class ZeroberryQBatchedWebWrapper(nn.Module):
-    """Batched B-env (shared board) CSR wrapper around ZeroBerryQNet for Belief v2 Observer Q."""
+    """Batched B-env (shared board) CSR wrapper around ZeroberryQNet for Belief v2 Observer Q."""
 
-    def __init__(self, model: ZeroBerryQNet) -> None:
+    def __init__(self, model: ZeroberryQNet) -> None:
         super().__init__()
         if model.config.use_move_perimeter:
             raise NotImplementedError(
@@ -1332,7 +1332,7 @@ def _make_sample_as_inputs(K: int = 8, seed: int = 456) -> dict[str, np.ndarray]
 def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -> dict[str, Any]:
     ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     cfg = ModelConfig.from_dict(ckpt["model_config"])
-    model = ZeroBerryQNet(config=cfg)
+    model = ZeroberryQNet(config=cfg)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
 
@@ -1397,7 +1397,7 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
         proto = compress_weights_fp16(proto)
         onnx.save(proto, str(out_path))
 
-    # Verify parity against native ZeroBerryQNet across both B=1 and multi-board B>1 CSR batches
+    # Verify parity against native ZeroberryQNet across both B=1 and multi-board B>1 CSR batches
     sess = ort.InferenceSession(str(out_path), providers=["CPUExecutionProvider"])
     max_diffs: dict[str, float] = {k: 0.0 for k in output_names}
 
@@ -1405,7 +1405,7 @@ def export_q_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -
         inp = _make_sample_q_inputs(T=T, B=B, seed=seed)
         t_inp = {k: torch.from_numpy(v) for k, v in inp.items()}
         with torch.inference_mode():
-            # Native ZeroBerryQNet reference
+            # Native ZeroberryQNet reference
             x_trunk = model.encode_trunk(
                 board_tiles=t_inp["board_tiles"],
                 board_is_blank=t_inp["board_is_blank"],
@@ -1489,7 +1489,7 @@ def export_as_model(
 ) -> dict[str, Any]:
     ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     cfg = AfterstateModelConfig.from_dict(ckpt["model_config"])
-    model = ZeroBerryASNet(config=cfg)
+    model = ZeroberryASNet(config=cfg)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
 
@@ -1528,7 +1528,7 @@ def export_as_model(
         proto = compress_weights_fp16(proto)
         onnx.save(proto, str(out_path))
 
-    # Verify parity against native ZeroBerryASNet across multiple K sizes (including K=24)
+    # Verify parity against native ZeroberryASNet across multiple K sizes (including K=24)
     sess = ort.InferenceSession(str(out_path), providers=["CPUExecutionProvider"])
     max_diffs: dict[str, float] = {k: 0.0 for k in output_names}
 
@@ -1645,13 +1645,13 @@ def export_cached_vleaf_model(
 ) -> dict[str, Any]:
     v_ckpt = torch.load(str(vleaf_ckpt), map_location="cpu", weights_only=False)
     v_cfg = CachedVLeafConfig.from_dict(v_ckpt["vleaf_config"])
-    v_model = ZeroBerryCachedVLeaf(config=v_cfg)
+    v_model = ZeroberryCachedVLeaf(config=v_cfg)
     v_model.load_state_dict(v_ckpt["vleaf_state_dict"], strict=True)
     v_model.eval()
 
     as_ckpt_pl = torch.load(str(base_as_ckpt), map_location="cpu", weights_only=False)
     as_cfg = AfterstateModelConfig.from_dict(as_ckpt_pl["model_config"])
-    as_model = ZeroBerryASNet(config=as_cfg)
+    as_model = ZeroberryASNet(config=as_cfg)
     as_model.load_state_dict(as_ckpt_pl["model_state_dict"], strict=True)
     as_model.eval()
 
@@ -1872,7 +1872,7 @@ def _make_sample_batched_q_inputs(B: int = 6, moves_per_env: int = 5, seed: int 
 def export_belief_model(ckpt_path: Path, out_path: Path, fp16_weights: bool = True) -> dict[str, Any]:
     ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     cfg = BeliefModelConfig.from_dict(ckpt["model_config"])
-    model = ZeroBerryBeliefNet(cfg, bonus_types=default_bonus_types())
+    model = ZeroberryBeliefNet(cfg, bonus_types=default_bonus_types())
     sd = ckpt.get("ema_state_dict") or ckpt["model_state_dict"]
     model.load_state_dict(sd, strict=True)
     model.eval()
@@ -1945,7 +1945,7 @@ def export_belief_observer_q_model(
 ) -> dict[str, Any]:
     ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     cfg = ModelConfig.from_dict(ckpt["model_config"])
-    model = ZeroBerryQNet(config=cfg)
+    model = ZeroberryQNet(config=cfg)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
 

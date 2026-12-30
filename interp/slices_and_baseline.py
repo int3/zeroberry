@@ -97,7 +97,7 @@ def fit_implied_leave_model(
     val_data: dict[str, np.ndarray],
     max_train_rows: int = 800_000,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
-    """Fit ZeroBerry's own implied leave function L_zb(leave, bag_bucket) strictly on TRAIN
+    """Fit Zeroberry's own implied leave function L_zb(leave, bag_bucket) strictly on TRAIN
     using exact within-state fixed-effects Ridge regression (ZERO board info!)."""
     t0 = time.perf_counter()
     n_pos_tr = int(train_data["pos_scalars"].shape[0])
@@ -332,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
     val_data = dict(np.load(args.data_dir / "val_dataset.npz"))
     val_sa = dict(np.load(args.data_dir / "val_slice_a.npz"))
 
-    # 1. Fit ZeroBerry implied leave L_zb(leave, bag_bucket) strictly on TRAIN
+    # 1. Fit Zeroberry implied leave L_zb(leave, bag_bucket) strictly on TRAIN
     lzb_tr, lzb_val, lzb_stats = fit_implied_leave_model(train_data, val_data)
 
     # 2. Calibrate WP-equivalent points on TRAIN

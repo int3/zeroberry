@@ -1,24 +1,24 @@
-"""Online GPU-batched CRN search wrapping `ZeroBerry-AS` + exact `bag == 0` solver.
+"""Online GPU-batched CRN search wrapping `Zeroberry-AS` + exact `bag == 0` solver.
 
 Strictly zero-prior (zero KLV2, zero static equity, strictly public CRN resampling
 with `preserve_opp_leave=False`). Implements the Fable + Astra 6.3 joint search design:
   1. `bag == 0`: exact pure-rules minimax via `VecGameEnv.solve_endgame`.
-  2. Root Stage 1: `ZeroBerry-Q` proposes top-`prop_k`, `ZeroBerry-AS` evaluates
+  2. Root Stage 1: `Zeroberry-Q` proposes top-`prop_k`, `Zeroberry-AS` evaluates
      all `prop_k` after-states and provides calibrated Bayesian prior `prior_wp(a)`.
      Smart early exit skips search on forced/decided turns.
   3. Stage 2 (CRN Rollouts with Bayesian Shrinkage):
      - Forks `M * R` shared-world child games in one C thread-pooled call.
      - Midgame (`bag > late_bag_thresh`):
        - `leaf_mode="as_ply1"` (Astra S2): opponent's top-`opp_as_k` Q proposals
-         are evaluated by `ZeroBerry-AS`, picking `b* = argmax V_AS(opp_after)`
+         are evaluated by `Zeroberry-AS`, picking `b* = argmax V_AS(opp_after)`
          and reusing `1 - wp_opp(b*)` as the root leaf value in a single pass!
-       - `leaf_mode="q_ply2"`: opponent plays `ZeroBerry-Q` best reply; leaf is
-         root's ply-2 `ZeroBerry-Q` value.
+       - `leaf_mode="q_ply2"`: opponent plays `Zeroberry-Q` best reply; leaf is
+         root's ply-2 `Zeroberry-Q` value.
      - Late game (`bag <= late_bag_thresh`): plays live worlds out to terminal
-       with batched `ZeroBerry-Q` (and optional exact `bag == 0` solves) so
+       with batched `Zeroberry-Q` (and optional exact `bag == 0` solves) so
        endgame/pre-endgame candidates are scored by real `0 / 0.5 / 1` win outcomes.
      - Combines paired CRN difference `d_bar[k] = mean(Y[k] - Y[0])` with the
-       `ZeroBerry-AS` prior `mu_0[k] = prior_wp[k] - prior_wp[0]` via precision-
+       `Zeroberry-AS` prior `mu_0[k] = prior_wp[k] - prior_wp[0]` via precision-
        weighted Empirical Bayes shrinkage (`w_k = tau^2 / (tau^2 + SE_diff[k]^2)`),
        eliminating winner's curse at small `R` while letting large `R` override.
      - Optional Stage 2b sequential halving concentrates `worlds_r2` additional
@@ -115,7 +115,7 @@ class SearchConfig:
     blood_peg_bag12: bool = False  # if True, use deterministic MIT Blood solve_peg_family_mt for bag 1/2 bag-emptying candidates
     blood_peg_budget: int = 256  # per-cell Blood movegen budget for root bag 1/2 PEG
     blood_peg_honest_opp_budget: int = 64  # per-cell Blood movegen budget for bag2_honest_1tile opponent bag==1 info-set solves
-    blood_peg_eg0_checkpoint: str | None = None  # optional frozen ZeroBerryEG0Net (mode='delta') clipped to Blood [cell_lo, cell_hi] on alive unproven cells
+    blood_peg_eg0_checkpoint: str | None = None  # optional frozen ZeroberryEG0Net (mode='delta') clipped to Blood [cell_lo, cell_hi] on alive unproven cells
     allow_blood_fallback: bool = False  # opt-in for interactive local UI: fall back to MAGPIE + 1ply EG0 if default Blood lib isn't built yet (keep False in evals!)
     eg_plies: int = 0
     eg_soft_sec: float = 0.05
@@ -160,7 +160,7 @@ class SearchConfig:
     inner_exact_bag12_k: int = 8  # shortlist size for inner_exact_bag12
     inner_exact_bag12_eg_budget: int = 2000  # deterministic MovegenBudget for inner_exact_bag12
     inner_exact_bag12_proposer: str = "q"  # "q" (fast Q11) or "as" (high-recall root AS-10L) for inner_exact_bag12
-    inner_eg0_checkpoint: str | None = None  # optional open-hands ZeroBerryEG0Net checkpoint for inner bag∈{1,2} rollouts
+    inner_eg0_checkpoint: str | None = None  # optional open-hands ZeroberryEG0Net checkpoint for inner bag∈{1,2} rollouts
     inner_eg0_mode: str = "1ply"  # "0ply", "1ply", "c_fast_hybrid", or "blood_eg0"
     inner_eg0_proposer: str = "q"  # "q", "as4", "as", or "q_as4"
     inner_eg0_k: int = 8
@@ -472,13 +472,13 @@ class OnlineASSearchPolicy:
         if blood_peg_eg0 is not None:
             self._blood_peg_eg0 = blood_peg_eg0
         elif cfg.blood_peg_bag12 and cfg.blood_peg_eg0_checkpoint:
-            from zeroberry.models.eg0 import EG0ModelConfig, ZeroBerryEG0Net
+            from zeroberry.models.eg0 import EG0ModelConfig, ZeroberryEG0Net
 
             ck_eg = torch.load(cfg.blood_peg_eg0_checkpoint, map_location="cpu", weights_only=False)
             eg_cfg = EG0ModelConfig.from_dict(ck_eg["model_config"])
             if eg_cfg.mode != "delta":
                 raise ValueError(f"blood_peg_eg0_checkpoint requires mode='delta', got {eg_cfg.mode!r}")
-            m_eg = ZeroBerryEG0Net(eg_cfg).to(as_policy.device)
+            m_eg = ZeroberryEG0Net(eg_cfg).to(as_policy.device)
             m_eg.load_state_dict(ck_eg["model_state_dict"], strict=True)
             m_eg.eval()
             if as_policy.device.type == "mps":
@@ -586,7 +586,7 @@ class OnlineASSearchPolicy:
 
     @torch.inference_mode()
     def _extract_zero_prior_tile_weights(self) -> np.ndarray:
-        """Extract a strictly zero-prior 27-dim single-tile value vector from our own ZeroBerryASNet."""
+        """Extract a strictly zero-prior 27-dim single-tile value vector from our own ZeroberryASNet."""
         dev = self.as_policy.device
         n = ALPHABET_SIZE
         bt = torch.zeros((n, 225), dtype=torch.long, device=dev)
@@ -1506,7 +1506,7 @@ class OnlineASSearchPolicy:
                         wp_opp = l1_wdl[:, 2].astype(np.float64) + 0.5 * l1_wdl[:, 1].astype(np.float64)
                         wp_chunk[l1_envs] = 1.0 - wp_opp
                 elif eff_leaf_mode == "as_ply1":
-                    # Astra S2: ZeroBerry-AS evaluates opponent's top-opp_as_k replies;
+                    # Astra S2: Zeroberry-AS evaluates opponent's top-opp_as_k replies;
                     # opponent picks max value -> root leaf value = 1 - max(opp_wp) or -max(opp_sp)/100 (Astra A03)!
                     # Leaf evaluation uses leaf_pol_here (if configured) else self.as_policy (never rollout_as_policy!).
                     eval_pol1 = leaf_pol_here if (self.cfg.use_leaf_for_rollout_policy and leaf_pol_here is not None) else self.as_policy
@@ -2557,7 +2557,7 @@ class OnlineASSearchPolicy:
         has_non_emp: bool = False,
     ) -> np.ndarray:
         """Evaluate bag-emptying candidates via deterministic MIT Blood `solve_peg_family_mt`
-        with optional frozen `ZeroBerryEG0Net` clipped strictly to `[cell_lo, cell_hi]` on alive unproven cells."""
+        with optional frozen `ZeroberryEG0Net` clipped strictly to `[cell_lo, cell_hi]` on alive unproven cells."""
         assert self._blood_solver is not None
         nc = int(emp_idx.size)
         nw = int(w_probs.size)
@@ -4102,7 +4102,7 @@ class OnlineASSearchPolicy:
                     }
                 return int(b_idx[0])
 
-        # 2. Root Stage 1: Q proposals -> ZeroBerry-AS prior ranking (with optional fast Q early exit)
+        # 2. Root Stage 1: Q proposals -> Zeroberry-AS prior ranking (with optional fast Q early exit)
         live1 = np.array([True], dtype=np.bool_)
         force_inc = None
         if (

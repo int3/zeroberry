@@ -1,6 +1,6 @@
 rung: 23
 run_id: r23-blood-integration
-baseline: ZeroBerry v1.5 (R18-v1.5, artifacts/weights/v1.5/nwl23)
+baseline: Zeroberry v1.5 (R18-v1.5, artifacts/weights/v1.5/nwl23)
 blood_version: v0.0.24
 hardware: 8x NVIDIA H100 80GB (224-vCPU Sapphire Rapids KVM)
 confirm_arms:

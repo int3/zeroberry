@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT_DIR))
 from solvers.blood_endgame.blood_solver import BloodEndgameSolver  # noqa: E402
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES  # noqa: E402
 from zeroberry.env import AfterstatePool, GameContext, VecGameEnv  # noqa: E402
-from zeroberry.models.eg0 import EG0ModelConfig, ZeroBerryEG0Net, delta_logits_to_mover_wp  # noqa: E402
+from zeroberry.models.eg0 import EG0ModelConfig, ZeroberryEG0Net, delta_logits_to_mover_wp  # noqa: E402
 
 
 def _paired_ci95(diff: np.ndarray) -> tuple[float, float]:
@@ -153,7 +153,7 @@ def load_bank_families(
 
 @torch.inference_mode()
 def score_eg0_families(
-    model: ZeroBerryEG0Net,
+    model: ZeroberryEG0Net,
     device: torch.device,
     fams: list[dict[str, Any]],
 ) -> tuple[list[np.ndarray], list[float]]:
@@ -453,7 +453,7 @@ def main() -> int:
         torch.cuda.set_device(dev)
 
     ck = torch.load(args.eg0_ckpt, map_location="cpu", weights_only=False)
-    model = ZeroBerryEG0Net(EG0ModelConfig.from_dict(ck["model_config"])).to(dev)
+    model = ZeroberryEG0Net(EG0ModelConfig.from_dict(ck["model_config"])).to(dev)
     model.load_state_dict(ck["model_state_dict"], strict=True)
     model.eval()
 

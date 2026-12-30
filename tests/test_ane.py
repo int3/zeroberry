@@ -7,10 +7,10 @@ import pytest
 import torch
 
 from zeroberry.env import GameContext, VecGameEnv, default_data_dir
-from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.ane import _ANEAfterStateCore, _ANEAfterStateCoreSparse, _ANEQTrunkCore, is_ane_available
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 
 
 @pytest.mark.skipif(
@@ -28,12 +28,12 @@ def test_ane_hybrid_parity_and_opt_out(monkeypatch, tmp_path):
         q_cfg = ModelConfig(d_model=32, n_heads=2, n_layers=1)
         as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1)
 
-        q_net_cpu = ZeroBerryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
-        q_net_hyb = ZeroBerryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+        q_net_cpu = ZeroberryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+        q_net_hyb = ZeroberryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
         q_net_hyb.load_state_dict(q_net_cpu.state_dict())
 
-        as_net_cpu = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
-        as_net_hyb = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+        as_net_cpu = ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+        as_net_hyb = ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
         as_net_hyb.load_state_dict(as_net_cpu.state_dict())
 
         q_cpu = NeuralQPolicy(q_net_cpu, device="cpu", use_bf16=False, tie_tol=0.0)
@@ -158,7 +158,7 @@ def test_ane_hybrid_parity_and_opt_out(monkeypatch, tmp_path):
         # Verify ZEROBERRY_NO_ANE=1 disables ANE cleanly
         monkeypatch.setenv("ZEROBERRY_NO_ANE", "1")
         assert not is_ane_available()
-        q_net_noane = ZeroBerryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+        q_net_noane = ZeroberryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
         q_noane = NeuralQPolicy(q_net_noane, device="mps", use_bf16=False, amp_dtype=torch.float16, tie_tol=0.0)
         assert q_noane._ane_runner is None
         q_noane.close()
@@ -220,10 +220,10 @@ def test_metal_kernels_parity_and_subset_slice():
                 assert float(torch.max(torch.abs(got - ref))) < 5e-2
                 assert float(torch.mean(torch.abs(got - ref))) < 5e-3
 
-        # 2. ZeroBerryQNet.embed_tokens (q_sq_feats) & contiguous subset live_envs slice
+        # 2. ZeroberryQNet.embed_tokens (q_sq_feats) & contiguous subset live_envs slice
         q_cfg = ModelConfig(d_model=32, n_heads=2, n_layers=1)
-        q_cpu = ZeroBerryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
-        q_mps = ZeroBerryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+        q_cpu = ZeroberryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        q_mps = ZeroberryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
         q_mps.load_state_dict(q_cpu.state_dict())
         q_mps = q_mps.to("mps").half().eval()
         with torch.inference_mode():
@@ -249,11 +249,11 @@ def test_metal_kernels_parity_and_subset_slice():
             ).float().cpu()
             assert float(torch.max(torch.abs(x_got - x_ref))) < 5e-3
 
-        # 3. ZeroBerryASNet.embed_tokens (as_sq_pcs_feats) with use_playable_cs=True and False
+        # 3. ZeroberryASNet.embed_tokens (as_sq_pcs_feats) with use_playable_cs=True and False
         for use_pcs in (False, True):
             as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, use_playable_cs=use_pcs)
-            a_cpu = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
-            a_mps = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+            a_cpu = ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+            a_mps = ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
             a_mps.load_state_dict(a_cpu.state_dict())
             a_mps = a_mps.to("mps").half().eval()
             np_m = torch.zeros((B, 225), dtype=torch.uint8)
@@ -322,15 +322,15 @@ def test_ane_ensemble_pipeline_parity(monkeypatch, tmp_path):
         as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, use_playable_cs=True)
 
         q_cpu = NeuralQPolicy(
-            ZeroBerryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores),
+            ZeroberryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores),
             device="cpu", use_bf16=False, tie_tol=0.0,
         )
         ms_cpu = [
-            ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+            ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
             for _ in range(3)
         ]
         ms_hyb = [
-            ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+            ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
             for _ in range(3)
         ]
         for mc, mh in zip(ms_cpu, ms_hyb):
@@ -377,13 +377,13 @@ def test_ane_ensemble_pipeline_parity(monkeypatch, tmp_path):
 def test_eg0_ane_and_metal_parity(monkeypatch, tmp_path):
     pytest.importorskip("coremltools")
     from zeroberry.models.ane import ANEEG0Runner, _ANEEG0CoreSparse
-    from zeroberry.models.eg0 import EG0ModelConfig, ZeroBerryEG0Net, delta_logits_to_mover_wp
+    from zeroberry.models.eg0 import EG0ModelConfig, ZeroberryEG0Net, delta_logits_to_mover_wp
 
     monkeypatch.setenv("ZEROBERRY_COREML_CACHE", str(tmp_path / "coreml_eg0_cache"))
     torch.manual_seed(17)
     cfg = EG0ModelConfig(d_model=32, n_heads=2, n_layers=2, d_ff=64, d_head_hidden=32, mode="delta")
-    m_cpu = ZeroBerryEG0Net(cfg).eval()
-    m_mps = ZeroBerryEG0Net(cfg).to("mps").eval()
+    m_cpu = ZeroberryEG0Net(cfg).eval()
+    m_mps = ZeroberryEG0Net(cfg).to("mps").eval()
     m_mps.load_state_dict(m_cpu.state_dict(), strict=True)
     m_mps.half()
     assert m_mps.delta_head is not None

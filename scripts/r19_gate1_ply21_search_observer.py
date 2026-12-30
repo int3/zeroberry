@@ -2,12 +2,12 @@
 """Rung 19 Kill Gate 1 — Search-Level Ply 21 Observer Audit Across All 1,201 Compatible Mike Racks.
 
 Directly tests whether `B6.ALLEE` winning under `v1.5 NML2` / `Pure BMA` is an artifact of
-1-ply `ZeroBerry-Q` observer misspecification (failing to rule out `C`/`U` and failing to model
+1-ply `Zeroberry-Q` observer misspecification (failing to rule out `C`/`U` and failing to model
 full-lookahead play on `J11 (WO)E +6`), OR whether `J11 (WO)E` is genuinely dominated / off-path
 even under true exact-`bag==0` search-level evaluation!
 
 For EVERY ONE of the `1,201` Ply 21 Mike racks `m = L + E` compatible with Nigel holding `ALLETEN`:
-  1. Scores ALL legal moves with `ZeroBerry-Q` (`q_wp`, `q_sp`) and top-16 with `ZeroBerry-AS-10L`.
+  1. Scores ALL legal moves with `Zeroberry-Q` (`q_wp`, `q_sp`) and top-16 with `Zeroberry-AS-10L`.
   2. Forms an unbiased candidate set `A_cand(m)` containing `J11 (WO)E`, top-6 `AS-10L`, top-2 `Q`,
      plus any legal forced check moves (`10E (EXIT)S`, `6E (C)UE`, `14M U(S)`, `11E (r)UT`, `13H TIE`,
      `9G EE(K)`, `11E (r)USE`, `13F ETUI`).

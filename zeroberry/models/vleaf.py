@@ -1,15 +1,15 @@
-"""Board-cached late-fusion world-conditioned leaf evaluator (`ZeroBerryCachedVLeaf`).
+"""Board-cached late-fusion world-conditioned leaf evaluator (`ZeroberryCachedVLeaf`).
 
 Strictly zero-prior and frozen-trunk:
   1. Reuses post-move board+tile tokens computed ONCE per root candidate `a` by a frozen
-     blind `ZeroBerryASNet` (`M` trunk passes total, NOT `M * R`!).
+     blind `ZeroberryASNet` (`M` trunk passes total, NOT `M * R`!).
   2. Pre-aggregates tile-to-board cross-set hook summaries and K/V projections ONCE per
      candidate `a` (`encode_cache`).
   3. Evaluates `R` sampled `(my_rack_after, opp_rack)` worlds (strictly sampled from the
-     public unseen pool or public `ZeroBerry-Belief` posterior) in a single ultra-fast
+     public unseen pool or public `Zeroberry-Belief` posterior) in a single ultra-fast
      2-layer cross-attention head (~2.6 MFLOPs/world -> ~3 ms for 3,072 worlds on M4!).
   4. Outputs zero-init logit and spread residuals added directly to the frozen blind
-     `ZeroBerry-AS` root prediction (guaranteeing exact step-0 parity and zero trunk drift).
+     `Zeroberry-AS` root prediction (guaranteeing exact step-0 parity and zero trunk drift).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import torch.nn.functional as F
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES
 from zeroberry.env import AfterstatePool, CSRMovesView, GameContext, ObsView
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import (
     DEFAULT_TILE_COUNTS,
     DEFAULT_TILE_SCORES,
@@ -140,8 +140,8 @@ class _CrossAttnWorldBlock(nn.Module):
         return q_tok
 
 
-class ZeroBerryCachedVLeaf(nn.Module):
-    """Board-cached late-fusion world residual evaluator over frozen `ZeroBerryASNet` tokens."""
+class ZeroberryCachedVLeaf(nn.Module):
+    """Board-cached late-fusion world residual evaluator over frozen `ZeroberryASNet` tokens."""
 
     def __init__(
         self,
@@ -184,7 +184,7 @@ class ZeroBerryCachedVLeaf(nn.Module):
         self.head_fc = nn.Linear(4 * dl, 2 * dl)
         self.head_ln = nn.LayerNorm(2 * dl)
 
-        # Strictly zero-init residual outputs -> exact bit-identical step-0 parity with frozen ZeroBerry-AS!
+        # Strictly zero-init residual outputs -> exact bit-identical step-0 parity with frozen Zeroberry-AS!
         self.delta_wdl_head = nn.Linear(2 * dl, 3)
         self.delta_spread_head = nn.Linear(2 * dl, 1)
         self.opp_reply_head: nn.Linear | None = (
@@ -437,13 +437,13 @@ def sample_crn_world_racks(
 
 
 class CachedVLeafEvaluator:
-    """Inference wrapper pairing a frozen `ZeroBerryASNet` trunk with `ZeroBerryCachedVLeaf`."""
+    """Inference wrapper pairing a frozen `ZeroberryASNet` trunk with `ZeroberryCachedVLeaf`."""
 
     def __init__(
         self,
         ctx: GameContext,
-        as_model: ZeroBerryASNet,
-        vleaf_model: ZeroBerryCachedVLeaf,
+        as_model: ZeroberryASNet,
+        vleaf_model: ZeroberryCachedVLeaf,
         *,
         device: str | torch.device = "cuda",
         use_bf16: bool = True,
@@ -496,14 +496,14 @@ class CachedVLeafEvaluator:
                     as_path = sibling
         as_pl = torch.load(str(as_path), map_location="cpu", weights_only=False)
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-        as_net = ZeroBerryASNet(
+        as_net = ZeroberryASNet(
             config=AfterstateModelConfig.from_dict(as_pl["model_config"]),
             bonus_types=bonus_types,
             tile_counts=ctx.tile_counts,
             tile_scores=ctx.tile_scores,
         )
         as_net.load_state_dict(as_pl["model_state_dict"], strict=True)
-        v_net = ZeroBerryCachedVLeaf(
+        v_net = ZeroberryCachedVLeaf(
             config=CachedVLeafConfig.from_dict(v_pl["vleaf_config"]),
             tile_counts=ctx.tile_counts,
             tile_scores=ctx.tile_scores,

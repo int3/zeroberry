@@ -3,7 +3,7 @@ namespace blood_endgame
 
 // Clean-room reader for public KLV2 leave-value tables (DAWG word-index + f32 values).
 // Strictly optional: used ONLY for diagnostic `klv_leave_value` and `HastyBot` eval opponent;
-// never fed to ZeroBerry neural models or ZeroBerry search.
+// never fed to Zeroberry neural models or Zeroberry search.
 
 @overflow(wrap)
 priv fn klv_count_rec(kwg: [u32], idx: u64, mut counts: [u32], mut visited: [u8]) -> u32 {

@@ -40,10 +40,10 @@ from zeroberry.env import AfterstatePool, GameContext, VecGameEnv  # noqa: E402
 from zeroberry.gcg_redactor import reconstruct_public_state, redact_gcg_to_public_payload  # noqa: E402
 from zeroberry.macondo_bridge import csr_move_to_siu  # noqa: E402
 from zeroberry.manifest import load_release_defaults  # noqa: E402
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet  # noqa: E402
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet  # noqa: E402
 from zeroberry.models.eg0 import (  # noqa: E402
     EG0ModelConfig,
-    ZeroBerryEG0Net,
+    ZeroberryEG0Net,
     delta_logits_to_expected_delta,
     delta_logits_to_mover_wp,
     transpose_eg0_board_tensors,
@@ -58,12 +58,12 @@ def _load_ckpt_model(path: Path, device: torch.device) -> tuple[torch.nn.Module,
     ck = torch.load(path, map_location="cpu", weights_only=False)
     mtype = ck.get("model_type", "eg0")
     if mtype == "as_blind":
-        m = ZeroBerryASNet(AfterstateModelConfig.from_dict(ck["model_config"])).to(device)
+        m = ZeroberryASNet(AfterstateModelConfig.from_dict(ck["model_config"])).to(device)
         m.load_state_dict(ck["model_state_dict"], strict=True)
         m.eval()
         return m, "blind"
     cfg = EG0ModelConfig.from_dict(ck["model_config"])
-    m = ZeroBerryEG0Net(cfg).to(device)
+    m = ZeroberryEG0Net(cfg).to(device)
     m.load_state_dict(ck["model_state_dict"], strict=True)
     m.eval()
     return m, cfg.mode
@@ -91,7 +91,7 @@ def _eval_part1_dev_cells(
 
     rel = load_release_defaults(weights_dir, preset="search")
     ck_v15 = torch.load(rel["rollout_as_checkpoint"], map_location="cpu", weights_only=False)
-    v15_as4 = ZeroBerryASNet(AfterstateModelConfig.from_dict(ck_v15["model_config"])).to(device)
+    v15_as4 = ZeroberryASNet(AfterstateModelConfig.from_dict(ck_v15["model_config"])).to(device)
     v15_as4.load_state_dict(ck_v15["model_state_dict"], strict=True)
     v15_as4.eval()
 
@@ -152,7 +152,7 @@ def _eval_part1_dev_cells(
 
 @torch.inference_mode()
 def _score_eg0_0ply_state(
-    model: ZeroBerryEG0Net,
+    model: ZeroberryEG0Net,
     mode: str,
     as_bt: torch.Tensor,         # [M, 225]
     as_bb: torch.Tensor,         # [M, 225]
@@ -263,7 +263,7 @@ def _build_afterstates_from_csr(
 
 @torch.inference_mode()
 def _score_eg0_1ply_state(
-    model: ZeroBerryEG0Net,
+    model: ZeroberryEG0Net,
     v1: VecGameEnv,
     sv: VecGameEnv,
     pool: AfterstatePool,
@@ -279,14 +279,14 @@ def _score_eg0_1ply_state(
     k_opp: int,
     device: torch.device,
 ) -> np.ndarray:
-    """1-ply exact opponent-reply minimax using `ZeroBerryEG0Net` (mode='delta') at our reply turn (`ply_in_eg=1`).
+    """1-ply exact opponent-reply minimax using `ZeroberryEG0Net` (mode='delta') at our reply turn (`ply_in_eg=1`).
 
     For each `(candidate a, world w)` cell:
       - Generates opponent's legal moves at `bag == 0` in C.
       - Takes exact terminal outcomes for any going-out move (`leave == 0`).
       - Selects opponent's top `k_opp` non-going-out replies (union of `Q11` top `k_opp` + top-2 raw score, capped at `k_opp`).
       - Builds all post-reply afterstates in C via `AfterstatePool.build_batch`, evaluates ALL of them
-        in one batched GPU pass of `ZeroBerryEG0Net` (now OUR turn at `bag == 0`!), and picks opponent's
+        in one batched GPU pass of `ZeroberryEG0Net` (now OUR turn at `bag == 0`!), and picks opponent's
         minimax reply `min_r WP_us(r)` (tie-broken by `min_r (lead_us_after_r + E[Δ_us(r)])`).
     """
     M = len(cands)
@@ -377,7 +377,7 @@ def _score_eg0_1ply_state(
                 eval_locs.append(ri)
                 eval_meta.append((k_i, mi, wi, int(after_lead_us[mi]) - int(sc[ri])))
 
-        # Batch-build ALL opponent-reply afterstates in C & evaluate with ZeroBerryEG0Net (now OUR turn!)
+        # Batch-build ALL opponent-reply afterstates in C & evaluate with ZeroberryEG0Net (now OUR turn!)
         slot_best: dict[int, tuple[float, float]] = dict(best_term_wp)
         if eval_envs:
             as_v, rep_leave, rep_unseen = _build_afterstates_from_csr(
@@ -464,7 +464,7 @@ def _eval_part2_val_bank(
 
     # Load all trained Gate 0 checkpoints
     blind_m, _ = _load_ckpt_model(ckpt_dir / "blind_as4_wdl.pt", device)
-    eg0_models: dict[str, tuple[ZeroBerryEG0Net, str]] = {}
+    eg0_models: dict[str, tuple[ZeroberryEG0Net, str]] = {}
     for nm in ("eg0_as4_wdl", "eg0_as4_delta", "eg0_as4_delta_half", "eg0_as10_delta"):
         p = ckpt_dir / f"{nm}.pt"
         if p.exists():

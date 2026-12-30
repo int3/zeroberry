@@ -14,7 +14,7 @@ Three high-signal Stage 3 experiments (strictly on TRAIN + VAL; NEVER touches TE
      with Stage 3A's realized 128-world spread volatility diff `std(sp_A) - std(sp_B)`!
   3. Astra's Lead-Sweep Counterfactual Diagnostic:
      On 256 fixed VAL midgame boards/racks/pools, sweeps `lead_pre` across
-     {-100, -60, -30, -10, 0, +10, +30, +60, +100} through `ZeroBerry AS-a`, isolating pairs where
+     {-100, -60, -30, -10, 0, +10, +30, +60, +100} through `Zeroberry AS-a`, isolating pairs where
      WP preference REVERSES strictly as a function of lead while expected spread stays nearly fixed!
 """
 
@@ -33,7 +33,7 @@ from sklearn.linear_model import Ridge
 
 from zeroberry._lib import BOARD_SQUARES
 from zeroberry.env import AfterstatePool, GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import encode_bonus_types
 from interp.slices_and_baseline import _pos_offsets, demean_by_pos
 from interp.verify_surprising_rules import _format_move_str
@@ -179,7 +179,7 @@ def run_lead_sweep_counterfactuals(
     n_pos: int = 256,
 ) -> dict[str, object]:
     """Astra's killer volatility diagnostic: sweep lead_pre in {-100,-60,-30,-10,0,+10,+30,+60,+100}
-    on 256 fixed VAL boards/racks/pools (top-8 Hasty moves) through ZeroBerry AS-a!"""
+    on 256 fixed VAL boards/racks/pools (top-8 Hasty moves) through Zeroberry AS-a!"""
     leads = [-100.0, -60.0, -30.0, -10.0, 0.0, 10.0, 30.0, 60.0, 100.0]
     n_all = int(va_ds["pos_scalars"].shape[0])
     offs = _pos_offsets(va_ds["mv_pos_idx"], n_all)
@@ -223,7 +223,7 @@ def run_lead_sweep_counterfactuals(
             va_ds["mv_tlen"][flat], va_ds["mv_tiles"][flat], va_ds["mv_tblank"][flat], copy_output=True,
         )
         pl = torch.load(str(WEIGHTS_PATH), map_location="cpu", weights_only=False)
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             AfterstateModelConfig.from_dict(pl["model_config"]),
             encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             ctx.tile_counts, ctx.tile_scores,

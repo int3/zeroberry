@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Generate strictly zero-prior diverse-policy + search/PEG self-play dataset for ZeroBerry-Belief v2.
+"""Generate strictly zero-prior diverse-policy + search/PEG self-play dataset for Zeroberry-Belief v2.
 
-Modes (100% pure ZeroBerry self-play, ZERO Macondo data):
-  - `train_zs`: 8 distinct ZeroBerry policies across Gen-7..10 + softmax exploration.
-  - `train_search`: genuine ZeroBerry CRN search + PEG v2 (Q48) + exact bag 1..2 self-play
+Modes (100% pure Zeroberry self-play, ZERO Macondo data):
+  - `train_zs`: 8 distinct Zeroberry policies across Gen-7..10 + softmax exploration.
+  - `train_search`: genuine Zeroberry CRN search + PEG v2 (Q48) + exact bag 1..2 self-play
       (50% full-game search-vs-search, 50% randomized search/PEG suffixes from bag_switch in [12..24]).
   - `val_zs`: genuinely held-out generation (Q7-S + AS7-10L) on disjoint VAL seeds 140000+.
   - `val_search`: genuinely held-out 10L search + PEG v2 (Q10-S + AS10-10L) on disjoint VAL seeds 150000+.
@@ -485,7 +485,7 @@ def _worker_zs(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _worker_search(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Generate genuine ZeroBerry search + PEG v2 + exact bag 1..2 self-play belief transitions."""
+    """Generate genuine Zeroberry search + PEG v2 + exact bag 1..2 self-play belief transitions."""
     gpu_id = int(cfg["gpu_id"])
     w_id = int(cfg["worker_id"])
     os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
@@ -737,7 +737,7 @@ def _worker_search(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Generate zero-prior ZeroBerry-Belief v2 self-play dataset.")
+    p = argparse.ArgumentParser(description="Generate zero-prior Zeroberry-Belief v2 self-play dataset.")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--preset", choices=["v2", "v4"], default="v2")
     p.add_argument("--observer-q-ckpt", default=None)

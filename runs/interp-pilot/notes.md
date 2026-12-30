@@ -1,6 +1,6 @@
 # Interp Pilot — Cyborg HastyBot Residual Distillation
 
-**Hypothesis:** Distill ZeroBerry `v1.0`'s `+8.27 pp` (`+13.48 pts`) edge over Classic `HastyBot` (`score + KLV2`) into `≤ 20` short, coordinate-free, dictionary-free Python rules (`≤ 15` lines each) spliced onto `HastyBot`, and measure causal recovery on untouched `TEST_SEED = 42` (`4,000` paired seeds = `8,000` games).
+**Hypothesis:** Distill Zeroberry `v1.0`'s `+8.27 pp` (`+13.48 pts`) edge over Classic `HastyBot` (`score + KLV2`) into `≤ 20` short, coordinate-free, dictionary-free Python rules (`≤ 15` lines each) spliced onto `HastyBot`, and measure causal recovery on untouched `TEST_SEED = 42` (`4,000` paired seeds = `8,000` games).
 
 **Result (`TEST_SEED = 42`, evaluated once):**
 - **Frozen 16-rule Cyborg-HastyBot:** **`52.49% ± 0.87%`** (`95% CI [51.61%, 53.36%]`, $z = +5.57$, $p \approx 2.5 \times 10^{-8}$), **`+5.76 ± 1.49 pts`** ($z = +7.59$).

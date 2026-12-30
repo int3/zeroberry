@@ -8,9 +8,9 @@ Part A — True-Rack Observer Ladder (Gate 2.0, zero belief code):
     3. `human_dev`     (75 NWL23 human games; 69 `human_sealed_test` games 100% SEALED & UNTOUCHED!)
   Evaluates how well each observer predicts the opponent's ACTUAL played move (all legal moves at
   `bag <= 14`, top-48 Q + played move for ranking diagnostics at `bag >= 15`):
-    - `Q`      (1-ply `ZeroBerryQNet`, shipped `qfull` observer)
-    - `AS-4L`  (`ZeroBerryASNet 4L160`, fast rollout AS)
-    - `AS-10L` (`ZeroBerryASNet 10L256` primary)
+    - `Q`      (1-ply `ZeroberryQNet`, shipped `qfull` observer)
+    - `AS-4L`  (`ZeroberryASNet 4L160`, fast rollout AS)
+    - `AS-10L` (`ZeroberryASNet 10L256` primary)
     - `Search` (`OnlineASSearchPolicy` on a seeded `bag <= 14` subsample)
   Reports 5-fold game-grouped CV:
     - True-rack action NLL (bits) at CV-fit `beta`

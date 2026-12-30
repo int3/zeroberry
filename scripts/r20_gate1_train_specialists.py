@@ -33,11 +33,11 @@ sys.path.insert(0, str(ROOT_DIR))
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES  # noqa: E402
 from zeroberry.env import AfterstatePool, GameContext, VecGameEnv  # noqa: E402
 from zeroberry.manifest import load_release_defaults  # noqa: E402
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet  # noqa: E402
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet  # noqa: E402
 from zeroberry.models.qnet import (  # noqa: E402
     CoarseQHead,
     ModelConfig,
-    ZeroBerryQNet,
+    ZeroberryQNet,
     get_transpose_sq_perm,
     q_trunk_fingerprint,
 )
@@ -146,7 +146,7 @@ def _wp_bce_loss(wp_pred: torch.Tensor, wp_tgt: torch.Tensor, valid_mask: torch.
 
 
 def _eval_as(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     data: dict[str, np.ndarray],
     idx: np.ndarray,
     as_pool: AfterstatePool,
@@ -232,7 +232,7 @@ def _train_as(args: argparse.Namespace, data: dict[str, np.ndarray], tr_idx: np.
     init_ckpt = rel["rollout_as_checkpoint"] if args.arch == "as4" else rel["as_checkpoint"]
     payload = torch.load(init_ckpt, map_location="cpu", weights_only=False)
     mcfg = AfterstateModelConfig(**payload["model_config"])
-    model = ZeroBerryASNet(mcfg).to(device)
+    model = ZeroberryASNet(mcfg).to(device)
     model.load_state_dict(payload["model_state_dict"], strict=True)
 
     bs = int(args.batch_size)
@@ -260,7 +260,7 @@ def _train_as(args: argparse.Namespace, data: dict[str, np.ndarray], tr_idx: np.
     def _save(p: Path, step: int, use_ema: bool = True):
         sd = ema.state_dict_for_model(model) if use_ema else model.state_dict()
         torch.save({
-            "run_id": args.run_id, "step": step, "model_type": "ZeroBerryASNet",
+            "run_id": args.run_id, "step": step, "model_type": "ZeroberryASNet",
             "model_config": mcfg.to_dict(),
             "model_state_dict": {k: v.detach().cpu() for k, v in sd.items()},
         }, p)
@@ -364,7 +364,7 @@ def _train_as(args: argparse.Namespace, data: dict[str, np.ndarray], tr_idx: np.
     return {"arch": args.arch, "run_id": args.run_id, "n_train": int(tr_idx.size), "n_dev": int(dev_idx.size), "best_path": str(best_path), "init": base_metrics, "best_bce": best_bce, "best_regret_pct": best_reg, "history": history}
 
 
-def _eval_q(model: ZeroBerryQNet, data: dict[str, np.ndarray], idx: np.ndarray, device: torch.device, bs: int = 128, coarse_head: CoarseQHead | None = None) -> dict[str, float]:
+def _eval_q(model: ZeroberryQNet, data: dict[str, np.ndarray], idx: np.ndarray, device: torch.device, bs: int = 128, coarse_head: CoarseQHead | None = None) -> dict[str, float]:
     model.eval()
     if coarse_head is not None:
         coarse_head.eval()
@@ -433,7 +433,7 @@ def _train_q(args: argparse.Namespace, data: dict[str, np.ndarray], tr_idx: np.n
     rel = load_release_defaults(args.weights_dir, preset="search")
     payload = torch.load(rel["agent"], map_location="cpu", weights_only=False)
     qcfg = ModelConfig(**payload["model_config"])
-    model = ZeroBerryQNet(qcfg).to(device)
+    model = ZeroberryQNet(qcfg).to(device)
     model.load_state_dict(payload["model_state_dict"], strict=True)
 
     is_head = (args.arch == "q_head")
@@ -480,7 +480,7 @@ def _train_q(args: argparse.Namespace, data: dict[str, np.ndarray], tr_idx: np.n
         else:
             sd = ema.state_dict_for_model(model) if use_ema else model.state_dict()
             torch.save({
-                "run_id": args.run_id, "step": step, "model_type": "ZeroBerryQNet",
+                "run_id": args.run_id, "step": step, "model_type": "ZeroberryQNet",
                 "model_config": qcfg.to_dict(),
                 "model_state_dict": {k: v.detach().cpu() for k, v in sd.items()},
             }, p)

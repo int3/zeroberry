@@ -205,7 +205,7 @@ def apply_tiles_to_board(
 
 
 def main() -> int:
-    root = Path("/Users/jezng/src/ZeroBerry")
+    root = Path(__file__).resolve().parents[1]
     base = json.loads((root / "artifacts/tmp/anatomy_alleten_v15_r16384_enriched.json").read_text())
     with gzip.open(root / "artifacts/tmp/anatomy_alleten_v15_r16384_raw.json.gz", "rt") as f:
         raw15 = json.load(f)

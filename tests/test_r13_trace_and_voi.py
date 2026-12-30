@@ -12,7 +12,7 @@ from zeroberry.models.belief import (
     BeliefModelConfig,
     NeuralRackBeliefPolicy,
     PublicHistoryTracker,
-    ZeroBerryBeliefNet,
+    ZeroberryBeliefNet,
 )
 from zeroberry.models.policy import encode_bonus_types
 from zeroberry.rack_infer import extract_public_opp_move
@@ -27,7 +27,7 @@ def test_belief_out_params_and_score_leave_exact():
             n_mix=4, cf_dim=6, hist_len=8, use_unif_component=True, use_cf=False,
         )
         torch.manual_seed(7)
-        b_net = ZeroBerryBeliefNet(b_cfg, bonus_types=bonus).eval()
+        b_net = ZeroberryBeliefNet(b_cfg, bonus_types=bonus).eval()
         b_pol = NeuralRackBeliefPolicy(
             b_net, ctx, device="cpu", use_bf16=False, num_samples=32, defensive_eps=0.15,
             logit_scale=1.0, num_threads=1,

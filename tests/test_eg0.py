@@ -1,4 +1,4 @@
-"""Unit tests for strictly zero-prior Open-Hands `bag == 0` Evaluator (`ZeroBerryEG0Net`)."""
+"""Unit tests for strictly zero-prior Open-Hands `bag == 0` Evaluator (`ZeroberryEG0Net`)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from zeroberry.models.eg0 import (
     DELTA_MIN,
     NUM_DELTA_BINS,
     EG0ModelConfig,
-    ZeroBerryEG0Net,
+    ZeroberryEG0Net,
     delta_logits_to_expected_delta,
     delta_logits_to_mover_wp,
     delta_to_bin,
@@ -37,7 +37,7 @@ def _dummy_batch(n: int = 4, seed: int = 0) -> dict[str, torch.Tensor]:
 
 def test_delta_mode_strictly_score_invariant() -> None:
     """In mode='delta', logits must be bit-identical regardless of score inputs."""
-    net = ZeroBerryEG0Net(EG0ModelConfig(d_model=64, n_heads=2, n_layers=2, d_ff=128, d_head_hidden=64, mode="delta"))
+    net = ZeroberryEG0Net(EG0ModelConfig(d_model=64, n_heads=2, n_layers=2, d_ff=128, d_head_hidden=64, mode="delta"))
     net.eval()
     b = _dummy_batch(3, seed=7)
     with torch.inference_mode():
@@ -98,7 +98,7 @@ def test_transpose_helper_is_involution() -> None:
 def test_warmstart_from_v15_as4() -> None:
     """Verify clean warm-start from v1.5 AS-4L160 checkpoint."""
     rel = load_release_defaults("artifacts/weights/v1.5/nwl23", preset="search")
-    net = ZeroBerryEG0Net(EG0ModelConfig(d_model=160, n_heads=4, n_layers=4, d_ff=480, d_head_hidden=256, mode="delta"))
+    net = ZeroberryEG0Net(EG0ModelConfig(d_model=160, n_heads=4, n_layers=4, d_ff=480, d_head_hidden=256, mode="delta"))
     loaded = net.load_warmstart_from_as(rel["rollout_as_checkpoint"])
     assert "playable_cs_proj.weight" in loaded
     assert "blocks.0.qkv.weight" in loaded

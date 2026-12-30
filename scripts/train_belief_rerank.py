@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Generate pure self-play NCE data and train ZeroBerry-Belief v3 (full-rack residual energy).
+"""Generate pure self-play NCE data and train Zeroberry-Belief v3 (full-rack residual energy).
 
 100% strictly zero-prior & bitter-lesson-pure:
-  - Proposal `q_v2(L | s)` is frozen `ZeroBerry-Belief v2`.
+  - Proposal `q_v2(L | s)` is frozen `Zeroberry-Belief v2`.
   - Candidate leaves `L_0 = L_true` + `K` i.i.d. draws from `q_v2` are evaluated on FULL
-    reconstructed pre-move racks `R_j = L_j + placed(M)` via batched C movegen + `ZeroBerry-Q`.
+    reconstructed pre-move racks `R_j = L_j + placed(M)` via batched C movegen + `Zeroberry-Q`.
   - Trained via exact conditional InfoNCE (`CE(g(L_0..L_K), target=0)`), whose unique
     Bayes-optimal solution is the exact log density ratio `g*(L) = log(p_true(L)/q_v2(L)) + C(s)`
     with zero double-counting of single-tile features already inside `Belief v2`.
@@ -32,7 +32,7 @@ from zeroberry.models.afterstate import AfterStateRerankerPolicy
 from zeroberry.models.belief import (
     BeliefModelConfig,
     PublicHistoryTracker,
-    ZeroBerryBeliefNet,
+    ZeroberryBeliefNet,
     build_belief_scalars,
     compute_counterfactual_27,
     dp_multiset_log_prob,
@@ -76,7 +76,7 @@ def _gen_worker(cfg: dict[str, Any]) -> dict[str, Any]:
         # Load frozen Belief v2 model
         b_ckpt = torch.load(str(cfg["belief_ckpt"]), map_location="cpu", weights_only=False)
         b_cfg = BeliefModelConfig.from_dict(b_ckpt["model_config"])
-        b_net = ZeroBerryBeliefNet(b_cfg, bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult)).to(device).eval()
+        b_net = ZeroberryBeliefNet(b_cfg, bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult)).to(device).eval()
         b_net.load_state_dict(b_ckpt.get("ema_state_dict") or b_ckpt["model_state_dict"], strict=True)
         hist_len = int(b_cfg.hist_len)
         cf_dim = int(b_cfg.cf_dim)
@@ -355,7 +355,7 @@ def _eval_split(
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Generate NCE data & train ZeroBerry-Belief v3 residual energy reranker.")
+    p = argparse.ArgumentParser(description="Generate NCE data & train Zeroberry-Belief v3 residual energy reranker.")
     p.add_argument("--run-id", default="h100-r7-belief-v3-rerank")
     p.add_argument("--data-dir", default="artifacts/selfplay_data/h100_r7_belief_v3_rerank")
     p.add_argument("--belief-ckpt", default="artifacts/checkpoints/h100-r7-belief-v2-m4unif-qcf/ckpt_best.pt")

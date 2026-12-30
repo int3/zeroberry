@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Paired-seed head-to-head evaluator: ZeroBerry vs Macondo (`macondo-zig` SIU).
+"""Paired-seed head-to-head evaluator: Zeroberry vs Macondo (`macondo-zig` SIU).
 
-Uses MAGPIE's exact `VecGameEnv(batch_size=1)` game engine and ZeroBerry's
+Uses MAGPIE's exact `VecGameEnv(batch_size=1)` game engine and Zeroberry's
 canonical disjoint seed ranges (`VAL_SEED=100_000`, `TEST_SEED=42`), while
 driving persistent `macondo-zig` SIU workers over pipes across multiple GPUs/CPUs.
 
@@ -572,7 +572,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
             ) as vec, MacondoSIUClient(
                 spec, macondo_dir=cfg["macondo_dir"]
             ) as mac:
-                # Warm up both Macondo (wordmap/Triton) and ZeroBerry outside timed games, using VAL_SEED
+                # Warm up both Macondo (wordmap/Triton) and Zeroberry outside timed games, using VAL_SEED
                 mac.warmup()
                 if agent_str not in ("hasty", "greedy"):
                     vec.reset_paired(
@@ -605,7 +605,7 @@ def _worker_main(cfg: dict[str, Any], task_q: mp.Queue | None = None, res_q: mp.
                     p_game_sps = []
                     p_game_traces: list[dict[str, Any]] = []
 
-                    # Player 0 is always Agent (ZeroBerry), Player 1 is always Macondo.
+                    # Player 0 is always Agent (Zeroberry), Player 1 is always Macondo.
                     # start_seat=0 -> Agent goes first; start_seat=1 -> Macondo goes first (same bag/racks swapped).
                     for start_seat in (0, 1):
                         vec.reset_paired(
@@ -1150,11 +1150,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Config preset when --weights-dir is set: 'search' (default: full search+belief+EG) or 'single-pass' (Q+AS ens+TTA, zero search/EG).",
     )
-    p.add_argument("--agent", default=None, help="'hasty', 'greedy', or path to ZeroBerry-Q .pt checkpoint (auto-filled by --weights-dir).")
-    p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to rerank --agent's top-K.")
-    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra ZeroBerry-AS checkpoints to ensemble with --as-checkpoint.")
-    p.add_argument("--tta-transpose", action=argparse.BooleanOptionalAction, default=False, help="Average board and transposed board in ZeroBerry-AS (exact Scrabble symmetry).")
-    p.add_argument("--as-top-k", type=int, default=12, help="Top-K candidates for ZeroBerry-AS (default: 12).")
+    p.add_argument("--agent", default=None, help="'hasty', 'greedy', or path to Zeroberry-Q .pt checkpoint (auto-filled by --weights-dir).")
+    p.add_argument("--as-checkpoint", default=None, help="Optional Zeroberry-AS checkpoint to rerank --agent's top-K.")
+    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra Zeroberry-AS checkpoints to ensemble with --as-checkpoint.")
+    p.add_argument("--tta-transpose", action=argparse.BooleanOptionalAction, default=False, help="Average board and transposed board in Zeroberry-AS (exact Scrabble symmetry).")
+    p.add_argument("--as-top-k", type=int, default=12, help="Top-K candidates for Zeroberry-AS (default: 12).")
     p.add_argument("--rank-mode", choices=["hybrid", "wp", "spread"], default="hybrid")
     p.add_argument("--hybrid-bag-threshold", type=int, default=21)
     p.add_argument("--endgame-solver", action=argparse.BooleanOptionalAction, default=False, help="Use pure-rules MAGPIE exact bag==0 solver for agent.")
@@ -1166,7 +1166,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--eg-close-fw-exact-only", action=argparse.BooleanOptionalAction, default=False, help="Adopt close-game first_win fallback ONLY when fw_exact and fw_not_loss.")
     p.add_argument("--eg-margin", type=int, default=0, help="If >0, only invoke endgame solver when |spread| <= margin.")
     p.add_argument("--eg-movegen-budget", type=int, default=256000, help="If >0, deterministic MAGPIE MovegenBudget for root bag==0 endgame solver (0 = legacy wall-clock timers).")
-    # Online GPU CRN search wrapping ZeroBerry-AS
+    # Online GPU CRN search wrapping Zeroberry-AS
     p.add_argument("--search", action=argparse.BooleanOptionalAction, default=False, help="Enable OnlineASSearchPolicy (requires --as-checkpoint).")
     p.add_argument("--search-m", type=int, default=4, help="Stage 2 contender width M.")
     p.add_argument("--search-r1", type=int, default=16, help="Stage 2a CRN shared worlds R1.")
@@ -1177,7 +1177,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-leaf-mode", choices=["q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1", "as_ply1_k1", "cached_vleaf"], default="q_ply2")
     p.add_argument("--search-stage1-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1", "as_ply1_k1", "cached_vleaf"], default="")
     p.add_argument("--search-stage3-leaf-mode", choices=["", "q_ply2", "q_ply4", "as_ply2", "as_ply2_k1", "as_ply2_vleaf", "as_opp_de_ply2", "as_sym_de_ply2", "as_full_ply2", "as_full_ply4", "as_full_ply6", "as_de_ply4", "as_ply4", "as_ply6", "as_ply1", "as_ply1_k1", "cached_vleaf"], default="")
-    p.add_argument("--cached-vleaf-checkpoint", default=None, help="Optional board-cached late-fusion ZeroBerryCachedVLeaf checkpoint.")
+    p.add_argument("--cached-vleaf-checkpoint", default=None, help="Optional board-cached late-fusion ZeroberryCachedVLeaf checkpoint.")
     p.add_argument("--cached-vleaf-base-as-checkpoint", default=None, help="Optional override for cached VLeaf's frozen base AS checkpoint.")
     p.add_argument("--search-leaf-fast-single", action=argparse.BooleanOptionalAction, default=False, help="Evaluate inner leaves with 1 AS model and no TTA.")
     p.add_argument("--search-use-leaf-rollout", action=argparse.BooleanOptionalAction, default=False, help="Also use --leaf-as-checkpoint for inner rollout policy picks.")
@@ -1253,11 +1253,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--blood-peg-bag12", action=argparse.BooleanOptionalAction, default=False, help="Use deterministic MIT Blood solve_peg_family_mt for bag 1/2 bag-emptying candidates.")
     p.add_argument("--blood-peg-budget", type=int, default=256, help="Per-cell Blood movegen budget for root bag 1/2 PEG.")
     p.add_argument("--blood-peg-honest-opp-budget", type=int, default=64, help="Per-cell Blood movegen budget for bag2_honest_1tile opponent bag==1 info-set solves.")
-    p.add_argument("--blood-peg-eg0-checkpoint", default=None, help="Optional ZeroBerryEG0Net (mode=delta) checkpoint for Blood PEG unproven cells.")
+    p.add_argument("--blood-peg-eg0-checkpoint", default=None, help="Optional ZeroberryEG0Net (mode=delta) checkpoint for Blood PEG unproven cells.")
     p.add_argument("--search-bag2-honest-1tile", action=argparse.BooleanOptionalAction, default=False, help="Enable honest bag==2 1-tile opponent info-set recheck.")
     p.add_argument("--search-bag2-honest-opp-k", type=int, default=8, help="Q11 top-K shortlist for bag2_honest_1tile opponent bag==1 info-set reply.")
     p.add_argument("--search-bag2-honest-opp-budget", type=int, default=2000, help="MovegenBudget for bag2_honest_1tile opponent bag==1 info-set reply.")
-    p.add_argument("--inner-eg0-checkpoint", default=None, help="Optional ZeroBerryEG0Net checkpoint for inner bag 1/2 rollout evaluation.")
+    p.add_argument("--inner-eg0-checkpoint", default=None, help="Optional ZeroberryEG0Net checkpoint for inner bag 1/2 rollout evaluation.")
     p.add_argument("--inner-eg0-mode", default="1ply", help="Inner EG0 mode: 0ply, 1ply, c_fast_hybrid, or blood_eg0.")
     p.add_argument("--inner-eg0-proposer", default="q", help="Inner EG0 shortlist proposer: q, as4, as, or q_as4.")
     p.add_argument("--inner-eg0-k", type=int, default=8, help="Inner EG0 shortlist size K.")
@@ -1267,7 +1267,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--inner-eg0-s23-only", action=argparse.BooleanOptionalAction, default=False, help="Run inner EG0 only on Stage 2/3.")
     p.add_argument("--inner-eg0-max-bag", type=int, default=14, help="Maximum root bag size for inner EG0 (e.g. 7 for bag 3..7).")
     p.add_argument("--search-rack-infer", action="store_true", help="Enable strictly zero-prior Bayesian opponent-rack inference.")
-    p.add_argument("--search-infer-use-as", action="store_true", help="Use ZeroBerry-AS top-K likelihood instead of Q-only for rack inference.")
+    p.add_argument("--search-infer-use-as", action="store_true", help="Use Zeroberry-AS top-K likelihood instead of Q-only for rack inference.")
     p.add_argument("--search-infer-as-k", type=int, default=12, help="Top-K Q proposals reranked by AS per rack particle.")
     p.add_argument("--search-infer-seq", action="store_true", help="Enable multi-turn sequential SMC belief propagation across turns.")
     p.add_argument("--search-infer-particles", type=int, default=64, help="Number of leave particles for zero-prior rack inference.")
@@ -1275,16 +1275,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--search-infer-mix", type=float, default=0.15, help="Mixture weight on exact hypergeometric prior for rack inference.")
     p.add_argument("--search-infer-iw", action="store_true", help="Use exact importance-weighted unique worlds + Kish ESS (zero resampling collapse).")
     p.add_argument("--search-infer-max-bag", type=int, default=86, help="Only run rack inference when 1 <= bag <= max_bag.")
-    p.add_argument("--belief-checkpoint", default=None, help="Optional ZeroBerry-Belief checkpoint (exact DP multiset opponent-rack posterior).")
+    p.add_argument("--belief-checkpoint", default=None, help="Optional Zeroberry-Belief checkpoint (exact DP multiset opponent-rack posterior).")
     p.add_argument("--no-belief", action="store_true", help="Disable belief network even when loaded from --weights-dir.")
-    p.add_argument("--belief-rerank-checkpoint", default=None, help="Optional ZeroBerry-Belief v3 set-level full-rack residual energy checkpoint.")
-    p.add_argument("--belief-observer-q", default=None, help="Optional decoupled observer Q checkpoint for ZeroBerry-Belief features (Fable P1-1).")
+    p.add_argument("--belief-rerank-checkpoint", default=None, help="Optional Zeroberry-Belief v3 set-level full-rack residual energy checkpoint.")
+    p.add_argument("--belief-observer-q", default=None, help="Optional decoupled observer Q checkpoint for Zeroberry-Belief features (Fable P1-1).")
     p.add_argument("--belief-rerank-scale", type=float, default=1.0, help="Temperature scale for Belief v3 residual energy logits.")
-    p.add_argument("--belief-eps", type=float, default=0.15, help="World-level defensive uniform mixture weight for ZeroBerry-Belief.")
-    p.add_argument("--belief-scale", type=float, default=1.0, help="Logit temperature scale for ZeroBerry-Belief.")
-    p.add_argument("--belief-samples", type=int, default=1024, help="Number of sampled posterior leaves per turn for ZeroBerry-Belief.")
-    p.add_argument("--belief-min-bag", type=int, default=1, help="Minimum bag size to apply ZeroBerry-Belief.")
-    p.add_argument("--belief-max-bag", type=int, default=86, help="Maximum bag size to apply ZeroBerry-Belief.")
+    p.add_argument("--belief-eps", type=float, default=0.15, help="World-level defensive uniform mixture weight for Zeroberry-Belief.")
+    p.add_argument("--belief-scale", type=float, default=1.0, help="Logit temperature scale for Zeroberry-Belief.")
+    p.add_argument("--belief-samples", type=int, default=1024, help="Number of sampled posterior leaves per turn for Zeroberry-Belief.")
+    p.add_argument("--belief-min-bag", type=int, default=1, help="Minimum bag size to apply Zeroberry-Belief.")
+    p.add_argument("--belief-max-bag", type=int, default=86, help="Maximum bag size to apply Zeroberry-Belief.")
     from zeroberry.rack_infer import DEFAULT_LOGIT_Q_DEFENSIVE_EPS
 
     p.add_argument("--belief-mode", choices=["neural", "lagged_bma", "logit_bma"], default="neural", help="Rack inference backend: neural (amortized Belief v2/v5), lagged_bma (Belief v5 DP prior x full-action logit-Q BMA), or logit_bma (stateless full-action logit-Q BMA).")

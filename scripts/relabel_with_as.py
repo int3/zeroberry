@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Relabel existing CRN multi-move shards with a trained ZeroBerry-AS teacher (strictly zero-prior).
+"""Relabel existing CRN multi-move shards with a trained Zeroberry-AS teacher (strictly zero-prior).
 
 Produces identical-schema `.npz` shards directly consumable by `scripts/train_distill.py` so a
-fast single-pass `ZeroBerry-Q` student can distill noiseless post-move `ZeroBerry-AS` values
+fast single-pass `Zeroberry-Q` student can distill noiseless post-move `Zeroberry-AS` values
 (optionally blended with the original CRN labels via `--crn-blend`).
 """
 
@@ -17,16 +17,16 @@ import numpy as np
 import torch
 
 from zeroberry.env import AfterstatePool, GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import encode_bonus_types, get_transpose_sq_perm
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Relabel CRN shards using ZeroBerry-AS teacher.")
+    p = argparse.ArgumentParser(description="Relabel CRN shards using Zeroberry-AS teacher.")
     p.add_argument("--in-dir", required=True, help="Input CRN shard directory.")
     p.add_argument("--out-dir", required=True, help="Output relabeled shard directory.")
-    p.add_argument("--as-checkpoint", required=True, help="Trained ZeroBerry-AS checkpoint.")
-    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra ZeroBerry-AS checkpoints to ensemble.")
+    p.add_argument("--as-checkpoint", required=True, help="Trained Zeroberry-AS checkpoint.")
+    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra Zeroberry-AS checkpoints to ensemble.")
     p.add_argument("--worker", type=int, default=0, help="Shard stripe worker index.")
     p.add_argument("--num-workers", type=int, default=1, help="Total shard stripe workers.")
     p.add_argument("--crn-blend", type=float, default=0.30, help="Blend weight on original CRN targets (0.0=pure AS, 0.3=70% AS + 30% CRN).")
@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
         fwds = []
         for pl in payloads:
             mcfg = AfterstateModelConfig.from_dict(pl["model_config"])
-            m = ZeroBerryASNet(
+            m = ZeroberryASNet(
                 config=mcfg,
                 bonus_types=bonus_types,
                 tile_counts=ctx.tile_counts,

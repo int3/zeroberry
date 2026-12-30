@@ -1,11 +1,11 @@
-# ZeroBerry Technical Write-Up — Build Brief
+# Zeroberry Technical Write-Up — Build Brief
 
-Create a crisp, publication-grade technical blog post explaining **ZeroBerry** — a zero-prior neural AI for tournament crossword board games trained purely from self-play (no human games, no precomputed leave tables, no hand-crafted heuristics).
+Create a crisp, publication-grade technical blog post explaining **Zeroberry** — a zero-prior neural AI for tournament crossword board games trained purely from self-play (no human games, no precomputed leave tables, no hand-crafted heuristics).
 
 > **CRITICAL WORKFLOW RULE — MILESTONE 1 FIRST, THEN STOP:**
 > Do **not** write the entire blog post in one shot! For Milestone 1, build **only**:
 > 1. The **Thinking-Machines-inspired web page shell** (serif typography, sticky left TOC sidebar, wide-figure rail, optional right-margin sidenotes).
-> 2. The **centerpiece visual Model Diagram** (what ZeroBerry's features are and how they flow through `ZeroBerry-Q` and `ZeroBerry-AS`) + concise, HN-level prose walking through it.
+> 2. The **centerpiece visual Model Diagram** (what Zeroberry's features are and how they flow through `Zeroberry-Q` and `Zeroberry-AS`) + concise, HN-level prose walking through it.
 > 3. A **brief proposed outline** (`OUTLINE.md` or placeholder headings with 1-sentence pitches) for the rest of the post.
 >
 > Then **stop and present Milestone 1 to Jez** so he can review the diagram, calibrate the depth/tone, and collaborate interactively on which training stories, charts, and benchmarks are worth adding next.
@@ -22,12 +22,12 @@ To guarantee zero merge conflicts:
 - **Keep ALL write-up files strictly inside `writeup/`.**
 - Do **not** edit `web/`, `zeroberry/`, `csrc/`, `scripts/`, `notes/`, `runs/`, or root `.gitignore` / `Makefile`.
 - Treat `zeroberry/models/`, `notes/`, and `runs/` as **read-only ground truth** to verify every architectural detail and number.
-- **Trademark hygiene:** Brand publicly as **ZeroBerry** ("a zero-prior crossword board game AI", honoring classic ISC.ro `<Something>Berry` bots). Avoid using Hasbro's "Scrabble" trademark in the title, branding, or headings.
+- **Trademark hygiene:** Brand publicly as **Zeroberry** ("a zero-prior crossword board game AI", honoring classic ISC.ro `<Something>Berry` bots). Avoid using Hasbro's "Scrabble" trademark in the title, branding, or headings.
 
 ### Target Directory Layout
 
 ```text
-ZeroBerry/
+Zeroberry/
 └── writeup/
     ├── .gitignore          # Already created
     ├── BRIEF.md            # This file
@@ -63,7 +63,7 @@ Model the layout and visual craft closely after Thinking Machines' posts (`think
   - Ink hierarchy: `#282828` primary text, `#504945` secondary, `#676767` muted captions/TOC, `#969696` hairline borders/rules.
   - Restrained semantic accents (strictly for diagrams, charts, and subtle highlights):
     - Cobalt `#0155BF` (primary model / trunk flow)
-    - Emerald `#0E9972` (ZeroBerry highlight / win-equity / stage-2 refinement)
+    - Emerald `#0E9972` (Zeroberry highlight / win-equity / stage-2 refinement)
     - Amber `#F7A224` (rack / leave / auxiliary heads)
     - Coral-Red `#EF402C` (opponent threat / danger signals)
 - **Typography:**
@@ -78,15 +78,15 @@ Model the layout and visual craft closely after Thinking Machines' posts (`think
 
 ---
 
-## 4. Milestone 1 Deliverable: The ZeroBerry Model Diagram
+## 4. Milestone 1 Deliverable: The Zeroberry Model Diagram
 
 Before drawing anything, read the source of truth directly:
-- `zeroberry/models/qnet.py` (`ZeroBerryQNet`, lines 69–275 & `encode_trunk` / `forward_*`)
-- `zeroberry/models/afterstate.py` (`ZeroBerryASNet`, lines 37–390)
+- `zeroberry/models/qnet.py` (`ZeroberryQNet`, lines 69–275 & `encode_trunk` / `forward_*`)
+- `zeroberry/models/afterstate.py` (`ZeroberryASNet`, lines 37–390)
 
 ### What the Diagram Must Communicate Visually (at a Glance!)
 
-ZeroBerry uses a **two-stage neural architecture** because a crossword turn has **300–1,000+ legal moves** (far too many to run a big Transformer separately on every move), yet judging *subtle defensive hooks* requires seeing the exact post-move board.
+Zeroberry uses a **two-stage neural architecture** because a crossword turn has **300–1,000+ legal moves** (far too many to run a big Transformer separately on every move), yet judging *subtle defensive hooks* requires seeing the exact post-move board.
 
 Design a **clean, publication-grade wide SVG diagram** (plus subtle click/hover interactivity so clicking any stage or token group reveals its exact feature breakdown without cluttering the default view!) showing the full dataflow of a single turn:
 
@@ -96,7 +96,7 @@ Design a **clean, publication-grade wide SVG diagram** (plus subtle click/hover 
    - **`225` Board Square tokens (`15×15`)**: placed tile + blank flag + bonus square (`DW`/`TW`/`DL`/`TL`), learned 2D row/col/square position embeddings, plus **MAGPIE's exact precomputed cross-checks** (which letters legally fit vertically/horizontally next to existing tiles and what cross-word points they score — 62 per-square features).
    - **`27` Tile-Type tokens (`?` + `A–Z`)**: how many of each letter are on our rack vs. still unseen in the bag + opponent's rack, and tile point value (7 features per letter).
 
-2. **Middle-Top — Stage 1: `ZeroBerry-Q` ("Score all ~500 moves in one pass"):**
+2. **Middle-Top — Stage 1: `Zeroberry-Q` ("Score all ~500 moves in one pass"):**
    - **Pre-LN Transformer Trunk** (`1.78M` params: 4 layers, `d=192`, 6 heads) runs **once** on the 253 tokens.
    - Visually show the trunk fanning out into:
      - **Dense Board Intuition (Auxiliary Spatial Head):** 4 heatmaps over the 225 squares predicting *where we will play* and *where the opponent will strike next* (used as training signal & interpretability).
@@ -110,11 +110,11 @@ Design a **clean, publication-grade wide SVG diagram** (plus subtle click/hover 
      - **Predicted Final Spread** via an intuitive **Scoreboard Residual Skip**: `(current lead + move score) + predicted future delta` *(so the net only has to learn future equity, not elementary arithmetic!)*
      - **Opponent Danger Score** (predicted opponent reply points on the very next turn)
 
-3. **Middle-Bottom / Right — Stage 2: `ZeroBerry-AS` ("Look closely at the top 12–16 boards"):**
-   - Show the **Top-K Funnel (`K = 12–16` candidates)** coming out of `ZeroBerry-Q`.
+3. **Middle-Bottom / Right — Stage 2: `Zeroberry-AS` ("Look closely at the top 12–16 boards"):**
+   - Show the **Top-K Funnel (`K = 12–16` candidates)** coming out of `Zeroberry-Q`.
    - Explain the concrete visual reason for Stage 2: *Stage 1 never sees the exact new cross-checks opened up by placing your word.*
    - For just those top `K` moves, MAGPIE deterministically applies each move to produce **`K` real post-move boards ("after-states")**, complete with **exact recomputed post-move cross-checks** (and optionally *playable cross-sets*: intersecting legal hooks with tiles still left in the bag/unseen pool — e.g., knowing an `S`-hook is harmless if all four `S`s and both blanks are already gone!).
-   - Each after-state becomes **253 post-move tokens** (`1` global + `225` post-move squares + `27` retained-leave/unseen tiles) and runs through **`ZeroBerry-AS`** (`4.50M` params: 6 layers, `d=256`, 8 heads) → final calibrated **Win %**, **Final Spread** (with residual skip), and **Opponent Danger Score**.
+   - Each after-state becomes **253 post-move tokens** (`1` global + `225` post-move squares + `27` retained-leave/unseen tiles) and runs through **`Zeroberry-AS`** (`4.50M` params: 6 layers, `d=256`, 8 heads) → final calibrated **Win %**, **Final Spread** (with residual skip), and **Opponent Danger Score**.
 
 4. **Far Right — Decision Output (and subtle hook to what comes next):**
    - Pick the highest Win-% move (with a subtle dashed box/annotation hinting that in the full engine, this feeds into 2-ply neural search, exact `bag == 0/1/2` endgame solvers, and zero-prior opponent rack inference — to be covered in later sections!).
@@ -132,7 +132,7 @@ Design a **clean, publication-grade wide SVG diagram** (plus subtle click/hover 
 Draft a short `writeup/OUTLINE.md` listing a proposed 5–7 section arc (1–2 sentences per section, **do not write the prose yet**) so Jez can prune, reorder, or cut sections interactively after reviewing Milestone 1. Rough candidate arc to refine:
 1. **Hook & Result:** A zero-prior neural crossword engine trained purely from self-play that beats `macondo-tf` and matches uncapped `BestBot` at an order of magnitude less compute/latency — plus a link to play it in the browser.
 2. **Why This Game Is Weirdly Hard for Neural Nets:** Huge legal branching factor (~500+ moves/turn), imperfect information (hidden opponent rack & bag), sharp lexical geometry (cross-checks), and why classic bots rely on hand-tuned static leaves + Monte Carlo simulation.
-3. **Architecture (Milestone 1 — already drafted!):** The interactive Model Diagram (`ZeroBerry-Q` encode-once + `ZeroBerry-AS` post-move after-state verifier).
+3. **Architecture (Milestone 1 — already drafted!):** The interactive Model Diagram (`Zeroberry-Q` encode-once + `Zeroberry-AS` post-move after-state verifier).
 4. **The Progressive Ladder (Greedy → Self-Play → Superhuman):** How we went rung-by-rung from a 33% greedy baseline to beating HastyBot, `macondo-tf`, and matching `BestBot` (only highlighting the 3–4 genuinely surprising insights: spatial aux heads, Common-Random-Numbers distillation, the AS→Q flywheel, and real-outcome calibration).
 5. **Equal-Compute Benchmarks:** Clean Thinking-Machines-style Pareto scatter/frontier chart (win rate vs. latency/compute) against `HastyBot`, `macondo-tf`, and `BestBot` (+ exact endgame / rack inference).
 6. **What the Network Learned (Interpretability):** Visual snapshots of threat heatmaps, leave equity emergence without leave tables, and opponent danger scoring.

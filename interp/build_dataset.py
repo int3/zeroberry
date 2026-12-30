@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Step 1: Build the dual-lens midgame residual dataset (ZeroBerry v1.0 AS-a+TTA vs HastyBot).
+"""Step 1: Build the dual-lens midgame residual dataset (Zeroberry v1.0 AS-a+TTA vs HastyBot).
 
 Generates strictly disjoint TRAIN and VAL midgame positions (`bag >= 8`, never touching
 `TEST_SEED = 42` or `VAL_SEED = 100_000`), collects the deduplicated union of HastyBot's
-top-K and ZeroBerry-Q's top-K legal moves per position, and records:
+top-K and Zeroberry-Q's top-K legal moves per position, and records:
   - HastyBot fields: `score`, `klv2_leave`, `static_equity`
-  - ZeroBerry-Q fields: `q_wp`, `q_spread`, `in_hasty_top`, `in_q_top`
-  - ZeroBerry v1.0 primary AS-a + TTA fields: `as_wp`, `as_spread`, `as_delta_spread`, `as_opp_reply_score`
+  - Zeroberry-Q fields: `q_wp`, `q_spread`, `in_hasty_top`, `in_q_top`
+  - Zeroberry v1.0 primary AS-a + TTA fields: `as_wp`, `as_spread`, `as_delta_spread`, `as_opp_reply_score`
 
 Saves compact `.npz` files to `artifacts/tmp/interp-pilot/` (gitignored) and writes a
 summary JSON to `runs/interp-pilot/dataset_summary.json`.
@@ -25,7 +25,7 @@ import torch
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES, MOVE_MAX_TILES, Policy
 from zeroberry.env import AfterstatePool, GameContext, VecGameEnv
 from zeroberry.eval import TEST_SEED, VAL_SEED
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.policy import NeuralQPolicy
 from zeroberry.models.qnet import encode_bonus_types, get_transpose_sq_perm
 
@@ -34,11 +34,11 @@ DEFAULT_OUT_DIR = Path("artifacts/tmp/interp-pilot")
 DEFAULT_SUMMARY_PATH = Path("runs/interp-pilot/dataset_summary.json")
 
 
-def _load_as_model(ckpt_path: Path, ctx: GameContext, device: torch.device, compile_as: bool) -> tuple[ZeroBerryASNet, object]:
+def _load_as_model(ckpt_path: Path, ctx: GameContext, device: torch.device, compile_as: bool) -> tuple[ZeroberryASNet, object]:
     payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
     cfg = AfterstateModelConfig.from_dict(payload["model_config"])
     bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-    model = ZeroBerryASNet(
+    model = ZeroberryASNet(
         config=cfg,
         bonus_types=bonus_types,
         tile_counts=ctx.tile_counts,
@@ -269,7 +269,7 @@ def collect_split(
                     pick_mask = np.zeros((env_batch,), dtype=bool)
                     pick_mask[pick_envs] = True
 
-                # Only run ZeroBerry-Q on envs that actually need it (picked envs, or seat-0 in q_vs_hasty)
+                # Only run Zeroberry-Q on envs that actually need it (picked envs, or seat-0 in q_vs_hasty)
                 if src_id == 1:
                     q_need_mask = live & ((obs.player_on_turn == 0) | pick_mask)
                 else:

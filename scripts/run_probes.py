@@ -21,7 +21,7 @@ import torch.nn.functional as F
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES, MoveType, Policy
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.eval import VAL_SEED
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 
 # English vowels: A=1, E=5, I=9, O=15, U=21 (0=blank is neither vowel nor consonant)
 VOWEL_IDS = np.array([1, 5, 9, 15, 21], dtype=np.int64)
@@ -320,7 +320,7 @@ def collect_val_probe_dataset(
 
 @torch.inference_mode()
 def extract_features(
-    model: ZeroBerryQNet,
+    model: ZeroberryQNet,
     data: dict[str, np.ndarray],
     device: torch.device,
     batch_size: int = 512,
@@ -410,7 +410,7 @@ def run_probes_on_checkpoint(
 
     if ckpt_path is None:
         torch.manual_seed(0)
-        model = ZeroBerryQNet(
+        model = ZeroberryQNet(
             config=ModelConfig(residual_spread=True),
             bonus_types=bonus_types,
             tile_counts=ctx.tile_counts,
@@ -420,7 +420,7 @@ def run_probes_on_checkpoint(
     else:
         payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
         mcfg = ModelConfig.from_dict(payload["model_config"])
-        model = ZeroBerryQNet(
+        model = ZeroberryQNet(
             config=mcfg,
             bonus_types=bonus_types,
             tile_counts=ctx.tile_counts,

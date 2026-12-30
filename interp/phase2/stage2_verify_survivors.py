@@ -23,7 +23,7 @@ from zeroberry._lib import BOARD_SQUARES, Policy
 from zeroberry.env import AfterstatePool, GameContext, VecGameEnv
 from zeroberry.eval import VAL_SEED, summarize_paired_scores
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 from interp.phase2.stage2_alien_rules import (
     ALIEN_RULES,
     AlienContext,
@@ -225,7 +225,7 @@ def main() -> int:
 
     with GameContext() as ctx:
         plq = torch.load("artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", map_location="cpu", weights_only=False)
-        qnet = ZeroBerryQNet(ModelConfig.from_dict(plq["model_config"]), encode_bonus_types(ctx.letter_mult, ctx.word_mult), ctx.tile_counts, ctx.tile_scores).to(device).eval()
+        qnet = ZeroberryQNet(ModelConfig.from_dict(plq["model_config"]), encode_bonus_types(ctx.letter_mult, ctx.word_mult), ctx.tile_counts, ctx.tile_scores).to(device).eval()
         qnet.load_state_dict(plq["model_state_dict"])
         qpol = NeuralQPolicy(qnet, device=device)
 

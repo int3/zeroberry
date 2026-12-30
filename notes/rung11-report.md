@@ -19,11 +19,11 @@ Rung 11 delivered four cleanly isolated, Pareto-calibrated speedups (`A0`, `A2`,
 - **Single-game steady-state H100 profile (`6` full games):**
   - `A0 + CUDA overlap` baseline: `mean = 8.70 s`, `p50 = 1.67 s`, `mid = 2.02 s`, `late = 25.72 s`
   - `R11-Fast` (`combo_fast`): **`mean = 4.78 s` (`1.82×`), `p50 = 0.83 s` (`2.01×`), `mid = 0.94 s` (`2.15×`), `late = 16.08 s` (`1.60×`)**
-  - On **Apple M4 Mini**, `A2` cuts fine `ZeroBerry-Q` move-head FLOPs by **`18.5×`** across `87%` of `Q` calls (`Q` was `42.2%` of M4 wall time), `C1` cuts `40.9%` of midgame Stage-2 worlds + `25.3%` of Stage-3 worlds, and `B1` halves `AS-4L160` rollout evaluations in both Stage 3 and late game.
+  - On **Apple M4 Mini**, `A2` cuts fine `Zeroberry-Q` move-head FLOPs by **`18.5×`** across `87%` of `Q` calls (`Q` was `42.2%` of M4 wall time), `C1` cuts `40.9%` of midgame Stage-2 worlds + `25.3%` of Stage-3 worlds, and `B1` halves `AS-4L160` rollout evaluations in both Stage 3 and late game.
 
 ---
 
-## Pillar 1 — `A0`: Exact Deterministic `ZeroBerry-Q` Algebra & CUDA EG/GPU Overlap
+## Pillar 1 — `A0`: Exact Deterministic `Zeroberry-Q` Algebra & CUDA EG/GPU Overlap
 
 - **Deterministic sparse valid-tile gather on CUDA (`zeroberry/models/qnet.py`):** Extended MPS's sparse valid-tile gather (`~27%` of `[T, win_len]` slots are valid tiles) to CUDA eager inference (`not torch.compiler.is_compiling()`), replacing floating-point atomic `index_add_` with collision-free per-slot addition over `local_k ∈ {0..6}` (each Scrabble move places `≤ 7` tiles -> unique `move_id` per slot -> **100% bit-deterministic**, zero FP32 `cumsum` cancellation, FP32 accumulation).
 - **Direct `B == 1` leave projection (`zeroberry/models/qnet.py`):** Uses `leave_f @ tile_ctx[0]` instead of `tile_ctx.index_select(0, env_idx)` on single-board calls, avoiding `[T, 27, 32]` copies on root/M4 single-board inference.
@@ -34,7 +34,7 @@ Rung 11 delivered four cleanly isolated, Pareto-calibrated speedups (`A0`, `A2`,
 
 ## Pillar 2 — `A2`: Frozen-Trunk `CoarseQHead` (`ce_top1_nlv8`, 13.4K Params)
 
-`ZeroBerry-Q`'s CSR move head (`145k` FLOPs/move) accounted for `42.2%` of Apple M4 latency (`29.1 s`) and `15.1%` on H100. We added a tiny frozen-trunk coarse pre-filter (`CoarseQHead`, `13,383` params) consuming `Q11-S`'s already-encoded `(cls_h, sq_q, tile_ctx)` via a 2-channel rank-16 bilinear `(square, tile, blank)` scalar LUT `[B, 225, 54, 2]`, an `n_lv`-dim contextual+static leave projection, and 9 move scalars into a `[20 → 32 → 1]` MLP with FP32 final logit + 2-bucket segmented top-`K` (`select_coarse_topk`, `≤ 2× T` memory even on `24k`-move blank boards), followed by **exact frozen `Q11-S`** on the `B × K` survivors.
+`Zeroberry-Q`'s CSR move head (`145k` FLOPs/move) accounted for `42.2%` of Apple M4 latency (`29.1 s`) and `15.1%` on H100. We added a tiny frozen-trunk coarse pre-filter (`CoarseQHead`, `13,383` params) consuming `Q11-S`'s already-encoded `(cls_h, sq_q, tile_ctx)` via a 2-channel rank-16 bilinear `(square, tile, blank)` scalar LUT `[B, 225, 54, 2]`, an `n_lv`-dim contextual+static leave projection, and 9 move scalars into a `[20 → 32 → 1]` MLP with FP32 final logit + 2-bucket segmented top-`K` (`select_coarse_topk`, `≤ 2× T` memory even on `24k`-move blank boards), followed by **exact frozen `Q11-S`** on the `B × K` survivors.
 
 ### Guardrails (Zero-Prior, Opt-In Isolation & Opus Spot-Check Fixes)
 - **Strictly opt-in (`use_coarse_filter: bool = False`):** Activated ONLY at inner-rollout call sites in `zeroberry/search.py`; root `B=1`, `rack_infer.py`, `belief.py`, `belief_rerank.py`, and `crn_sim.py` are 100% untouched.
@@ -91,7 +91,7 @@ Rung 11 delivered four cleanly isolated, Pareto-calibrated speedups (`A0`, `A2`,
 Evaluated on `256` fresh `TRAIN` games (`6,345` turns, `sanity=5301/5301`; `runs/r11-wave1-diagnostics/diagnostics.json`):
 1. **`#1` AIVAT Draw-Luck Variance Feasibility (`CachedVLeaf-10L`):** Exact zero-mean (`WP mean=-0.00020 se=0.00084`, `SP mean=-0.179 se=0.171`). `m=16` matches `m=128`: `R²(SP)=32.5%` (`1.48×`), `R²(WP)=28.4%` (`1.40×`), `beta* ≈ 1.02–1.09`, with `24.9%` out-of-`[0,1]` WP excursions (requiring linear unclipped loss / Brier or MSE).
 2. **`#2A` POV Calibration Audit (+ 1-min Selector × Evaluator Follow-Up):** All `AS-10L` models carry a genuine **`+3.15% WP / +6.6 pts`** mover-optimism bias in midgame (`bag >= 15`, `sym p_t + p_{t+1} - 1 = +6.4%`) even when evaluated on independent `Q-only` moves (and `+1.89%` on random top-8 Q moves), originating from 2-ply CRN distillation targets vs. weaker inner replies; `CachedVLeaf-10L` (trained on pure zero-sum terminal outcomes) is substantially better calibrated (`+1.27%` on `Q-only`, `-1.11%` on random top-8).
-3. **`#2B` `ZeroBerry-Q` Top-24 Blind-Spot Survey (`128` games, split-world unbiased):** `AS#1` outside `Q` top-24 occurs on only `0.1%` (`bag >= 35`), `1.1%` (`15..34`), and `1.8%` (`8..14`) of turns, with unbiased missed WP `≤ +0.46 bps/turn` (negative on `bag >= 35` and `8..14`). **Killed.**
+3. **`#2B` `Zeroberry-Q` Top-24 Blind-Spot Survey (`128` games, split-world unbiased):** `AS#1` outside `Q` top-24 occurs on only `0.1%` (`bag >= 35`), `1.1%` (`15..34`), and `1.8%` (`8..14`) of turns, with unbiased missed WP `≤ +0.46 bps/turn` (negative on `bag >= 35` and `8..14`). **Killed.**
 4. **`#3` Sim-Residual Covariance (R10 `16,363`-row corpus):** Off-diagonal / diagonal ratio `0.47–0.63` matches independent candidate-0 differencing (`0.50`). **Killed.**
 
 ---

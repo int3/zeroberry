@@ -447,16 +447,16 @@ def test_blood_search_integration_and_determinism() -> None:
     inside OnlineASSearchPolicy, including 1T == 4T determinism."""
     import torch
     from zeroberry.env import GameContext, VecGameEnv
-    from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
+    from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroberryASNet
     from zeroberry.models.policy import NeuralQPolicy
-    from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet
+    from zeroberry.models.qnet import ModelConfig, ZeroberryQNet
     from zeroberry.search import OnlineASSearchPolicy, SearchConfig, _obs_slot_to_public_cgp
 
     torch.manual_seed(77)
     with GameContext() as ctx:
-        q_net = ZeroBerryQNet(ModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_q_hidden=32)).eval()
+        q_net = ZeroberryQNet(ModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_q_hidden=32)).eval()
         q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False)
-        as_net = ZeroBerryASNet(AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_head_hidden=32)).eval()
+        as_net = ZeroberryASNet(AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1, d_ff=64, d_head_hidden=32)).eval()
         as_pol = AfterStateRerankerPolicy(
             ctx=ctx, proposal_policy=q_pol, as_model=as_net, top_k=12,
             device="cpu", use_bf16=False, rank_mode="wp", tta_transpose=False, num_threads=1,

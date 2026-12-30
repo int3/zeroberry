@@ -339,7 +339,7 @@ def _worker(
                 else:
                     # Fast host step (use AS4+Q fast play for bag >= 15 non-sampled turns, or v1.5+blood_late)
                     if bag_sz >= 15 and n_legal >= 2:
-                        # Use fast v1.5 search so host trajectory is authentic ZeroBerry search!
+                        # Use fast v1.5 search so host trajectory is authentic Zeroberry search!
                         search_pol.cfg = cfg_host
                         search_pol.leaf_as_policy = None
                         search_pol.rollout_as_policy = as4_pol

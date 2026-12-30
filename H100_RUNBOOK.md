@@ -1,4 +1,4 @@
-# ZeroBerry 8×H100 Self-Contained Execution Runbook
+# Zeroberry 8×H100 Self-Contained Execution Runbook
 
 > **Status: COMPLETED (2026-12-12).** Kept as an operational/historical reference (bootstrap, Dropbox sync, multi-GPU CRN launch). See [notes/h100-sprint-report.md](notes/h100-sprint-report.md) for Rung 4 results, [notes/README.md](notes/README.md) for the chronological index, and [notes/roadmap.md](notes/roadmap.md) for the active Rung 5 plan.
 
@@ -8,7 +8,7 @@
 
 ## 1. Where We Are (Starting State)
 
-ZeroBerry is a **strictly zero-prior** neural crossword board-game AI (zero KLV2 leave tables, zero static equity, zero hand-crafted strategy heuristics, permutation-invariant `Q(s, a)` head verified by unit test, single forward pass at inference).
+Zeroberry is a **strictly zero-prior** neural crossword board-game AI (zero KLV2 leave tables, zero static equity, zero hand-crafted strategy heuristics, permutation-invariant `Q(s, a)` head verified by unit test, single forward pass at inference).
 
 - **Held-out `TEST_SEED=42` Champion (`2026-12-11-r3-gen2-best-test`, 10k paired seeds = 20k games):**
   - **vs. Classic HastyBot:** **`53.16% ± 0.57%`** (`+10.9σ`), **`+6.56 ± 0.97` pts** (`+13.3σ`), `436.10` vs `429.54`, `141.6 games/s`, `1.78M` params (`4L d=192`), single forward pass (`rank_mode=hybrid`, `bag > 21`).
@@ -48,8 +48,8 @@ ZeroBerry is a **strictly zero-prior** neural crossword board-game AI (zero KLV2
 ## 3. Step-by-Step 8×H100 Sprint Plan (~7–9 Hours Wall Time)
 
 *Honest target expectations (per Astra 6.3 audit):*
-- *Scaled pre-move `ZeroBerryQNet` + better CRN teacher + `--sq-tile-interaction`: realistic **`~55.0–56.5%`** single-pass vs Classic HastyBot.*
-- *Reaching **`58.4%+`** (`macondo-tf` territory) likely requires the **`ZeroBerry-AS` after-state evaluator** (Phase 2D) and/or **exact `bag == 0` solver labels** (Phase 3B) — prioritize testing both on H100 rather than blindly scaling the pre-move trunk to `14M`!*
+- *Scaled pre-move `ZeroberryQNet` + better CRN teacher + `--sq-tile-interaction`: realistic **`~55.0–56.5%`** single-pass vs Classic HastyBot.*
+- *Reaching **`58.4%+`** (`macondo-tf` territory) likely requires the **`Zeroberry-AS` after-state evaluator** (Phase 2D) and/or **exact `bag == 0` solver labels** (Phase 3B) — prioritize testing both on H100 rather than blindly scaling the pre-move trunk to `14M`!*
 
 ### Phase 0: Bootstrap, Pull Seed Checkpoints & Profile (~20 min)
 ```bash
@@ -174,7 +174,7 @@ rm -rf artifacts/tmp/smoke_h100_perf
      --ema-decay 0.998 --rank-mode hybrid --hybrid-bag-threshold 21 \
      --eval-val-pairs 500 --final-eval-split confirm --seed 4001
    ```
-   - **Decision Gate:** Only consider `8L d=384` (`14M`) if `4.30M` beats `1.78M` convincingly (`>= +0.5 pp` / `+1.0 pt` spread AND positive direct H2H). If scaling the trunk plateaus while `--sq-tile-interaction` helps, scale the **action head** (`--d-sq-proj 96 --d-leave-ctx 64 --d-q-hidden 384`) or jump directly to **Phase 2D (`ZeroBerry-AS`)**!
+   - **Decision Gate:** Only consider `8L d=384` (`14M`) if `4.30M` beats `1.78M` convincingly (`>= +0.5 pp` / `+1.0 pt` spread AND positive direct H2H). If scaling the trunk plateaus while `--sq-tile-interaction` helps, scale the **action head** (`--d-sq-proj 96 --d-leave-ctx 64 --d-q-hidden 384`) or jump directly to **Phase 2D (`Zeroberry-AS`)**!
 
 3. **Backup after Gen 3:**
    ```bash
@@ -182,21 +182,21 @@ rm -rf artifacts/tmp/smoke_h100_perf
    git add runs/ && git commit -m "H100 Gen 3 pilot results" && git push
    ```
 
-4. **Phase 2D — High-Upside `ZeroBerry-AS` After-State Pilot (Astra #5 — Path to `58.4%+`!):**
+4. **Phase 2D — High-Upside `Zeroberry-AS` After-State Pilot (Astra #5 — Path to `58.4%+`!):**
    - Rather than spending all remaining H100 hours blindly iterating pre-move `Q`, **build and test a zero-prior post-move After-State evaluator `V(afterstate(s, a))`** directly on the existing `h100_gen3` CRN labels (`2M × K` candidate labels already on disk — ZERO new data gen needed for the pilot!):
      - Add a lightweight C helper `mrl_extract_afterstate` (applies move `a` on a copied board *without* drawing random tiles or revealing opponent's rack, updates exact cross-sets/anchors/score/leave/bag/unseen, and extracts standard `ObsView` + mover's `leave_counts`).
-     - Train a compact `ZeroBerryASNet` (`4L d=192` or `6L d=256`) predicting residual spread + WDL from exact post-move board + leave + unseen + score, using the exact same `h100_gen3` pointwise + pairwise CRN targets.
-     - Evaluate **2-stage zero-prior `ZeroBerry-Q → top-8/12 → ZeroBerry-AS`** on `VAL_SEED` (2k screen → 10k confirm) vs HastyBot and direct H2H vs single-pass `ZeroBerry-Q`!
-     - If `ZeroBerry-AS` jumps `+1.5–3.0+ pp` over pre-move `Q`, use **`ZeroBerry-AS` as both our competitive engine AND the stronger Gen-4 CRN teacher** (and distill back into single-pass `ZeroBerry-Q`, reporting both tracks cleanly!).
+     - Train a compact `ZeroberryASNet` (`4L d=192` or `6L d=256`) predicting residual spread + WDL from exact post-move board + leave + unseen + score, using the exact same `h100_gen3` pointwise + pairwise CRN targets.
+     - Evaluate **2-stage zero-prior `Zeroberry-Q → top-8/12 → Zeroberry-AS`** on `VAL_SEED` (2k screen → 10k confirm) vs HastyBot and direct H2H vs single-pass `Zeroberry-Q`!
+     - If `Zeroberry-AS` jumps `+1.5–3.0+ pp` over pre-move `Q`, use **`Zeroberry-AS` as both our competitive engine AND the stronger Gen-4 CRN teacher** (and distill back into single-pass `Zeroberry-Q`, reporting both tracks cleanly!).
 
 ### Phase 3: Gen 4 & Gen 5 Iterated Compounding + Endgame Solver (~3 hours)
-- **3A. Iterated CRN Generations (`GEN=21`, `GEN=22`):** Advance with the winning architecture (`ZeroBerry-Q` or `ZeroBerry-AS`), refreshing neural replay once after Gen 4 (`GEN=25`) and gating each generation on measured 10k VAL H2H improvement.
+- **3A. Iterated CRN Generations (`GEN=21`, `GEN=22`):** Advance with the winning architecture (`Zeroberry-Q` or `Zeroberry-AS`), refreshing neural replay once after Gen 4 (`GEN=25`) and gating each generation on measured 10k VAL H2H improvement.
 - **3B. Exact `bag == 0` Solver Teacher (Astra #4, if time permits):** MAGPIE already contains an exact endgame solver in `third_party/MAGPIE/src/impl/endgame.c` (using zero KLV — pure rules + alpha-beta + transposition table!). Replacing 4-ply neural rollouts at `bag == 0` with exact solved targets gives ground-truth endgame labels and an exact `bag == 0` policy-regret diagnostic.
 - **3C. Longer-term `Scribblez`-tier levers (see `notes/astra-6.3-audit.md` §11):** Public 2–4 turn action history + learned zero-prior opponent-rack belief head `P(R_opp | H_t, x_t)` + refill luck-correction control variate.
 - **Backup checkpoints + `git push` `runs/` after EVERY generation!**
 
 ### Phase 4: Final Held-Out Milestone (`TEST_SEED=42`) & Mandatory Pre-Shutdown Sync
-1. Select the single best `VAL_SEED` champion (report single-pass `ZeroBerry-Q` and, if built, 2-stage `ZeroBerry-AS` separately!) and run **ONE** canonical held-out eval (`TEST_SEED=42`, 10k paired seeds = 20k games):
+1. Select the single best `VAL_SEED` champion (report single-pass `Zeroberry-Q` and, if built, 2-stage `Zeroberry-AS` separately!) and run **ONE** canonical held-out eval (`TEST_SEED=42`, 10k paired seeds = 20k games):
    ```bash
    mkdir -p runs/h100-r4-best-test
    .venv/bin/python scripts/eval_paired.py \

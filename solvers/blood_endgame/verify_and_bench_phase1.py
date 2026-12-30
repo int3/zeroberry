@@ -7,7 +7,7 @@ Verifies:
   2. Gate 1B: 100.00% exact minimax spread parity via MTD(f) over `prove_ge`
      (both `use_line_cache=0` and `use_line_cache=1`) on the 183-pos suite.
   3. Gate 1C: 100.00% WDL-sign parity AND 100.00% sound partial-bound invariant
-     (`wdl_lo <= ref <= wdl_hi`) on all 256 ZeroBerry `bag0_roots` across
+     (`wdl_lo <= ref <= wdl_hi`) on all 256 Zeroberry `bag0_roots` across
      bud in {50, 100, 250, 500, 1000, 2000, 8000} (both `use_line_cache=0` and `1`),
      plus independent MAGPIE bud=1M verification of any root Blood proves exact
      that MAGPIE bud=256k did not finish.

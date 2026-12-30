@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Phase 2 Stage 0B: Fable's Placement Prize-Sizing Arena Test (VAL_SEED = 100_000 ONLY!).
 
-Measures how many percentage points of ZeroBerry v1.0's +8.27 pp edge live strictly in
+Measures how many percentage points of Zeroberry v1.0's +8.27 pp edge live strictly in
 SAME-TILE PLACEMENT GEOMETRY (Slice A) vs. TILE/LEAVE CHOICE x BOARD:
   - Arm 1 (`zb_same_leave_all`): HastyBot chooses the tile multiset (leave_counts of Hasty #1);
-    ZeroBerry AS-a+TTA picks the best placement among ALL legal moves sharing that exact leave.
+    Zeroberry AS-a+TTA picks the best placement among ALL legal moves sharing that exact leave.
   - Arm 2 (`zb_same_leave_pm2`): Same, further restricted to |score(a) - score(h0)| <= 2 (exact
     Slice A definition in live closed-loop play!).
   - Arm 3 (`cyborg16_same_leave_all`): Deployed Cyborg-16 restricted to the exact same
@@ -27,7 +27,7 @@ from zeroberry import GameContext, VecGameEnv
 from zeroberry._lib import BOARD_SQUARES, Policy
 from zeroberry.env import AfterstatePool
 from zeroberry.eval import VAL_SEED, summarize_paired_scores
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import encode_bonus_types, get_transpose_sq_perm
 from interp.rules import eval_rule_set
 
@@ -41,7 +41,7 @@ def _run_prize_arm(
     arm: str,
     num_pairs: int,
     batch_size: int,
-    model: ZeroBerryASNet | None,
+    model: ZeroberryASNet | None,
     device: torch.device,
     rule_names: list[str],
     rule_weights: list[float],
@@ -256,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     with GameContext() as ctx:
         payload = torch.load(str(WEIGHTS_PATH), map_location="cpu", weights_only=False)
         cfg = AfterstateModelConfig.from_dict(payload["model_config"])
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             config=cfg,
             bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             tile_counts=ctx.tile_counts,

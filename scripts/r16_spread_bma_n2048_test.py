@@ -2,7 +2,7 @@
 """Rung 16 — 0-Extra-Parameter Spread Action-Evidence BMA (`spread_bma`) vs `v1.3` (`logit_wp_bma`) vs `C1_proper` at N=2048 + Split-Half Jackknife.
 
 Tests the purest Bitter-Lesson synthesis of Rung 16's two discoveries:
-  1. From Gate B: `ZeroBerry-Q` spread head (`q_sp`, points) eliminates the 3.2x bag-dependent
+  1. From Gate B: `Zeroberry-Q` spread head (`q_sp`, points) eliminates the 3.2x bag-dependent
      `d(logit_WP)/d(spread)` distortion in `bag <= 14` (0 extra GPU calls).
   2. From N=2048 Jackknife audit: `v1.3`'s action-evidence BMA (`w_k(a_t) proportional to Z_k(a_t)`)
      automatically adapts `beta` per turn to Macondo vs human vs missed-word plays, whereas static

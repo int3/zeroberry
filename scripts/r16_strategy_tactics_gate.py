@@ -18,7 +18,7 @@ Measures FOUR high-signal questions in ONE ~4-minute GPU pass (69 `human_sealed_
        - Mechanism kill-check (Fable): evaluates `v5(t)` bits specifically on low-eff_beta and
          v1.3-miss turns of `human_dev_repaired`.
   2. Two-Temperature Hierarchical Nested-Logit Inverse Planning (Astra #3-4, ZERO training!):
-       - Partitions exact all-legal `ZeroBerry-Q` move logits into strategic classes `c(a)`:
+       - Partitions exact all-legal `Zeroberry-Q` move logits into strategic classes `c(a)`:
            (i)  `tp`: `(move_type, tiles_played)` (rack-turnover / fishing intent)
            (ii) `lv`: `(move_type, kept_leave)` (exact rack-management / leave choice)
        - Stage 1 (Strategic): `P_S(c | R; beta_S) = softmax_c(beta_S * max_{a in c} u(a))`
@@ -29,7 +29,7 @@ Measures FOUR high-signal questions in ONE ~4-minute GPU pass (69 `human_sealed_
   3. Fable's Two Free Diagnostics:
        - `n_legal(R)` tilt test: pure `1 / n_legal(R)` (`beta = 0`) and `1 / |c_obs(R)|` leave bits
          overall and on low-`eff_beta` turns.
-       - `human_dev_repaired` bit-loss decomposition by what `ZeroBerry-Q` preferred under the true rack:
+       - `human_dev_repaired` bit-loss decomposition by what `Zeroberry-Q` preferred under the true rack:
          `matched`, `same_leave_diff_place`, `diff_word_same_tp`, `diff_word_diff_tp`, `q_wanted_exchange`.
   4. `ALLETEN` Ply 22 true-leave (`EIRSTU`) exact log-score diagnostic fixture (ZERO selection weight).
 """

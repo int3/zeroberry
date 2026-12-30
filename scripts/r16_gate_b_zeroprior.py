@@ -10,7 +10,7 @@ Pre-registered protocol (100% strictly zero-prior: ZERO human games, ZERO Macond
   - Leak-free LOO `Belief v5` lagged prior (exact DP closed form).
 
 Part 1 — Fable's First-Principles Diagnostics (computed on FIT, zero model selection):
-  1. Continuous MLE `beta_hat(b)` per bag bin in THREE utility units from the EXACT SAME `ZeroBerry-Q` pass
+  1. Continuous MLE `beta_hat(b)` per bag bin in THREE utility units from the EXACT SAME `Zeroberry-Q` pass
      (0 extra GPU calls): `logit_wp`, `wp`, and `spread` (points). Also measures local slope `d logit(WP)/d spread`.
   2. Tail vs bulk decomposition in `bag <= 14` (floor-hits vs non-floor turns).
   3. Astra's exact directional derivative `E[L(R)/P(R) - 1] / ln(2)` (game-clustered SE) for `lv_S_only`
@@ -169,7 +169,7 @@ def _eval_turn_multiunit(
     rng: np.random.Generator,
     score_diff_before: int,
 ) -> dict[str, Any] | None:
-    """One batched `ZeroBerry-Q` pass extracting `logit_wp`, `wp`, `spread`, `lv_S_only`, and fine MLE grids."""
+    """One batched `Zeroberry-Q` pass extracting `logit_wp`, `wp`, `spread`, `lv_S_only`, and fine MLE grids."""
     bag_after = int(obs_after.bag_size[0])
     bag_before = int(public_move.bag_before)
     if bag_after < 1 or bag_before < 1 or int(public_move.move_type) != 0 or public_move.placed_counts is None:
@@ -216,7 +216,7 @@ def _eval_turn_multiunit(
     else:
         log_v5_lag = np.zeros((M_tot,), dtype=np.float64)
 
-    # Batched forward pass of ZeroBerry-Q extracting BOTH q_wp AND q_sp (0 extra GPU calls!)
+    # Batched forward pass of Zeroberry-Q extracting BOTH q_wp AND q_sp (0 extra GPU calls!)
     lp_lgt = np.full((8, M_tot), -1e9, dtype=np.float64)
     lp_wp = np.full((8, M_tot), -1e9, dtype=np.float64)
     lp_sp = np.full((8, M_tot), -1e9, dtype=np.float64)

@@ -6,9 +6,9 @@ import numpy as np
 import torch
 
 from zeroberry.env import GameContext, VecGameEnv
-from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 from zeroberry.search import OnlineASSearchPolicy, SearchConfig
 
 
@@ -16,11 +16,11 @@ def _make_tiny_as_policy(ctx: GameContext) -> AfterStateRerankerPolicy:
     torch.manual_seed(1234)
     bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
     q_cfg = ModelConfig(d_model=32, n_heads=2, n_layers=1)
-    q_net = ZeroBerryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+    q_net = ZeroberryQNet(q_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
     q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False, rank_mode="wp", seed=7)
 
     as_cfg = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1)
-    as_net = ZeroBerryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+    as_net = ZeroberryASNet(as_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
     return AfterStateRerankerPolicy(
         ctx=ctx,
         proposal_policy=q_pol,
@@ -474,7 +474,7 @@ def test_as_full_ply4_ply6_and_ensemble_and_unshrunk_late():
         as_pol = _make_tiny_as_policy(ctx)
         # Attach a 2nd tiny AS net as ensemble member
         bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-        as2 = ZeroBerryASNet(
+        as2 = ZeroberryASNet(
             AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1),
             bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
         )
@@ -553,11 +553,11 @@ def test_as_de_ply4_and_crossfit_draw_cv():
 
 def test_vleaf_zero_init_equivalence_and_hidden_state_invariance():
     """Verify V_leaf(use_opp_rack=True):
-    1) Zero-init warm-start from blind ZeroBerryASNet gives bit-identical output even with opp_racks.
+    1) Zero-init warm-start from blind ZeroberryASNet gives bit-identical output even with opp_racks.
     2) With large non-zero opp_rack weights, OnlineASSearchPolicy remains 100% invariant to
        mutating the REAL hidden opponent rack & bag order on parent_vec!
     """
-    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet, AfterStateRerankerPolicy
+    from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet, AfterStateRerankerPolicy
     from zeroberry.models.qnet import encode_bonus_types
 
     with GameContext() as ctx:
@@ -565,7 +565,7 @@ def test_vleaf_zero_init_equivalence_and_hidden_state_invariance():
         bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
         cfg_d = as_pol.as_model.config.to_dict()
         cfg_d["use_opp_rack"] = True
-        vleaf_net = ZeroBerryASNet(
+        vleaf_net = ZeroberryASNet(
             config=AfterstateModelConfig.from_dict(cfg_d),
             bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
         )
@@ -638,7 +638,7 @@ def test_vleaf_zero_init_equivalence_and_hidden_state_invariance():
 def test_cached_vleaf_search_and_hidden_rack_invariance():
     """Verify `cached_vleaf` Stage 1 -> `as_ply2_k1` Stage 2 -> `as_sym_de_ply2` Stage 3 with
     `use_leaf_for_rollout_policy=True`, `leaf_fast_single=True`, and strict hidden-rack invariance."""
-    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroBerryCachedVLeaf
+    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroberryCachedVLeaf
 
     with GameContext() as ctx:
         as_pol = _make_tiny_as_policy(ctx)
@@ -650,7 +650,7 @@ def test_cached_vleaf_search_and_hidden_rack_invariance():
             n_layers=1,
             d_ff=64,
         )
-        cv_net = ZeroBerryCachedVLeaf(cv_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
+        cv_net = ZeroberryCachedVLeaf(cv_cfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores)
         # Non-zero head weights so CachedVLeaf actively modifies world WDL/spread
         torch.manual_seed(123)
         with torch.no_grad():
@@ -1036,7 +1036,7 @@ def test_as_ply2_vleaf_zero_init_parity_and_no_leak():
       2. Is strictly bit-identical under hidden opponent-rack / bag-order mutations (zero leak).
     """
     import pytest
-    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroBerryCachedVLeaf
+    from zeroberry.models.vleaf import CachedVLeafConfig, CachedVLeafEvaluator, ZeroberryCachedVLeaf
 
     with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as base_vec:
         as_pol = _make_tiny_as_policy(ctx)
@@ -1045,7 +1045,7 @@ def test_as_ply2_vleaf_zero_init_parity_and_no_leak():
         vcfg = CachedVLeafConfig(
             d_trunk=as_pol.as_model.config.d_model, d_leaf=32, n_heads=2, n_layers=1, d_ff=64, dropout=0.0,
         )
-        vmodel = ZeroBerryCachedVLeaf(vcfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        vmodel = ZeroberryCachedVLeaf(vcfg, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
         cv_eval = CachedVLeafEvaluator(
             as_model=as_pol.as_model, vleaf_model=vmodel, ctx=ctx, device="cpu", use_bf16=False, num_threads=1,
         )

@@ -377,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
             res = compare_batch_positions_crn_hasty(
                 ctx, data, pa, ia, ib, worlds_per_pos=args.worlds, seed_base=880000 + ri * 1000, num_threads=20
             )
-            # Also record ZeroBerry AS-a mean ΔWP on these exact flipped positions
+            # Also record Zeroberry AS-a mean ΔWP on these exact flipped positions
             res["zerob_as_mean_delta_wp"] = round(float(np.mean(data["mv_as_wp"][ia] - data["mv_as_wp"][ib])), 5)
             results[label] = res
             print(

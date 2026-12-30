@@ -1,17 +1,17 @@
-# Rung 21 Report — Open-Hands `ZeroBerryEG0Net` (0/1-Ply), MAGPIE C-Wrapper Speedups, and Clean-Room MIT Blood Endgame Solver
+# Rung 21 Report — Open-Hands `ZeroberryEG0Net` (0/1-Ply), MAGPIE C-Wrapper Speedups, and Clean-Room MIT Blood Endgame Solver
 
-**Goal:** Stronger *real-time* pre-endgame play (`bag ∈ {1..14}`) without 5-minute deep analysis, plus an apples-to-apples evaluation of **Blood (`anomalyco/blood` `v0.0.24`)** as a clean-room MIT language for a custom ZeroBerry endgame solver.
+**Goal:** Stronger *real-time* pre-endgame play (`bag ∈ {1..14}`) without 5-minute deep analysis, plus an apples-to-apples evaluation of **Blood (`anomalyco/blood` `v0.0.24`)** as a clean-room MIT language for a custom Zeroberry endgame solver.
 
 ---
 
-## 1. Track A — Open-Hands `ZeroBerryEG0Net` (World + Score-Threshold Factoring & 1-Ply Lookahead)
+## 1. Track A — Open-Hands `ZeroberryEG0Net` (World + Score-Threshold Factoring & 1-Ply Lookahead)
 
 ### Motivation (From Rung 20)
 In Rung 20, distilling exact `bag ∈ {1, 2}` win probability into a single blind forward pass stalled at `~4.5%` inner regret (`85.9%` unsolved) because one forward pass had to simultaneously integrate 8/36 hidden draws, threshold at `current_lead`, and implicitly run `bag == 0` minimax. Meanwhile, running MAGPIE's exact C endgame solver inside `bag 3..14` rollouts (`inner_exact_bag12`) gained `+25.77 ± 20.33 bps/pg` on `755` `bag 3..14` roots and flipped `ALLETEN` Ply 22 to an exchange, but cost **`85.4 s/root`** (`397.7 s` on `ALLETEN` Ply 22).
 
 ### Architecture (`zeroberry/models/eg0.py`)
-`ZeroBerryEG0Net` factors **both** hidden-world marginalization and the score threshold out of neural evaluation:
-- Evaluates a single open-hands `bag == 0` state `(board, mover_rack, opp_rack, consec, turn)` from the side-to-move's perspective, with symmetric full 52-bit playable cross-sets for both racks (warm-startable from `ZeroBerryASNet` `4L160` / `10L256`).
+`ZeroberryEG0Net` factors **both** hidden-world marginalization and the score threshold out of neural evaluation:
+- Evaluates a single open-hands `bag == 0` state `(board, mover_rack, opp_rack, consec, turn)` from the side-to-move's perspective, with symmetric full 52-bit playable cross-sets for both racks (warm-startable from `ZeroberryASNet` `4L160` / `10L256`).
 - In `mode="delta"`, the network is **strictly score-lead invariant** (verified bit-exact by unit test in `tests/test_eg0.py`) and predicts a `361`-bin categorical distribution over the exact minimax future spread swing `Δ ∈ [-180, +180]`.
 - Exact win probability at any score lead is computed externally: `WP_mover(d) = P(d + Δ > 0) + 0.5·P(d + Δ == 0)`, averaged externally over all exact hypergeometric `bag == 1` (`≤8`) or `bag == 2` (`≤36`) worlds.
 

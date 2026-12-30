@@ -31,9 +31,9 @@ import torch.nn.functional as F
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_SQUARES
 from zeroberry.env import AfterstatePool, GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import encode_bonus_types
-from zeroberry.models.vleaf import CachedVLeafConfig, ZeroBerryCachedVLeaf
+from zeroberry.models.vleaf import CachedVLeafConfig, ZeroberryCachedVLeaf
 
 BAG_BUCKETS = [
     ("bag>=50", 50, 99),
@@ -72,8 +72,8 @@ def _load_shards(shard_dir: str, max_rows: int) -> dict[str, np.ndarray]:
 def _extract_features(
     data: dict[str, np.ndarray],
     ctx: GameContext,
-    as_net: ZeroBerryASNet,
-    vleaf_net: ZeroBerryCachedVLeaf | None,
+    as_net: ZeroberryASNet,
+    vleaf_net: ZeroberryCachedVLeaf | None,
     device: torch.device,
     batch_size: int = 1024,
 ) -> dict[str, np.ndarray]:
@@ -231,7 +231,7 @@ def main() -> int:
 
     with GameContext(lexicon="NWL23", use_wmp=True, use_rit=False) as ctx:
         as_pl = torch.load(as_ckpt, map_location="cpu", weights_only=False)
-        as_net = ZeroBerryASNet(
+        as_net = ZeroberryASNet(
             config=AfterstateModelConfig.from_dict(as_pl["model_config"]),
             bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             tile_counts=ctx.tile_counts,
@@ -240,7 +240,7 @@ def main() -> int:
         as_net.load_state_dict(as_pl["model_state_dict"], strict=True)
 
         vl_pl = torch.load(vl_ckpt, map_location="cpu", weights_only=False)
-        vl_net = ZeroBerryCachedVLeaf(
+        vl_net = ZeroberryCachedVLeaf(
             config=CachedVLeafConfig.from_dict(vl_pl["vleaf_config"]),
             tile_counts=ctx.tile_counts,
             tile_scores=ctx.tile_scores,

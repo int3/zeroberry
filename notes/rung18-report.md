@@ -67,7 +67,7 @@ Before landing on Shtarkov NML, we thoroughly tested game-theoretic safe subgame
 
 ### 4.1 Step 3a: 5-Family Strictly Parameter-Free Zero-Prior Benchmark (`320g / 2,656t`, `N = 1024` JK)
 
-All 5 evaluation families use **zero** human data and **zero** hand-picked lapse constants: `AS-10L`, `AS-4L160`, `ZeroBerry-Q`, `greedy` (`argmax(score)`), and Astra's 0-constant `AS10L_miss_top1` (single missed move: `AS-10L` plays `#2` whenever `>= 2` moves exist).
+All 5 evaluation families use **zero** human data and **zero** hand-picked lapse constants: `AS-10L`, `AS-4L160`, `Zeroberry-Q`, `greedy` (`argmax(score)`), and Astra's 0-constant `AS10L_miss_top1` (single missed move: `AS-10L` plays `#2` whenever `>= 2` moves exist).
 
 | Predictor | New Params | `macro5` JK | `strong3` JK | `robust2` JK | `worst_CVaR5` | `worst_min` |
 |---|---:|---:|---:|---:|---:|---:|
@@ -122,6 +122,6 @@ Executed strictly after locking `A7_nml2_0p + R17_2k_eoc64` on `VAL` (`runs/r18-
 - **Spread:** **`+1.49 ± 1.47` pts** (`+1.99σ`, `420.18` vs `418.69`, median `+3.0`).
 - **Close games (`<= 10` pts):** **`54.5%`** (`774` games); **Bag-0:** `+2.51` pts (`WR | lead = 90.7%`, `WR | trail = 12.4%`).
 - **Macondo verification:** `trunc = 0 / 68,209`, `mean_sims = 170.4`, `mean_bits = 1.282`.
-- **Latency (identical 64w cluster setup to `v1.4`):** ZeroBerry `p50 = 1.63s` / `mean = 5.94s` vs Macondo `13.48s` / `14.70s` (**`8.3×` faster median / `2.47×` faster mean** than Macondo; **`1.57×` faster mean** than `v1.4`'s `9.31s`).
+- **Latency (identical 64w cluster setup to `v1.4`):** Zeroberry `p50 = 1.63s` / `mean = 5.94s` vs Macondo `13.48s` / `14.70s` (**`8.3×` faster median / `2.47×` faster mean** than Macondo; **`1.57×` faster mean** than `v1.4`'s `9.31s`).
 
 Ready to freeze & publish as **`Zeroberry v1.5`** on Jez's go-ahead!

@@ -3,7 +3,7 @@
 
 Implements the exact Fable + Astra 6.3 pre-registered offline prefix-replay kill-gate:
   1. `--stage collect`:
-     - Samples outcome-independent `bag 3..14` ZeroBerry roots from Phase 1A's traces
+     - Samples outcome-independent `bag 3..14` Zeroberry roots from Phase 1A's traces
        (keeping exact `pair_idx` for leak-free 50/50 tune/confirm splitting by pair).
      - Re-runs each root at FULL UNCENSORED BUDGET (every early exit disabled!) recording:
          * exact `M × R_full` WDL outcome matrix `W` (`0.0, 0.5, 1.0`) in chunk order (`C=32`),
@@ -405,7 +405,7 @@ def _worker_collect(
 
 
 def _eb_posterior(v0: np.ndarray, wp: np.ndarray, tau: float) -> tuple[np.ndarray, np.ndarray]:
-    """Exact ZeroBerry EB shrinkage posterior (matching search.py `_shrinkage_posterior_deltas`)."""
+    """Exact Zeroberry EB shrinkage posterior (matching search.py `_shrinkage_posterior_deltas`)."""
     M, R = wp.shape
     raw_means = wp.mean(axis=1)
     if R <= 1 or tau <= 0.0:
@@ -584,7 +584,7 @@ def _run_collect(args: argparse.Namespace) -> int:
                 pairs.append(json.loads(ln))
     pairs.sort(key=lambda r: int(r["pair_idx"]))
 
-    # Collect ALL outcome-independent bag 3..14 ZeroBerry roots, stratified across bag 3..7 and bag 8..14
+    # Collect ALL outcome-independent bag 3..14 Zeroberry roots, stratified across bag 3..7 and bag 8..14
     cand_3_7: list[dict[str, Any]] = []
     cand_8_14: list[dict[str, Any]] = []
     for p in pairs:

@@ -16,8 +16,8 @@ from zeroberry.models.policy import NeuralQPolicy
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Generate 2-ply CRN multi-move distillation shards.")
     p.add_argument("--checkpoint", required=True, help="Zero-prior Q checkpoint for 2-ply CRN.")
-    p.add_argument("--as-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint for double-estimator AS ply-2/4 leaf & broad root proposals.")
-    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra ZeroBerry-AS checkpoints to ensemble at root & leaf (Born-Again distillation).")
+    p.add_argument("--as-checkpoint", default=None, help="Optional Zeroberry-AS checkpoint for double-estimator AS ply-2/4 leaf & broad root proposals.")
+    p.add_argument("--as-extra-checkpoints", nargs="*", default=[], help="Optional extra Zeroberry-AS checkpoints to ensemble at root & leaf (Born-Again distillation).")
     p.add_argument("--as-prop-k", type=int, default=48, help="Q proposal width scored by AS in candidate-mode=as_broad.")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--gen", type=int, required=True)
@@ -103,14 +103,14 @@ def main(argv: list[str] | None = None) -> int:
             from zeroberry.models.afterstate import (
                 AfterStateRerankerPolicy,
                 AfterstateModelConfig,
-                ZeroBerryASNet,
+                ZeroberryASNet,
             )
             from zeroberry.models.qnet import encode_bonus_types
 
-            def _load_as(ckpt_path: str) -> ZeroBerryASNet:
+            def _load_as(ckpt_path: str) -> ZeroberryASNet:
                 pl = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
                 cfg_i = AfterstateModelConfig.from_dict(pl["model_config"])
-                m_i = ZeroBerryASNet(
+                m_i = ZeroberryASNet(
                     config=cfg_i,
                     bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
                     tile_counts=ctx.tile_counts,

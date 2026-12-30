@@ -1,4 +1,4 @@
-/* Zero-copy, GIL-releasing Objective-C CoreML ANE bridge for ZeroBerry on Apple Silicon.
+/* Zero-copy, GIL-releasing Objective-C CoreML ANE bridge for Zeroberry on Apple Silicon.
  *
  * Called via ctypes from Python (which releases the GIL around C calls), allowing
  * Apple's Neural Engine (ANE) to run concurrently with PyTorch MPS on the GPU inside
@@ -557,7 +557,7 @@ int cmane_predict_q_trunk_batches(
   return 0;
 }
 
-/* Run `n_batches` consecutive fixed-size `bs` batches of ZeroBerryEG0Net core on ANE.
+/* Run `n_batches` consecutive fixed-size `bs` batches of ZeroberryEG0Net core on ANE.
  *
  * Input memory layouts (C-contiguous float16 stored as uint16_t):
  *   tokens_fp16:  [n_batches, bs, d, 1, 253]

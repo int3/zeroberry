@@ -11,7 +11,7 @@ zeroberry/
 ├── csrc/                           # Thin GPL-3.0 C adapter over MAGPIE (magpie_rl.h/.c, pthread pool, CSR, CRN)
 ├── zeroberry/
 │   ├── _lib.py, env.py, eval.py    # ctypes bindings, VecGameEnv, disjoint-seed paired evaluator
-│   ├── models/                     # qnet.py (ZeroBerryQNet), afterstate.py (ZeroBerry-AS), belief.py, policy.py
+│   ├── models/                     # qnet.py (ZeroberryQNet), afterstate.py (Zeroberry-AS), belief.py, policy.py
 │   ├── search.py, crn_sim.py       # Online CRN + PEG + exact bag 0/1/2 search & offline CRN rollout generator
 │   ├── macondo_bridge.py, gcg_redactor.py  # MacondoZig SIU bridge & strictly zero-leak CUSTOM_BOT GCG redactor
 │   ├── train.py, distill.py, replay.py     # Outcome/spatial-aux training, multi-move CRN distillation (DDP), replay
@@ -36,7 +36,7 @@ zeroberry/
 ## Training & scaling workflow
 
 - **Rung 1–2 (outcome + spatial-aux self-play):** `scripts/generate_selfplay.py` → `scripts/train_rung1.py`.
-- **Rung 3+ (CRN distillation flywheel):** `scripts/launch_multi_gpu_gen.sh` / `scripts/generate_sim_distill.py` (disjoint `seed >= 1_000_000`) → `torchrun --nproc_per_node=8 scripts/train_distill.py` (supports `ZeroBerryQNet`, `ZeroBerryASNet` with `--use-playable-cs`, replay co-training, and `--compile`).
+- **Rung 3+ (CRN distillation flywheel):** `scripts/launch_multi_gpu_gen.sh` / `scripts/generate_sim_distill.py` (disjoint `seed >= 1_000_000`) → `torchrun --nproc_per_node=8 scripts/train_distill.py` (supports `ZeroberryQNet`, `ZeroberryASNet` with `--use-playable-cs`, replay co-training, and `--compile`).
 - **Belief network:** `scripts/generate_belief_data.py` → `scripts/train_belief.py` (always pair each belief checkpoint with its exact training observer Q via `--belief-observer-q`).
 - **Search calibration:** `scripts/calibrate_search_tau.py` estimates unbiased split-half $\hat\tau(b)$ directly from self-play (never hand-pick phase scalars).
 - **8×H100 sprint details & Dropbox sync:** See [H100_RUNBOOK.md](H100_RUNBOOK.md) (`scripts/bootstrap_h100.sh`, `scripts/sync_dropbox.sh`, `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`).

@@ -3,7 +3,7 @@
 
 Evaluates ALL 301 distinct 3-tile Ply 19 Mike leaves `L_19` (compatible with placing `E,N,O,S`
 on `N10 (Z)ONES +28` at `bag = 15`, 29 public hidden tiles):
-  1. Exact 1-ply `ZeroBerry-Q`, 1-ply `AS-10L`, and `R = 32` split-half search-level (`2-ply CRN + AS-10L` leaf)
+  1. Exact 1-ply `Zeroberry-Q`, 1-ply `AS-10L`, and `R = 32` split-half search-level (`2-ply CRN + AS-10L` leaf)
      regret of `N10 (Z)ONES` across all 301 racks (checking specifically whether racks with `C` had `CONE +37`
      or other big alternatives!).
   2. Exact combinatorial propagation of Ply 19 posteriors through Mike's 4-tile refill draw, Nigel's

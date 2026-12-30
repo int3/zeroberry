@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Rung 23B (Gate G1 & G2) — 8-GPU Disjoint Paired Late 3..14 + Bag 1..2 Decision Bank.
 
-Evaluates isolated backend & Phase 2/3 arms against frozen ZeroBerry v1.5 (`V0_magpie_def`):
+Evaluates isolated backend & Phase 2/3 arms against frozen Zeroberry v1.5 (`V0_magpie_def`):
   - V0_magpie_def        : Exact canonical v1.5 (`eg_backend="magpie"`)
   - V1_magpie_v2         : Control (`eg_backend="magpie_v2"`)
   - V2_blood_b250_b1000  : MIT Blood Phase 1 WDL (`s1=250`, `s23=1000`, `lc=True`)
@@ -44,7 +44,7 @@ from zeroberry._lib import Policy  # noqa: E402
 from zeroberry.env import GameContext, VecGameEnv  # noqa: E402
 from zeroberry.eval import VAL_SEED  # noqa: E402
 from zeroberry.models.belief import PublicHistoryTracker  # noqa: E402
-from zeroberry.models.eg0 import EG0ModelConfig, ZeroBerryEG0Net  # noqa: E402
+from zeroberry.models.eg0 import EG0ModelConfig, ZeroberryEG0Net  # noqa: E402
 from zeroberry.rack_infer import extract_public_opp_move  # noqa: E402
 
 EG4_CKPT = "artifacts/checkpoints/r21_eg0_4l160_480k.pt"
@@ -125,7 +125,7 @@ def _worker(
 
         blood = BloodEndgameSolver(ROOT_DIR / "third_party/MAGPIE/data/lexica/NWL23.kwg")
         ck = torch.load(ROOT_DIR / EG4_CKPT, map_location="cpu", weights_only=False)
-        eg4_model = ZeroBerryEG0Net(EG0ModelConfig.from_dict(ck["model_config"])).to(dev)
+        eg4_model = ZeroberryEG0Net(EG0ModelConfig.from_dict(ck["model_config"])).to(dev)
         eg4_model.load_state_dict(ck["model_state_dict"], strict=True)
         eg4_model.eval()
 

@@ -73,7 +73,7 @@ def main() -> None:
         "size_bytes": eg0_size,
         "sha256": eg0_sha,
         "internal_lineage": "r21_eg0_4l160_480k.pt",
-        "description": "Open-hands score-invariant ZeroBerryEG0Net (4L d=160, mode=delta, 480k deployment-matched training) for batched bag 3..7 inner bag 1/2 blood_eg0 hybrid",
+        "description": "Open-hands score-invariant ZeroberryEG0Net (4L d=160, mode=delta, 480k deployment-matched training) for batched bag 3..7 inner bag 1/2 blood_eg0 hybrid",
     })
 
     sc = m16["search_config"]
@@ -102,7 +102,7 @@ def main() -> None:
             "Zeroberry v1.6 (R24-Full): MIT Blood endgame backend (`eg_backend=blood_late`, 250/1000 + SWAR line cache) "
             "+ midgame M2_2x (512/768/768, eoc=1e-4) + batched bag 3..7 `blood_eg0` hybrid (`eg4_480k_deploy`, `q_as4 k=12`, "
             "`c_budget=16`, `s23_only=True`, `max_bag=7`) + honest bag==2 1-tile opponent info-set recheck (`bag2_honest_1tile=True`). "
-            "All neural weights except newly added 5.4 MB `ZeroBerryEG0Net` are bit-identical to v1.5."
+            "All neural weights except newly added 5.4 MB `ZeroberryEG0Net` are bit-identical to v1.5."
         ),
         "test_vs_bestbot_infer_status": "skipped_by_user_decision (full-game claim is non-inferior to v1.5 with verified component-level gains; do not compare directly against v1.5 TEST rows)",
         "val_h2h_r24_full_vs_v15_512p": {

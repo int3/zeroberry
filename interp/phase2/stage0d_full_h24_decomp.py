@@ -2,12 +2,12 @@
 """Phase 2 Stage 0D: Full-H24 (Different-Tile / Slice B) Prize & Regret Decomposition (CPU-only).
 
 Triggered directly by Stage 0B's shock finding that pure same-tile placement (Slice A) accounts
-for <0.5 pp of ZeroBerry v1.0's +8.27 pp edge. This script decomposes WHERE the actual remaining
-~5.8 pp gap (ZeroBerry v1.0 vs Cyborg-16) lives across ALL 20,000 VAL midgame positions +
+for <0.5 pp of Zeroberry v1.0's +8.27 pp edge. This script decomposes WHERE the actual remaining
+~5.8 pp gap (Zeroberry v1.0 vs Cyborg-16) lives across ALL 20,000 VAL midgame positions +
 3,000 VAL late-game positions:
   1. Within-position spread-residual ladder:
      Cyborg-16 -> 129 primitives -> + L_zb(leave, bag_bucket) -> + mv_as_opp -> + GBDT(129 + L_zb + opp)
-  2. Exact WP-regret accounting across mutually exclusive flip buckets (ZeroBerry vs Cyborg-16):
+  2. Exact WP-regret accounting across mutually exclusive flip buckets (Zeroberry vs Cyborg-16):
      - Same-leave placement flips
      - Exchange vs placement flips
      - Opp-reply dominated flips (Δ(-opp) >= 3 pts)
@@ -204,9 +204,9 @@ def main() -> int:
     print(f"  {'M6_oracle_as_spread':30s}: within-pos R2=1.0000 | VAL H24 WP-regret rec={wpr_sp_oracle['wp_regret_recovery']*100:5.2f}%", flush=True)
 
     # =========================================================================
-    # PART 2: Exact WP-Regret Accounting of ZeroBerry vs Cyborg-16 Disagreements
+    # PART 2: Exact WP-Regret Accounting of Zeroberry vs Cyborg-16 Disagreements
     # =========================================================================
-    print("\nAccounting for 100% of remaining ZeroBerry vs Cyborg-16 WP regret on 20,000 VAL midgame positions...", flush=True)
+    print("\nAccounting for 100% of remaining Zeroberry vs Cyborg-16 WP regret on 20,000 VAL midgame positions...", flush=True)
     buckets = {
         "same_leave_placement": {"n": 0, "wp_regret": 0.0, "sp_gap": 0.0},
         "exchange_vs_place": {"n": 0, "wp_regret": 0.0, "sp_gap": 0.0},
@@ -241,7 +241,7 @@ def main() -> int:
         elif (mt_z == 1) != (mt_c == 1):
             b = "exchange_vs_place"
         elif dsp <= 0.0:
-            # ZeroBerry prefers iz on WP even though ic has >= expected spread -> PURE VARIANCE / WIN CONVERSION!
+            # Zeroberry prefers iz on WP even though ic has >= expected spread -> PURE VARIANCE / WIN CONVERSION!
             b = "pure_wp_variance_sp_disagrees"
         elif d_neg_opp >= 3.0:
             b = "opp_reply_driven_ge3pt"

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Offline strictly-zero-prior calibration & falsification benchmark for opponent-rack inference.
 
-Plays held-out `VAL_SEED` self-play games (`ZeroBerry-AS` vs `ZeroBerry-AS` or search vs search)
+Plays held-out `VAL_SEED` self-play games (`Zeroberry-AS` vs `Zeroberry-AS` or search vs search)
 where the true hidden kept leave is recorded for evaluation ONLY (never shown to the inferrer),
 and compares:
   1. Exact hypergeometric prior (`beta=0`)
-  2. Single-turn `ZeroBerry-Q` softmax (`beta`, `mix`)
-  3. Single-turn `ZeroBerry-AS` top-K reranked softmax (`beta`, `mix`)
-  4. Multi-turn Sequential SMC `ZeroBerry-AS` (`beta`, `mix`)
+  2. Single-turn `Zeroberry-Q` softmax (`beta`, `mix`)
+  3. Single-turn `Zeroberry-AS` top-K reranked softmax (`beta`, `mix`)
+  4. Multi-turn Sequential SMC `Zeroberry-AS` (`beta`, `mix`)
 
 Reports marginal L1, L2, blank/S Brier error, mean ESS, and unmatched particle count.
 """

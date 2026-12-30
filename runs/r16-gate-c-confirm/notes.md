@@ -1,7 +1,7 @@
 # r16-gate-c-confirm — One-Shot Confirmation of Locked Zero-Prior `C1_linear_sp`
 
 ## Hypothesis
-Confirm the single locked strictly zero-prior Gate C winner `C1_linear_sp` (bag-linear conditional stacking over `ZeroBerry-Q` spread head `BETA_SP = (1/128..1.0)/pt`, fit strictly on 8 zero-prior self-play families with Rockafellar-Uryasev convex `CVaR5 >= v1.3` safety) on:
+Confirm the single locked strictly zero-prior Gate C winner `C1_linear_sp` (bag-linear conditional stacking over `Zeroberry-Q` spread head `BETA_SP = (1/128..1.0)/pt`, fit strictly on 8 zero-prior self-play families with Rockafellar-Uryasev convex `CVaR5 >= v1.3` safety) on:
 1. 256 brand-new never-seen Macondo games (`artifacts/r13/phase1a_traces.jsonl[768:1024]`, `2,111` turns),
 2. `human_dev_repaired` (58 games, 531 turns, report-only; 69 `human_sealed_test` remain 100% untouched),
 3. Exact `bag == 0` (`R = 2,048` paired worlds) on `ALLETEN` Ply 22.

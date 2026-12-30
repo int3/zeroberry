@@ -2,7 +2,7 @@
 """Rung 26 Track A — Gate 0 Parity, L=4..9 Knee Curve, 4-Hypothesis Outlier Autopsy & H100 Benchmark.
 
 Strictly disjoint VAL split (`VAL_SEED + 460_000`, zero overlap with VAL_SEED + 1000 or prior banks).
-Directly tests Fable & Astra 6.3's pre-promotion checklist for ZeroBerry-AS Static-All-KV:
+Directly tests Fable & Astra 6.3's pre-promotion checklist for Zeroberry-AS Static-All-KV:
   1. Parity progression: Dense -> sparse_last -> static L9 (streamed & fused) -> L7 -> L6, FP32 & BF16, eager & compiled.
   2. Full L=4..9 error curve across as_a, as_b, as_c, and ENS3 (verify structural knee at L=6).
   3. 4-hypothesis autopsy of top-50 outliers per member:
@@ -30,16 +30,16 @@ sys.path.insert(0, str(ROOT))
 from zeroberry._lib import Policy  # noqa: E402
 from zeroberry.env import AfterstatePool, GameContext, VecGameEnv  # noqa: E402
 from zeroberry.eval import VAL_SEED  # noqa: E402
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet  # noqa: E402
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet  # noqa: E402
 from zeroberry.models.policy import NeuralQPolicy  # noqa: E402
 
 WDIR = ROOT / "artifacts/weights/v1.6/nwl23"
 
 
-def _load_as_model(path: Path, device: str) -> ZeroBerryASNet:
+def _load_as_model(path: Path, device: str) -> ZeroberryASNet:
     ck = torch.load(path, map_location="cpu", weights_only=False)
     cfg = AfterstateModelConfig.from_dict(ck["model_config"])
-    m = ZeroBerryASNet(cfg).to(device)
+    m = ZeroberryASNet(cfg).to(device)
     m.load_state_dict(ck["model_state_dict"], strict=True)
     m.eval()
     return m
@@ -121,7 +121,7 @@ def _harvest_batches(ctx: GameContext, q_pol: NeuralQPolicy, n_pairs: int = 32, 
 
 
 def _eval_samples(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     samples: list[dict[str, Any]],
     device: str,
     dtype: torch.dtype,
@@ -160,7 +160,7 @@ def _eval_samples(
     return np.concatenate(wps), np.concatenate(sps)
 
 
-def _measure_layer_cosines(model: ZeroBerryASNet, samples: list[dict[str, Any]], device: str) -> dict[str, float]:
+def _measure_layer_cosines(model: ZeroberryASNet, samples: list[dict[str, Any]], device: str) -> dict[str, float]:
     """Measure cosine similarity & L2 drift between untouched board tokens at L6 and true L9 input (after L9 LN)."""
     cos_all = []
     max_drift_per_cand = []
@@ -201,7 +201,7 @@ def _measure_layer_cosines(model: ZeroBerryASNet, samples: list[dict[str, Any]],
     }
 
 
-def _bench_h100(model: ZeroBerryASNet, sample_batch: dict[str, torch.Tensor], device: str) -> dict[str, Any]:
+def _bench_h100(model: ZeroberryASNet, sample_batch: dict[str, torch.Tensor], device: str) -> dict[str, Any]:
     """Benchmark H100 BF16 latency & peak VRAM across batch sizes for sparse_last vs streamed vs fused vs live_active."""
     results: dict[str, Any] = {}
     base_k = sample_batch["board_tiles"].shape[0]

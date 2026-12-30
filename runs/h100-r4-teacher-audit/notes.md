@@ -23,4 +23,4 @@
 4. **Split-sample `Recall@K` / `Regret@K` (`N=940, R=32+32`):** `K=1` regret vs `K=24` is `-0.08 pts` in midgame (`bag>10`), **`+5.11 pts/turn`** in pre-endgame (`bag=1..10`), and **`+4.11 pts/turn`** at `bag==0`. `K=8` captures `88.5%` recall (`+0.215 pt` overall regret).
 
 ## Gen-3 Decision
-Launch `2.0M` Gen-3 CRN states (`GEN=20`) with `K=8, R=16, 4ply<=5, preserve_opp_leave=1, candidate_mode=neural_plus_explore` across 8×H100 (`~500–600 states/s`), feeding both pre-move `ZeroBerryQNet` pilots and `ZeroBerry-AS` after-state reranker training.
+Launch `2.0M` Gen-3 CRN states (`GEN=20`) with `K=8, R=16, 4ply<=5, preserve_opp_leave=1, candidate_mode=neural_plus_explore` across 8×H100 (`~500–600 states/s`), feeding both pre-move `ZeroberryQNet` pilots and `Zeroberry-AS` after-state reranker training.

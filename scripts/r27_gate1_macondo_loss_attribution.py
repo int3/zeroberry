@@ -2,7 +2,7 @@
 """Rung 27 Gate 1 (R27.1) — Per-Phase Loss Attribution vs MacondoZig & Neural Value Scaling Audit.
 
 Plays full paired games (`bag 86 -> 0`, default 64 pairs = 128 games, fresh disjoint VAL_SEED + 520_000)
-of frozen ZeroBerry v1.6 (`artifacts/weights/v1.6/nwl23`, dense leaves) vs uncapped MacondoZig
+of frozen Zeroberry v1.6 (`artifacts/weights/v1.6/nwl23`, dense leaves) vs uncapped MacondoZig
 `bestbot-infer (inferbudget=200)`.
 
 At EVERY turn (both ZB turns and Macondo turns, strictly zero-leak public information sets):
@@ -262,7 +262,7 @@ def _worker(
                         blank_bef = obs.board_is_blank[0].copy()
                         spread_now = int(obs.my_score[0]) - int(obs.opp_score[0])
 
-                        # 1. Compute ZeroBerry's move (authentic on seat 0, counterfactual on seat 1)
+                        # 1. Compute Zeroberry's move (authentic on seat 0, counterfactual on seat 1)
                         bel_m = bel_zb if mover == 0 else bel_cf
                         opp_post = None
                         if has_prev[mover] and last_pub[mover] is not None and last_board[mover] is not None and 1 <= bag_sz <= 86:

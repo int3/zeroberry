@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train a Rung 3 single-forward-pass ZeroBerryQNet via 2-ply CRN multi-move distillation + replay co-training."""
+"""Train a Rung 3 single-forward-pass ZeroberryQNet via 2-ply CRN multi-move distillation + replay co-training."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def _expand_shards(patterns: list[str]) -> list[str]:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Train Rung 3 CRN-distilled ZeroBerryQNet.")
+    p = argparse.ArgumentParser(description="Train Rung 3 CRN-distilled ZeroberryQNet.")
     p.add_argument("--run-id", required=True)
     p.add_argument("--rung", type=int, default=3)
     p.add_argument("--gen", type=int, required=True)

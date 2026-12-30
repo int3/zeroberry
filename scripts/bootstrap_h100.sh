@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bootstrap ZeroBerry on a fresh Linux 8xH100 (or single-GPU) VM.
+# Bootstrap Zeroberry on a fresh Linux 8xH100 (or single-GPU) VM.
 # Downloads NWL23 lexicon + builds MIT Blood engine (libblood_endgame.so), sets up .venv,
 # installs PyTorch CUDA + zeroberry, and runs CPU unit tests.
 #

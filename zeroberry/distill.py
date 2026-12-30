@@ -3,7 +3,7 @@
 Strictly zero-prior: generates multi-move `(s, a_1..a_K)` targets using ONLY crossword game rules
 and our own neural Q(s, a) inside Common-Random-Number (CRN) 2-ply rollouts, then distills
 those ultra-low-variance pointwise + within-state pairwise targets back into our single-
-forward-pass `ZeroBerryQNet` while co-training on real-game replay shards to prevent OOD
+forward-pass `ZeroberryQNet` while co-training on real-game replay shards to prevent OOD
 overestimation and preserve spatial auxiliary representations.
 """
 
@@ -32,7 +32,7 @@ from zeroberry.eval import VAL_SEED, evaluate_python_policy_paired_csr, train_se
 from zeroberry.models.policy import NeuralQPolicy
 from zeroberry.models.qnet import (
     ModelConfig,
-    ZeroBerryQNet,
+    ZeroberryQNet,
     compute_opp_reply_score_loss,
     compute_rank_score_from_wp,
     compute_spatial_aux_losses,
@@ -758,7 +758,7 @@ def train_sim_distill(
     model_cfg: ModelConfig | None = None,
     ctx: GameContext | None = None,
 ) -> DistillTrainResult:
-    """Co-train `ZeroBerryQNet` on multi-move 2-ply CRN targets + real-game replay shards.
+    """Co-train `ZeroberryQNet` on multi-move 2-ply CRN targets + real-game replay shards.
 
     Supports multi-GPU DDP automatically when launched via `torchrun --nproc_per_node=N`.
     """
@@ -806,7 +806,7 @@ def train_sim_distill(
         use_opp_reply_aux=cfg.use_opp_reply_aux,
     )
     bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-    model = ZeroBerryQNet(
+    model = ZeroberryQNet(
         config=mcfg,
         bonus_types=bonus_types,
         tile_counts=ctx.tile_counts,
@@ -984,7 +984,7 @@ def train_sim_distill(
 
     ema = _ModelEMA(model, cfg.ema_decay) if (cfg.ema_decay > 0.0 and is_main) else None
     eval_model = (
-        ZeroBerryQNet(
+        ZeroberryQNet(
             config=mcfg,
             bonus_types=bonus_types,
             tile_counts=ctx.tile_counts,

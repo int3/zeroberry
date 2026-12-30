@@ -1,7 +1,7 @@
 # r16-gate2-observer-ladder
 
 ## Hypothesis
-1. **Part A (True-Rack Observer Ladder):** Test whether replacing `ZeroBerry-Q` (`1.8M`) with `AS-4L` (`1.3M`) or `AS-10L` (`7.2M`) as the action-likelihood observer inside inverse-planning belief improves 5-fold game-grouped CV action prediction NLL across `bestbot_infer` (`128g`), `zb_search` (`128g`), and `human_dev` (`59g`; `69` `human_sealed_test` untouched), especially in late pre-endgame (`bag <= 14`).
+1. **Part A (True-Rack Observer Ladder):** Test whether replacing `Zeroberry-Q` (`1.8M`) with `AS-4L` (`1.3M`) or `AS-10L` (`7.2M`) as the action-likelihood observer inside inverse-planning belief improves 5-fold game-grouped CV action prediction NLL across `bestbot_infer` (`128g`), `zb_search` (`128g`), and `human_dev` (`59g`; `69` `human_sealed_test` untouched), especially in late pre-endgame (`bag <= 14`).
 2. **Part B (`Belief v5` Architecture Bottleneck Check):** Measure `Belief v5` vs `qfull` in-distribution on `sp_as10_eval` (`64g`) split by `bag <= 14` vs `bag >= 15` to see where amortized `Belief v5` actually leaves information on the table.
 
 ## Result

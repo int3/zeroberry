@@ -19,7 +19,7 @@ After Rungs 20–24 upgraded late-game & pre-endgame play (`bag <= 14`), Rung 25
    - **Why (Phase 1 `w7`, `6,000` unseen roots):** `AS12-a` already explains **`R² = 0.926`** of noise-free 4-ply sibling variance at `bag >= 50` (`203 bps` RMSE), **`0.878`** at `bag 29..49` (`265 bps`), and **`0.805`** at `bag 15..28` (`348 bps`), compared to only `0.567` (`822 bps`) in `bag 1..14`. Midgame search depth/width above `M2_2x` is deprioritized; **`R24-Full`'s `M2_2x` remains the midgame default** (saving `+6.07 s/pg` vs `M3_4x`).
 2. **Every other midgame model/search lever tested was cleanly closed:**
    - **Spread-head objective (`A4_spread`):** dead zero in WP (`-6.2 / -10.3 bps`).
-   - **Stage-0/1 funnel recall (`Q24` / `S0-18` vs `bestbot-infer`):** clean (`0.9%` outside `Q24`, `1.7%` outside `S0-18`; ZeroBerry wins on both subsets).
+   - **Stage-0/1 funnel recall (`Q24` / `S0-18` vs `bestbot-infer`):** clean (`0.9%` outside `Q24`, `1.7%` outside `S0-18`; Zeroberry wins on both subsets).
    - **Online unshrunk terminal argmax (`A6_term_sel`) & `bag 15..28` terminal Stage 3 (`S3_m2_term_s3`, `+2.08 s/pg`):** killed (`-291.1 bps`, `z = -3.74`; `-5.6 / -5.4 bps`, `79/98`) — `0/1` terminal rollout variance dominates leaf bias reduction.
    - **Stronger inner reply (`6L192 k=4`, `+0.81 s/pg`):** dead zero (`-0.7 / -9.0 bps`, `26/27`).
    - **`ens3` Stage-3 leaf & `16L256` depth scaling:** `< 1%` sibling MSE reduction for `3×` compute (`8.46 -> 8.39`); `AS12-16L256` (`11.1M`) was statistically identical to `AS12-10L256` (`51.95%` vs `52.08%` vs `AS11`; `w7` sibling MSE `8.485` vs `8.460`).

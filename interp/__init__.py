@@ -1,1 +1,1 @@
-"""ZeroBerry Interpretability Pilot — Residual Strategy Distillation ("Cyborg HastyBot")."""
+"""Zeroberry Interpretability Pilot — Residual Strategy Distillation ("Cyborg HastyBot")."""

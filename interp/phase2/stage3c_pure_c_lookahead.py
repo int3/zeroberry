@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Phase 2 Stage 3C: Pure-C Lookahead Computational Control Ladder (ZERO Neural Nets, ZERO Leak).
 
-Measures how much of ZeroBerry v1.0's win delta over Classic HastyBot (score + KLV2) is
+Measures how much of Zeroberry v1.0's win delta over Classic HastyBot (score + KLV2) is
 explained by pure prosaic lookahead (CRN sampling strictly from the public unseen pool,
 `preserve_opp_leave=False`, classic HastyBot rollouts, ZERO neural nets).
 
-Also evaluates the matched ZeroBerry v1.0 AS-a (+ TTA, zero search) reference on the EXACT
+Also evaluates the matched Zeroberry v1.0 AS-a (+ TTA, zero search) reference on the EXACT
 same VAL_SEED = 100_000 pairs and saves per-pair score arrays for exact paired bootstrap CIs!
 
 Strictly VAL_SEED = 100_000 (NEVER touches TEST_SEED = 42).
@@ -309,7 +309,7 @@ def eval_zerobberry_as_tta_vs_hasty(
     batch_size: int = 128,
     seed: int = VAL_SEED,
 ) -> tuple[dict[str, object], np.ndarray, np.ndarray]:
-    """Matched VAL_SEED = 100_000 reference for ZeroBerry v1.0 AS-a (+ transpose TTA, zero search)."""
+    """Matched VAL_SEED = 100_000 reference for Zeroberry v1.0 AS-a (+ transpose TTA, zero search)."""
     t0 = time.perf_counter()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     p0_scores = np.zeros((num_pairs, 2), dtype=np.int32)
@@ -389,7 +389,7 @@ def main() -> int:
         pair_arrays = {}
 
         if args.include_zb:
-            print(f"\n[Z_as_tta] Running matched ZeroBerry v1.0 AS-a + TTA on VAL_SEED={VAL_SEED} ({args.num_pairs} pairs)...", flush=True)
+            print(f"\n[Z_as_tta] Running matched Zeroberry v1.0 AS-a + TTA on VAL_SEED={VAL_SEED} ({args.num_pairs} pairs)...", flush=True)
             res_z, p0_z, p1_z = eval_zerobberry_as_tta_vs_hasty(ctx, num_pairs=args.num_pairs, batch_size=128, seed=VAL_SEED)
             results["Z_as_tta"] = res_z
             pair_arrays["Z_as_tta_p0"] = p0_z

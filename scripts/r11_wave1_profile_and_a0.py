@@ -3,7 +3,7 @@
 
 Measures on H100 (disjoint TRAIN seeds >= 1_600_000):
   1. Exact per-component wall-time breakdown of v1.1 + R10 MovegenBudget full search across real games.
-  2. A0 exact algebraic optimizations of ZeroBerry-Q._score_moves_chunk (CUDA sparse valid-tile gather,
+  2. A0 exact algebraic optimizations of Zeroberry-Q._score_moves_chunk (CUDA sparse valid-tile gather,
      fused leave_static, and avoiding [T, 27, 48] tile_ctx expansion) with exact FP32 parity verification.
   3. A2 coarse->fine 2-stage CSR pre-filter timing break-even across K in {8, 16, 24, 32, 48, 64}.
 """

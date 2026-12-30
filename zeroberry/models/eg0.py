@@ -1,4 +1,4 @@
-"""Strictly zero-prior Open-Hands `bag == 0` Endgame Evaluator (`ZeroBerryEG0Net`).
+"""Strictly zero-prior Open-Hands `bag == 0` Endgame Evaluator (`ZeroberryEG0Net`).
 
 Factors BOTH world marginalization and the score-lead threshold out of neural prediction:
   - Evaluates a single exact open-hands `bag == 0` position `(board, mover_rack, opp_rack, consec)`
@@ -13,8 +13,8 @@ Factors BOTH world marginalization and the score-lead threshold out of neural pr
       `WP_us(D) = P(Δ_opp < after_lead_us) + 0.5 * P(Δ_opp == after_lead_us)`.
   - In `mode="wdl"` (Gate 0 ablation), the model also receives `(my_score, opp_score, cur_lead)`
     and predicts 3-class `[loss, draw, win]` logits directly from mover-to-move's perspective.
-  - Warm-starts cleanly from any `ZeroBerryASNet` checkpoint (`use_playable_cs=True`), aligning
-    `mover_rack` with `unseen_counts` (the next player to move in `ZeroBerryASNet`) and `opp_rack`
+  - Warm-starts cleanly from any `ZeroberryASNet` checkpoint (`use_playable_cs=True`), aligning
+    `mover_rack` with `unseen_counts` (the next player to move in `ZeroberryASNet`) and `opp_rack`
     with `leave_counts` (the waiting player), while adding symmetric full 52-bit playable
     cross-sets for `opp_rack` via zero-initialized projections.
 """
@@ -107,7 +107,7 @@ def transpose_eg0_board_tensors(
     )
 
 
-class ZeroBerryEG0Net(nn.Module):
+class ZeroberryEG0Net(nn.Module):
     """Pre-LN Transformer evaluating exact open-hands `bag == 0` positions (strictly zero-prior)."""
 
     NUM_TOKENS = 1 + BOARD_SQUARES + ALPHABET_SIZE  # 253
@@ -157,7 +157,7 @@ class ZeroBerryEG0Net(nn.Module):
         n_scalars = 10 if c.mode == "delta" else 13
         self.eg0_scalar_proj = nn.Linear(n_scalars, d)
 
-        # 2) Board square tokens (225) — exact naming match with ZeroBerryASNet for clean warm-start!
+        # 2) Board square tokens (225) — exact naming match with ZeroberryASNet for clean warm-start!
         self.board_tile_emb = nn.Embedding(ALPHABET_SIZE, d)
         self.bonus_emb = nn.Embedding(5, d)
         self.row_emb = nn.Embedding(BOARD_DIM, d)
@@ -165,20 +165,20 @@ class ZeroBerryEG0Net(nn.Module):
         self.sq_pos_emb = nn.Parameter(torch.randn(1, BOARD_SQUARES, d) * 0.02)
         self.sq_feat_proj = nn.Linear(63, d)
 
-        # Warm-startable from ZeroBerryASNet.playable_cs_proj:
-        #   channels 0..59 = mover_rack (next to move == ZeroBerryASNet unseen_counts at bag==0)
-        #   channels 60..65 = opp_rack (waiting player == ZeroBerryASNet leave_counts at bag==0)
+        # Warm-startable from ZeroberryASNet.playable_cs_proj:
+        #   channels 0..59 = mover_rack (next to move == ZeroberryASNet unseen_counts at bag==0)
+        #   channels 60..65 = opp_rack (waiting player == ZeroberryASNet leave_counts at bag==0)
         self.playable_cs_proj = nn.Linear(66, d, bias=False)
         # Symmetric full 52-bit playable cross-sets for opp_rack (waiting player), zero-init for warm-start
         self.wait_pcs_proj = nn.Linear(58, d, bias=False)
 
-        # 3) Tile-type tokens (27) — warm-startable from ZeroBerryASNet.tile_token_emb & tile_stat_proj
+        # 3) Tile-type tokens (27) — warm-startable from ZeroberryASNet.tile_token_emb & tile_stat_proj
         self.tile_token_emb = nn.Parameter(torch.randn(1, ALPHABET_SIZE, d) * 0.02)
         self.tile_stat_proj = nn.Linear(7, d)
         # Symmetric extra stats for mover_rack (mover/7, mover>0, mover>=2, opp/init, opp/12), zero-init
         self.eg0_tile_extra_proj = nn.Linear(5, d, bias=False)
 
-        # 4) Transformer trunk (exact match with ZeroBerryASNet)
+        # 4) Transformer trunk (exact match with ZeroberryASNet)
         self.blocks = nn.ModuleList(
             [_PreLNTransformerBlock(d, c.n_heads, c.d_ff, c.dropout) for _ in range(c.n_layers)]
         )
@@ -238,7 +238,7 @@ class ZeroBerryEG0Net(nn.Module):
         return sum(p.numel() for p in self.parameters())
 
     def load_warmstart_from_as(self, as_ckpt_path: str | Path) -> list[str]:
-        """Transfer compatible board/tile/trunk weights from a `ZeroBerryASNet` checkpoint."""
+        """Transfer compatible board/tile/trunk weights from a `ZeroberryASNet` checkpoint."""
         ck = torch.load(as_ckpt_path, map_location="cpu", weights_only=False)
         sd = ck.get("model_state_dict", ck)
         own = self.state_dict()
@@ -418,7 +418,7 @@ class ZeroBerryEG0Net(nn.Module):
             cs_any = (cs_letters.sum(dim=-1) > 0.5).to(dtype)
             tile_sc_26 = self.tile_scores_norm[1:].to(dtype).view(1, 1, 1, 26)
 
-            # Mover rack (aligned with ZeroBerryASNet unseen_counts slot!)
+            # Mover rack (aligned with ZeroberryASNet unseen_counts slot!)
             mv_has_bl = (mover_f[:, 0:1] > 0.5).to(dtype)
             mv_let_av = (mover_f[:, 1:] > 0.5).to(dtype)
             mv_av_26 = torch.maximum(mv_let_av, mv_has_bl).view(n, 1, 1, 26)
@@ -432,7 +432,7 @@ class ZeroBerryEG0Net(nn.Module):
             mv_hook_dead = ((cs_any > 0.5) & (mv_fit_cnt <= 0.5)).to(dtype)
             mv_max_sc = (cs_letters * mv_let_av.view(n, 1, 1, 26) * tile_sc_26).amax(dim=-1)
 
-            # Waiting opp rack (aligned with ZeroBerryASNet leave_counts slot + full 52-bit wait_pcs_proj!)
+            # Waiting opp rack (aligned with ZeroberryASNet leave_counts slot + full 52-bit wait_pcs_proj!)
             op_has_bl = (opp_f[:, 0:1] > 0.5).to(dtype)
             op_let_av = (opp_f[:, 1:] > 0.5).to(dtype)
             op_av_26 = torch.maximum(op_let_av, op_has_bl).view(n, 1, 1, 26)

@@ -1,4 +1,4 @@
-# H100 Track 1 Held-Out Milestone — Single-Pass `ZeroBerry-Q` (`TEST_SEED=42`)
+# H100 Track 1 Held-Out Milestone — Single-Pass `Zeroberry-Q` (`TEST_SEED=42`)
 
 - **Checkpoint:** `artifacts/checkpoints/h100-r4-gen5-1.78M-asdistill/ckpt_best.pt` (`1.78M` params, `4L d=192 + sq-tile-interaction`, single forward pass, `rank_mode=hybrid, bag>21`).
 - **Selected strictly on `VAL_SEED=100,000` (`56.16% ± 0.55%`, `+10.13 ± 0.95` pts vs HastyBot).**

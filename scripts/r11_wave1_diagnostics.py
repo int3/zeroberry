@@ -13,7 +13,7 @@
    AS-a, AS-b, AS-c, AS-4L160, AS-6L192, and CachedVLeaf-10L by bag stratum and
    bag_after == 0 vs bag_after > 0.
 
-3. ZeroBerry-Q Top-24 Blind-Spot Surveyor (#2B):
+3. Zeroberry-Q Top-24 Blind-Spot Surveyor (#2B):
    On bag >= 8 turns, runs all-legal AS-a vs Q top-24 to measure miss rates & rank histogram;
    whenever an off-top-24 move is within 0.07 WP of top-24 #1 under AS-a, discovers the best
    off-top-24 challenger on Half A (R=64 CRN worlds) and adjudicates it against the top-24
@@ -699,7 +699,7 @@ def main() -> int:
             )
 
     # --- 3. #2B Q Top-24 Blind-Spot Surveyor ---
-    print("\n=== #2B ZeroBerry-Q Top-24 Blind-Spot Surveyor (Split-World Unbiased Adjudication) ===", flush=True)
+    print("\n=== #2B Zeroberry-Q Top-24 Blind-Spot Surveyor (Split-World Unbiased Adjudication) ===", flush=True)
     bs_report: dict[str, Any] = {}
     for sname in ("bag_8_14", "bag_15_34", "bag_35_86"):
         turns_s = sum(int(x["bs"][sname]["turns"]) for x in parts)

@@ -3,8 +3,8 @@
 
 Strictly firewalled to frozen v1.6 dense leaves (`artifacts/weights/v1.6/nwl23`, zero Static-All-KV).
 Plays paired games (default 128 pairs = 256 games, 64p TUNE / 64p CONFIRM, untouched VAL_SEED + 495_000) of
-ZeroBerry v1.6 vs uncapped MacondoZig `bestbot-infer (inferbudget=200)`.
-At every ZeroBerry midgame turn (`bag >= 15`, `n_legal >= 2`) after a Macondo move:
+Zeroberry v1.6 vs uncapped MacondoZig `bestbot-infer (inferbudget=200)`.
+At every Zeroberry midgame turn (`bag >= 15`, `n_legal >= 2`) after a Macondo move:
   - Part B0 (Macondo Bits): computes exact normalized N=2048 JK bits for `v15_nml2`,
     `bma_unclip_qsp`, `bma_unclip_qwp`, and `v13_def_qwp` against Macondo's true kept leave.
   - Part B1 (Macondo Decision Ceiling): compares 4 belief arms inside frozen v1.6 (`M2_2x`, dense L=9):
@@ -141,7 +141,7 @@ def _worker(
             for pi_loc, p_idx in enumerate(pair_indices):
                 game_seed = VAL_SEED + seed_offset + p_idx
                 for start_seat in (0, 1):
-                    # Seat 0 = ZeroBerry v1.6, Seat 1 = Macondo bestbot-infer (reset_paired flips who starts)
+                    # Seat 0 = Zeroberry v1.6, Seat 1 = Macondo bestbot-infer (reset_paired flips who starts)
                     game_vec.reset_paired(np.array([game_seed], dtype=np.uint64), np.array([start_seat], dtype=np.int32))
                     mac.new_game()
                     obs, csr = game_vec.observe_and_gen_csr(sort_by_equity=False, sort_moves=False)
@@ -174,7 +174,7 @@ def _worker(
                         spread_now = int(obs.my_score[0]) - int(obs.opp_score[0])
 
                         if mover == 0:
-                            # ZeroBerry v1.6 turn
+                            # Zeroberry v1.6 turn
                             opp_post_nml2 = None
                             opp_post_unclip = None
                             if has_prev and last_pub_mv is not None and last_board_bef is not None and 1 <= bag_sz <= 86:
@@ -385,7 +385,7 @@ def _summarize_b1(recs: list[dict[str, Any]], pair_ids: list[int], bag_filter: s
         sub = [r for r in recs if r["bag"] >= 29]
     else:
         sub = recs
-    # 2 games per pair, 1 ZeroBerry player-game per game = 2 ZB player-games per pair!
+    # 2 games per pair, 1 Zeroberry player-game per game = 2 ZB player-games per pair!
     n_zb_g = 2 * len(pair_ids)
     out: dict[str, Any] = {"n_pairs": len(pair_ids), "n_zb_games": n_zb_g, "n_roots": len(sub), "arms": {}}
     if not sub:

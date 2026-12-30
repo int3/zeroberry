@@ -11,7 +11,7 @@ Given `artifacts/r13/phase1a_traces.jsonl` (512 fresh VAL pairs of Zeroberry v1.
        - `split_n` (default 64) deterministic random `split` pairs (seeded RNG)
      computing exact inverse-probability population weights `w_arm = N_arm_pop / N_arm_sampled`.
   3. Queries uncapped `MacondoZig bestbot-infer` (`inferbudget=200`, stateless `position cgp ... lm ...`)
-     on EVERY ZeroBerry turn (`mover == 0`) across the sampled arms to obtain the exact shadow move
+     on EVERY Zeroberry turn (`mover == 0`) across the sampled arms to obtain the exact shadow move
      `a_MAC` on the identical public state (0 GPU-h!).
 """
 
@@ -105,7 +105,7 @@ def _worker_shadow(
                         if int(t["mover"]) != 0:
                             continue
                         ply = int(t["ply"])
-                        # Stateless query on exact public CGP ZeroBerry saw
+                        # Stateless query on exact public CGP Zeroberry saw
                         mac.new_game()
                         spread_now = int(t["my_score"]) - int(t["opp_score"])
                         bag_sz = int(t["bag_before"])

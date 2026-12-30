@@ -1036,7 +1036,7 @@ class LocalZeroberryEngine:
         obs: ObsView,
         csr: CSRMovesView,
     ) -> tuple[np.ndarray, np.ndarray, list[float], list[float], float]:
-        """Run ZeroBerryQNet once on slot 0 to get per-move `(q_wp, q_spread)` + spatial aux + tile->board attn."""
+        """Run ZeroberryQNet once on slot 0 to get per-move `(q_wp, q_spread)` + spatial aux + tile->board attn."""
         t0 = time.perf_counter()
         q_pol = self.as_ens3.proposal_policy
         q_net = q_pol.model

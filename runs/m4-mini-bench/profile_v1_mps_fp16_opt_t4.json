@@ -134,14 +134,14 @@
     "as_gpu_root_all_legal_items": 588
   },
   "breakdown_pct": {
-    "ZeroBerry-Q GPU/MPS (root + inner)": 23.75,
+    "Zeroberry-Q GPU/MPS (root + inner)": 23.75,
     "- Q root": 0.01,
     "- Q inner search plies": 23.75,
-    "ZeroBerry-AS GPU/MPS (all)": 72.69,
+    "Zeroberry-AS GPU/MPS (all)": 72.69,
     "- AS root (K=24, ens3+TTA)": 0.27,
     "- AS root (bag<=7 all-legal)": 0.73,
     "- AS search leaves": 71.69,
-    "ZeroBerry-Belief v2 (total)": 0.08,
+    "Zeroberry-Belief v2 (total)": 0.08,
     "- Belief 27-tile CF + obsQ": 0.02,
     "- Belief NN forward": 0.0,
     "- Belief DP sampling": 0.05,

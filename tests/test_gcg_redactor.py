@@ -19,7 +19,7 @@ from zeroberry.gcg_redactor import (
 
 SAMPLE_GCG_A = """#character-encoding UTF-8
 #player1 p1 BestBot
-#player2 p2 ZeroBerry
+#player2 p2 Zeroberry
 >p1: BEIRRSY 8G BRIERY +30 30
 >p2: ABEEGIL -AB +0 0
 >p1: ADKNSTT J6 KN.AD +24 54
@@ -29,7 +29,7 @@ SAMPLE_GCG_A = """#character-encoding UTF-8
 
 SAMPLE_GCG_B = """#character-encoding UTF-8
 #player1 p1 BestBot
-#player2 p2 ZeroBerry
+#player2 p2 Zeroberry
 >p1: ZZZZZZZ 8G BRIERY +30 30
 >p2: QQQQQQQ -XY +0 0
 >p1: XXXXXXX J6 KN.AD +24 54
@@ -127,7 +127,7 @@ def test_gcg_redactor_playthrough_matches_magpie_csr():
 
     gcg_pt = """#character-encoding UTF-8
 #player1 p1 BestBot
-#player2 p2 ZeroBerry
+#player2 p2 Zeroberry
 >p1: BEIRRSY 8G BRIERY +30 30
 >p2: ABEEGIL -AB +0 0
 >p1: ADKNSTT J6 KN.AD +24 54

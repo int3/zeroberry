@@ -19,7 +19,7 @@ from zeroberry.distill import (
 )
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet
 from zeroberry.replay import generate_selfplay_data, make_greedy_exploration_policy
 
 
@@ -44,7 +44,7 @@ def test_crn_2ply_paired_eval_and_distill_end_to_end(ctx: GameContext, tmp_path:
     padding-candidate zero-grad masking, transpose involution, and co-training loop."""
     torch.manual_seed(42)
     mcfg = _tiny_model_cfg()
-    model = ZeroBerryQNet(config=mcfg)
+    model = ZeroberryQNet(config=mcfg)
     pol = NeuralQPolicy(
         model=model,
         device="cpu",
@@ -238,7 +238,7 @@ def test_crn_4ply_pre_endgame_extension(ctx: GameContext):
     """Verify endgame_4ply_bag_thresh runs 4-ply CRN cleanly (including ply-3/4 terminals and ply-4 leaves)."""
     torch.manual_seed(17)
     mcfg = _tiny_model_cfg()
-    model = ZeroBerryQNet(config=mcfg)
+    model = ZeroberryQNet(config=mcfg)
     pol = NeuralQPolicy(model=model, device="cpu", use_bf16=False, rank_mode="hybrid", seed=5)
     with CRN2PlyEvaluator(
         ctx=ctx,
@@ -451,7 +451,7 @@ def test_crn_preserve_opp_leave_exact_invariants(ctx: GameContext, tmp_path: Pat
     # 5. End-to-end CRN2PlyEvaluator(preserve_opp_leave=True) shard generation smoke test
     torch.manual_seed(9)
     mcfg = _tiny_model_cfg()
-    model = ZeroBerryQNet(config=mcfg)
+    model = ZeroberryQNet(config=mcfg)
     pol = NeuralQPolicy(model=model, device="cpu", use_bf16=False, rank_mode="hybrid", seed=13)
     with CRN2PlyEvaluator(
         ctx=ctx,
@@ -535,19 +535,19 @@ def test_crn_deep_horizon_and_exact_eg_peg(ctx: GameContext, tmp_path: Path):
     from zeroberry.models.afterstate import (
         AfterStateRerankerPolicy,
         AfterstateModelConfig,
-        ZeroBerryASNet,
+        ZeroberryASNet,
     )
     from zeroberry.models.qnet import encode_bonus_types
 
     torch.manual_seed(101)
-    q_model = ZeroBerryQNet(config=_tiny_model_cfg())
+    q_model = ZeroberryQNet(config=_tiny_model_cfg())
     q_pol = NeuralQPolicy(
         model=q_model, device="cpu", use_bf16=False, rank_mode="wp", seed=17
     )
     as_cfg = AfterstateModelConfig(
         d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64
     )
-    as_model = ZeroBerryASNet(
+    as_model = ZeroberryASNet(
         config=as_cfg,
         bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
         tile_counts=ctx.tile_counts,

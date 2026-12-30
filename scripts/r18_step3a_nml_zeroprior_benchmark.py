@@ -8,7 +8,7 @@ Evaluates 12 strictly zero-prior predictors + frozen `v1.3`/`v1.4` references ac
 parameter-free zero-prior self-play families (`seed >= 2_600_000`, 64 games each = 320 games, N=1024 JK):
   1. `AS-10L`          (strongest self-play ensemble)
   2. `AS-4L160`        (smaller self-play net)
-  3. `ZeroBerry-Q`     (pre-move 1-ply self-play net)
+  3. `Zeroberry-Q`     (pre-move 1-ply self-play net)
   4. `greedy`          (`argmax(score)`, 0-param rule-book)
   5. `AS10L_miss_top1` (Astra's 0-constant "Single Missed Move" stress test: AS-10L with #1 move removed -> plays #2!)
 

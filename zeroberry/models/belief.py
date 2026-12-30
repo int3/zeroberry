@@ -1,4 +1,4 @@
-"""Strictly zero-prior history-conditioned opponent-rack belief network (`ZeroBerry-Belief`).
+"""Strictly zero-prior history-conditioned opponent-rack belief network (`Zeroberry-Belief`).
 
 Predicts an exact, exchangeable, combinatorially constrained multiset posterior over the
 opponent's kept leave `L` (and exchanged tiles `E` when the opponent exchanges) using
@@ -508,7 +508,7 @@ class _BoardResBlock(nn.Module):
         return F.silu(x + h)
 
 
-class ZeroBerryBeliefNet(nn.Module):
+class ZeroberryBeliefNet(nn.Module):
     """Compact ~2.5M-param strictly zero-prior board + history + counterfactual multiset belief net."""
 
     def __init__(
@@ -683,11 +683,11 @@ class ZeroBerryBeliefNet(nn.Module):
 
 
 class NeuralRackBeliefPolicy:
-    """Fast runtime wrapper producing exact `RackPosterior` from `ZeroBerryBeliefNet`."""
+    """Fast runtime wrapper producing exact `RackPosterior` from `ZeroberryBeliefNet`."""
 
     def __init__(
         self,
-        model: ZeroBerryBeliefNet,
+        model: ZeroberryBeliefNet,
         ctx: GameContext,
         *,
         device: str | torch.device = "cuda",
@@ -748,7 +748,7 @@ class NeuralRackBeliefPolicy:
         payload = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
         cfg = BeliefModelConfig.from_dict(payload["model_config"])
         bonus_types = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-        model = ZeroBerryBeliefNet(cfg, bonus_types=bonus_types)
+        model = ZeroberryBeliefNet(cfg, bonus_types=bonus_types)
         sd = payload.get("ema_state_dict") or payload["model_state_dict"]
         model.load_state_dict(sd, strict=True)
         rerank_model = None

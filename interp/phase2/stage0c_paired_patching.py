@@ -39,7 +39,7 @@ from sklearn.linear_model import Ridge
 
 from zeroberry._lib import ALPHABET_SIZE, BOARD_DIM, BOARD_SQUARES
 from zeroberry.env import AfterstatePool, GameContext
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.qnet import encode_bonus_types, get_transpose_sq_perm
 
 PILOT_TMP = Path("artifacts/tmp/interp-pilot")
@@ -192,7 +192,7 @@ def _prepare_pair_tensors(
 
 @torch.inference_mode()
 def embed_decomposed(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     bt: torch.Tensor,
     bb: torch.Tensor,
     cs: torch.Tensor,
@@ -207,7 +207,7 @@ def embed_decomposed(
     tp: torch.Tensor,
     bg: torch.Tensor,
 ) -> dict[str, torch.Tensor]:
-    """Exact decomposition of ZeroBerryASNet input embeddings into swappable additive components."""
+    """Exact decomposition of ZeroberryASNet input embeddings into swappable additive components."""
     n = bt.shape[0]
     dtype = model.cls_base.dtype
     bt_l = bt.reshape(n, BOARD_SQUARES).long()
@@ -326,7 +326,7 @@ def embed_decomposed(
 
 @torch.inference_mode()
 def run_from_layer(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     x: torch.Tensor,
     start_layer: int,
     leave_f: torch.Tensor,
@@ -348,7 +348,7 @@ def run_from_layer(
 
 @torch.inference_mode()
 def _readout_from_pools(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     cls_out: torch.Tensor,
     leave_pool: torch.Tensor,
     np_pool: torch.Tensor,
@@ -369,7 +369,7 @@ def _readout_from_pools(
 
 @torch.inference_mode()
 def run_patching_suite(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     pack: dict[str, np.ndarray],
     device: torch.device,
     batch_pairs: int = 128,
@@ -750,7 +750,7 @@ def main(argv: list[str] | None = None) -> int:
     with GameContext() as ctx:
         payload = torch.load(str(WEIGHTS_PATH), map_location="cpu", weights_only=False)
         cfg = AfterstateModelConfig.from_dict(payload["model_config"])
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             config=cfg,
             bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             tile_counts=ctx.tile_counts,

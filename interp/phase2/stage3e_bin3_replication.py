@@ -31,7 +31,7 @@ from sklearn.linear_model import Ridge
 from zeroberry._lib import Policy
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 from interp.phase2.stage1a_lexical_oracle import build_cgp_from_state, find_matching_move_idx
 from interp.phase2.stage3d_cyborg19_20 import TILE_DIST_NORM
 
@@ -146,7 +146,7 @@ def main() -> int:
 
     with GameContext() as ctx:
         plq = torch.load(str(Q_CKPT), map_location="cpu", weights_only=False)
-        qnet = ZeroBerryQNet(
+        qnet = ZeroberryQNet(
             ModelConfig.from_dict(plq["model_config"]),
             encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             ctx.tile_counts, ctx.tile_scores,

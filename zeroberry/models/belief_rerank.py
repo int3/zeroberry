@@ -1,10 +1,10 @@
-"""ZeroBerry-Belief v3: Set-level full-rack counterfactual residual energy reranker.
+"""Zeroberry-Belief v3: Set-level full-rack counterfactual residual energy reranker.
 
-Given candidate kept leaves `L_1..L_N` drawn from `ZeroBerry-Belief v2`'s exact
+Given candidate kept leaves `L_1..L_N` drawn from `Zeroberry-Belief v2`'s exact
 constrained multiset proposal `q_v2(L | s)` after an opponent placement `M`:
   1. Constructs the FULL hypothetical pre-move rack `R_j = L_j + placed(M)` for each
      unique candidate leave (erasing the real hidden rack via `fork_set_mover_rack_csr`).
-  2. Runs ONE batched C movegen + ONE batched zero-prior `ZeroBerry-Q` pass per chunk
+  2. Runs ONE batched C movegen + ONE batched zero-prior `Zeroberry-Q` pass per chunk
      to compute exact full-rack counterfactual features (WP/SP/score regrets, rank of `M`,
      top-2 margin, missed bingo gap, proposal log-ratio, public game scalars).
   3. Scores each candidate leave with a zero-init set-aware residual energy MLP `g_phi(L_j)`

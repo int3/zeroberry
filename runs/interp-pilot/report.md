@@ -1,4 +1,4 @@
-# ZeroBerry Interpretability Pilot — Residual Strategy Distillation ("Cyborg HastyBot")
+# Zeroberry Interpretability Pilot — Residual Strategy Distillation ("Cyborg HastyBot")
 
 **Date:** 2026-12-18  
 **Hardware:** NVIDIA DGX Spark (GB10 CUDA, 20 Grace Arm cores, 128 GB unified RAM)  
@@ -9,9 +9,9 @@
 
 ## 1. Executive Summary & Pre-Registered Verdict
 
-Single-pass **ZeroBerry `v1.0`** (`Q + AS-a + TTA`, zero search) beats Classic **`HastyBot`** (`score + KLV2`) **`58.27% ± 0.55% (+13.48 ± 0.96 pts)`** over 20,000 held-out games (`+8.27 pp` win-rate edge; `scripts/eval_paired.py`, `runs/index.jsonl` row `h100-r7-test-v1.0-primary-singlepass-vs-hasty-greedy-10000p`).
+Single-pass **Zeroberry `v1.0`** (`Q + AS-a + TTA`, zero search) beats Classic **`HastyBot`** (`score + KLV2`) **`58.27% ± 0.55% (+13.48 ± 0.96 pts)`** over 20,000 held-out games (`+8.27 pp` win-rate edge; `scripts/eval_paired.py`, `runs/index.jsonl` row `h100-r7-test-v1.0-primary-singlepass-vs-hasty-greedy-10000p`).
 
-We distilled ZeroBerry's strategy residual beyond `score + KLV2` into **16 deployed** (out of 18 defined in `interp/rules.py`) standalone, human-readable, strictly coordinate-free and dictionary-free Python rules — each `≤ 9` physical lines of pure Python on top of a ~150-line shared coordinate-free feature layer (`build_rule_context` in `interp/rules.py` plus graph/hypergeometric helpers in `interp/primitives.py`; zero ML imports; ~70–90 internal hand-set or TRAIN-fitted scalars plus 16 outer rule weights and global scale `α = 1.20`) — spliced onto vanilla `HastyBot` (`argmax_{a ∈ H32} [static_equity(a) + Σ_i w_i rule_i(s, a)]`).
+We distilled Zeroberry's strategy residual beyond `score + KLV2` into **16 deployed** (out of 18 defined in `interp/rules.py`) standalone, human-readable, strictly coordinate-free and dictionary-free Python rules — each `≤ 9` physical lines of pure Python on top of a ~150-line shared coordinate-free feature layer (`build_rule_context` in `interp/rules.py` plus graph/hypergeometric helpers in `interp/primitives.py`; zero ML imports; ~70–90 internal hand-set or TRAIN-fitted scalars plus 16 outer rule weights and global scale `α = 1.20`) — spliced onto vanilla `HastyBot` (`argmax_{a ∈ H32} [static_equity(a) + Σ_i w_i rule_i(s, a)]`).
 
 ### Pre-Registered Held-Out `TEST_SEED = 42` Result (Evaluated ONCE: 4,000 paired seeds = 8,000 games)
 
@@ -22,9 +22,9 @@ We distilled ZeroBerry's strategy residual beyond `score + KLV2` into **16 deplo
 | All 129 Coordinate-Free Primitives (unpruned ceiling) | `VAL_SEED=100k` (4,000g) | 53.06% | ±1.21% (+4.96σ) | +6.60 ± 2.10 | 37.0% / 49.0% |
 | Frozen 16-Rule `Cyborg-HastyBot` (VAL selection) | `VAL_SEED=100k` (8,000g) | 52.06% | ±0.87% (+4.64σ) | +5.25 ± 1.49 | 24.9% / 38.9% |
 | **Frozen 16-Rule `Cyborg-HastyBot` (FINAL TEST)** | **`TEST_SEED=42` (8,000g)** | **52.49%** | **±0.87% (+5.57σ)** | **+5.76 ± 1.49 (+7.59σ)** | **30.1% / 42.7%** |
-| Single-Pass `ZeroBerry v1.0` (`Q + AS-a + TTA`) | `TEST_SEED=42` (20,000g) | 58.27% | ±0.55% | +13.48 ± 0.96 | 100.0% / 100.0% |
+| Single-Pass `Zeroberry v1.0` (`Q + AS-a + TTA`) | `TEST_SEED=42` (20,000g) | 58.27% | ±0.55% | +13.48 ± 0.96 | 100.0% / 100.0% |
 
-*Harness compatibility note:* The `58.27%` ZeroBerry `v1.0` anchor was measured by `scripts/eval_paired.py` (10,000 paired seeds from `TEST_SEED = 42`), while Cyborg-HastyBot was measured by `interp/eval_cyborg.py` (first 4,000 paired seeds from `TEST_SEED = 42`). Both harnesses use identical `GameContext.xoshiro_seeds(TEST_SEED, ...)`, identical `VecGameEnv` classic `HastyBot` opponent (`Policy.HASTY`, no PAT/pegadjust/poolshift), and identical `summarize_paired_scores` paired-seed statistics.
+*Harness compatibility note:* The `58.27%` Zeroberry `v1.0` anchor was measured by `scripts/eval_paired.py` (10,000 paired seeds from `TEST_SEED = 42`), while Cyborg-HastyBot was measured by `interp/eval_cyborg.py` (first 4,000 paired seeds from `TEST_SEED = 42`). Both harnesses use identical `GameContext.xoshiro_seeds(TEST_SEED, ...)`, identical `VecGameEnv` classic `HastyBot` opponent (`Policy.HASTY`, no PAT/pegadjust/poolshift), and identical `summarize_paired_scores` paired-seed statistics.
 
 > **Verdict against Pre-Registered Gates:** **SOLID RESULT on the point estimate** (`25%–50%` gap recovery / `52.1%–54.1%` win rate on untouched `TEST_SEED = 42`), falling short of the `≥ 54.2%` (50% WR) Headline Win bar. On `TEST_SEED = 42`, Cyborg-HastyBot recovers **30.1% of the win-rate edge (`+2.49 pp`, $z = +5.57$, $p \approx 2.5 \times 10^{-8}$) and 42.7% of the spread edge (`+5.76 pts`, $z = +7.59$)**, cleanly outperforming the 14-feature textbook linear Control Baseline (`51.64%`, `+3.49 pts`).  
 > **Important Statistical Caveat:** The 95% confidence interval on `TEST_SEED = 42` is **`[51.61%, 53.36%]`**, corresponding to **`19.5%–40.7%` WR gap recovery**, which **straddles the 25% Solid gate**, and the VAL confirmation estimate for this exact frozen configuration was **`24.9%` (`52.06%`)**, just below 25%. The Solid classification holds on the pre-registered point-estimate gate, with the caveat that true recovery could lie anywhere in ~20%–41%.  
@@ -35,14 +35,14 @@ We distilled ZeroBerry's strategy residual beyond `score + KLV2` into **16 deplo
 ## 2. Dataset, Dual-Lens Decomposition & Structural Ceilings
 
 ### 2.1 Strictly Disjoint Seeds & Datasets
-- **Midgame (`bag >= 8`):** `80,000` TRAIN (`seeds 2_500_001/2`, `2,389,570` candidate after-states, `176,839` Slice A pairs) + `20,000` VAL (`seeds 2_600_001/2`, `596,591` moves, `44,338` Slice A pairs) — archived in `runs/interp-pilot/dataset_summary.json`. 50% HastyBot-vs-HastyBot + 50% Q(τ=0.015)-vs-HastyBot; union of HastyBot top-24 and ZeroBerry-Q top-24 scored by `ZeroBerry v1.0 AS-a + TTA`.
+- **Midgame (`bag >= 8`):** `80,000` TRAIN (`seeds 2_500_001/2`, `2,389,570` candidate after-states, `176,839` Slice A pairs) + `20,000` VAL (`seeds 2_600_001/2`, `596,591` moves, `44,338` Slice A pairs) — archived in `runs/interp-pilot/dataset_summary.json`. 50% HastyBot-vs-HastyBot + 50% Q(τ=0.015)-vs-HastyBot; union of HastyBot top-24 and Zeroberry-Q top-24 scored by `Zeroberry v1.0 AS-a + TTA`.
 - **Late-Game (`bag 0..7`):** `12,000` TRAIN (`seeds 2_700_001/2`, `367,910` moves) + `3,000` VAL (`seeds 2_800_001/2`, `92,312` moves) — archived in `runs/interp-pilot/late_dataset_summary.json`.
 - **Online Validation Arena:** `VAL_SEED = 100_000` (`2,000–4,000` paired seeds).
 - **Held-Out Test:** `TEST_SEED = 42` (`4,000` paired seeds = `8,000` games), unlocked and executed **exactly once** via `--allow-test-once` (`runs/interp-pilot/test_seed42_final.json`).
 
-### 2.2 Where ZeroBerry's `+8.27 pp` Edge Lives (Phase, Implied-Leave & Oracle Decomposition)
+### 2.2 Where Zeroberry's `+8.27 pp` Edge Lives (Phase, Implied-Leave & Oracle Decomposition)
 
-1. **ZeroBerry Phase Decomposition (`VAL_SEED = 100k`, 500 pairs = 1,000 games; *from mid-pilot diagnostic console log, not separately archived as JSON*):**
+1. **Zeroberry Phase Decomposition (`VAL_SEED = 100k`, 500 pairs = 1,000 games; *from mid-pilot diagnostic console log, not separately archived as JSON*):**
    - `AS-a` on `bag >= 8` only (Hasty on `bag 0..7`): `55.15% ± 2.57% (+9.19 ± 4.59 pts)`
    - `AS-a` on `bag 0..7` only (Hasty on `bag >= 8`): `52.00% ± 1.60% (+1.17 ± 2.35 pts)` (`~1.7 pp/pt` win conversion)
    - `AS-a` on all bags (`0..99`): `57.75% ± 2.50% (+12.65 ± 4.56 pts)`
@@ -57,8 +57,8 @@ We distilled ZeroBerry's strategy residual beyond `score + KLV2` into **16 deplo
      - `bag 16–30`: `KLV2 R² = 0.6091` vs `L_zb R² = 0.6792`
      - **`bag 8–15`**: `KLV2 R² = 0.4337` vs `L_zb R² = 0.6091` (`std_r_hasty = 6.156` vs `std_r_pure = 5.114`)
    - Note: `sigma_bag = clip(30.83 + 0.9105*b - 0.00190*b^2, 22, 95)` used for `lead_z = tanh(lead_pre / sigma_bag)` was fitted strictly on `TRAIN` (`wp_sigma_poly: [-0.00190087, 0.91053722, 30.8325]` archived in `runs/interp-pilot/step2_baseline.json`, `interp/slices_and_baseline.py`).
-4. **Why the Remaining ~60–70% of ZeroBerry's Gap Did Not Compress into `≤ 20` Rules (*archived in `runs/interp-pilot/step3a_discovery.json`*):**
-   - A depth-3 GBDT microscope trained on our primitive set achieved `R² = 0.3380` vs linear `0.3414` on Slice B (`0.2816` vs `0.2692` on Slice A), showing the gap is **not** missed shallow interactions among summary counts. Instead, it reflects high-order board×rack lexical geometry (exact multi-tile through-plays, exact parallel overlap combinations, and multi-turn endgame race trees) that `ZeroBerry-AS`'s 10-layer attention over all 225×52 playable cross-set channels resolves directly.
+4. **Why the Remaining ~60–70% of Zeroberry's Gap Did Not Compress into `≤ 20` Rules (*archived in `runs/interp-pilot/step3a_discovery.json`*):**
+   - A depth-3 GBDT microscope trained on our primitive set achieved `R² = 0.3380` vs linear `0.3414` on Slice B (`0.2816` vs `0.2692` on Slice A), showing the gap is **not** missed shallow interactions among summary counts. Instead, it reflects high-order board×rack lexical geometry (exact multi-tile through-plays, exact parallel overlap combinations, and multi-turn endgame race trees) that `Zeroberry-AS`'s 10-layer attention over all 225×52 playable cross-set channels resolves directly.
 
 ---
 
@@ -93,9 +93,9 @@ Multiple iterative synthesis passes were evaluated on `VAL_SEED = 100_000` (neve
 
 ## 4. Independent Full-Game Rollout Verification (Zero Neural Nets!)
 
-To verify whether ZeroBerry and our extracted rules genuinely improve win probability under an independent evaluator (zero neural networks), we evaluated held-out `VAL` positions where each rule (or the full 16-rule policy) flipped `HastyBot`'s #1 move using **192 paired Common-Random-Numbers (CRN) full-game playouts to terminal end with pure-C `Policy.HASTY`** (`runs/interp-pilot/rollout_verification_and_counterfactuals.json`). **All 17 executed checks** (12 standalone + 5 full/marginal) are reported transparently below, including all negative/null checks:
+To verify whether Zeroberry and our extracted rules genuinely improve win probability under an independent evaluator (zero neural networks), we evaluated held-out `VAL` positions where each rule (or the full 16-rule policy) flipped `HastyBot`'s #1 move using **192 paired Common-Random-Numbers (CRN) full-game playouts to terminal end with pure-C `Policy.HASTY`** (`runs/interp-pilot/rollout_verification_and_counterfactuals.json`). **All 17 executed checks** (12 standalone + 5 full/marginal) are reported transparently below, including all negative/null checks:
 
-| Verification Slice (Held-Out `VAL` Flips, `R = 192` CRN worlds/pos) | $n$ pos | Pure-C CRN $\Delta$WP | CRN $z_{\text{WP}}$ | Pure-C CRN $\Delta$Spread | CRN $z_{\text{sp}}$ | ZeroBerry $\Delta$WP |
+| Verification Slice (Held-Out `VAL` Flips, `R = 192` CRN worlds/pos) | $n$ pos | Pure-C CRN $\Delta$WP | CRN $z_{\text{WP}}$ | Pure-C CRN $\Delta$Spread | CRN $z_{\text{sp}}$ | Zeroberry $\Delta$WP |
 |---|---:|---:|---:|---:|---:|---:|
 | **Full 16-Rule Policy vs HastyBot (midgame `bag >= 8`)** | 60 | **+1.71% ± 1.35%** | **+2.49** | **+4.41 ± 2.30** | **+3.75** | +2.35% |
 | **Full 16-Rule Policy vs HastyBot (late `bag 0..7`)** | 60 | **+3.40% ± 3.12%** | **+2.14** | **+2.97 ± 3.38** | **+1.72** | +2.55% |
@@ -119,9 +119,9 @@ To verify whether ZeroBerry and our extracted rules genuinely improve win probab
 *\*Determinism caveat on late-game rollouts (`bag 0..7`):* At `bag == 0`, opponent's rack is completely known and both sides play deterministic `Policy.HASTY`, so all 192 CRN "worlds" yield one identical deterministic outcome per position (`frac_positive_wp = 0.032` means the `+1.61%` mean for `r18` comes from ~1 of 31 positions, i.e., underpowered). Similarly, `bag 1..7` (`r15`, `r16`) has far fewer distinct tile-bag permutations than midgame (`frac_positive_wp = 0.32–0.35`).
 
 **Honest Scientific Takeaways from Rollout Verification:**
-1. **System-level verification is strong; single-rule sign agreement is nuanced:** The **full 16-rule policy** is cleanly verified by zero-neural-net CRN playouts in both midgame (`+1.71% ± 1.35%` WP, $z=+2.49$; `+4.41 ± 2.30 pts`, $z=+3.75$) and late game (`+3.40% ± 3.12%` WP, $z=+2.14$). Across individual probes, ZeroBerry and pure-C CRN agree in sign on **12/12 standalone rows (16/17 overall)** — **however**, 4 of those 12 agreements are both evaluators agreeing the isolated rule is *harmful*, 6 of 12 have `|z_WP| < 1.4` (noisy), and among deployed standalone rules only **`r10_lead_openness` [LEADING]** is individually significant on WP after multiple-comparison adjustment (`+1.59%`, $z=+3.62$).
+1. **System-level verification is strong; single-rule sign agreement is nuanced:** The **full 16-rule policy** is cleanly verified by zero-neural-net CRN playouts in both midgame (`+1.71% ± 1.35%` WP, $z=+2.49$; `+4.41 ± 2.30 pts`, $z=+3.75$) and late game (`+3.40% ± 3.12%` WP, $z=+2.14$). Across individual probes, Zeroberry and pure-C CRN agree in sign on **12/12 standalone rows (16/17 overall)** — **however**, 4 of those 12 agreements are both evaluators agreeing the isolated rule is *harmful*, 6 of 12 have `|z_WP| < 1.4` (noisy), and among deployed standalone rules only **`r10_lead_openness` [LEADING]** is individually significant on WP after multiple-comparison adjustment (`+1.59%`, $z=+3.62$).
 2. **Exact `r10_lead_openness` pricing & honest verdict on conventional-wisdom reversals:** Combining deployed outer weights (`w_r04 = 1.1964`, `w_r10 = 0.8876`), the effective `tw_win` coefficient is **`-0.335 - 0.222 · lead_z` pts/window** (plus `-1.436 - 0.391 · lead_z` on `log1p(tw_win)` and `-0.311 · lead_z` on `live_tw`). At a `+35` midgame lead (`bag ≈ 45`, `σ ≈ 68`, `lead_z ≈ 0.47`), TW-lane penalty tightens from `-0.335` to `-0.440` (~1.3×, reaching `-0.557` at large leads); at large deficits (`lead_z → -1`), it relaxes to `-0.113` (~66% relaxation, never flipping sign). Note that the `+1.59%` ($z=+3.62$) verification above tested `r10` **alone** when leading, whereas **trailing relaxation is NOT verified** (marginal `r10` over defense when trailing is `-0.16% ± 0.80%`, spread $z = -1.66$). Consequently, **no conventional-wisdom reversal is rollout-verified** in this pilot (earlier Slice A correlation on `dead_prem_adj = +0.79` was neither deployed nor rollout-tested).
-3. **Anti-verified deployed rules (`r09_private_setup`, `r02_power_draw`):** Contrary to naive intuition, **both `r09` and `r02` are negative in standalone AND marginal CRN checks** (`r09` marginal over defense: `-1.55%` WP, $z=-2.53$, ZeroBerry `-1.76%`; `r02` marginal over `r03`: `-0.93%` WP, ZeroBerry `-0.93%`, and `r02` agrees with ZeroBerry `< 45%` across all generations). Both were retained by greedy forward selection because they improve full-model joint fit/arena performance when interacting with all other rules (e.g., `r09` counterbalancing aggregate openness penalties across all 16 rules, and `r02` interacting with bag-burn/leave rules), not because they work cleanly in isolation.
+3. **Anti-verified deployed rules (`r09_private_setup`, `r02_power_draw`):** Contrary to naive intuition, **both `r09` and `r02` are negative in standalone AND marginal CRN checks** (`r09` marginal over defense: `-1.55%` WP, $z=-2.53$, Zeroberry `-1.76%`; `r02` marginal over `r03`: `-0.93%` WP, Zeroberry `-0.93%`, and `r02` agrees with Zeroberry `< 45%` across all generations). Both were retained by greedy forward selection because they improve full-model joint fit/arena performance when interacting with all other rules (e.g., `r09` counterbalancing aggregate openness penalties across all 16 rules, and `r02` interacting with bag-burn/leave rules), not because they work cleanly in isolation.
 
 ---
 
@@ -144,13 +144,13 @@ All 7 positions below are held-out `VAL` boards verified with **256 paired CRN `
 
 ### Rule-Flip Showcases (Natural `VAL` Positions)
 4. **Extreme Vowel-Rich Pool (`r01_pool_vc` — `VAL pos 6843`, `bag=11`, `unseen = 77.8% vowels`, rack `BDLNRTT`):**
-   - HastyBot plays `7A T*DB*T` (`sc=10, klv=-4.24, lv=LNR`). Rule 1 adds **`+10.70 pts`** to **`2L D*B` (`sc=20, klv=-16.49, lv=LNRTT`)** because the bag is 78% vowels. CRN256: **`+13.09%` WP, `+16.54 pts` ($z = +8.00\sigma$)**; ZeroBerry agrees (`+7.71%` WP).
+   - HastyBot plays `7A T*DB*T` (`sc=10, klv=-4.24, lv=LNR`). Rule 1 adds **`+10.70 pts`** to **`2L D*B` (`sc=20, klv=-16.49, lv=LNRTT`)** because the bag is 78% vowels. CRN256: **`+13.09%` WP, `+16.54 pts` ($z = +8.00\sigma$)**; Zeroberry agrees (`+7.71%` WP).
 5. **Declining a 2-Blank Bingo Down `-114` (`r09_private_setup` — `VAL pos 11006`, `bag=11`, rack `??AEHIO`):**
-   - HastyBot plays `L8 HAEmOId` (`sc=86, klv=0.00`). Static `KLV2` already puts `B14 OH` (`sc=43, klv=+42.38, lv=??AEI`) within `0.62 pts`, and Rule 9 (`+7.33 pts`) tips the choice to **`B14 OH`**. CRN256: **`+6.45%` WP, `+8.59 pts` ($z = +3.13\sigma$)**; ZeroBerry agrees (`+11.17%` WP).
+   - HastyBot plays `L8 HAEmOId` (`sc=86, klv=0.00`). Static `KLV2` already puts `B14 OH` (`sc=43, klv=+42.38, lv=??AEI`) within `0.62 pts`, and Rule 9 (`+7.33 pts`) tips the choice to **`B14 OH`**. CRN256: **`+6.45%` WP, `+8.59 pts` ($z = +3.13\sigma$)**; Zeroberry agrees (`+11.17%` WP).
 6. **Hypergeometric Hotspot Defense (`r07_hotspots` — `VAL pos 19059`, `bag=36`, lead `+78`, rack `BBCHORR`):**
-   - HastyBot plays `15C BROCH` (`sc=18, klv=-0.63`). Rule 7 (`+5.11 pts`) plays **`I10 COBB` (`sc=22, klv=-5.03`)**. CRN256: **`+3.91%` WP, `+13.94 pts` ($z = +3.06\sigma$)**; ZeroBerry agrees (`+2.30%` WP).
+   - HastyBot plays `15C BROCH` (`sc=18, klv=-0.63`). Rule 7 (`+5.11 pts`) plays **`I10 COBB` (`sc=22, klv=-5.03`)**. CRN256: **`+3.91%` WP, `+13.94 pts` ($z = +3.06\sigma$)**; Zeroberry agrees (`+2.30%` WP).
 7. **Pre-Endgame Bag-Emptying Defense (`r15_peg_empty` — `VAL pos 1355`, `bag=3`, lead `-86`, rack `ACEEOPV`):**
-   - HastyBot plays `2A VAC` (`sc=27`), emptying the bag with `EEOP`. Rule 15 (`+11.76 pts`) plays **`2J PE` (`sc=22`, sticking 1 tile in the bag)**. CRN256: **`+7.81%` WP**, though with **`-0.55` spread** and only **`+0.26%` ZeroBerry ΔWP**.
+   - HastyBot plays `2A VAC` (`sc=27`), emptying the bag with `EEOP`. Rule 15 (`+11.76 pts`) plays **`2J PE` (`sc=22`, sticking 1 tile in the bag)**. CRN256: **`+7.81%` WP**, though with **`-0.55` spread** and only **`+0.26%` Zeroberry ΔWP**.
 
 ---
 
@@ -161,7 +161,7 @@ We scored 11 milestone checkpoints (`Gen 2` Rung 3 Q through `Gen 12` `v1.0` AS-
 **Methodological & Power Caveats:**
 - This probe used **`frozen_18_rules.json` (18-rule TRAIN-fit weights, `α = 1.0`)**, not the deployed 16-rule `α = 1.20` weights.
 - **`Gen 12` (`v1.0` AS-a) is the distillation teacher**, so its agreement is circular rather than out-of-teacher.
-- **`Gen 2` (`ZeroBerryQNet`)** is scored through a different pre-move Q-net code path than `Gen 3–12` (`ZeroBerryASNet`).
+- **`Gen 2` (`ZeroberryQNet`)** is scored through a different pre-move Q-net code path than `Gen 3–12` (`ZeroberryASNet`).
 - **Small per-concept sample sizes:** Exact flip denominators are `overall 18-rule midgame n = 543` (`±4.0%` 95% CI), `r02 n = 282 (±5.7%)`, `r04 n = 151 (±7.6%)`, `r07 n = 69 (±11%)`, `r01 n = 67 (±11%)`, `r15 n = 65 (±12%)`, `r09 n = 48 (±14%)`, `r11 n = 39 (±16%)`, `r16 n = 33 (±17%)`, `r10 n = 22 (±21%)`, and `r18 n = 12 (±27%)`. Consequently, **individual generation-to-generation wobbles on single concepts lie well within sampling noise**.
 
 ![Concept Emergence Across Gen 2 to Gen 12](concept_emergence_gen2_to_gen12.png)
@@ -325,6 +325,6 @@ An adversarial read-only audit was run via `claude -p --model opus` across `RESI
   2. Explicitly disclosed the ~150-line shared coordinate-free helper layer (`build_rule_context` + `primitives.py`), ~70–90 internal scalar constants, `sigma_bag` TRAIN fit source (`step2_baseline.json`), and harness compatibility (`eval_paired.py` vs `eval_cyborg.py`).
   3. Added the VAL selection log (noting `top_k = 32` deviates slightly from `24`/`48` and that final sweep rows were console-only) and sourced or clearly tagged every Section 2 diagnostic figure.
   4. Added all 4 omitted negative rollout rows (`r02` standalone/marginal, `r11` trailing, `r09` marginal), corrected `r10` weighted coefficient arithmetic, explicitly stated that **no conventional-wisdom reversal is rollout-verified**, noted `bag == 0` rollout determinism, and honestly flagged `r09` and `r02` as anti-verified in isolation/marginal checks.
-  5. Added survivorship-bias disclosure for Section 5, separated true `±75` lead counterfactuals (#1–3, noting shared worlds) from rule-flip showcases (#4–7), and reported all omitted negative spreads / small ZeroBerry ΔWP (#2, #3, #7) and KLV2 context (#5).
+  5. Added survivorship-bias disclosure for Section 5, separated true `±75` lead counterfactuals (#1–3, noting shared worlds) from rule-flip showcases (#4–7), and reported all omitted negative spreads / small Zeroberry ΔWP (#2, #3, #7) and KLV2 context (#5).
   6. Updated Section 6 and re-rendered `concept_emergence_gen2_to_gen12.png` unclipped (`0–100%`) with `r02_power_draw` included, exact per-concept flip denominators (`n = 12..543`), 18-rule / teacher circularity caveats, and corrected `r09` trajectory (`within noise`); updated `interp/emergence.py` to save `concept_flip_counts` and default to `frozen_final_rules.json` for future runs.
   7. Added `test_final_rules_d4_symmetry_late_game_and_exchanges` to `interp/test_interp_invariants.py`, wrote `runs/interp-pilot/test_provenance.json` (SHA256 + pre-TEST mtime verification) and `runs/interp-pilot/notes.md`.

@@ -1,6 +1,6 @@
-"""Apple Neural Engine (CoreML FP16) hybrid accelerator for ZeroBerry on Apple Silicon.
+"""Apple Neural Engine (CoreML FP16) hybrid accelerator for Zeroberry on Apple Silicon.
 
-Exports ZeroBerry-AS and ZeroBerry-Q Transformer trunks in Apple's ANE-optimal
+Exports Zeroberry-AS and Zeroberry-Q Transformer trunks in Apple's ANE-optimal
 `[B, C, 1, S]` 1x1 Conv2d + channels-first LayerNorm layout, compiles them once into
 a disk-cached `.mlmodelc` bundle, and invokes them via `build/libcoreml_ane.dylib`
 (`ctypes`, releasing the Python GIL) so M4 ANE and M4 GPU (PyTorch MPS) execute
@@ -369,7 +369,7 @@ class _ANEQTrunkCore(nn.Module):
 
 
 class _ANEEG0CoreSparse(nn.Module):
-    """Exact Q=28 sparse-readout ANE core for `ZeroBerryEG0Net` (CLS + 27 tiles on last block)."""
+    """Exact Q=28 sparse-readout ANE core for `ZeroberryEG0Net` (CLS + 27 tiles on last block)."""
 
     def __init__(self, eg0_net: Any) -> None:
         super().__init__()
@@ -449,7 +449,7 @@ def _compile_and_cache_mlmodelc(
 
 
 class ANEAfterStateRunner:
-    """GIL-releasing CoreML ANE runner for `ZeroBerryASNet` Transformer trunk + readout."""
+    """GIL-releasing CoreML ANE runner for `ZeroberryASNet` Transformer trunk + readout."""
 
     def __init__(self, as_net: Any, bs: int = _DEFAULT_BS) -> None:
         self._lib = _get_ane_lib()
@@ -634,7 +634,7 @@ class ANEAfterStateRunner:
 
 
 class ANEQTrunkRunner:
-    """GIL-releasing CoreML ANE runner for `ZeroBerryQNet` Transformer trunk."""
+    """GIL-releasing CoreML ANE runner for `ZeroberryQNet` Transformer trunk."""
 
     def __init__(self, qnet: Any, bs: int = _DEFAULT_BS) -> None:
         self._lib = _get_ane_lib()
@@ -743,7 +743,7 @@ class ANEQTrunkRunner:
 
 
 class ANEEG0Runner:
-    """GIL-releasing CoreML ANE runner for `ZeroBerryEG0Net` sparse Q=28 trunk + readout."""
+    """GIL-releasing CoreML ANE runner for `ZeroberryEG0Net` sparse Q=28 trunk + readout."""
 
     def __init__(self, eg0_net: Any, bs: int = _DEFAULT_BS) -> None:
         self._lib = _get_ane_lib()

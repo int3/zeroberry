@@ -22,7 +22,7 @@ Rung 12 combined a **rigorous pre-registered empirical ceiling decomposition** (
    - *Scientific caveat (Fable + Astra):* Every referee shares our leaf/continuation family (so shared blind value bias is invisible by construction), and finite-sample CIs on the full `true_leave` oracle do not form a hard mathematical upper bound. The exact defensible claim is: **no single tested lever in `{Stage-1 pruning, 4-ply depth, blind AS13, partial-leave belief, EG budget}` clears `+0.80 pp` under the current architecture and compute regime.**
 
 2. **Exact Zero-Retraining Sparse-Readout Final Block (`zeroberry/models/afterstate.py`):**
-   - `ZeroBerryASNet.forward()` only reads `1` CLS + `27` tile tokens + `<= 7` newly placed squares = **`35` of `253` tokens** out of the final Transformer block (`K/V` still span all `253` tokens; `Q/O/FFN` run on only `35` tokens, supporting `opp_rack` natively with zero leave-side assumptions and CPU fallback if synthetic `>7` placed squares are passed).
+   - `ZeroberryASNet.forward()` only reads `1` CLS + `27` tile tokens + `<= 7` newly placed squares = **`35` of `253` tokens** out of the final Transformer block (`K/V` still span all `253` tokens; `Q/O/FFN` run on only `35` tokens, supporting `opp_rack` natively with zero leave-side assumptions and CPU fallback if synthetic `>7` placed squares are passed).
    - **Verified exact parity (Opus audited, `105/105` repo tests pass):** Across `6,146` real Scrabble positions (`v1.1` `4L160` & `10L256`), FP32 argmax parity is **`1,550/1,551` (`0.000 bps` max regret, `max|dWP| = 3.29e-5`)** on `4L160` and **`1,509/1,510` (`0.000 bps` max regret, `max|dWP| = 1.50e-5`)** on `10L256`; BF16 matches within pure BF16 accumulation rounding (sparse `np_pool` accumulates in FP32 vs. dense BF16 `bmm`).
    - **Measured H100 BF16 speedup (`B=512`, interleaved):** **`1.136×`** full `4L160` (`7.74 → 6.81 ms`), **`1.070×`** full `10L256` (`28.55 → 26.68 ms`), zero retraining.
 
@@ -90,7 +90,7 @@ Rao-Blackwellized adjudication conditioned on the opponent's exact retained leav
 
 ## 2. Exact Zero-Retraining Sparse-Readout Final Block (`zeroberry/models/afterstate.py`)
 
-Prompted by Astra 6.3's architecture audit and verified by Opus (`--effort high`), `ZeroBerryASNet.forward()` in eval mode computes `Q`, `O`, and `FFN` of the final Transformer block ONLY over the **`35` active readout tokens** (`1` CLS + `27` tile tokens + `<= 7` newly placed squares via `np_mask.topk(7)`), while `K/V` still span all `253` tokens.
+Prompted by Astra 6.3's architecture audit and verified by Opus (`--effort high`), `ZeroberryASNet.forward()` in eval mode computes `Q`, `O`, and `FFN` of the final Transformer block ONLY over the **`35` active readout tokens** (`1` CLS + `27` tile tokens + `<= 7` newly placed squares via `np_mask.topk(7)`), while `K/V` still span all `253` tokens.
 - Supports `opp_rack` (`opp_pool_proj`) natively without leave-side assumptions, exposes explicit `sparse_last_block: bool | None = None`, and falls back to dense on CPU if synthetic inputs pass `> 7` newly placed squares.
 - **6,146-position CUDA parity check (`v1.1` `4L160` & `10L256`):**
   - `4L160 FP32`: `1,550/1,551` argmax match (`1` exact `0.000 bps` tie, `max|dWP| = 3.29e-5`); `BF16`: `1,538/1,563` (`max_regret = 4.57 bps`, pure BF16 accumulation rounding).

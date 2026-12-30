@@ -2,7 +2,7 @@
 """Rung 8 Phase 1+2 Search Regret & M4-Cost Audit (with Belief v2 & exact Bayes-optimal referee).
 
 Evaluates our newly distilled compact AS students (`4L160`, `6L192`, `10L-single`),
-fast Q (`2L128`), and board-cached late-fusion `ZeroBerryCachedVLeaf` (`10L` & `4L160`)
+fast Q (`2L128`), and board-cached late-fusion `ZeroberryCachedVLeaf` (`10L` & `4L160`)
 against frozen `v1.0` on identical stratified midgame VAL positions (`bag>=35`, `15..34`).
 
 Every search arm runs with `Belief v2` (+ `Q10-S` observer) from real game history.

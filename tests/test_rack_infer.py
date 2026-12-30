@@ -7,9 +7,9 @@ import numpy as np
 import torch
 
 from zeroberry.env import GameContext, VecGameEnv
-from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroBerryASNet
+from zeroberry.models.afterstate import AfterStateRerankerPolicy, AfterstateModelConfig, ZeroberryASNet
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 from zeroberry.rack_infer import (
     DEFAULT_LOGIT_Q_BETA_GRID,
     DEFAULT_LOGIT_Q_DEFENSIVE_EPS,
@@ -32,13 +32,13 @@ from zeroberry.search import OnlineASSearchPolicy, SearchConfig
 def _make_tiny_as_policy(ctx: GameContext) -> AfterStateRerankerPolicy:
     torch.manual_seed(4321)
     bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-    q_net = ZeroBerryQNet(
+    q_net = ZeroberryQNet(
         ModelConfig(d_model=32, n_heads=2, n_layers=1),
         bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
     )
     q_pol = NeuralQPolicy(q_net, device="cpu", use_bf16=False, rank_mode="wp", seed=7)
     q_pol.tie_tol = 0.0
-    as_net = ZeroBerryASNet(
+    as_net = ZeroberryASNet(
         AfterstateModelConfig(d_model=32, n_heads=2, n_layers=1),
         bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
     )
@@ -318,7 +318,7 @@ def test_logit_bma_inferrer_exact_floor_hidden_rack_invariance_and_exchange():
 def test_lagged_dp_prior_identity_and_policy_invariance():
     """Verify exact closed-form DP lagged prior against brute-force enumeration (<1e-5)
     and multi-turn `ZeroPriorLaggedBMAPolicy` propagation + `reset()` zero cross-game leak."""
-    from zeroberry.models.belief import BeliefModelConfig, NeuralRackBeliefPolicy, PublicHistoryTracker, ZeroBerryBeliefNet
+    from zeroberry.models.belief import BeliefModelConfig, NeuralRackBeliefPolicy, PublicHistoryTracker, ZeroberryBeliefNet
 
     # 1. Brute-force mathematical identity check for compute_lagged_neural_log_prior_ratios
     u_prev = np.zeros((27,), dtype=np.uint8)
@@ -352,7 +352,7 @@ def test_lagged_dp_prior_identity_and_policy_invariance():
     with GameContext() as ctx, VecGameEnv(ctx, batch_size=1, num_threads=1) as vec, VecGameEnv(ctx, batch_size=1, num_threads=1) as pvec:
         as_pol = _make_tiny_as_policy(ctx)
         bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-        b_net = ZeroBerryBeliefNet(
+        b_net = ZeroberryBeliefNet(
             BeliefModelConfig(d_board=16, n_board_blocks=1, d_tile=16, n_tile_layers=1, n_tile_heads=2, n_mix=2, use_cf=False, use_unif_component=True, hist_len=6),
             bonus_types=bt,
         )

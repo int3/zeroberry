@@ -2,7 +2,7 @@
 """Phase 2 Stage 3A: Truth Anchor & 2x2 Matched-World Continuation-Gap Tomography.
 
 Answers Fable's #1 validity question ("Is 97.6%-reliable `r_post_lex` actually RIGHT, or shared
-teacher bias?") and Astra's #1 strategic question ("Does ZeroBerry systematically choose moves
+teacher bias?") and Astra's #1 strategic question ("Does Zeroberry systematically choose moves
 whose value only becomes apparent when a strong player executes the continuation?").
 
 Runs on 800 stratified VAL `diff_leave_h24` pairs (oversampling the `unexplained_diff_leave_board`
@@ -39,7 +39,7 @@ from sklearn.linear_model import Ridge
 from zeroberry._lib import Policy
 from zeroberry.env import GameContext, VecGameEnv
 from zeroberry.models.policy import NeuralQPolicy
-from zeroberry.models.qnet import ModelConfig, ZeroBerryQNet, encode_bonus_types
+from zeroberry.models.qnet import ModelConfig, ZeroberryQNet, encode_bonus_types
 from interp.rollout_verify import build_cgp_from_state, find_matching_move_idx
 from interp.verify_surprising_rules import _format_move_str
 
@@ -154,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
 
     with GameContext() as ctx:
         plq = torch.load("artifacts/weights/v1.0/nwl23/zeroberry-q-1.8m.pt", map_location="cpu", weights_only=False)
-        qnet = ZeroBerryQNet(
+        qnet = ZeroberryQNet(
             ModelConfig.from_dict(plq["model_config"]),
             encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             ctx.tile_counts, ctx.tile_scores,

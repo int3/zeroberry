@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from zeroberry.env import AfterstatePool, GameContext  # noqa: E402
-from zeroberry.models.afterstate import AfterstateModelConfig, ZeroBerryASNet  # noqa: E402
+from zeroberry.models.afterstate import AfterstateModelConfig, ZeroberryASNet  # noqa: E402
 from zeroberry.models.qnet import encode_bonus_types  # noqa: E402
 
 
@@ -201,7 +201,7 @@ def _train_residual_model_gate(
         weights_only=False,
     )
     mcfg = AfterstateModelConfig.from_dict(ckpt["model_config"])
-    model = ZeroBerryASNet(
+    model = ZeroberryASNet(
         config=mcfg,
         bonus_types=bonus,
         tile_counts=ctx.tile_counts,
@@ -211,7 +211,7 @@ def _train_residual_model_gate(
     # Attach a clean zero-init residual linear head on top of spread head input (or reuse spread_head zero-init!)
     # Exact zero-init: zero out spread_head's final linear layer so step-0 residual == 0.0 everywhere!
     # We use spread_head's raw output (without residual lead_after) by overriding forward? Easier:
-    # Wrap ZeroBerryASNet with a tiny residual MLP reading (wdl_logits, spread_pred, opp_reply_pred)? NO —
+    # Wrap ZeroberryASNet with a tiny residual MLP reading (wdl_logits, spread_pred, opp_reply_pred)? NO —
     # we want FULL representation learning across all 4 layers! Zero-init wdl_head -> take [:, 0] as r_hat!
     nn.init.zeros_(model.wdl_head.weight)
     nn.init.zeros_(model.wdl_head.bias)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 2 Stage 1A: MAGPIE C-Engine Lexical-Reply & Own-Leave Follow-Up Oracle Ladder.
 
-Measures how much of ZeroBerry's unexplained residual beyond `C_129 + L_zb` is absorbed by
+Measures how much of Zeroberry's unexplained residual beyond `C_129 + L_zb` is absorbed by
 actual MAGPIE legal move generation over R=32 shared CRN worlds per pair:
   - L1: 1-tile opponent best reply (score & equity)
   - L2: 2-tile opponent best reply (score & equity)
@@ -13,7 +13,7 @@ actual MAGPIE legal move generation over R=32 shared CRN worlds per pair:
   - L_4ply: 4-ply CRN Hasty net spread & equity
 
 Runs on TWO strictly TRAIN/VAL disjoint cohorts (NEVER touches TEST_SEED = 42):
-  1. `diff_leave_h24`: TRAIN (4,000) + VAL (2,000) H24 pairs where ZeroBerry AS-a disagrees with
+  1. `diff_leave_h24`: TRAIN (4,000) + VAL (2,000) H24 pairs where Zeroberry AS-a disagrees with
      Cyborg-16 on different-leave placements (where 68.8% of the remaining ~5.8 pp real-game prize lives!).
   2. `exact_score_slice_a`: TRAIN (3,000) + VAL (1,500, including the exact 1,024 Stage 0C VAL pairs!).
 
@@ -340,7 +340,7 @@ def _select_diff_leave_h24_pairs(
     max_pairs: int,
     seed: int,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Select H24 pairs (iz=ZeroBerry #1, ic=Cyborg-16 #1) where iz != ic, both placements,
+    """Select H24 pairs (iz=Zeroberry #1, ic=Cyborg-16 #1) where iz != ic, both placements,
     different leaves (where ~70% of remaining real-game prize lives!), returning (pair_i, pair_j, pos_idx)."""
     n_pos = int(ds["pos_scalars"].shape[0])
     offs = _pos_offsets(ds["mv_pos_idx"], n_pos)
@@ -417,7 +417,7 @@ def _eval_lexical_ladder(
     sse_m0 = float(np.sum((y_va - dc16_va) ** 2))
     sse_m1 = float(np.sum((y_va - p_m1_va) ** 2))
 
-    # Also evaluate how well MAGPIE legal opp-reply predicts ZeroBerry's own opp_reply head q_opp!
+    # Also evaluate how well MAGPIE legal opp-reply predicts Zeroberry's own opp_reply head q_opp!
     m_opp_129 = Ridge(alpha=200.0).fit(dX129_tr, q_opp_tr)
     m_opp_lex = Ridge(alpha=200.0).fit(np.hstack([dX129_tr, L_tr[:, c_opp_all]]), q_opp_tr)
     r2_q_129 = _r2(q_opp_va, m_opp_129.predict(dX129_va))
@@ -532,7 +532,7 @@ def main(argv: list[str] | None = None) -> int:
     c16_tr = (tr_rm["R_mid"] @ w16).astype(np.float64)
     c16_va = (va_rm["R_mid"] @ w16).astype(np.float64)
 
-    # Cohort 1: Different-leave H24 disagreements (ZeroBerry #1 vs Cyborg-16 #1)
+    # Cohort 1: Different-leave H24 disagreements (Zeroberry #1 vs Cyborg-16 #1)
     dl_tr_i, dl_tr_j, _ = _select_diff_leave_h24_pairs(tr_ds, tr_rm["R_mid"], w16, args.diff_train, seed=3001)
     dl_va_i, dl_va_j, _ = _select_diff_leave_h24_pairs(va_ds, va_rm["R_mid"], w16, args.diff_val, seed=3002)
 

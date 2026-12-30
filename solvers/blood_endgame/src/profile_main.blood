@@ -69,7 +69,7 @@ test "zero heap allocations inside search hot loop" {
     assert copies_after == copies_before
 }
 
-// Phase 0 Telemetry: exact component timing split + line-state recurrence on frozen ZeroBerry bag0_roots.
+// Phase 0 Telemetry: exact component timing split + line-state recurrence on frozen Zeroberry bag0_roots.
 @overflow(wrap)
 priv fn hash_line_state(
     dir: u64,

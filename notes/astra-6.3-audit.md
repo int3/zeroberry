@@ -169,7 +169,7 @@ I would spend some meaningful H100 time measuring the operator before using it t
 
 ---
 
-# 2. `ZeroBerryQNet` audit
+# 2. `ZeroberryQNet` audit
 
 ## 2.1 What I would absolutely keep
 
@@ -1535,7 +1535,7 @@ A zero-prior model can use the resulting board without violating any of your pri
 ```text
                   Public observation
                           │
-                  ZeroBerryQNet
+                  ZeroberryQNet
                           │
                 Score all legal moves
                           │

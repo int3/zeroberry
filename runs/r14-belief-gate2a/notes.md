@@ -2,7 +2,7 @@
 
 **Script:** `scripts/r14_belief_gate2a_offline_replay.py` (`111s` on 8×H100)
 **Populations (strictly disjoint, ZERO fitting on Macondo or humans):**
-- `sp_as10_eval`: `24` games / `214` turns (ZeroBerry `AS-10L` self-play)
+- `sp_as10_eval`: `24` games / `214` turns (Zeroberry `AS-10L` self-play)
 - `sp_greedy_eval`: `24` games / `218` turns (weak `Greedy` opponent)
 - `macondo_eval`: `64` games / `514` turns (`Macondo bestbot-infer`)
 - `human_eval`: `98` NWL23-legal games / `467` turns (Nigel Richards & World Top-10 humans from `elbbarcs.com`)

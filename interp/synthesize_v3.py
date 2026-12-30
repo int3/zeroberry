@@ -42,7 +42,7 @@ def optimize_weights_wp_regret_weighted(
     steps: int = 100,
     device: str = "cuda",
 ) -> np.ndarray:
-    """Optimize linear weights `w` on TRAIN to minimize position-weighted expected ZeroBerry-WP regret
+    """Optimize linear weights `w` on TRAIN to minimize position-weighted expected Zeroberry-WP regret
     over the deployment candidate set (HastyBot top-24!)."""
     dev = torch.device(device if torch.cuda.is_available() else "cpu")
     X_v = X_tr[valid_tr]

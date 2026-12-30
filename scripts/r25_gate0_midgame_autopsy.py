@@ -4,9 +4,9 @@
 Joint Fable + Astra 6.3 diagnostic measuring the real midgame error budget before
 committing GPU-days to Gen-13 training or search redesign:
   1. Plays paired VAL games (VAL_SEED + 410_000, strictly disjoint from all prior VAL
-     and untouched TEST) between ZeroBerry v1.5 (with blood_late) and uncapped
+     and untouched TEST) between Zeroberry v1.5 (with blood_late) and uncapped
      MacondoZig bestbot-infer (inferbudget=200).
-  2. At every ZeroBerry midgame turn (bag >= 15), evaluates 8 pre-registered arms using
+  2. At every Zeroberry midgame turn (bag >= 15), evaluates 8 pre-registered arms using
      strictly public info + live NML2 belief:
        - A0_v15:          frozen v1.5 (256/384/384, eoc=2e-4)
        - A0_m2:           R24 M2_2x (512/768/768, eoc=1e-4) [primary baseline]
@@ -18,7 +18,7 @@ committing GPU-days to Gen-13 training or search redesign:
        - A6_term_sel:     zero-leak split-half public-belief AS4+Blood terminal selector on S1 top-6
   3. Adjudicates all unique arm disagreements against A0_m2 on independent, true-rack,
      coupled bag-order terminal continuations from TWO distinct lineages:
-       - Judge 1 (non-ZeroBerry): pure C Policy.HASTY to terminal (K=256 paired worlds)
+       - Judge 1 (non-Zeroberry): pure C Policy.HASTY to terminal (K=256 paired worlds)
        - Judge 2 (strong neural): AS4(k=4) + Blood(1000) to terminal (K=64 paired worlds)
   4. Runs Astra's crossed leaf-vs-reply decomposition (J0 / J1 / J2, K=48 worlds) on every
      A3_bestbot != A0_m2 and A5_strong_inner != A0_m2 disagreement:
@@ -775,7 +775,7 @@ def _worker(
                         )
                     else:
                         # Opponent seat = bestbot-infer
-                        # Save pre-move opp state for ZeroBerry's NML2 belief tracker!
+                        # Save pre-move opp state for Zeroberry's NML2 belief tracker!
                         prev_opp_vec.copy_slot_from(game_vec, 0, 0)
                         last_opp_board_before = board_before.copy()
                         last_opp_spread_before = int(obs.my_score[0]) - int(obs.opp_score[0])

@@ -63,7 +63,7 @@ def _bucket_name(bag: int) -> str | None:
 
 
 def _as_flop_scale(as_model: Any) -> float:
-    """FLOPs ratio relative to v1.0 10L d=256 d_ff=768 ZeroBerryASNet."""
+    """FLOPs ratio relative to v1.0 10L d=256 d_ff=768 ZeroberryASNet."""
     c = as_model.config
     # Per-layer linear + attn FLOPs proxy over S=253 tokens
     s = 253.0

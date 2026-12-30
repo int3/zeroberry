@@ -20,7 +20,7 @@ from scipy.optimize import minimize
 from zeroberry.env import GameContext
 from zeroberry.models.belief import (
     BeliefModelConfig,
-    ZeroBerryBeliefNet,
+    ZeroberryBeliefNet,
     dp_multiset_log_prob,
 )
 from zeroberry.models.policy import encode_bonus_types
@@ -58,10 +58,10 @@ def _load_dir(dir_path: str | Path) -> dict[str, np.ndarray]:
     return out
 
 
-def _load_model(ckpt_path: str | Path, bonus_types: np.ndarray, device: torch.device, use_ema: bool = True) -> ZeroBerryBeliefNet:
+def _load_model(ckpt_path: str | Path, bonus_types: np.ndarray, device: torch.device, use_ema: bool = True) -> ZeroberryBeliefNet:
     ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     mcfg = BeliefModelConfig.from_dict(ck["model_config"])
-    model = ZeroBerryBeliefNet(mcfg, bonus_types=bonus_types).to(device).eval()
+    model = ZeroberryBeliefNet(mcfg, bonus_types=bonus_types).to(device).eval()
     sd = ck["ema_state_dict"] if (use_ema and "ema_state_dict" in ck) else ck["model_state_dict"]
     model.load_state_dict(sd, strict=True)
     return model
@@ -69,7 +69,7 @@ def _load_model(ckpt_path: str | Path, bonus_types: np.ndarray, device: torch.de
 
 @torch.no_grad()
 def _infer_logits(
-    model: ZeroBerryBeliefNet,
+    model: ZeroberryBeliefNet,
     data: dict[str, np.ndarray],
     idx: np.ndarray,
     device: torch.device,

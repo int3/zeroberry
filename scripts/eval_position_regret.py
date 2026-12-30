@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """High-power fixed-position decision-regret screener (Fable Efficiency #3).
 
-Evaluates multiple ZeroBerry search architectures on the EXACT same stratified VAL
+Evaluates multiple Zeroberry search architectures on the EXACT same stratified VAL
 positions (`bag>=35`, `15..34`, `8..14`, `3..7`) and adjudicates the union of their
 chosen moves with an INDEPENDENT held-out deep referee (`AS11-M-4ply`, `R=512` fresh
 CRN worlds: 4-ply `as_de_ply4` `opp_as_k=12` in midgame; exact-EG terminal rollouts

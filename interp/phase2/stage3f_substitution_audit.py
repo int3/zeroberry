@@ -7,13 +7,13 @@ NEVER touches TEST_SEED = 42):
 PART A — Fable's Partial Truth-Slope Test (on all 500 Stage 3A VAL diff_leave_h24 pairs):
   - Evaluates Pure-C 4-ply CRN (a -> b* -> c* -> d*, ZERO neural nets, preserve_opp_leave=False)
     on R=128 COMPLETELY DISJOINT world seeds (64/64 split-half for exact noise ceiling!).
-  - Computes disattenuated R2 of ZeroBerry's `y_resid` and `r_post_lex` explained by Pure-C 4-ply.
+  - Computes disattenuated R2 of Zeroberry's `y_resid` and `r_post_lex` explained by Pure-C 4-ply.
   - Regresses Stage 3A's independent H/H_128w (and Q/Q_32w) terminal truth on
     `[Pure-C_4ply_resid, r_post_lex]` simultaneously to estimate the exact PARTIAL truth slope
     of `r_post_lex` controlling for Pure-C lookahead!
 
 PART B — Astra's Common-Position Counterfactual Substitution Audit (N=500 representative VAL states):
-  - Evaluates H (HastyBot), Z (ZeroBerry v1.0 AS-a), C8 (Pure-C 4-ply K=8 W=64, spread & WP),
+  - Evaluates H (HastyBot), Z (Zeroberry v1.0 AS-a), C8 (Pure-C 4-ply K=8 W=64, spread & WP),
     and C8+Z (forced-inclusion control: Top-8 Hasty U {Z}) at the EXACT same 500 public states.
   - Adjudicates every disagreement set `{H_i, Z_i, C_i}` on R=128 COMPLETELY DISJOINT matched
     H/H terminal worlds (split 64/64 for unbiased cross-fitted `R_shared`!).
@@ -373,7 +373,7 @@ def main() -> int:
                 lo, hi = int(va_offs[pos]), int(va_offs[pos + 1])
                 if hi - lo <= 1:
                     continue
-                # Find ZeroBerry's chosen move among Hasty-24 / stored candidates in val_dataset!
+                # Find Zeroberry's chosen move among Hasty-24 / stored candidates in val_dataset!
                 # Note: val_dataset stores top-24 Hasty + Q/AS moves; pick argmax mv_as_wp!
                 wps = va_ds["mv_as_wp"][lo:hi]
                 m_z = lo + int(np.argmax(wps))
@@ -478,7 +478,7 @@ def main() -> int:
     }
 
     print(f"\n=== PART B: ASTRA COMMON-POSITION SUBSTITUTION AUDIT (n={int(ok_b.sum())}, Z in Top-8={z_in_top8[ok_b].mean()*100:.1f}%) ===", flush=True)
-    print(f"  ZeroBerry vs Hasty (indep 128w H/H): dWP={z_wp.mean()*100:+.2f}% | dSp={z_sp.mean():+.2f} pts", flush=True)
+    print(f"  Zeroberry vs Hasty (indep 128w H/H): dWP={z_wp.mean()*100:+.2f}% | dSp={z_sp.mean():+.2f} pts", flush=True)
     for cname in ("C8_sp", "C8_wp", "C8Z_sp", "C8Z_wp"):
         c_c = choice_idx[cname][ok_b]
         c_wp = 0.5 * (wp_h0[cname][ok_b] + wp_h1[cname][ok_b])

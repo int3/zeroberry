@@ -1,7 +1,7 @@
 run_id: h100-r4-gen4-as-8L384
 rung: 4
 gen: 4
-model_type: ZeroBerryASNet
+model_type: ZeroberryASNet
 model_config:
   d_model: 384
   n_heads: 8

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train ZeroBerry-Belief (exact DP-normalized constrained multiset mixture) on 8xH100 DDP."""
+"""Train Zeroberry-Belief (exact DP-normalized constrained multiset mixture) on 8xH100 DDP."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from zeroberry.env import GameContext
 from zeroberry.models.belief import (
     BeliefModelConfig,
-    ZeroBerryBeliefNet,
+    ZeroberryBeliefNet,
     dp_multiset_log_prob,
 )
 from zeroberry.models.policy import encode_bonus_types
@@ -74,7 +74,7 @@ def _load_dirs_npz(dir_paths: list[str | Path]) -> dict[str, np.ndarray]:
 
 @torch.no_grad()
 def _eval_val(
-    model: ZeroBerryBeliefNet,
+    model: ZeroberryBeliefNet,
     val_data: dict[str, np.ndarray],
     device: torch.device,
     batch_size: int = 1024,
@@ -171,7 +171,7 @@ def _eval_val(
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Train ZeroBerry-Belief on 8xH100 DDP.")
+    p = argparse.ArgumentParser(description="Train Zeroberry-Belief on 8xH100 DDP.")
     p.add_argument("--run-id", required=True)
     p.add_argument("--train-dir", nargs="+", required=True)
     p.add_argument("--val-dir", required=True)
@@ -255,7 +255,7 @@ def main() -> int:
                 f"Warm-start checkpoint (cf_dim={mcfg.cf_dim}, hist_len={mcfg.hist_len}) "
                 f"incompatible with dataset (cf_dim={cf_dim}, hist_len={hist_len})"
             )
-        model = ZeroBerryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
+        model = ZeroberryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
         sd_init = ck_init.get("ema_state_dict") or ck_init["model_state_dict"]
         model.load_state_dict(sd_init, strict=True)
         if is_main:
@@ -275,7 +275,7 @@ def main() -> int:
             dropout=args.dropout,
             head_init_std=float(args.head_init_std),
         )
-        model = ZeroBerryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
+        model = ZeroberryBeliefNet(mcfg, bonus_types=bonus_types).to(device)
     ema_model = copy.deepcopy(model).eval() if is_main else None
     n_params = sum(p.numel() for p in model.parameters())
 
@@ -504,7 +504,7 @@ def main() -> int:
                 "gpu_hours": round(wall_h * world_size, 3),
                 "wall_hours": round(wall_h, 4),
                 "status": "complete",
-                "takeaway": args.takeaway or f"ZeroBerry-Belief ({n_params/1e6:.2f}M, M={mcfg.n_mix}, cf={mcfg.use_cf}): held-out cross-policy dI={best_bits:+.4f} bits over uniform hypergeometric.",
+                "takeaway": args.takeaway or f"Zeroberry-Belief ({n_params/1e6:.2f}M, M={mcfg.n_mix}, cf={mcfg.use_cf}): held-out cross-policy dI={best_bits:+.4f} bits over uniform hypergeometric.",
             }
             if not args.no_index:
                 with open("runs/index.jsonl", "a") as f:

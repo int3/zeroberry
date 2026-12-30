@@ -3,12 +3,12 @@
 world-conditioned simulated-leaf evaluator `V_leaf(after-state, my_rack, opp_rack)`.
 
 Strictly zero-prior & zero strategy fusion (Fable Bombshell B):
-  - Data generation plays 100% blind `ZeroBerry-AS` (+ exact `bag==0` solver) self-play
+  - Data generation plays 100% blind `Zeroberry-AS` (+ exact `bag==0` solver) self-play
     so targets are exact blind-policy continuation outcomes E[WDL, spread | s', r_me, r_opp].
-  - `V_leaf` warm-starts bit-identically from a blind `ZeroBerry-AS` checkpoint via zero-init
+  - `V_leaf` warm-starts bit-identically from a blind `Zeroberry-AS` checkpoint via zero-init
     `opp_rack` residual projections (`use_opp_rack=True`).
   - Used ONLY at simulated CRN search leaves inside `OnlineASSearchPolicy` (where `opp_rack`
-    is sampled strictly from public `ZeroBerry-Belief` / public bag), NEVER at root!
+    is sampled strictly from public `Zeroberry-Belief` / public bag), NEVER at root!
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from zeroberry.eval import VAL_SEED
 from zeroberry.models.afterstate import (
     AfterStateRerankerPolicy,
     AfterstateModelConfig,
-    ZeroBerryASNet,
+    ZeroberryASNet,
 )
 from zeroberry.models.qnet import encode_bonus_types, get_transpose_sq_perm
 
@@ -302,7 +302,7 @@ def _load_shards(paths: list[Path], rank: int = 0, world_size: int = 1) -> dict[
 
 
 def _eval_val(
-    model: ZeroBerryASNet,
+    model: ZeroberryASNet,
     pool: AfterstatePool,
     val_data: dict[str, np.ndarray],
     device: torch.device,
@@ -508,7 +508,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         mcfg_d["use_opp_rack"] = True
         mcfg = AfterstateModelConfig.from_dict(mcfg_d)
         bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             config=mcfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores
         ).to(device)
         incompat = model.load_state_dict(pl["model_state_dict"], strict=False)
@@ -517,7 +517,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         if bad_miss or incompat.unexpected_keys:
             raise RuntimeError(f"Warm-start key mismatch: miss={bad_miss} unexp={incompat.unexpected_keys}")
 
-        ema_model = ZeroBerryASNet(
+        ema_model = ZeroberryASNet(
             config=mcfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores
         ).to(device)
         ema_model.load_state_dict(model.state_dict())

@@ -1,4 +1,4 @@
-"""Unit tests for strictly zero-prior ZeroBerry-AS C AfterstatePool and reranker model."""
+"""Unit tests for strictly zero-prior Zeroberry-AS C AfterstatePool and reranker model."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ from zeroberry.env import AfterstatePool, CSRMovesView, CrosswordGame, GameConte
 from zeroberry.models.afterstate import (
     AfterstateModelConfig,
     AfterStateRerankerPolicy,
-    ZeroBerryASNet,
+    ZeroberryASNet,
 )
 from zeroberry.models.policy import NeuralQPolicy
 from zeroberry.models.qnet import (
     ModelConfig,
-    ZeroBerryQNet,
+    ZeroberryQNet,
     encode_bonus_types,
     get_transpose_sq_perm,
 )
@@ -212,11 +212,11 @@ def test_afterstate_reranker_permutation_invariance_partial_live(ctx: GameContex
     """Shuffling CSR legal move order on midgame boards with partial live_mask must preserve chosen moves & scores."""
     torch.manual_seed(7)
     bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
-    q_model = ZeroBerryQNet(
+    q_model = ZeroberryQNet(
         ModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, residual_spread=True),
         bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
     )
-    as_model = ZeroBerryASNet(
+    as_model = ZeroberryASNet(
         AfterstateModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64),
         bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores,
     )
@@ -288,8 +288,8 @@ def test_afterstate_playable_cs_zero_init_warmstart_and_grads(ctx: GameContext):
     bt = encode_bonus_types(ctx.letter_mult, ctx.word_mult)
     base_cfg = AfterstateModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64, use_playable_cs=False)
     pcs_cfg = AfterstateModelConfig(d_model=64, n_heads=4, n_layers=2, d_ff=128, d_head_hidden=64, use_playable_cs=True)
-    m_base = ZeroBerryASNet(base_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
-    m_pcs = ZeroBerryASNet(pcs_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+    m_base = ZeroberryASNet(base_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+    m_pcs = ZeroberryASNet(pcs_cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
 
     incompat = m_pcs.load_state_dict(m_base.state_dict(), strict=False)
     assert incompat.missing_keys == ["playable_cs_proj.weight"]
@@ -385,7 +385,7 @@ def test_afterstate_sparse_last_block_exact_parity(ctx: GameContext):
             d_model=64, n_heads=4, n_layers=n_layers, d_ff=192, d_head_hidden=64,
             dropout=0.0, use_playable_cs=True, use_opp_rack=use_opp,
         )
-        m = ZeroBerryASNet(cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
+        m = ZeroberryASNet(cfg, bonus_types=bt, tile_counts=ctx.tile_counts, tile_scores=ctx.tile_scores).eval()
         if use_opp:
             assert m.opp_pool_proj is not None
             m.opp_pool_proj.weight.data.normal_(0.0, 0.05)
@@ -425,7 +425,7 @@ def test_afterstate_sparse_last_block_exact_parity(ctx: GameContext):
 
 def test_afterstate_opp_belief_zero_init_parity_and_delta_conservation():
     """Verify R15 `use_opp_belief=True` (+ Delta[27] zero-init):
-    1. Bit-identical step-0 warm-start parity with blind `ZeroBerryASNet`.
+    1. Bit-identical step-0 warm-start parity with blind `ZeroberryASNet`.
     2. Exact uniform neutrality (`delta == 0` matches `delta is None`).
     3. Exact conservation (`sum(Delta) == 0`) & uniform neutrality of `expected_opp_rack_delta`.
     """
@@ -456,12 +456,12 @@ def test_afterstate_opp_belief_zero_init_parity_and_delta_conservation():
     d_ex = expected_opp_rack_delta(post_ex, unseen, opp_rack_size=7)
     assert abs(float(d_ex.sum())) < 1e-5
 
-    # 2. Zero-init warm-start parity with blind ZeroBerryASNet
+    # 2. Zero-init warm-start parity with blind ZeroberryASNet
     torch.manual_seed(99)
     cfg_blind = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=2, d_ff=64, d_head_hidden=32, use_opp_belief=False)
     cfg_bel = AfterstateModelConfig(d_model=32, n_heads=2, n_layers=2, d_ff=64, d_head_hidden=32, use_opp_belief=True)
-    m_blind = ZeroBerryASNet(cfg_blind).eval()
-    m_bel = ZeroBerryASNet(cfg_bel).eval()
+    m_blind = ZeroberryASNet(cfg_blind).eval()
+    m_bel = ZeroberryASNet(cfg_bel).eval()
     missing, unexpected = m_bel.load_state_dict(m_blind.state_dict(), strict=False)
     assert missing == ["opp_belief_proj.weight"] and unexpected == []
 
@@ -507,7 +507,7 @@ def test_afterstate_static_kv_parity_and_invariants() -> None:
     """
     torch.manual_seed(77)
     cfg = AfterstateModelConfig(d_model=64, n_heads=4, n_layers=4, d_ff=128, d_head_hidden=64)
-    m = ZeroBerryASNet(cfg).eval()
+    m = ZeroberryASNet(cfg).eval()
 
     B = 6
     bt = torch.randint(0, 27, (B, 225), dtype=torch.uint8)

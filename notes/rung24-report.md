@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-27  
 **Hardware:** 8× NVIDIA H100 80GB (224-vCPU Sapphire Rapids KVM)  
-**Baseline:** Frozen `ZeroBerry v1.5` (`R18-v1.5`, `eg_backend="magpie"`) + Rung 23 `eg_backend="blood_late" (250/1000)` (`-5.63 s/pg` speed dividend)  
+**Baseline:** Frozen `Zeroberry v1.5` (`R18-v1.5`, `eg_backend="magpie"`) + Rung 23 `eg_backend="blood_late" (250/1000)` (`-5.63 s/pg` speed dividend)  
 **Goal:** Reinvest Rung 23's full-game speedup into real-time playing strength and pre-endgame trustworthiness — specifically targeting live `ALLETEN` Ply 22 (`ex.EELLNT` #1 GTO without slow offline analysis) and measuring honest, non-circular decision-bank and full-game paired VAL ROI.
 
 ---
@@ -16,7 +16,7 @@
 | **Batched `blood_eg0` Engineering** | `zb_blood_solve_peg_batch_cells` + alive-only `EG0` + proven-cell `_move_eg_cache` reuse | Overhead slashed **`2.40×`** (`+7.28 → +3.03 s/pg` on 16 pg check); `_move_eg_cache` hits `3,534 → 7,937` (`2.25×`) | Unlocked real-time `blood_eg0` |
 | **Gate 1 — Fresh `bag 3..14` Decision Bank** | `N = 471` roots (`256g = 512 pg`, `VAL+390k`), independent `Blood 4k + EG10 bud=32 q_as4` judge (`R=192`) | `ALL (N=471)`: `B4 = +14.86 ± 13.65 bps/pg` (`z=+2.13`; `TUNE +24.32 ± 21.73`, `CONFIRM +5.40 ± 16.46`, `z=+0.64`)<br>**Phase split (exploratory):** `bag 8..14` (`73%` of cost) = dead zero (`+2.14 ± 9.58`); **`bag 3..7` (`+3.03 s/pg`) = `+12.72 ± 8.82 bps/pg` (`35W/16L`, `z=+2.83` pooled)** | Gate `blood_eg0` strictly to **`bag 3..7`** (`inner_eg0_max_bag=7`) |
 | **Live `ALLETEN` Ply 22 Production Canary** | Exact `v1.5` `NML2` belief + `R1=160, R2=256` (`alleten_ply22_batched_blood_eg0.json`) | `v15_blood_late`: `3.69 s → B6.ALLEE`<br>**`batched_q8_s23`: `8.14 s → ex.EELLNT` (#1 GTO!)**<br>**`batched_qas4_12_s23`: `11.51 s → ex.EELLNT` (#1 GTO!)** | **Real-time `ALLETEN` Ply 22 solved** (`3.3×–4.7×` faster than R23's `26.88s` / R21's `38s`) |
-| **Gate 3 — Full-Game Paired `VAL` H2H** | `512p = 1,024g` (`VAL+400k`, `peg_prefix=0`, 8×H100 `16w×8T`), `R24-Full` vs. frozen `ZeroBerry v1.5` | **WR `50.63% ± 2.16%` (`z=+0.58`, `67` 2–0 / `60` 0–2 / `384` 1–1 / `1` 0.5–1.5)**<br>**Spread `+0.78 ± 3.55 pts`, `bag0_lead = +2.85 pts` (`53.22%`)**<br>**`p95` move `5.93 s` vs `8.84 s` (`1.49×` faster)**; warm `20.35 s` vs `17.85 s/pg` (`+2.50 s/pg`) | Non-inferiority & `1.49×` `p95` move speedup confirmed; budget-neutral profile identified |
+| **Gate 3 — Full-Game Paired `VAL` H2H** | `512p = 1,024g` (`VAL+400k`, `peg_prefix=0`, 8×H100 `16w×8T`), `R24-Full` vs. frozen `Zeroberry v1.5` | **WR `50.63% ± 2.16%` (`z=+0.58`, `67` 2–0 / `60` 0–2 / `384` 1–1 / `1` 0.5–1.5)**<br>**Spread `+0.78 ± 3.55 pts`, `bag0_lead = +2.85 pts` (`53.22%`)**<br>**`p95` move `5.93 s` vs `8.84 s` (`1.49×` faster)**; warm `20.35 s` vs `17.85 s/pg` (`+2.50 s/pg`) | Non-inferiority & `1.49×` `p95` move speedup confirmed; budget-neutral profile identified |
 | **Opus High-Effort Audit** | Full diff `ce0ca5b..1dadefb` (Blood FFI, `eg0_inner.py`, `search.py`, stats) | **0 Critical bugs.** Fixed constant batch salt (`M3`), `tt_bits=14` (`M4`), duplicate wrapper (`L1`), offset/bag validation (`L2`/`L6`), strengthened `test_blood_solver.py` (`M2`/`L3`), reported `CONFIRM` vs pooled caveats transparently (`H1`/`H2`). | Production-ready, bit-exact & permutation-invariant |
 
 ---
@@ -70,7 +70,7 @@ Across `N = 1,135` searched midgame turns (`128` player-games), judged by an ind
 To eliminate the `75.5%` per-family FFI & workspace overhead found in Gate 0A, we implemented three clean, zero-approximation optimizations:
 
 1. **Batched multi-threaded Blood cell solver (`zb_blood_solve_peg_batch_cells`):** Added in [`solvers/blood_endgame/src/peg.blood`](../solvers/blood_endgame/src/peg.blood), [`solvers/blood_endgame/src/lib.blood`](../solvers/blood_endgame/src/lib.blood), and [`solvers/blood_endgame/blood_solver.py`](../solvers/blood_endgame/blood_solver.py). Accepts all `N` inner `bag ∈ {1, 2}` families from a rollout ply in flat CSR arrays, spawns at most `num_threads` workers once, allocates **one `PegWorkspace` per worker thread**, and returns exact per-cell `[cell_lo, cell_hi] ∈ {0, 1, 2}` bounds alongside `[wp_lo, wp_hi]`.
-2. **Blood-first, alive-unproven-only `EG0` GPU forward:** Updated [`zeroberry/eg0_inner.py`](../zeroberry/eg0_inner.py) (`mode="blood_eg0"`) so Blood runs first; `ZeroBerryEG0Net` is evaluated **only** on cells that are both (a) inside a non-eliminated candidate (`wp_hi >= max_lo`) and (b) still unproven (`cell_lo < cell_hi`).
+2. **Blood-first, alive-unproven-only `EG0` GPU forward:** Updated [`zeroberry/eg0_inner.py`](../zeroberry/eg0_inner.py) (`mode="blood_eg0"`) so Blood runs first; `ZeroberryEG0Net` is evaluated **only** on cells that are both (a) inside a non-eliminated candidate (`wp_hi >= max_lo`) and (b) still unproven (`cell_lo < cell_hi`).
 3. **Proven-cell `_move_eg_cache` reuse:** Every `bag == 0` cell proven exact by Blood (`cell_lo == cell_hi`) during inner PEG is inserted directly into `search.py`'s per-move exact endgame memo (`_move_eg_cache`), converting Blood's `0/1/2` (us-perspective loss/draw/win) to the cache's `(wdl, exact=True)` convention for the exact `(board, rack_cur, rack_opp, lead_cur, consec_zeros)` key.
 
 **Controlled 8-game (`16 pg`) before/after check:**
@@ -109,7 +109,7 @@ We sampled **`N = 471` fresh `bag 3..14` roots** across `256` games (`512` playe
 **Key structural discoveries:**
 1. **`bag 8..14` burns `73%` of inner `blood_eg0` time for dead-zero gain** (`+2.14 ± 9.58`, `z = +0.44`): at `bag >= 8`, 2-ply rollouts rarely enter `bag ∈ {1, 2}` directly, and when they do (after dual 6–7 tile bingos), the position is already heavily decided.
 2. **All the `blood_eg0` signal lives in `bag 3..7`** (`+34.46 ± 23.72 bps/root` = `+12.72 ± 8.82 bps/pg`, `35W/16L`, for only `+3.03 s/pg`). Note this slice is a pooled post-hoc split (`TUNE + CONFIRM`), so we treat it as an exploratory finding validated end-to-end by Gate 3 rather than a confirmed `p < 0.005` claim.
-3. **Pure `EG0 0-ply` without Blood (`B2`) had zero root-level gain** (`-2.38 ± 9.56` in `bag 3..7`), proving that Blood's exact tactical bounds (`cell_lo == cell_hi` on `32%` of cells) are essential to turning `ZeroBerryEG0Net` into a net-positive root-level upgrade.
+3. **Pure `EG0 0-ply` without Blood (`B2`) had zero root-level gain** (`-2.38 ± 9.56` in `bag 3..7`), proving that Blood's exact tactical bounds (`cell_lo == cell_hi` on `32%` of cells) are essential to turning `ZeroberryEG0Net` into a net-positive root-level upgrade.
 
 Accordingly, we wired `inner_eg0_max_bag` into [`zeroberry/search.py`](../zeroberry/search.py) and [`scripts/eval_search_h2h.py`](../scripts/eval_search_h2h.py) (`default = 14`, `R24-Full = 7`).
 
@@ -119,7 +119,7 @@ Accordingly, we wired `inner_eg0_max_bag` into [`zeroberry/search.py`](../zerobe
 
 Artifact: [`runs/r24-strength-integration/alleten_ply22_batched_blood_eg0.json`](../runs/r24-strength-integration/alleten_ply22_batched_blood_eg0.json)
 
-Running exact production `ZeroBerry v1.5` (`NML2` belief, `R1=160, R2=256`, zero offline overrides) live on Nigel Richards's famous `ALLETEN` Ply 22 (`bag = 5`):
+Running exact production `Zeroberry v1.5` (`NML2` belief, `R1=160, R2=256`, zero offline overrides) live on Nigel Richards's famous `ALLETEN` Ply 22 (`bag = 5`):
 
 | Config | Wall Time (8T H100) | Selected Move | Matches #1 GTO (`ex.EELLNT`)? |
 |---|---:|---|:---:|
@@ -139,7 +139,7 @@ This solves the real-time `ALLETEN` trustworthiness milestone: `batched_q8_s23` 
 Artifact: [`runs/r24-strength-integration/val_h2h_512p_r24_full_vs_v15.json`](../runs/r24-strength-integration/val_h2h_512p_r24_full_vs_v15.json)  
 Config: [`runs/r24-strength-integration/spec_r24_full.json`](../runs/r24-strength-integration/spec_r24_full.json)
 
-We ran a full-game paired `VAL` H2H (`VAL_SEED + 400,000`, `512` pairs = `1,024` games, `peg_prefix = 0`, 8×H100 `16 workers × 8T`) comparing **`R24-Full`** (`blood_late 250/1000` + `M2_2x` midgame `512/768/768` + `bag 3..7` batched `blood_eg0 b16 q_as4 K=12` + `bag2_honest_1tile`) directly against exact frozen **`ZeroBerry v1.5`** (`eg_backend="magpie"`):
+We ran a full-game paired `VAL` H2H (`VAL_SEED + 400,000`, `512` pairs = `1,024` games, `peg_prefix = 0`, 8×H100 `16 workers × 8T`) comparing **`R24-Full`** (`blood_late 250/1000` + `M2_2x` midgame `512/768/768` + `bag 3..7` batched `blood_eg0 b16 q_as4 K=12` + `bag2_honest_1tile`) directly against exact frozen **`Zeroberry v1.5`** (`eg_backend="magpie"`):
 
 | Metric | `R24-Full` | Frozen `v1.5` | Delta / Ratio |
 |---|---:|---:|---:|

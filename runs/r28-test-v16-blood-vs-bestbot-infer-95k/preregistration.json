@@ -25,7 +25,7 @@
     "r28_this_run": [95000, 99095]
   },
   "promoted_changes_over_v15_test": [
-    "R24-Full v1.6: midgame M2_2x (512/768/768, eoc=1e-4), batched bag 3..7 blood_eg0 hybrid (ZeroBerryEG0Net 4L160 480k, q_as4 k=12, c_budget=16, s23_only=True, max_bag=7), bag2_honest_1tile=True (k=8, bud=2000), MIT Blood eg_backend=blood_late (250/1000 + SWAR line cache).",
+    "R24-Full v1.6: midgame M2_2x (512/768/768, eoc=1e-4), batched bag 3..7 blood_eg0 hybrid (ZeroberryEG0Net 4L160 480k, q_as4 k=12, c_budget=16, s23_only=True, max_bag=7), bag2_honest_1tile=True (k=8, bud=2000), MIT Blood eg_backend=blood_late (250/1000 + SWAR line cache).",
     "R28 Track 2 (fdad7af, Opus high-effort audited): MIT Blood going-out-first killer ordering, rule-derived + history move ordering, persistent-root MTD(f)-bi, single-letter cross-word verifier, cold-TT PEG budget carryover fix (+6.5% to +8.8% higher exact solve rate on late_s1/late_s23 at 3.3x-4.0x faster Blood CPU; 0/3,313 contradictions vs MAGPIE exact; bit-exact 1T==8T)."
   ],
   "rejected_r28_track1_candidates_not_included": [

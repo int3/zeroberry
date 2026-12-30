@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train ZeroBerry-AS (strictly zero-prior post-move After-State evaluator) on CRN shards via DDP."""
+"""Train Zeroberry-AS (strictly zero-prior post-move After-State evaluator) on CRN shards via DDP."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from zeroberry.eval import (
 from zeroberry.models.afterstate import (
     AfterstateModelConfig,
     AfterStateRerankerPolicy,
-    ZeroBerryASNet,
+    ZeroberryASNet,
 )
 from zeroberry.models.policy import NeuralQPolicy
 from zeroberry.models.qnet import (
@@ -67,7 +67,7 @@ def _expand_shards(patterns: list[str]) -> list[str]:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Train ZeroBerry-AS after-state evaluator on CRN shards.")
+    p = argparse.ArgumentParser(description="Train Zeroberry-AS after-state evaluator on CRN shards.")
     p.add_argument("--run-id", required=True)
     p.add_argument("--rung", type=int, default=4)
     p.add_argument("--gen", type=int, required=True)
@@ -80,8 +80,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--replay-phase-weight", action="store_true", help="Phase-weight replay WDL: 0.25 at bag>=28 ramping to 1.0 at bag<=8 (preserves midgame spread!).")
     p.add_argument("--replay-spread-weight", type=float, default=1.0, help="Weight on real-outcome terminal spread SmoothL1.")
     p.add_argument("--crn-wdl-weight", type=float, default=1.0, help="Weight on CRN bootstrapped WDL KL loss (lower when co-training real outcomes).")
-    p.add_argument("--proposal-checkpoint", required=True, help="ZeroBerry-Q checkpoint for top-K proposal during eval.")
-    p.add_argument("--init-checkpoint", default=None, help="Optional ZeroBerry-AS checkpoint to warm-start from.")
+    p.add_argument("--proposal-checkpoint", required=True, help="Zeroberry-Q checkpoint for top-K proposal during eval.")
+    p.add_argument("--init-checkpoint", default=None, help="Optional Zeroberry-AS checkpoint to warm-start from.")
     p.add_argument("--extend-layers", type=int, default=0, help="If >0 with --init-checkpoint, extend n_layers via zero-init identity residual blocks.")
     p.add_argument("--prev-checkpoint", default=None, help="Optional single-pass Q checkpoint for H2H vs_prev eval.")
     p.add_argument("--max-sim-samples", type=int, default=None)
@@ -103,7 +103,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--pair-wp-weight", type=float, default=10.0)
     p.add_argument("--opp-reply-weight", type=float, default=0.25)
     p.add_argument("--ema-decay", type=float, default=0.996)
-    p.add_argument("--as-top-k", type=int, default=8, help="Top-K proposal moves reranked by ZeroBerry-AS during eval.")
+    p.add_argument("--as-top-k", type=int, default=8, help="Top-K proposal moves reranked by Zeroberry-AS during eval.")
     p.add_argument("--rank-mode", choices=["wp", "spread", "hybrid"], default="hybrid")
     p.add_argument("--hybrid-bag-threshold", type=int, default=21)
     p.add_argument("--eval-val-pairs", type=int, default=500)
@@ -242,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
                 use_playable_cs=bool(args.use_playable_cs),
             )
 
-        model = ZeroBerryASNet(
+        model = ZeroberryASNet(
             config=mcfg,
             bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
             tile_counts=ctx.tile_counts,
@@ -319,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
                 "run_id": args.run_id,
                 "rung": args.rung,
                 "gen": args.gen,
-                "model_type": "ZeroBerryASNet",
+                "model_type": "ZeroberryASNet",
                 "model_config": mcfg.to_dict(),
                 "num_parameters": model.num_parameters,
                 "proposal_checkpoint": args.proposal_checkpoint,
@@ -348,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
         if is_main:
             wb_run = init_wandb_safe(
                 args.run_id,
-                {"model_type": "ZeroBerryASNet", "model_config": mcfg.to_dict(), "args": vars(args)},
+                {"model_type": "ZeroberryASNet", "model_config": mcfg.to_dict(), "args": vars(args)},
                 tags=["rung4", "afterstate", "crn_distill"],
                 enabled=not args.no_wandb,
             )
@@ -359,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "run_id": args.run_id,
                     "step": step,
-                    "model_type": "ZeroBerryASNet",
+                    "model_type": "ZeroberryASNet",
                     "model_config": mcfg.to_dict(),
                     "model_state_dict": {k: v.detach().cpu() for k, v in sd.items()},
                     "train_config": {
@@ -389,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
                 compile_model=not args.no_compile,
             )
             if args.eval_val_pairs > 0:
-                eval_as_model = ZeroBerryASNet(
+                eval_as_model = ZeroberryASNet(
                     config=mcfg,
                     bonus_types=encode_bonus_types(ctx.letter_mult, ctx.word_mult),
                     tile_counts=ctx.tile_counts,
@@ -949,7 +949,7 @@ def main(argv: list[str] | None = None) -> int:
                 "status": "complete",
                 "takeaway": args.takeaway
                 or (
-                    f"ZeroBerry-AS (top-{args.as_top_k}, {total_steps} steps): "
+                    f"Zeroberry-AS (top-{args.as_top_k}, {total_steps} steps): "
                     f"{r_h.win_rate * 100:.2f}% vs Hasty ({r_h.mean_spread:+.1f} pts), "
                     f"{r_g.win_rate * 100:.2f}% vs Greedy."
                 ),

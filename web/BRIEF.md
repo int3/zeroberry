@@ -69,7 +69,7 @@ Zeroberry/
     - `spatial_probs [1, 225, 4]` (sigmoid of `spatial_aux_head`: `[my_placed, opp_reply, my_placed_win, opp_reply_win]`)
     - `tile_to_board_attn [27, 225]` (optional: average last-layer attention weights from the 27 tile-type tokens to the 225 board squares—verify cheap export!)
   - From `zeroberry_as.onnx` (batched over top `K` after-states, e.g. `K = 16`):
-    - `wdl_probs [K, 3]`, `spread_pred [K]`, `delta_spread [K]`, `opp_reply_score [K]` (from `ZeroBerryASNet.opp_reply_score_head`!)
+    - `wdl_probs [K, 3]`, `spread_pred [K]`, `delta_spread [K]`, `opp_reply_score [K]` (from `ZeroberryASNet.opp_reply_score_head`!)
     - `tile_to_board_attn [K, 27, 225]` (optional, or for top-1/selected candidate)
 - Export clean **FP16** (or FP32 with FP16 weights; verify numerical parity `< 1e-3` against PyTorch in `onnxruntime` Python AND test that `onnxruntime-web` WebGPU & WASM backends load and match PyTorch outputs cleanly — watch out for `int64` / bitwise shift ops in WebGPU, prefer `int32` / float arithmetic inside ONNX!).
 - Emit `web/public/assets/manifest.json` with model versions, filenames, `as_top_k: 16`, `rank_mode: "wp"`, `capabilities: { spatial_aux: true, opp_reply_score: true, tile_attention: true, rack_belief: false }`.
@@ -159,7 +159,7 @@ Upgrade the browser demo from Rung 5 (`rung5-gen6`, `4.5M 6L AS`) to **`v1.0`**:
    Inspect `artifacts/weights/v1.0/nwl23/manifest.json` for the exact checkpoint filenames (`Zeroberry-Q` `1.78M`, primary `Zeroberry-AS` `7.15M 10L` with `use_playable_cs=True`, `Zeroberry-Belief` `3.79M`, and observer `Q`).
 2. **Update `scripts/export_web_models.py` for `v1.0`:**
    - Support `--weights-dir artifacts/weights/v1.0/nwl23` (reading the primary `Q` and `AS-a` `7.15M 10L` checkpoints from `manifest.json`).
-   - **Check `use_playable_cs=True` in `ZeroBerryASNet`:** All 66 `playable_cs` channels must be computed **inside the ONNX graph** from raw `int32`/`float32` MAGPIE inputs with **WebGPU-safe ops** (no `int64` tensors or bitwise shifts — reuse `_unpack_cross_sets_int32`!).
+   - **Check `use_playable_cs=True` in `ZeroberryASNet`:** All 66 `playable_cs` channels must be computed **inside the ONNX graph** from raw `int32`/`float32` MAGPIE inputs with **WebGPU-safe ops** (no `int64` tensors or bitwise shifts — reuse `_unpack_cross_sets_int32`!).
    - Keep FP16 weight storage (`~3.6 MB` for `Q`, `~14.5 MB` for `AS-a 7.15M`) with FP32 compute, and verify `< 1e-3` numerical parity against PyTorch across real game states (including blanks, exchanges, passes, and `playable_cs`!).
    - Verify whether `as_top_k` should stay `16` or bump to `24` (measure browser WebGPU & WASM latency — keep per-move latency snappy!).
    - Emit updated `web/public/assets/manifest.json` with `version: "v1.0"`, updated model metadata, and `capabilities.playable_cs: true`.

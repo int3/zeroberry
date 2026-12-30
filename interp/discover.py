@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Step 3a: Deep residual discovery, interaction mining, regime-reversal detector,
-and differentiable ZeroBerry-WP regret optimization over coordinate-free primitives.
+and differentiable Zeroberry-WP regret optimization over coordinate-free primitives.
 
 Strictly fits on TRAIN (`seed >= 2_500_000`) and reports diagnostics on VAL (`seed >= 2_600_000`).
 Never touches `TEST_SEED = 42`.
@@ -33,7 +33,7 @@ def compute_offline_regret_metrics(
     n_pos: int,
     valid_mask: np.ndarray,
 ) -> dict[str, float]:
-    """Measure argmax policy fidelity & ZeroBerry WP/spread regret recovery vs HastyBot on a dataset."""
+    """Measure argmax policy fidelity & Zeroberry WP/spread regret recovery vs HastyBot on a dataset."""
     offs = _pos_offsets(pos_idx, n_pos)
     tot_eq = np.where(valid_mask, static_eq + patch, -1e9)
     hasty_eq = np.where(valid_mask, static_eq, -1e9)
@@ -110,7 +110,7 @@ def optimize_weights_wp_regret(
     steps: int = 80,
     device: str = "cuda",
 ) -> np.ndarray:
-    """Directly optimize linear weights `w` on TRAIN to minimize expected ZeroBerry-WP regret
+    """Directly optimize linear weights `w` on TRAIN to minimize expected Zeroberry-WP regret
     under `p_w(a|s) = softmax((static_equity(a) + X(s,a) @ w) / temp)`."""
     dev = torch.device(device if torch.cuda.is_available() else "cpu")
     # Keep only valid moves
@@ -337,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     reg_hwp_ridge = compute_offline_regret_metrics(va_d["mv_eq"], X_va_a @ ridge_hwp.coef_.astype(np.float32), va_d["mv_as_wp"], va_d["mv_as_dsp"], pos_va, n_pos_va, valid_va)
     reg_hwp_opt = compute_offline_regret_metrics(va_d["mv_eq"], X_va_a @ w_regret_all, va_d["mv_as_wp"], va_d["mv_as_dsp"], pos_va, n_pos_va, valid_va)
-    print("\n=== VAL Offline ZeroBerry-WP Regret Recovery ===", flush=True)
+    print("\n=== VAL Offline Zeroberry-WP Regret Recovery ===", flush=True)
     print("All-79 Ridge (R_hasty_wp):", json.dumps(reg_hwp_ridge))
     print("All-79 WP-Regret Opt:     ", json.dumps(reg_hwp_opt))
 
