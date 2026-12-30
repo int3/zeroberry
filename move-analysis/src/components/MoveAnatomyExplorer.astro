@@ -1,0 +1,71 @@
+---
+import type { AnatomyViewState, PositionAnatomyData, ScrollyBeat } from "../types/move-anatomy";
+
+interface Props {
+  id: string;
+  positions: PositionAnatomyData[];
+  initialState?: Partial<AnatomyViewState>;
+  scrollyBeats?: ScrollyBeat[];
+  scrollyHeading?: string;
+  scrollyIntro?: string;
+}
+
+const {
+  id,
+  positions,
+  initialState = {},
+  scrollyBeats,
+  scrollyHeading,
+  scrollyIntro,
+} = Astro.props;
+
+const payloadJson = JSON.stringify({ positions, initialState, scrollyBeats: scrollyBeats ?? [] });
+---
+
+{
+  scrollyBeats && scrollyBeats.length > 0 ? (
+    <section class="ma-scrolly-section" id={id} data-ma-mount="scrolly">
+      {(scrollyHeading || scrollyIntro) && (
+        <div class="ma-scrolly-intro">
+          {scrollyHeading && <h2>{scrollyHeading}</h2>}
+          {scrollyIntro && <p>{scrollyIntro}</p>}
+        </div>
+      )}
+      <div class="ma-scrolly-grid">
+        <div class="ma-scrolly-sticky">
+          <div class="ma-root" data-ma-root></div>
+        </div>
+        <div class="ma-scrolly-beats" data-ma-beats>
+          {scrollyBeats.map((beat, idx) => (
+            <article class={`ma-beat ${idx === 0 ? "is-active" : ""}`} data-beat-id={beat.id}>
+              <div class="ma-beat-kicker">{beat.kicker}</div>
+              <h3>{beat.title}</h3>
+              <div set:html={beat.bodyHtml} />
+            </article>
+          ))}
+        </div>
+      </div>
+      <script type="application/json" data-ma-payload set:html={payloadJson} />
+    </section>
+  ) : (
+    <div id={id} data-ma-mount="standalone">
+      <div class="ma-root" data-ma-root></div>
+      <script type="application/json" data-ma-payload set:html={payloadJson} />
+    </div>
+  )
+}
+
+<script>
+  import { MoveAnatomyController, bindScrollytelling } from "../scripts/move-anatomy";
+
+  document.querySelectorAll<HTMLElement>("[data-ma-mount]").forEach((host) => {
+    const root = host.querySelector<HTMLElement>("[data-ma-root]");
+    const payloadEl = host.querySelector<HTMLScriptElement>("script[data-ma-payload]");
+    if (!root || !payloadEl || !payloadEl.textContent) return;
+    const { positions, initialState, scrollyBeats } = JSON.parse(payloadEl.textContent);
+    const ctrl = new MoveAnatomyController(root, positions, initialState);
+    if (host.dataset.maMount === "scrolly" && Array.isArray(scrollyBeats) && scrollyBeats.length > 0) {
+      bindScrollytelling(ctrl, scrollyBeats, host);
+    }
+  });
+</script>

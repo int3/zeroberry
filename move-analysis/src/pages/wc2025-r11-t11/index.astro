@@ -1,0 +1,234 @@
+---
+import SEOHead from "../../components/SEOHead.astro";
+import SiteNav from "../../components/SiteNav.astro";
+import GoatCounter from "../../components/GoatCounter.astro";
+import MoveAnatomyExplorer from "../../components/MoveAnatomyExplorer.astro";
+import "../../styles/base.css";
+import "../../styles/move-anatomy.css";
+import alletenData from "../../data/alleten.json";
+import type { PositionAnatomyData, ScrollyBeat } from "../../types/move-anatomy";
+
+const positions = [alletenData] as unknown as PositionAnatomyData[];
+
+const scrollyBeats: ScrollyBeat[] = [
+  {
+    id: "beat-1-position",
+    kicker: "1 of 7 · The Position",
+    title: "Up 53 with 7 tiles in the bag—why would anyone exchange?",
+    bodyHtml: `
+      <p>It's Round 11, Turn 11 of the 2025 Word Cup. Nigel Richards leads Mike Johnson <strong>379–326</strong> with 7 tiles left in the bag, holding <code>ALLETEN</code>—no bingo, duplicate <code>E</code>s and <code>L</code>s, and an open endgame ahead. Commentators expected a routine scoring play like <button type="button" class="ma-story-link is-us" data-ma-move="B6.ALLEE">B6 ALLEE (+16)</button> or <button type="button" class="ma-story-link is-us" data-ma-move="8K.(YE)NTE">8K (YE)NTE (+24)</button>, yet Nigel scored <strong>zero points</strong> and exchanged five tiles (<button type="button" class="ma-story-link is-us" data-ma-move="ex.EELLT">exch EELLT</button>).</p>
+      <p>To figure out why, we used Zeroberry to pick Nigel's six strongest candidate moves on Turn 11 and simulated <strong>258,432 games</strong> across all of Mike's <strong>1,346 possible racks</strong>. We then used Zeroberry to pick each player's best move on subsequent turns, playing out each game till the end. Averaging over all those outcomes shows us that exchanging really is the best move!</p>
+    `,
+    state: {
+      positionId: "alleten",
+      prior: "uniform",
+      boardMode: "ply22",
+      selectedMove: "B6.ALLEE",
+      tab: "counterplay",
+      overlay: "off",
+      previewThreatMove: null,
+      pvLineId: null,
+    },
+  },
+  {
+    id: "beat-2-yeti-trap",
+    kicker: "2 of 7 · The Hidden Trap",
+    title: "Why B6 ALLEE (+16) walks straight into 8K (YE)TI",
+    bodyHtml: `
+      <p>At first glance, <button type="button" class="ma-story-link is-us" data-ma-move="B6.ALLEE">B6 ALLEE (+16)</button> looks safe: it dumps five clunky tiles, leaves a crisp <code>NT</code>, and pushes Nigel's lead to <strong>+69</strong> with only <strong>2 tiles left in the bag</strong>.</p>
+      <p>But look at squares <code>8M–8N</code>, dangerously close to the triple-word score (TWS). Mike's best replies are <button type="button" class="ma-story-link is-opp" data-ma-move="B6.ALLEE" data-ma-threat="8K.(YE)TI">8K (YE)TI</button> (24.8%), <button type="button" class="ma-story-link is-opp" data-ma-move="B6.ALLEE" data-ma-threat="8K.(YE)ET">8K (YE)ET</button> (7.5%), <button type="button" class="ma-story-link is-opp" data-ma-move="B6.ALLEE" data-ma-threat="8K.(YE)TT">8K (YE)TT</button> (6.2%), or <button type="button" class="ma-story-link is-opp" data-ma-move="B6.ALLEE" data-ma-threat="8K.(YE)AN">8K (YE)AN</button> (2.8%)—a combined <strong>42.1% of the time</strong>. Any of those 2-tile plays <strong>empties the bag to 0</strong> on Mike's terms while threatening ~90 points on the <code>8O</code> TWS (<code>YETIS</code> / <code>YEETS</code>) and keeping a 5-tile bingo core.</p>
+
+      <p>Click <button type="button" class="ma-story-link is-opp" data-ma-move="B6.ALLEE" data-ma-pv="yeti_loss" data-ma-ply="1">▶ 8K (YE)TI Loss (-13)</button> to watch Mike's actual rack (<code>DUSTIER</code>) force Nigel into <button type="button" class="ma-story-link is-us" data-ma-move="B6.ALLEE" data-ma-pv="yeti_loss" data-ma-ply="2">N5 TIT(I)</button> and steal the game with <button type="button" class="ma-story-link is-opp" data-ma-move="B6.ALLEE" data-ma-pv="yeti_loss" data-ma-ply="3">14D CURDLES (+73)</button>.</p>
+    `,
+    state: {
+      positionId: "alleten",
+      prior: "uniform",
+      boardMode: "ply22",
+      selectedMove: "B6.ALLEE",
+      tab: "counterplay",
+      overlay: "replies",
+      previewThreatMove: "8K.(YE)TI",
+      pvLineId: null,
+    },
+  },
+  {
+    id: "beat-3-yente-block",
+    kicker: "3 of 7 · The Greedy Block",
+    title: "Why blocking 8K with 8K (YE)NTE (+24) still falls short",
+    bodyHtml: `
+      <p>If <code>8K</code> is the danger zone, why not take the highest score on the board—<button type="button" class="ma-story-link is-us" data-ma-move="8K.(YE)NTE">8K (YE)NTE (+24)</button>—and shut that lane down completely?</p>
+      <p>Blocking <code>8K</code> does eliminate Mike's <code>8K (YE)*</code> setups (<strong>0.0%</strong>), yet it still finishes <strong>last at 71.4%</strong>—more than 10 points behind the top exchange. Playing three tiles leaves clunky <code>AELL</code> on Nigel's rack with <strong>4 tiles in the bag</strong>. Mike simply plays a tidy setup like <button type="button" class="ma-story-link is-opp" data-ma-move="8K.(YE)NTE" data-ma-threat="11E.(r)IDE">11E (r)IDE</button>, <button type="button" class="ma-story-link is-opp" data-ma-move="8K.(YE)NTE" data-ma-threat="11E.(r)UDE">11E (r)UDE</button>, or <button type="button" class="ma-story-link is-opp" data-ma-move="8K.(YE)NTE" data-ma-threat="H12.CLUE">H12 CLUE</button>, keeps his bingo letters together, and controls when the bag runs dry while Nigel struggles to unload double <code>L</code>s.</p>
+    `,
+    state: {
+      positionId: "alleten",
+      prior: "uniform",
+      boardMode: "ply22",
+      selectedMove: "8K.(YE)NTE",
+      tab: "counterplay",
+      overlay: "replies",
+      previewThreatMove: null,
+      pvLineId: null,
+    },
+  },
+  {
+    id: "beat-4-exchange-no-clues",
+    kicker: "4 of 7 · Why Exchanging Wins",
+    title: "All four exchanges beat B6 ALLEE—even without reading Mike's rack",
+    bodyHtml: `
+      <p>Look at the rankings under <button type="button" class="ma-story-link is-prose" data-ma-prior="uniform" data-ma-move="ex.EELLNT">No rack inference</button>: you don't need to guess a single tile on Mike's rack for exchanging to come out ahead. <strong>All four exchanges beat <button type="button" class="ma-story-link is-us" data-ma-move="B6.ALLEE">B6 ALLEE</button> (76.3%)</strong>: <button type="button" class="ma-story-link is-us" data-ma-move="ex.EELLNT">exch EELLNT</button> (keep <code>A</code>) leads at <strong>82.2%</strong> (+5.9%), followed by <button type="button" class="ma-story-link is-us" data-ma-move="ex.AEELLNT">exch AEELLNT</button> (<strong>80.7%</strong>), Nigel's <button type="button" class="ma-story-link is-us" data-ma-move="ex.EELLT">exch EELLT</button> (<strong>79.4%</strong>), and <button type="button" class="ma-story-link is-us" data-ma-move="ex.ELLT">exch ELLT</button> (<strong>78.9%</strong>).</p>
+      <p>Keeping <strong>7 tiles in the bag</strong> solves two problems at once. First, it <strong>defuses <button type="button" class="ma-story-link is-opp" data-ma-move="ex.EELLNT" data-ma-threat="8K.(YE)TI">8K (YE)TI</button></strong>: Mike plays it nearly half as often (<strong>23.7%</strong> vs. 42.1%), and even when he does, <strong>5 tiles remain in the bag</strong> so he cannot trap Nigel in a forced empty-bag endgame. Second, when Mike lands an immediate bingo (<strong>17.7%</strong> of games), Nigel's refreshed rack still wins <strong>68%</strong> of those shootouts—often firing straight back with a counter-bingo like <button type="button" class="ma-story-link is-us" data-ma-move="ex.EELLNT" data-ma-preview-us="A1.(V)ARIATED">A1 (V)ARIATED</button> or <button type="button" class="ma-story-link is-us" data-ma-move="ex.EELLNT" data-ma-preview-us="A1.(V)AULTIER">A1 (V)AULTIER</button> while drawing 6-in-7 toward the unseen <code>C</code>.</p>
+    `,
+    state: {
+      positionId: "alleten",
+      prior: "uniform",
+      boardMode: "ply22",
+      selectedMove: "ex.EELLNT",
+      tab: "counterplay",
+      overlay: "replies",
+      previewThreatMove: null,
+      pvLineId: null,
+    },
+  },
+  {
+    id: "beat-5-aside-clues",
+    kicker: "5 of 7 · Aside: Reading Mike's Clues",
+    title: "Rack inference widens the gap further",
+    bodyHtml: `
+      <p>Exchanging already wins even if Mike holds random tiles. Still, rewinding one turn to <button type="button" class="ma-story-link is-prose" data-ma-bmode="ply21">Mike's Turn 11</button>—right before he played <code>J11 (WO)E (+6)</code>—makes the case even stronger. Trailing by 59 with 8 in the bag, Mike passed up <button type="button" class="ma-story-link" data-ma-clue="exits">10E (EXIT)S (+25)</button> for a classic 1-tile bingo fish. Given that he did not play <button type="button" class="ma-story-link" data-ma-clue="cue">6E (C)UE (+7)</button>, <button type="button" class="ma-story-link" data-ma-clue="us">14M U(S) (+2)</button>, or <button type="button" class="ma-story-link" data-ma-clue="rut">11E (r)UT (+13)</button>, we can infer that Mike probably holds <code>S</code>, <code>E</code>, and <code>R</code> rather than <code>U</code> or <code>C</code>.</p>
+      <p>Those exact letters make <button type="button" class="ma-story-link is-opp" data-ma-prior="v15" data-ma-move="B6.ALLEE" data-ma-threat="8K.(YE)TI">8K (YE)TI</button> and <button type="button" class="ma-story-link is-opp" data-ma-prior="v15" data-ma-move="B6.ALLEE" data-ma-threat="8K.(YE)ET">8K (YE)ET</button> even more common (<strong>50.6%</strong> after <code>B6 ALLEE</code>). <button type="button" class="ma-story-link is-us" data-ma-prior="v15" data-ma-move="B6.ALLEE">B6 ALLEE</button> drops to <strong>dead last at 71.6%</strong>, while <button type="button" class="ma-story-link is-us" data-ma-prior="v15" data-ma-move="ex.EELLNT">exch EELLNT</button> (<strong>80.4%</strong>) and Nigel's <button type="button" class="ma-story-link is-us" data-ma-prior="v15" data-ma-move="ex.EELLT">exch EELLT</button> (<strong>78.5%</strong>) pull <strong>+8.8% and +6.9% clear</strong>.</p>
+    `,
+    state: {
+      positionId: "alleten",
+      prior: "v15",
+      boardMode: "ply21",
+      previewClueMoveId: "cue",
+      selectedMove: "ex.EELLT",
+      tab: "counterplay",
+      overlay: "off",
+      revealActualRack: false,
+      pvLineId: null,
+    },
+  },
+  {
+    id: "beat-6-oracle-verdict",
+    kicker: "6 of 7 · Even With X-Ray Vision",
+    title: "Even peeking at Mike's real rack (DUSTIER), B6 ALLEE finishes last",
+    bodyHtml: `
+      <p>In the actual game, Mike <em>did</em> have the <code>U</code>, and he drew the <code>D</code>, giving him the rack of <code>DUSTIER</code> on Turn 12. Fortunately for Nigel, there was no place for Mike to play that bingo. Yet <button type="button" class="ma-story-link is-prose" data-ma-prior="oracle" data-ma-tab="outcomes">peeking</button> does not change the relative ranking of the exchanges over <button type="button" class="ma-story-link is-us" data-ma-prior="oracle" data-ma-move="B6.ALLEE">B6 ALLEE</button>: Mike can still play <button type="button" class="ma-story-link is-opp" data-ma-prior="oracle" data-ma-move="B6.ALLEE" data-ma-threat="8K.(YE)TI">8K (YE)TI</button> to set up the TWS on <code>8O</code> for Turn 13.</p>
+      <p>So regardless of how we model the rack—as a uniform distribution, with educated guesses, or by actually looking at what Mike holds—we see that exchanging is better than <code>B6 ALLEE</code>!</p>
+    `,
+    state: {
+      positionId: "alleten",
+      prior: "oracle",
+      boardMode: "ply22",
+      selectedMove: "B6.ALLEE",
+      tab: "outcomes",
+      overlay: "replies",
+      revealActualRack: true,
+      previewThreatMove: null,
+      previewUsMove: null,
+      pvLineId: null,
+    },
+  },
+  {
+    id: "beat-7-optimal-exchange",
+    kicker: "7 of 7 · The Optimal Move",
+    title: "The Optimal Exchange?",
+    bodyHtml: `
+    <p>Even though exchanging was clearly right, our simulations suggest Nigel didn't make the absolute best one: dumping six tiles (<button type="button" class="ma-story-link is-us" data-ma-prior="v15" data-ma-move="ex.EELLNT">exch EELLNT</button>, keeping <code>A</code>) edges out his five-tile <button type="button" class="ma-story-link is-us" data-ma-prior="v15" data-ma-move="ex.EELLT">exch EELLT</button> (keeping <code>AN</code>) in every scenario. With rack inference, the 6-tile exchange edges out Nigel's move by <strong>+1.9%</strong> (<strong>80.4%</strong> vs. <strong>78.5%</strong>).</p>
+      <p>The difference comes down to the unseen <code>C</code>. Based on Mike's Turn 11 play, there's a <strong>59% chance the <code>C</code> is still in the bag</strong> (and in the real game, it was). Exchanging six tiles gives Nigel <strong>6-in-7 (86%)</strong> odds of drawing it—versus <strong>5-in-7 (71%)</strong> when exchanging five—while keeping an <code>A</code>. On this board, pulling the <code>C</code> unlocks 37-point plays hooking <code>LOSE</code> into <code>CLOSE</code> down Column H—like <button type="button" class="ma-story-link is-us" data-ma-prior="v15" data-ma-move="ex.EELLNT" data-ma-preview-us="H12.CULT">H12 CULT (+37)</button> or <button type="button" class="ma-story-link is-us" data-ma-prior="v15" data-ma-move="ex.EELLNT" data-ma-preview-us="H12.CLAN">H12 CLAN (+37)</button> (which Nigel got lucky to draw and play on Turn 12)—as well as 92-point counter-bingos like <button type="button" class="ma-story-link is-us" data-ma-prior="v15" data-ma-move="ex.EELLNT" data-ma-preview-us="A1.(V)ERTICAL">A1 (V)ERTICAL (+92)</button> if Mike bingos first.</p>
+    `,
+    state: {
+      positionId: "alleten",
+      prior: "v15",
+      boardMode: "ply22",
+      selectedMove: "ex.EELLNT",
+      tab: "counterplay",
+      overlay: "off",
+      revealActualRack: false,
+      previewThreatMove: null,
+      previewUsMove: "H12.CLAN",
+      pvLineId: null,
+    },
+  },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <SEOHead
+      title="Word Cup 2025: Nigel Richards's 5-Tile Exchange — Zeroberry"
+      description="Why Nigel Richards passed up every scoring play on ALLETEN and exchanged five tiles for zero points: the hidden 8K (YE)TI trap, bag timing, counter-bingos, and Mike Johnson's Turn 11 clues."
+      canonicalPath="/move-analysis/wc2025-r11-t11/"
+      ogImagePath="/reports/og-reports.png"
+      ogImageAlt="Word Cup 2025: Nigel Richards's 5-Tile Exchange — Interactive Walkthrough"
+      ogType="website"
+      jsonLd={{
+        "@context": "https://schema.org",
+        "@type": "Article",
+        headline: "Word Cup 2025: Nigel Richards's 5-Tile Exchange",
+      }}
+    />
+    <GoatCounter />
+  </head>
+  <body>
+    <SiteNav brandHref="/" pillLabel="All Analyses" pillHref="/move-analysis/" />
+
+    <main class="anatomy-page-shell">
+      <header class="anatomy-hero">
+        <p class="article-kicker">Interactive Walkthrough · Word Cup 2025, Round 11</p>
+        <h1>Word Cup 2025: Nigel Richards's 5-Tile Exchange</h1>
+        <p>
+          Leading by 53 with 7 tiles left in the bag, Nigel Richards passed up every scoring play on
+          <code>ALLETEN</code> and exchanged five tiles for zero points, surprising everyone. Commentators
+          favored <code>B6 ALLEE (+16)</code> initially, but post-game analysis favored the exchange. I could
+          not find the data behind the analyses, so I decided to replicate it by using Zeroberry to do a deep
+          search over 258,432 simulated games to determine the best move.
+        </p>
+        <div class="anatomy-mode-switcher" role="tablist" aria-label="Explorer mode">
+          <button type="button" class="anatomy-mode-btn is-active" data-page-mode="scrolly">Guided Story</button>
+          <button type="button" class="anatomy-mode-btn" data-page-mode="standalone">Free Explore</button>
+        </div>
+      </header>
+
+      <div id="mode-scrolly">
+        <MoveAnatomyExplorer
+          id="anatomy-scrolly"
+          positions={positions}
+          initialState={scrollyBeats[0].state}
+          scrollyBeats={scrollyBeats}
+        />
+      </div>
+
+      <div id="mode-standalone" hidden>
+        <MoveAnatomyExplorer
+          id="anatomy-standalone"
+          positions={positions}
+          initialState={{
+            positionId: "alleten",
+            prior: "uniform",
+            boardMode: "ply22",
+            selectedMove: "B6.ALLEE",
+            tab: "counterplay",
+            overlay: "replies",
+          }}
+        />
+      </div>
+    </main>
+
+    <script>
+      const btns = document.querySelectorAll<HTMLButtonElement>("[data-page-mode]");
+      const scrollyEl = document.getElementById("mode-scrolly");
+      const standaloneEl = document.getElementById("mode-standalone");
+      btns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const mode = btn.dataset.pageMode;
+          btns.forEach((b) => b.classList.toggle("is-active", b === btn));
+          if (scrollyEl) scrollyEl.hidden = mode !== "scrolly";
+          if (standaloneEl) standaloneEl.hidden = mode !== "standalone";
+        });
+      });
+    </script>
+  </body>
+</html>

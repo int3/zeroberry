@@ -1,0 +1,48 @@
+---
+import SEOHead from "../components/SEOHead.astro";
+import SiteNav from "../components/SiteNav.astro";
+import GoatCounter from "../components/GoatCounter.astro";
+import "../styles/base.css";
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <SEOHead
+      title="Move Analyses — Zeroberry"
+      description="Interactive move-by-move analyses of iconic tournament crossword positions simulated with Zeroberry."
+      canonicalPath="/move-analysis/"
+      ogImagePath="/reports/og-reports.png"
+      ogImageAlt="Zeroberry Interactive Move Analyses"
+      ogType="website"
+      jsonLd={{
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        name: "Zeroberry Move Analyses",
+      }}
+    />
+    <GoatCounter />
+  </head>
+  <body>
+    <SiteNav brandHref="/" pillLabel="Technical Reports" pillHref="/reports/" />
+
+    <main class="analysis-index-main">
+      <p class="article-kicker">Interactive Walkthroughs</p>
+      <h1>Move Analyses</h1>
+      <p class="analysis-index-lead">
+        Deep, interactive breakdowns of iconic tournament positions—exploring candidate moves,
+        opponent threats, rack inference, and exact endgames.
+      </p>
+
+      <a class="analysis-card" href="/move-analysis/wc2025-r11-t11/">
+        <div class="analysis-card-meta">Word Cup 2025 · Round 11 · Turn 11</div>
+        <h2>Word Cup 2025: Nigel Richards's 5-Tile Exchange</h2>
+        <p>
+          Leading by 53 with 7 tiles left in the bag, Nigel Richards passed up every scoring play on
+          ALLETEN and exchanged five tiles for zero points. Explore the hidden 8K (YE)TI trap across
+          258,432 simulated games.
+        </p>
+      </a>
+    </main>
+  </body>
+</html>

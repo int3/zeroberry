@@ -6,6 +6,7 @@ on:
     paths:
       - "web/**"
       - "reports/**"
+      - "move-analysis/**"
       - "scripts/export_web_models.py"
       - "scripts/download_weights.py"
       - ".github/workflows/deploy-pages.yml"
@@ -37,6 +38,7 @@ jobs:
           cache-dependency-path: |
             web/app/package-lock.json
             reports/package-lock.json
+            move-analysis/package-lock.json
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -104,6 +106,12 @@ jobs:
         run: |
           npm ci
           npx astro build --outDir ../web/app/dist/reports
+
+      - name: Build move analyses (Astro) at /move-analysis/
+        working-directory: move-analysis
+        run: |
+          npm ci
+          npx astro build --outDir ../web/app/dist/move-analysis
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
